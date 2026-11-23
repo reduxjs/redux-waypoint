@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }} / Node ${{ matrix.node || '24' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: ''
+          - os: ubuntu-latest
+            node: '26'
+          - os: windows-latest
+            node: ''
+    steps:
+      # Check out the commit under test.
+      - uses: actions/checkout@v7
+
+      # Install the pnpm version declared in package.json.
+      - uses: pnpm/action-setup@v6
+
+      # Install Node from mise.toml or the matrix override and cache the pnpm store.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # Install workspace dependencies from the committed lockfile.
+      - run: pnpm install --frozen-lockfile
+
+      # Check formatting, linting, types, and tests.
+      - run: pnpm check
+
+      # Build the packages and validate their npm tarballs.
+      - run: pnpm pack:check

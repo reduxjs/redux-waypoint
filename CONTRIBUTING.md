@@ -1,0 +1,29 @@
+# Contributing to Redux Waypoint 🧭
+
+From the repository root, with mise activated in your shell, run:
+
+```sh
+mise trust
+mise install
+pnpm install
+```
+
+If you manage your own tools, install the Node.js and pnpm versions listed in
+`mise.toml` and run `pnpm install`. When changing pnpm, update both `mise.toml`
+and the root `packageManager` field and regenerate the lockfile.
+
+| Command                             | Purpose                                                         |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `pnpm check`                        | Check formatting, lint, types, and tests without editing source |
+| `pnpm test` / `pnpm test:watch`     | Run runtime and compile-time tests once or in watch mode        |
+| `pnpm typecheck`                    | Check package source, tooling, and test types                   |
+| `pnpm lint`                         | Run oxlint                                                      |
+| `pnpm format` / `pnpm format:check` | Apply or check oxfmt formatting                                 |
+| `pnpm build`                        | Build ESM packages and declarations                             |
+| `pnpm pack:check`                   | Build, pack, and validate the actual npm tarballs               |
+| `pnpm clean`                        | Remove ignored files inside workspace packages                  |
+
+The canonical README is `packages/waypoint/README.md`. GitHub displays it
+through the relative symlink at `.github/README.md`. Edit the package copy.
+On Windows, enable Git symlink support and Windows Developer Mode when
+recreating the link. Its Git index mode must be `120000`.

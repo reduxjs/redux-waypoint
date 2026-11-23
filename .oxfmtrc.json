@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "semi": false,
+  "printWidth": 80,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.artifacts/**",
+    "**/coverage/**",
+    "pnpm-lock.yaml",
+    ".github/README.md"
+  ]
+}
