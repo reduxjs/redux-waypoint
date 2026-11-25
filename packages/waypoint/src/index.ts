@@ -1,1 +1,1 @@
-export type { Params } from './params.js'
+export type { Params } from './params'

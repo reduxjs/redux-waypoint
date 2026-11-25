@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
 
-import { interpolatePath } from '../src/path.js'
+import { interpolatePath } from '../src/path'
 
 test('the literal pattern determines the required parameter object', () => {
   const pattern = '/users/:userId/posts/:postId'
