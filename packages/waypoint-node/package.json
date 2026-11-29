@@ -2,12 +2,18 @@
   "name": "@reduxjs/waypoint-node",
   "version": "0.0.0",
   "description": "Node HTTP adapter for Fetch request handlers",
+  "keywords": [
+    "node",
+    "redux",
+    "routing"
+  ],
   "license": "MIT",
   "author": "Tim Dorr",
-  "keywords": [
-    "redux",
-    "routing",
-    "node"
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": false,
@@ -19,17 +25,11 @@
       }
     }
   },
-  "files": [
-    "dist",
-    "src",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "build": "tsdown --config ../../tsdown.config.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz",
-    "clean": "git clean -fdX ."
+    "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "catalog:"

@@ -2,13 +2,19 @@
   "name": "@reduxjs/waypoint",
   "version": "0.0.0",
   "description": "A Redux-backed routing framework for React",
+  "keywords": [
+    "framework",
+    "react",
+    "redux",
+    "routing"
+  ],
   "license": "MIT",
   "author": "Tim Dorr",
-  "keywords": [
-    "redux",
-    "react",
-    "routing",
-    "framework"
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": false,
@@ -20,17 +26,11 @@
       }
     }
   },
-  "files": [
-    "dist",
-    "src",
-    "README.md",
-    "LICENSE"
-  ],
   "scripts": {
     "build": "tsdown --config ../../tsdown.config.ts",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
+    "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz",
-    "clean": "git clean -fdX ."
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
   },
   "devDependencies": {
     "@types/node": "catalog:",
