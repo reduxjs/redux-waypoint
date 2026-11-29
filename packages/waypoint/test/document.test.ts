@@ -52,7 +52,8 @@ describe('document requests', () => {
       },
     })
 
-    expect(await document(new Request('https://example.com/')).text()).toContain('<h1>Home</h1>')
+    const response = await document(new Request('https://example.com/'))
+    expect(await response.text()).toContain('<h1>Home</h1>')
   })
 
   test('passes decoded params through the winning route, layout, and index in nesting order', async () => {
@@ -84,14 +85,14 @@ describe('document requests', () => {
     ['/', 200],
     ['/missing', 404],
   ] as const)('returns headers alone for HEAD %s', async (path, status) => {
-    const response = handle(new Request(new URL(path, 'https://example.com'), { method: 'HEAD' }))
+    const response = await handle(new Request(new URL(path, 'https://example.com'), { method: 'HEAD' }))
     expect(response.status).toBe(status)
     expect(response.headers.get('content-type')).toContain('text/html')
     expect(response.body).toBeNull()
   })
 
-  test('identifies the supported methods for a non-document request', () => {
-    const response = handle(new Request('https://example.com/', { method: 'POST' }))
+  test('identifies the supported methods for a non-document request', async () => {
+    const response = await handle(new Request('https://example.com/', { method: 'POST' }))
     expect(response.status).toBe(405)
     expect(response.headers.get('allow')).toBe('GET, HEAD')
   })
