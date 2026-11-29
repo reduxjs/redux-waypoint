@@ -7,7 +7,7 @@ export type RouteDeclaration =
   | { kind: 'index'; file: string; path?: never; children?: never }
 
 /** IDs are positions in one normalized tree. Parents precede their descendants in declaration order. */
-type RouteNode = {
+export type RouteNode = {
   readonly id: number
   readonly parentId: number | null
   readonly kind: RouteDeclaration['kind']
