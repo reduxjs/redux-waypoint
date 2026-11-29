@@ -63,3 +63,9 @@ test('rejects whole static dot segments, including encoded and mixed spellings',
 test('infers parameters alongside legitimate dotted segments', () => {
   expectTypeOf<Params<'/v1.0/report..txt/.hidden/.../%2Etxt/%252E/:id'>>().toEqualTypeOf<{ id: string }>()
 })
+
+test('infers names independently of runtime static encoding checks', () => {
+  expectTypeOf<Params<'/caf%C3%A9/:id'>>().toEqualTypeOf<{ id: string }>()
+  expectTypeOf<Params<'/bad%/:id'>>().toEqualTypeOf<{ id: string }>()
+  expectTypeOf<Params<'/bad%FF/:id'>>().toEqualTypeOf<{ id: string }>()
+})

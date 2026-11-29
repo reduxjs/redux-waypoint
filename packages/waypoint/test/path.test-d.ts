@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
 
-import { interpolatePath } from '../src/path'
+import { interpolatePath, matchPath } from '../src/path'
 
 test('the literal pattern determines the required parameter object', () => {
   const pattern = '/users/:userId/posts/:postId'
@@ -28,4 +28,33 @@ test('a dynamic pattern accepts a dictionary of string values', () => {
     return interpolatePath(pattern, params)
   }
   expectTypeOf(buildPath).returns.toEqualTypeOf<string>()
+})
+
+test('a successful match infers the required keys from the pattern alone', () => {
+  const match = matchPath('/users/:userId/posts/:postId', '/users/7/posts/42')
+  expectTypeOf(match).toEqualTypeOf<{ userId: string; postId: string } | null>()
+
+  if (match !== null) {
+    expectTypeOf(match.userId).toEqualTypeOf<string>()
+    // @ts-expect-error A successful match only exposes the declared parameter names.
+    expectTypeOf(match.id)
+  }
+})
+
+test('static matches have no keys and repeated names produce one key', () => {
+  expectTypeOf(matchPath('/', '/')).toEqualTypeOf<Record<string, never> | null>()
+  expectTypeOf(matchPath('/:_Id2/:_Id2', '/a/a')).toEqualTypeOf<{ _Id2: string } | null>()
+})
+
+test('matching preserves unions and falls back to a dictionary for runtime patterns', () => {
+  function either(pattern: '/users/:user' | '/posts/:post', pathname: string) {
+    return matchPath(pattern, pathname)
+  }
+
+  function dynamic(pattern: string, pathname: string) {
+    return matchPath(pattern, pathname)
+  }
+
+  expectTypeOf(either).returns.toEqualTypeOf<{ user: string } | { post: string } | null>()
+  expectTypeOf(dynamic).returns.toEqualTypeOf<Record<string, string> | null>()
 })
