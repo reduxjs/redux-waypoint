@@ -1,8 +1,5 @@
 /** The union of characters in a literal, used to check the name alphabet. */
-type Characters<
-  Text extends string,
-  Found extends string = never,
-> = Text extends `${infer First}${infer Rest}`
+type Characters<Text extends string, Found extends string = never> = Text extends `${infer First}${infer Rest}`
   ? Characters<Rest, Found | First>
   : Found
 
@@ -31,17 +28,12 @@ type SegmentParams<Segment extends string> = string extends Segment
       ? never
       : unknown
 
-type CollectParams<
-  Path extends string,
-  Found = unknown,
-> = Path extends `${infer Segment}/${infer Rest}`
+type CollectParams<Path extends string, Found = unknown> = Path extends `${infer Segment}/${infer Rest}`
   ? CollectParams<Rest, Found & SegmentParams<Segment>>
   : Found & SegmentParams<Path>
 
 /** Show a single object in editor tooltips, including for a static path. */
-type ParamObject<Found> = keyof Found extends never
-  ? Record<string, never>
-  : { [Key in keyof Found]: Found[Key] }
+type ParamObject<Found> = keyof Found extends never ? Record<string, never> : { [Key in keyof Found]: Found[Key] }
 
 type InvalidPathText = '//' | '?' | '#' | '*' | '\\' | '\t' | '\r' | '\n'
 

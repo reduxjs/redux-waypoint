@@ -27,19 +27,13 @@ test('root and static paths take an empty object', () => {
 
 test('each pattern in a union has its own parameter object', () => {
   type Paths = '/projects/:projectId' | '/users/:userId'
-  expectTypeOf<Params<Paths>>().toEqualTypeOf<
-    { projectId: string } | { userId: string }
-  >()
+  expectTypeOf<Params<Paths>>().toEqualTypeOf<{ projectId: string } | { userId: string }>()
 })
 
 test('uses a string dictionary for a dynamic path or name', () => {
   expectTypeOf<Params<string>>().toEqualTypeOf<Record<string, string>>()
-  expectTypeOf<Params<`/projects/${string}`>>().toEqualTypeOf<
-    Record<string, string>
-  >()
-  expectTypeOf<Params<`/users/:${string}`>>().toEqualTypeOf<
-    Record<string, string>
-  >()
+  expectTypeOf<Params<`/projects/${string}`>>().toEqualTypeOf<Record<string, string>>()
+  expectTypeOf<Params<`/users/:${string}`>>().toEqualTypeOf<Record<string, string>>()
 })
 
 test('retains known keys alongside a dynamic segment', () => {
@@ -49,9 +43,7 @@ test('retains known keys alongside a dynamic segment', () => {
 })
 
 test('rejects relative paths, empty segments, and raw URL suffixes', () => {
-  expectTypeOf<
-    Params<'' | 'projects/:id' | 'https://redux.js.org/'>
-  >().toBeNever()
+  expectTypeOf<Params<'' | 'projects/:id' | 'https://redux.js.org/'>>().toBeNever()
   expectTypeOf<Params<'//host' | '/users//:id'>>().toBeNever()
   expectTypeOf<Params<'/users?query' | '/users#section'>>().toBeNever()
   expectTypeOf<Params<'/a\\b' | '/a\tb' | '/a\rb' | '/a\nb'>>().toBeNever()

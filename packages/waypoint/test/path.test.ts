@@ -5,9 +5,7 @@ import { interpolatePath } from '../src/path'
 describe('interpolatePath', () => {
   test('preserves root, static segments, escapes, and trailing slashes', () => {
     expect(interpolatePath('/', {})).toBe('/')
-    expect(interpolatePath('/docs/release-notes/v1.0/%2F/', {})).toBe(
-      '/docs/release-notes/v1.0/%2F/',
-    )
+    expect(interpolatePath('/docs/release-notes/v1.0/%2F/', {})).toBe('/docs/release-notes/v1.0/%2F/')
   })
 
   test('fills each named segment and preserves the surrounding path', () => {
@@ -20,9 +18,7 @@ describe('interpolatePath', () => {
   })
 
   test('reuses a value wherever the same parameter name appears', () => {
-    expect(interpolatePath('/:_id2/copy/:_id2', { _id2: 'abc' })).toBe(
-      '/abc/copy/abc',
-    )
+    expect(interpolatePath('/:_id2/copy/:_id2', { _id2: 'abc' })).toBe('/abc/copy/abc')
   })
 
   test('reads only parameters requested by the pattern', () => {
@@ -91,38 +87,27 @@ describe('interpolatePath', () => {
     expect(() => interpolatePath('/:userId', inherited)).toThrow(/userId/)
   })
 
-  test.each([null, undefined, '42', 42])(
-    'rejects a non-object parameter bag (%j)',
-    (params) => {
-      // @ts-expect-error Untyped callers can supply an invalid parameter bag.
-      expect(() => interpolatePath('/:id', params)).toThrow(/param|object/i)
-    },
-  )
+  test.each([null, undefined, '42', 42])('rejects a non-object parameter bag (%j)', (params) => {
+    // @ts-expect-error Untyped callers can supply an invalid parameter bag.
+    expect(() => interpolatePath('/:id', params)).toThrow(/param|object/i)
+  })
 
   test('rejects an array passed as a parameter bag', () => {
     // @ts-expect-error Untyped callers can supply a list in place of an object.
     expect(() => interpolatePath('/', [])).toThrow(/param|object/i)
   })
 
-  test.each([null, undefined, 42, false])(
-    'identifies a non-string parameter value (%j)',
-    (id) => {
-      // @ts-expect-error Untyped callers can supply non-string values.
-      expect(() => interpolatePath('/:projectId', { projectId: id })).toThrow(
-        /projectId/,
-      )
-    },
-  )
+  test.each([null, undefined, 42, false])('identifies a non-string parameter value (%j)', (id) => {
+    // @ts-expect-error Untyped callers can supply non-string values.
+    expect(() => interpolatePath('/:projectId', { projectId: id })).toThrow(/projectId/)
+  })
 
   test.each([
     ['', /name.*non-empty/i],
     ['.', /name.*dot segment/i],
     ['..', /name.*dot segment/i],
     ['\uD800', /name.*unicode/i],
-  ] as const)(
-    'rejects a value that cannot form one URL segment (%j)',
-    (name, message) => {
-      expect(() => interpolatePath('/files/:name', { name })).toThrow(message)
-    },
-  )
+  ] as const)('rejects a value that cannot form one URL segment (%j)', (name, message) => {
+    expect(() => interpolatePath('/files/:name', { name })).toThrow(message)
+  })
 })

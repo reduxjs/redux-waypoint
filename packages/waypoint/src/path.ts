@@ -1,8 +1,6 @@
 import type { Params } from './params'
 
-type PathSegment =
-  | { kind: 'static'; text: string }
-  | { kind: 'param'; name: string }
+type PathSegment = { kind: 'static'; text: string } | { kind: 'param'; name: string }
 
 /**
  * Split an absolute pattern into whole segments. An empty final segment
@@ -24,10 +22,7 @@ function parsePath(pattern: string): PathSegment[] {
 
   const reserved = pattern.match(/[?#*\\\t\r\n]/)
   if (reserved) {
-    throw new Error(
-      `Unsupported character ${JSON.stringify(reserved[0])} ` +
-        `in path pattern ${JSON.stringify(pattern)}.`,
-    )
+    throw new Error(`Unsupported character ${JSON.stringify(reserved[0])} in path pattern ${JSON.stringify(pattern)}.`)
   }
 
   const segments = pattern.slice(1).split('/')
@@ -49,36 +44,25 @@ function parsePath(pattern: string): PathSegment[] {
 }
 
 /** Encode raw text as one segment so a value cannot change the path's shape. */
-function encodeParam(
-  pattern: string,
-  name: string,
-  params: Record<string, unknown>,
-): string {
+function encodeParam(pattern: string, name: string, params: Record<string, unknown>): string {
   if (!Object.hasOwn(params, name)) {
     throw new Error(`Missing parameter "${name}" for path "${pattern}".`)
   }
 
   const value = params[name]
   if (typeof value !== 'string' || value === '') {
-    throw new TypeError(
-      `Parameter "${name}" for path "${pattern}" must be a non-empty string.`,
-    )
+    throw new TypeError(`Parameter "${name}" for path "${pattern}" must be a non-empty string.`)
   }
 
   // URL parsers resolve dot segments even when their dots are percent-encoded.
   if (value === '.' || value === '..') {
-    throw new Error(
-      `Parameter "${name}" for path "${pattern}" cannot be a dot segment ("${value}").`,
-    )
+    throw new Error(`Parameter "${name}" for path "${pattern}" cannot be a dot segment ("${value}").`)
   }
 
   try {
     return encodeURIComponent(value)
   } catch (cause) {
-    throw new URIError(
-      `Parameter "${name}" for path "${pattern}" contains malformed Unicode.`,
-      { cause },
-    )
+    throw new URIError(`Parameter "${name}" for path "${pattern}" contains malformed Unicode.`, { cause })
   }
 }
 
@@ -87,10 +71,7 @@ function encodeParam(
  * named by the pattern, so callers can pass a larger parameter object.
  * Static text is copied verbatim, including existing percent escapes.
  */
-export function interpolatePath<Path extends string>(
-  pattern: Path,
-  params: Params<NoInfer<Path>>,
-): string {
+export function interpolatePath<Path extends string>(pattern: Path, params: Params<NoInfer<Path>>): string {
   const segments = parsePath(pattern)
 
   if (typeof params !== 'object' || params === null || Array.isArray(params)) {
