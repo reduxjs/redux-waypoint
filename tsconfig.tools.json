@@ -3,6 +3,7 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "types": ["node"],
+    "jsx": "react-jsx",
     "skipLibCheck": true
   },
   "include": ["*.config.ts", "packages/*/test/**/*.ts"]

@@ -1,3 +1,5 @@
+export type { LoaderArgs, RouteProps } from './module-types'
+
 export type { Params } from './params'
 
 export { defineRoutes } from './route-tree'

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import type { RouteProps } from '@reduxjs/waypoint'
 
-export default function ProjectsLayout({ children }: { children?: ReactNode }) {
+export default function ProjectsLayout({ children }: RouteProps<typeof import('./projects')>) {
   return (
     <>
       <h1>Projects</h1>

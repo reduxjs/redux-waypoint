@@ -2,6 +2,6 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript"],
   "categories": { "correctness": "error" },
-  "rules": { "typescript/consistent-type-imports": "error" },
+  "rules": { "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": false }] },
   "ignorePatterns": ["**/dist/**", "**/.artifacts/**", "**/coverage/**"]
 }

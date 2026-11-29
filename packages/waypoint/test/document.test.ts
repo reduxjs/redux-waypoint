@@ -41,6 +41,20 @@ describe('document requests', () => {
     expect(html).toMatch(/<body\b[^>]*>.*<main><h1>Home<\/h1><\/main>.*<\/body>\s*<\/html>\s*$/s)
   })
 
+  test('supplies empty data and loaderData to a loaderless route module', async () => {
+    const document = createDocumentHandler(defineRoutes([index('./home.tsx')]), {
+      './home.tsx': {
+        default: ({ data, loaderData }) => {
+          expect(data).toStrictEqual({})
+          expect(loaderData).toStrictEqual({})
+          return createElement('h1', null, 'Home')
+        },
+      },
+    })
+
+    expect(await document(new Request('https://example.com/')).text()).toContain('<h1>Home</h1>')
+  })
+
   test('passes decoded params through the winning route, layout, and index in nesting order', async () => {
     const response = await handle(new Request('https://example.com/projects/caf%C3%A9%2Fa%252Fb?tab=files'))
     const html = await response.text()
