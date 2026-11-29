@@ -68,7 +68,6 @@ describe('interpolatePath', () => {
     ['/projects#top', /unsupported character/i],
     ['/docs\\edit', /unsupported character/i],
     ['/docs\tand\nexamples', /unsupported character/i],
-    ['/files/*', /unsupported character/i],
     ['/users/:id?', /unsupported character/i],
     ['/users/:', /invalid segment/i],
     ['/users/:1id', /invalid segment/i],
@@ -247,7 +246,7 @@ describe('matchPath', () => {
     expect(matchPath('/:id', null)).toBeNull()
   })
 
-  test.each(['relative', '/a//b', '/files/*', '/:bad-name', '/a/%2e'])(
+  test.each(['relative', '/a//b', '/:bad-name', '/a/%2e'])(
     'rejects invalid pattern %j even when the pathname cannot match',
     (pattern) => {
       expect(() => matchPath(pattern, '')).toThrow()
@@ -261,4 +260,98 @@ describe('matchPath', () => {
       expect(() => matchPath(pattern, pattern)).toThrow(/invalid encoding/i)
     },
   )
+})
+
+describe('terminal splats', () => {
+  test.each([
+    ['/*', '/', ''],
+    ['/*', '/images/logo.png', 'images/logo.png'],
+    ['/files/*', '/files', ''],
+    ['/files/*', '/files/', ''],
+    ['/files/*', '/files/images/logo.png', 'images/logo.png'],
+    ['/files/*', '/files/images/', 'images/'],
+  ])('matches %j against %j', (pattern, pathname, remainder) => {
+    expect(matchPath(pattern, pathname)).toEqual({ '*': remainder })
+  })
+
+  test('interpolates empty captures with a final slash', () => {
+    expect(interpolatePath('/*', { '*': '' })).toBe('/')
+    expect(interpolatePath('/files/*', { '*': '' })).toBe('/files/')
+    expect(matchPath('/projects/:id/*', '/projects/42')).toEqual({ id: '42', '*': '' })
+  })
+
+  test('requires the complete prefix and all its named parameters', () => {
+    const pattern = '/projects/:id/files/*'
+    expect(matchPath(pattern, '/projects')).toBeNull()
+    expect(matchPath(pattern, '/projects//files/a')).toBeNull()
+    expect(matchPath(pattern, '/projects/42/filesystem/a')).toBeNull()
+    expect(matchPath('/files/*', '/Files/a')).toBeNull()
+  })
+
+  test.each([
+    ['', ''],
+    ['images/logo.png', 'images/logo.png'],
+    ['café ☕/😀/', 'caf%C3%A9%20%E2%98%95/%F0%9F%98%80/'],
+    ['read?me/#v1/a\\b', 'read%3Fme/%23v1/a%5Cb'],
+    ['%2F/%2e%2e', '%252F/%252e%252e'],
+  ])('round-trips %j through native URL serialization', (remainder, encoded) => {
+    const pattern = '/café/:projectId/*'
+    const params = { projectId: 'a/b', '*': remainder }
+    const href = interpolatePath(pattern, params)
+    const { pathname } = new URL(href, 'https://example.com')
+
+    expect(pathname).toBe(`/caf%C3%A9/a%2Fb/${encoded}`)
+    expect(matchPath(pattern, pathname)).toEqual(params)
+  })
+
+  test('decodes encoded separators once and interpolates their canonical spelling', () => {
+    const pattern = '/files/*'
+    const match = matchPath(pattern, '/files/a%2Fb/%252F/dir%2f')
+    expect(match).toEqual({ '*': 'a/b/%2F/dir/' })
+    expect(interpolatePath(pattern, match!)).toBe('/files/a/b/%252F/dir/')
+  })
+
+  test('treats a percent-encoded star in the pattern as literal text', () => {
+    expect(matchPath('/%2A/*', '/*/file')).toEqual({ '*': 'file' })
+    expect(interpolatePath('/%2A/*', { '*': 'file' })).toBe('/*/file')
+  })
+
+  test.each(['/*/', '/files/*/edit', '/*/:id', '/*/*', '/files/**', '/prefix*', '/*tail', '/:id*'])(
+    'rejects invalid splat pattern %j in both directions',
+    (pattern) => {
+      expect(() => interpolatePath(pattern, { '*': 'file' })).toThrow(/entire final segment/i)
+      expect(() => matchPath(pattern, '/file')).toThrow(/entire final segment/i)
+    },
+  )
+
+  test.each(['/', '/a', 'a//b', 'a//', '.', 'a/../b', 'a/./', 'bad/\uD800'])(
+    'rejects invalid raw splat value %j',
+    (value) => {
+      expect(() => interpolatePath('/*', { '*': value })).toThrow()
+    },
+  )
+
+  test.each([
+    '/files//',
+    '/files/a//b',
+    '/files/.',
+    '/files/a/%2e%2E/b',
+    '/files/a/%',
+    '/files/%FF',
+    '/files/\uD800',
+    '/files/%2Fhost',
+    '/files/a%2F/b',
+    '/files/a%2F..%2Fb',
+    '/files/a%2F%2E',
+  ])('rejects invalid pathname or unrepresentable splat %j', (pathname) => {
+    expect(matchPath('/files/*', pathname)).toBeNull()
+  })
+
+  test('requires an own string value even for an empty splat', () => {
+    // @ts-expect-error Untyped callers can omit the splat.
+    expect(() => interpolatePath('/*', {})).toThrow(/missing parameter/i)
+    expect(() => interpolatePath('/*', Object.create({ '*': 'file' }))).toThrow(/missing parameter/i)
+    // @ts-expect-error Untyped callers can supply a non-string splat.
+    expect(() => interpolatePath('/*', { '*': false })).toThrow(/string/i)
+  })
 })

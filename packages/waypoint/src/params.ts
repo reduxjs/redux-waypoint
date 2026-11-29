@@ -35,7 +35,7 @@ type SegmentParams<Segment extends string> = string extends Segment
   ? Record<string, string>
   : Segment extends `:${infer Name}`
     ? ParamForName<Name>
-    : Segment extends DotSegment | `${string}:${string}`
+    : Segment extends DotSegment | `${string}:${string}` | `${string}*${string}`
       ? never
       : unknown
 
@@ -48,21 +48,25 @@ type SegmentParams<Segment extends string> = string extends Segment
  */
 type CollectParams<Path extends string, Found = unknown> = Path extends `${infer Segment}/${infer Rest}`
   ? CollectParams<Rest, Found & SegmentParams<Segment>>
-  : Found & SegmentParams<Path>
+  : Path extends '*'
+    ? Found & Record<'*', string>
+    : Found & SegmentParams<Path>
 
 /** Present the collected intersection as one object, or require an empty object when a static path adds no keys. */
 type ParamObject<Found> = keyof Found extends never ? Record<string, never> : { [Key in keyof Found]: Found[Key] }
 
-type InvalidPathText = '//' | '?' | '#' | '*' | '\\' | '\t' | '\r' | '\n'
+type InvalidPathText = '//' | '?' | '#' | '\\' | '\t' | '\r' | '\n'
 
 /**
  * The required string parameters in an absolute URL path pattern. Write a
  * single slash between segments. A trailing slash is preserved. Raw query
- * strings, fragments, and splats are outside the path grammar. Static dot
+ * strings and fragments are outside the path grammar. Static dot
  * segments are invalid, including percent-encoded spellings of `.` and `..`.
  *
  * Each `:name` occupies a whole segment. Names start with an ASCII letter
  * or underscore and may also contain digits after the first character.
+ * A single `*` may occupy the final segment. Its required `'*'` property holds the
+ * slash-joined remainder, including an empty string when no segments remain.
  *
  * Static paths take an empty object. Literals that violate the segment grammar
  * yield `never`. A path known only as `string` takes a dictionary of string values.

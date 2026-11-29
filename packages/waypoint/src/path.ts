@@ -1,6 +1,6 @@
 import type { Params } from './params'
 
-type PathSegment = { kind: 'static'; value: string } | { kind: 'param'; name: string }
+type PathSegment = { kind: 'static'; value: string } | { kind: 'param'; name: string } | { kind: 'splat' }
 
 /** Decode one segment exactly once. A raw, unpaired surrogate also has no UTF-8 representation. */
 function decodeSegment(text: string): string | null {
@@ -35,13 +35,20 @@ function parsePath(pattern: string): PathSegment[] {
     throw new Error(`Empty segments ("//") are invalid in path "${pattern}".`)
   }
 
-  const reserved = pattern.match(/[?#*\\\t\r\n]/)
+  const reserved = pattern.match(/[?#\\\t\r\n]/)
   if (reserved) {
     throw new Error(`Unsupported character ${JSON.stringify(reserved[0])} in path pattern ${JSON.stringify(pattern)}.`)
   }
 
   const segments = pattern.slice(1).split('/')
-  return segments.map((segment) => {
+  return segments.map((segment, index) => {
+    if (segment.includes('*')) {
+      if (segment !== '*' || index !== segments.length - 1) {
+        throw new Error(`A splat must occupy the entire final segment in path "${pattern}".`)
+      }
+      return { kind: 'splat' }
+    }
+
     if (!segment.includes(':')) {
       const decoded = decodeSegment(segment)
       if (decoded === null) {
@@ -67,14 +74,33 @@ function parsePath(pattern: string): PathSegment[] {
   })
 }
 
-/** Encode raw text as one segment so a value cannot change the path's shape. */
+/** Only the final component may be empty, for an empty capture or a trailing slash. */
+function validSplatParts(parts: string[]): boolean {
+  return parts.every((part, index) => !isDotSegment(part) && (part !== '' || index === parts.length - 1))
+}
+
+/** Encode a named value as one segment, or each slash-delimited component of a splat separately. */
 function encodeParam(pattern: string, name: string, params: Record<string, unknown>): string {
   if (!Object.hasOwn(params, name)) {
     throw new Error(`Missing parameter "${name}" for path "${pattern}".`)
   }
 
   const value = params[name]
-  if (typeof value !== 'string' || value === '') {
+  if (typeof value !== 'string') {
+    throw new TypeError(`Parameter "${name}" for path "${pattern}" must be a string.`)
+  }
+
+  if (name === '*') {
+    const parts = value.split('/')
+    if (!validSplatParts(parts)) {
+      throw new Error(
+        `Invalid splat for path "${pattern}": only a final segment may be empty and dot segments are invalid.`,
+      )
+    }
+    return parts.map((part) => encodeSegment(pattern, name, part)).join('/')
+  }
+
+  if (value === '') {
     throw new TypeError(`Parameter "${name}" for path "${pattern}" must be a non-empty string.`)
   }
 
@@ -83,6 +109,10 @@ function encodeParam(pattern: string, name: string, params: Record<string, unkno
     throw new Error(`Parameter "${name}" for path "${pattern}" cannot be a dot segment ("${value}").`)
   }
 
+  return encodeSegment(pattern, name, value)
+}
+
+function encodeSegment(pattern: string, name: string, value: string): string {
   try {
     return encodeURIComponent(value)
   } catch (cause) {
@@ -95,6 +125,8 @@ function encodeParam(pattern: string, name: string, params: Record<string, unkno
  * named by the pattern, so callers can pass a larger parameter object.
  * Encode each decoded static value as one component. This preserves spaces through URL
  * serialization (even at the end of the path) and keeps an escaped slash inside its segment.
+ * An empty splat emits the slash before it: /files/* becomes /files/, and /* becomes /.
+ * A trailing slash in a nonempty splat is preserved.
  */
 export function interpolatePath<Path extends string>(pattern: Path, params: Params<NoInfer<Path>>): string {
   const segments = parsePath(pattern)
@@ -105,15 +137,33 @@ export function interpolatePath<Path extends string>(pattern: Path, params: Para
 
   const parts = segments.map((segment) => {
     if (segment.kind === 'static') return encodeURIComponent(segment.value)
-    return encodeParam(pattern, segment.name, params)
+    return encodeParam(pattern, segment.kind === 'splat' ? '*' : segment.name, params)
   })
 
   return `/${parts.join('/')}`
 }
 
 /**
+ * A string splat loses the distinction between an encoded slash and a separator: a%2Fb
+ * and a/b both capture a/b. Validate the joined value as interpolation will interpret it,
+ * so every successful capture can be interpolated without introducing empty or dot segments.
+ */
+function decodeSplat(parts: string[]): string | null {
+  const values: string[] = []
+  for (const part of parts) {
+    const value = decodeSegment(part)
+    if (value === null) return null
+    values.push(value)
+  }
+
+  const capture = values.join('/')
+  return validSplatParts(capture.split('/')) ? capture : null
+}
+
+/**
  * Match one complete pathname, including its trailing slash. Split before decoding each segment
  * once. Compare decoded strings exactly, preserving case and distinct Unicode code points.
+ * With a terminal splat, both the bare prefix and the prefix with a trailing slash capture ''.
  * Invalid patterns throw, while malformed pathnames and mismatches return null.
  */
 export function matchPath<Path extends string>(pattern: Path, pathname: string): Params<Path> | null {
@@ -122,11 +172,18 @@ export function matchPath<Path extends string>(pattern: Path, pathname: string):
   if (typeof pathname !== 'string' || !pathname.startsWith('/') || /[?#\\\t\r\n]/.test(pathname)) return null
 
   const parts = pathname.slice(1).split('/')
-  if (parts.length !== segments.length) return null
+  if (segments.at(-1)?.kind !== 'splat' && parts.length !== segments.length) return null
 
   const captures = new Map<string, string>()
 
   for (const [index, segment] of segments.entries()) {
+    if (segment.kind === 'splat') {
+      const capture = decodeSplat(parts.slice(index))
+      if (capture === null) return null
+      captures.set('*', capture)
+      break
+    }
+
     const part = parts[index]
     if (part === undefined) return null
 
