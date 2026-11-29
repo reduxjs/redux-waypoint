@@ -89,6 +89,39 @@ test('starts every matched loader before waiting and gives each module its own r
   expect(await response.text()).toContain('<main title="Projects"><section title="Project details"><h1>Overview</h1>')
 })
 
+test.each([
+  { path: '/', expected: [undefined, undefined, undefined] },
+  { path: '/one/two/three', expected: ['one', 'two', 'three'] },
+])('exposes only captured prototype names to the loader and component for $path', async ({ path, expected }) => {
+  const names = ['constructor', 'toString', '__proto__']
+  const seen = vi.fn()
+  const routes = defineRoutes([index('page'), route(':constructor/:toString/:__proto__', 'page')])
+  const handle = createDocumentHandler(routes, {
+    page: {
+      loader({ params }) {
+        seen(
+          'loader',
+          names.map((name) => params[name]),
+        )
+        return {}
+      },
+      default({ params }) {
+        seen(
+          'component',
+          names.map((name) => params[name]),
+        )
+        return null
+      },
+    },
+  })
+
+  await handle(new Request(new URL(path, 'https://example.com')))
+  expect(seen.mock.calls).toEqual([
+    ['loader', expected],
+    ['component', expected],
+  ])
+})
+
 test('loads a reused module once per request and renders both matched nodes', async () => {
   const loader = vi.fn(() => ({ label: 'shared' }))
   const handle = createDocumentHandler(defineRoutes([layout('shared', [index('shared')])]), {

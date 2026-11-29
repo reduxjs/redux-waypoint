@@ -173,7 +173,8 @@ export function matchPathSegments(
 ): Record<string, string> | null {
   if (segments.at(-1)?.kind !== 'splat' && parts.length !== segments.length) return null
 
-  const captures = new Map<string, string>()
+  // An absent name must read as undefined, including names such as "constructor".
+  const captures: Record<string, string> = Object.create(null)
 
   for (const [index, segment] of segments.entries()) {
     if (segment.kind === 'splat') {
@@ -181,7 +182,7 @@ export function matchPathSegments(
       // be valid input to interpolation, including when the remainder is empty.
       const capture = parts.slice(index).join('/')
       if (!validSplatParts(capture.split('/'))) return null
-      captures.set('*', capture)
+      captures['*'] = capture
       break
     }
 
@@ -195,13 +196,12 @@ export function matchPathSegments(
 
     if (value === '') return null
 
-    const previous = captures.get(segment.name)
+    const previous = captures[segment.name]
     if (previous !== undefined && previous !== value) return null
-    captures.set(segment.name, value)
+    captures[segment.name] = value
   }
 
-  // Create own properties even for names like "__proto__".
-  return Object.fromEntries(captures)
+  return captures
 }
 
 /**
