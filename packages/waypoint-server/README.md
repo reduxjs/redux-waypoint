@@ -1,5 +1,7 @@
 # @reduxjs/waypoint-server
 
+Requires Node.js 24.x starting at 24.20.0, or Node.js 26.0.0 and later.
+
 Serve a built Waypoint application from its directory:
 
 ```sh

@@ -3,6 +3,8 @@
 Use a standard Fetch handler with a Node HTTP server. The handler receives a
 `Request` and can return a `Response` or a promise for one.
 
+Requires Node.js 24.x starting at 24.20.0, or Node.js 26.0.0 and later.
+
 ```ts
 import { createNodeHandler } from '@reduxjs/waypoint-node'
 import { createServer } from 'node:http'
