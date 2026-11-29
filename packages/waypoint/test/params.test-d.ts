@@ -52,7 +52,7 @@ test('rejects relative paths, empty segments, and raw URL suffixes', () => {
 test('rejects malformed parameter names and unsupported syntax', () => {
   expectTypeOf<Params<'/:' | '/prefix:id' | '/:id/:bad.name'>>().toBeNever()
   expectTypeOf<Params<'/:9id' | '/:user-id' | '/:á' | '/:a:b'>>().toBeNever()
-  expectTypeOf<Params<'/:id?' | '/files/*' | '/:id/*rest'>>().toBeNever()
+  expectTypeOf<Params<'/:id?' | '/:id/*rest'>>().toBeNever()
 })
 
 test('rejects whole static dot segments, including encoded and mixed spellings', () => {
@@ -68,4 +68,16 @@ test('infers names independently of runtime static encoding checks', () => {
   expectTypeOf<Params<'/caf%C3%A9/:id'>>().toEqualTypeOf<{ id: string }>()
   expectTypeOf<Params<'/bad%/:id'>>().toEqualTypeOf<{ id: string }>()
   expectTypeOf<Params<'/bad%FF/:id'>>().toEqualTypeOf<{ id: string }>()
+})
+
+test('infers a required string for a terminal splat alongside named parameters', () => {
+  expectTypeOf<Params<'/*' | '/files/*'>>().toEqualTypeOf<{ '*': string }>()
+  expectTypeOf<Params<'/projects/:projectId/*'>>().toEqualTypeOf<{ projectId: string; '*': string }>()
+  expectTypeOf<Params<'/files/%2A'>>().toEqualTypeOf<Record<string, never>>()
+  expectTypeOf<Params<'/bad%/*'>>().toEqualTypeOf<{ '*': string }>()
+})
+
+test('rejects partial, repeated, and non-terminal splats', () => {
+  expectTypeOf<Params<'/files/**' | '/files/a*' | '/files/*rest' | '/:id*'>>().toBeNever()
+  expectTypeOf<Params<'/*/file' | '/files/*/' | '/files/*/:id' | '/*/*'>>().toBeNever()
 })

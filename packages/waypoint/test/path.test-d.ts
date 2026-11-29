@@ -58,3 +58,15 @@ test('matching preserves unions and falls back to a dictionary for runtime patte
   expectTypeOf(either).returns.toEqualTypeOf<{ user: string } | { post: string } | null>()
   expectTypeOf(dynamic).returns.toEqualTypeOf<Record<string, string> | null>()
 })
+
+test('requires a splat string for interpolation and infers it on a match', () => {
+  const pattern = '/projects/:projectId/*'
+  const match = matchPath(pattern, '/projects/42')
+  expectTypeOf(match).toEqualTypeOf<{ projectId: string; '*': string } | null>()
+
+  interpolatePath(pattern, { projectId: '42', '*': '' })
+  // @ts-expect-error An empty splat still requires the '*' property.
+  interpolatePath(pattern, { projectId: '42' })
+  // @ts-expect-error The splat is a slash-delimited string.
+  interpolatePath('/*', { '*': ['assets'] })
+})
