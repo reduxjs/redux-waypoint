@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../src/index'
-
 import { createRouteMatcher } from '../src/match-routes'
 
 describe('matching a route tree', () => {

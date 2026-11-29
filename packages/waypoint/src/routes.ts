@@ -1,5 +1,4 @@
 import type { Params } from './params'
-
 import type { RouteDeclaration } from './route-tree'
 
 /** Reuse the absolute path grammar for literal fragments. Composed paths are checked in defineRoutes. */

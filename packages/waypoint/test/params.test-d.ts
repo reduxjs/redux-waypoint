@@ -1,6 +1,6 @@
-import { expectTypeOf, test } from 'vitest'
-
 import type { Params } from '../src/index'
+
+import { expectTypeOf, test } from 'vitest'
 
 test('infers required string properties from whole segments', () => {
   expectTypeOf<Params<'/projects/:projectId/edit'>>().toEqualTypeOf<{

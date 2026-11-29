@@ -1,7 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
 
 import { defineRoutes, route } from '../src/index'
-
 import { createRouteMatcher } from '../src/match-routes'
 
 test('a successful match carries normalized nodes and decoded string parameters', () => {

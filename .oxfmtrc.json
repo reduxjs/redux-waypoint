@@ -4,5 +4,17 @@
   "semi": false,
   "printWidth": 120,
   "sortPackageJson": false,
-  "ignorePatterns": ["**/dist/**", "**/.artifacts/**", "**/coverage/**", "pnpm-lock.yaml", ".github/README.md"]
+  "ignorePatterns": ["**/dist/**", "**/.artifacts/**", "**/coverage/**", "pnpm-lock.yaml", ".github/README.md"],
+  "sortImports": {
+    "groups": [
+      "type-import",
+      "type-internal",
+      ["type-parent", "type-sibling", "type-index"],
+      ["value-builtin", "value-external"],
+      "value-internal",
+      ["value-parent", "value-sibling", "value-index"],
+      "unknown"
+    ],
+    "newlinesBetween": true
+  }
 }

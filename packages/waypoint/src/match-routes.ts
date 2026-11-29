@@ -1,8 +1,7 @@
-import { matchPathSegments, parsePath, parsePathname } from './path'
-
 import type { PathSegment } from './path'
-
 import type { RouteNode } from './route-tree'
+
+import { matchPathSegments, parsePath, parsePathname } from './path'
 
 type Destination = { node: RouteNode; segments: readonly PathSegment[] }
 type DestinationMatch = Destination & { params: Record<string, string> }
