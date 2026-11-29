@@ -1,16 +1,21 @@
 import type { RouteProps } from '@reduxjs/waypoint'
 
-export default function ProjectsLayout({ children }: RouteProps<typeof import('./projects')>) {
+import { listProjects } from '../projects'
+
+export function loader() {
+  return { projects: listProjects() }
+}
+
+export default function ProjectsLayout({ data, children }: RouteProps<typeof import('./projects')>) {
   return (
     <>
       <h1>Projects</h1>
       <ul>
-        <li>
-          <a href="/projects/42">Project 42</a>
-        </li>
-        <li>
-          <a href="/projects/caf%C3%A9">Project café</a>
-        </li>
+        {data.projects.map((project) => (
+          <li key={project.id}>
+            <a href={`/projects/${encodeURIComponent(project.id)}`}>{project.name}</a>
+          </li>
+        ))}
       </ul>
       {children}
     </>

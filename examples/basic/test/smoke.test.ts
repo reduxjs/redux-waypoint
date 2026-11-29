@@ -24,10 +24,13 @@ test('waypoint-server serves the built application handler over HTTP', async () 
 
     const project = await getDocument('/projects/42', 200)
     assert.match(project, /<h1>Projects<\/h1>/)
-    assert.match(project, /<h2>Project 42<\/h2>/)
+    assert.match(project, /<a href="\/projects\/caf%C3%A9">Coffee map<\/a>/)
+    assert.match(project, /<h2>Trail atlas<\/h2>/)
+    assert.match(project, /A field guide to the local trail network\./)
 
     const unicodeProject = await getDocument('/projects/caf%C3%A9', 200)
-    assert.match(unicodeProject, /<h2>Project café<\/h2>/)
+    assert.match(unicodeProject, /<h2>Coffee map<\/h2>/)
+    assert.match(unicodeProject, /A neighborhood directory of coffee shops\./)
 
     const missing = await getDocument('/missing', 404)
     assert.match(missing, /<h1>Not Found<\/h1>/)
