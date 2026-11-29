@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { interpolatePath } from '../src/path'
+import { interpolatePath, matchPath } from '../src/path'
 
 describe('interpolatePath', () => {
   test('preserves root, static segments, escapes, and trailing slashes', () => {
@@ -122,4 +122,127 @@ describe('interpolatePath', () => {
   ] as const)('rejects a value that cannot form one URL segment (%j)', (name, message) => {
     expect(() => interpolatePath('/files/:name', { name })).toThrow(message)
   })
+})
+
+describe('matchPath', () => {
+  test('matches the root and complete, case-sensitive static segments', () => {
+    expect(matchPath('/', '/')).toEqual({})
+    expect(matchPath('/docs/v1.0/', '/docs/v1.0/')).toEqual({})
+    expect(matchPath('/Docs', '/docs')).toBeNull()
+    expect(matchPath('/doc', '/docs')).toBeNull()
+    expect(matchPath('/docs', '/docs/intro')).toBeNull()
+    expect(matchPath('/docs/intro', '/docs')).toBeNull()
+  })
+
+  test('preserves static escapes verbatim, including their hex case', () => {
+    const pattern = '/caf%C3%A9/%2F/%252E'
+    expect(matchPath(pattern, interpolatePath(pattern, {}))).toEqual({})
+    expect(matchPath(pattern, '/café/%2F/%252E')).toBeNull()
+    expect(matchPath(pattern, '/caf%C3%A9/%2f/%252E')).toBeNull()
+    expect(matchPath('/a', '/%61')).toBeNull()
+  })
+
+  test('extracts multiple parameters in order and requires every segment', () => {
+    const pattern = '/users/:userId/posts/:postId'
+    expect(matchPath(pattern, '/users/7/posts/42')).toEqual({ userId: '7', postId: '42' })
+    expect(matchPath(pattern, '/users/7/comments/42')).toBeNull()
+    expect(matchPath(pattern, '/users/7/posts')).toBeNull()
+    expect(matchPath(pattern, '/users/7/posts/')).toBeNull()
+    expect(matchPath('/projects/:projectId', '/settings')).toBeNull()
+  })
+
+  test('distinguishes a trailing slash from a required or extra segment', () => {
+    expect(matchPath('/files/:id/', '/files/42/')).toEqual({ id: '42' })
+    expect(matchPath('/files/:id/', '/files/42')).toBeNull()
+    expect(matchPath('/files/:id', '/files/42/')).toBeNull()
+    expect(matchPath('/files/:id/', '/files//')).toBeNull()
+    expect(matchPath('/:id', '/')).toBeNull()
+  })
+
+  test.each([
+    ['a/b?c#d\\e', 'a%2Fb%3Fc%23d%5Ce'],
+    ['%2F', '%252F'],
+    ['café ☕', 'caf%C3%A9%20%E2%98%95'],
+    ['😀', '%F0%9F%98%80'],
+    ['report..txt', 'report..txt'],
+    ['%2E', '%252E'],
+    ['*:+', '*%3A%2B'],
+    ['\t\r\n', '%09%0D%0A'],
+  ])('round-trips %j through one parameter segment', (name, encoded) => {
+    const pattern = '/files/:name/edit/'
+    const pathname = interpolatePath(pattern, { name })
+    expect(pathname).toBe(`/files/${encoded}/edit/`)
+    expect(matchPath(pattern, pathname)).toEqual({ name })
+  })
+
+  test('accepts literal Unicode and treats a plus sign as path data', () => {
+    expect(matchPath('/:text', '/café+☕')).toEqual({ text: 'café+☕' })
+  })
+
+  test('compares repeated names by their decoded values', () => {
+    const pattern = '/:_id2/copy/:_id2'
+    const params = { _id2: 'a/b' }
+    expect(matchPath(pattern, interpolatePath(pattern, params))).toEqual(params)
+    expect(matchPath(pattern, '/a%2fb/copy/%61%2Fb')).toEqual(params)
+    expect(matchPath(pattern, '/a%2Fb/copy/A%2Fb')).toBeNull()
+    expect(matchPath(pattern, '/a%2Fb/copy/a/b')).toBeNull()
+  })
+
+  test('captures prototype names as own properties', () => {
+    const pattern = '/:constructor/:toString/:__proto__/:__proto__'
+    const params = { constructor: 'a', toString: 'b', ['__proto__']: 'c' }
+    const pathname = interpolatePath(pattern, params)
+    const match = matchPath(pattern, pathname)
+
+    expect(match).toStrictEqual(params)
+    expect(Object.keys(match ?? {})).toContain('__proto__')
+    expect(matchPath(pattern, '/a/b/c/d')).toBeNull()
+  })
+
+  test.each([
+    '',
+    'relative',
+    'https://example.com',
+    '//host',
+    '/a/b',
+    '/a?b',
+    '/a#b',
+    '/a\\b',
+    '/a\tb',
+    '/a\rb',
+    '/a\nb',
+    '/.',
+    '/..',
+    '/%2e',
+    '/.%2E',
+    '/%2E%2e',
+    '/%',
+    '/%2',
+    '/%GG',
+    '/%C3%28',
+    '/%ED%A0%80',
+    '/\uD800',
+  ])('returns null for an invalid or non-matching pathname %j', (pathname) => {
+    expect(matchPath('/:id', pathname)).toBeNull()
+  })
+
+  test('returns null for a non-string pathname from an untyped caller', () => {
+    // @ts-expect-error Untyped callers can supply an invalid pathname.
+    expect(matchPath('/:id', null)).toBeNull()
+  })
+
+  test.each(['relative', '/a//b', '/files/*', '/:bad-name', '/a/%2e'])(
+    'rejects invalid pattern %j even when the pathname cannot match',
+    (pattern) => {
+      expect(() => matchPath(pattern, '')).toThrow()
+    },
+  )
+
+  test.each(['/literal%', '/bad%FF', '/\uDFFF'])(
+    'rejects invalid static encoding in both directions (%j)',
+    (pattern) => {
+      expect(() => interpolatePath(pattern, {})).toThrow(/invalid encoding/i)
+      expect(() => matchPath(pattern, pattern)).toThrow(/invalid encoding/i)
+    },
+  )
 })

@@ -2,6 +2,21 @@ import type { Params } from './params'
 
 type PathSegment = { kind: 'static'; text: string } | { kind: 'param'; name: string }
 
+/** Decode one segment exactly once. A raw, unpaired surrogate also has no UTF-8 representation. */
+function decodeSegment(text: string): string | null {
+  if (/[\uD800-\uDFFF]/u.test(text)) return null
+
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return null
+  }
+}
+
+function isDotSegment(value: string): boolean {
+  return value === '.' || value === '..'
+}
+
 /**
  * Split an absolute pattern into whole segments. An empty final segment
  * preserves the slash in both the root path and patterns ending in a slash.
@@ -27,12 +42,16 @@ function parsePath(pattern: string): PathSegment[] {
 
   const segments = pattern.slice(1).split('/')
   return segments.map((segment) => {
-    // Browsers resolve whole dot segments even when either dot is written as %2E.
-    if (/^(?:\.|%2e){1,2}$/i.test(segment)) {
-      throw new Error(`Invalid dot segment "${segment}" in path "${pattern}".`)
-    }
-
     if (!segment.includes(':')) {
+      const decoded = decodeSegment(segment)
+      if (decoded === null) {
+        throw new Error(`Invalid encoding in static segment "${segment}" in path "${pattern}".`)
+      }
+      // Browsers resolve whole dot segments even when either dot is written as %2E.
+      if (isDotSegment(decoded)) {
+        throw new Error(`Invalid dot segment "${segment}" in path "${pattern}".`)
+      }
+
       return { kind: 'static', text: segment }
     }
 
@@ -60,7 +79,7 @@ function encodeParam(pattern: string, name: string, params: Record<string, unkno
   }
 
   // URL parsers resolve dot segments even when their dots are percent-encoded.
-  if (value === '.' || value === '..') {
+  if (isDotSegment(value)) {
     throw new Error(`Parameter "${name}" for path "${pattern}" cannot be a dot segment ("${value}").`)
   }
 
@@ -89,4 +108,39 @@ export function interpolatePath<Path extends string>(pattern: Path, params: Para
   })
 
   return `/${parts.join('/')}`
+}
+
+/**
+ * Match one complete pathname. Static text (including escape spelling) and trailing slashes
+ * are significant. Split before decoding captures so an encoded slash stays inside its segment.
+ * Invalid patterns throw, while malformed pathnames and mismatches return null.
+ */
+export function matchPath<Path extends string>(pattern: Path, pathname: string): Params<Path> | null {
+  const segments = parsePath(pattern)
+
+  if (typeof pathname !== 'string' || !pathname.startsWith('/') || /[?#\\\t\r\n]/.test(pathname)) return null
+
+  const parts = pathname.slice(1).split('/')
+  if (parts.length !== segments.length) return null
+
+  const captures = new Map<string, string>()
+
+  for (const [index, segment] of segments.entries()) {
+    const part = parts[index]
+    if (segment.kind === 'static') {
+      if (part !== segment.text) return null
+      continue
+    }
+
+    if (!part) return null
+    const value = decodeSegment(part)
+    if (value === null || isDotSegment(value)) return null
+
+    const previous = captures.get(segment.name)
+    if (previous !== undefined && previous !== value) return null
+    captures.set(segment.name, value)
+  }
+
+  // Every required name was captured. fromEntries creates own properties even for "__proto__".
+  return Object.fromEntries(captures) as Params<Path>
 }
