@@ -64,8 +64,11 @@ type InvalidPathText = '//' | '?' | '#' | '*' | '\\' | '\t' | '\r' | '\n'
  * Each `:name` occupies a whole segment. Names start with an ASCII letter
  * or underscore and may also contain digits after the first character.
  *
- * Static paths take an empty object. An invalid literal yields `never`,
- * while a path known only as `string` takes a dictionary of string values.
+ * Static paths take an empty object. Literals that violate the segment grammar
+ * yield `never`. A path known only as `string` takes a dictionary of string values.
+ * The runtime parser validates percent escapes, UTF-8, and raw Unicode in static
+ * segments. For example, `Params<'/bad%/:id'>` infers `{ id: string }`, but
+ * interpolation and matching both reject that pattern.
  *
  * @example
  * type ProjectParams = Params<'/projects/:projectId/edit'>

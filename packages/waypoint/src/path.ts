@@ -1,6 +1,6 @@
 import type { Params } from './params'
 
-type PathSegment = { kind: 'static'; text: string } | { kind: 'param'; name: string }
+type PathSegment = { kind: 'static'; value: string } | { kind: 'param'; name: string }
 
 /** Decode one segment exactly once. A raw, unpaired surrogate also has no UTF-8 representation. */
 function decodeSegment(text: string): string | null {
@@ -20,7 +20,7 @@ function isDotSegment(value: string): boolean {
 /**
  * Split an absolute pattern into whole segments. An empty final segment
  * preserves the slash in both the root path and patterns ending in a slash.
- * Keep these syntax rules in step with Params.
+ * Store the decoded static value so raw and percent-encoded spellings have the same meaning.
  */
 function parsePath(pattern: string): PathSegment[] {
   if (typeof pattern !== 'string') {
@@ -52,7 +52,7 @@ function parsePath(pattern: string): PathSegment[] {
         throw new Error(`Invalid dot segment "${segment}" in path "${pattern}".`)
       }
 
-      return { kind: 'static', text: segment }
+      return { kind: 'static', value: decoded }
     }
 
     if (!/^:[A-Za-z_][A-Za-z0-9_]*$/.test(segment)) {
@@ -93,7 +93,8 @@ function encodeParam(pattern: string, name: string, params: Record<string, unkno
 /**
  * Fill named segments with raw string values. Read only the own properties
  * named by the pattern, so callers can pass a larger parameter object.
- * Static text is copied verbatim, including existing percent escapes.
+ * Encode each decoded static value as one component. This preserves spaces through URL
+ * serialization (even at the end of the path) and keeps an escaped slash inside its segment.
  */
 export function interpolatePath<Path extends string>(pattern: Path, params: Params<NoInfer<Path>>): string {
   const segments = parsePath(pattern)
@@ -103,7 +104,7 @@ export function interpolatePath<Path extends string>(pattern: Path, params: Para
   }
 
   const parts = segments.map((segment) => {
-    if (segment.kind === 'static') return segment.text
+    if (segment.kind === 'static') return encodeURIComponent(segment.value)
     return encodeParam(pattern, segment.name, params)
   })
 
@@ -111,8 +112,8 @@ export function interpolatePath<Path extends string>(pattern: Path, params: Para
 }
 
 /**
- * Match one complete pathname. Static text (including escape spelling) and trailing slashes
- * are significant. Split before decoding captures so an encoded slash stays inside its segment.
+ * Match one complete pathname, including its trailing slash. Split before decoding each segment
+ * once. Compare decoded strings exactly, preserving case and distinct Unicode code points.
  * Invalid patterns throw, while malformed pathnames and mismatches return null.
  */
 export function matchPath<Path extends string>(pattern: Path, pathname: string): Params<Path> | null {
@@ -127,14 +128,17 @@ export function matchPath<Path extends string>(pattern: Path, pathname: string):
 
   for (const [index, segment] of segments.entries()) {
     const part = parts[index]
+    if (part === undefined) return null
+
+    const value = decodeSegment(part)
+    if (value === null) return null
+
     if (segment.kind === 'static') {
-      if (part !== segment.text) return null
+      if (value !== segment.value) return null
       continue
     }
 
-    if (!part) return null
-    const value = decodeSegment(part)
-    if (value === null || isDotSegment(value)) return null
+    if (value === '' || isDotSegment(value)) return null
 
     const previous = captures.get(segment.name)
     if (previous !== undefined && previous !== value) return null

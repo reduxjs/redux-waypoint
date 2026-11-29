@@ -24,9 +24,9 @@ describe('interpolatePath', () => {
     },
   )
 
-  test('preserves dotted names and escapes that do not form dot segments', () => {
+  test('accepts dotted names and decodes escaped dots only once', () => {
     const pattern = '/v1.0/report..txt/.hidden/.../%2Etxt/%252E'
-    expect(interpolatePath(pattern, {})).toBe(pattern)
+    expect(interpolatePath(pattern, {})).toBe('/v1.0/report..txt/.hidden/.../.txt/%252E')
   })
 
   test('reuses a value wherever the same parameter name appears', () => {
@@ -134,12 +134,28 @@ describe('matchPath', () => {
     expect(matchPath('/docs/intro', '/docs')).toBeNull()
   })
 
-  test('preserves static escapes verbatim, including their hex case', () => {
-    const pattern = '/caf%C3%A9/%2F/%252E'
-    expect(matchPath(pattern, interpolatePath(pattern, {}))).toEqual({})
-    expect(matchPath(pattern, '/café/%2F/%252E')).toBeNull()
-    expect(matchPath(pattern, '/caf%C3%A9/%2f/%252E')).toBeNull()
-    expect(matchPath('/a', '/%61')).toBeNull()
+  test.each([
+    ['/café/:id', '/caf%C3%A9/42'],
+    ['/caf%c3%a9/:id', '/caf%C3%A9/42'],
+    ['/space here/:id/last ', '/space%20here/42/last%20'],
+    ['/space%20here/:id/last%20', '/space%20here/42/last%20'],
+    ['/a%2fb/%252F/:id/', '/a%2Fb/%252F/42/'],
+    ['/%3F/%23/%25/:id', '/%3F/%23/%25/42'],
+  ])('round-trips static segments in %j through a native URL', (pattern, expectedPathname) => {
+    const href = interpolatePath(pattern, { id: '42' })
+    const { pathname } = new URL(href, 'https://example.com')
+
+    expect(pathname).toBe(expectedPathname)
+    expect(matchPath(pattern, pathname)).toEqual({ id: '42' })
+  })
+
+  test('compares decoded static values exactly within their original boundaries', () => {
+    expect(matchPath('/caf%C3%A9/a%2Fb', '/café/%61%2fb')).toEqual({})
+    expect(matchPath('/a%2Fb', '/a/b')).toBeNull()
+    expect(matchPath('/%252F', '/%2F')).toBeNull()
+    expect(matchPath('/a', '/%41')).toBeNull()
+    expect(matchPath('/café', '/cafe\u0301')).toBeNull()
+    expect(matchPath('/%25', '/%')).toBeNull()
   })
 
   test('extracts multiple parameters in order and requires every segment', () => {
