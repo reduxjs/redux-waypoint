@@ -2,13 +2,9 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 
 // Until build integration binds route modules, the example imports the internal handler here.
 import { createDocumentHandler } from '../../packages/waypoint/src/server/document'
-
 import * as home from './routes/home'
-
 import * as project from './routes/project'
-
 import * as projects from './routes/projects'
-
 import * as root from './routes/root'
 
 const routes = defineRoutes([

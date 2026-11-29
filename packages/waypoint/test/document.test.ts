@@ -1,9 +1,7 @@
 import { createElement } from 'react'
-
 import { describe, expect, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../src/index'
-
 import { createDocumentHandler } from '../src/server/document'
 
 const routes = defineRoutes([

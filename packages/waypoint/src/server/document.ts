@@ -1,12 +1,11 @@
-import { createElement } from 'react'
-
 import type { ComponentType, ReactNode } from 'react'
 
+import type { RouteNode } from '../route-tree'
+
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { createRouteMatcher } from '../match-routes'
-
-import type { RouteNode } from '../route-tree'
 
 type DocumentModule = {
   default: ComponentType<{ params: Readonly<Record<string, string>>; children: ReactNode }>
