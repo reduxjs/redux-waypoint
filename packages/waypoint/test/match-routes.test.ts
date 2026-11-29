@@ -109,30 +109,33 @@ describe('ranking destinations', () => {
     expect(match('/files/')).toEqual({ chain: [tree[4]], params: {} })
   })
 
-  test('an exact dynamic destination beats a static prefix with an empty splat', () => {
-    const tree = defineRoutes([route('files/*', 'children'), route(':folder', 'folder')])
+  test('an exact ending wins after an equally specific named prefix', () => {
+    const tree = defineRoutes([route('files/:folder/*', 'children'), route('files/:name', 'folder')])
     const match = createRouteMatcher(tree)
 
-    expect(match('/files')).toEqual({ chain: [tree[1]], params: { folder: 'files' } })
+    expect(match('/files/docs')).toEqual({ chain: [tree[1]], params: { name: 'docs' } })
   })
 
-  test('resolves empty splats before ranking other overlapping destinations', () => {
-    const exact = route(':section/:id', 'exact')
-    const emptySplat = route('files/docs/*', 'empty')
-    const nonemptySplat = route('files/*', 'remaining')
+  test('adding a lower-ranked exact match preserves the winning splat in every declaration order', () => {
+    const files = route('files/*', 'files.tsx')
+    const docs = route('files/docs/*', 'docs.tsx')
+    const generic = route(':section/:id', 'generic.tsx')
 
     for (const declarations of [
-      [exact, emptySplat, nonemptySplat],
-      [nonemptySplat, emptySplat, exact],
+      [files, docs],
+      [docs, files],
+      [files, docs, generic],
+      [files, generic, docs],
+      [docs, files, generic],
+      [docs, generic, files],
+      [generic, files, docs],
+      [generic, docs, files],
     ]) {
-      const tree = defineRoutes(declarations)
-      const match = createRouteMatcher(tree)
+      const match = createRouteMatcher(defineRoutes(declarations))('/files/docs')
 
-      expect(match('/files/docs')?.chain.at(-1)?.file).toBe('remaining')
+      expect(match?.chain.at(-1)?.file).toBe('docs.tsx')
+      expect(match?.params).toEqual({ '*': '' })
     }
-
-    const matchSplats = createRouteMatcher(defineRoutes([nonemptySplat, emptySplat]))
-    expect(matchSplats('/files/docs')?.chain.at(-1)?.file).toBe('empty')
   })
 
   test('only diagnoses ambiguity among the best matches for the requested pathname', () => {

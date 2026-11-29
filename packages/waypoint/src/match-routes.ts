@@ -10,7 +10,10 @@ type RouteMatch = { chain: readonly RouteNode[]; params: Record<string, string> 
 
 const segmentRank = { static: 3, param: 2, splat: 1 }
 
-/** Compare composed patterns left to right. Static spelling and parameter names affect matching, not rank. */
+/**
+ * Compare segment kinds from left to right. After an equally specific prefix, an exact ending
+ * outranks a terminal splat. The order depends only on the two patterns.
+ */
 function compareSpecificity(left: Destination, right: Destination): number {
   for (const [index, segment] of left.segments.entries()) {
     const other = right.segments[index]
@@ -65,25 +68,21 @@ export function createRouteMatcher(nodes: readonly RouteNode[]): (pathname: stri
     const parts = parsePathname(pathname)
     if (parts === null) return null
 
-    const matches: DestinationMatch[] = []
+    const bestMatches: DestinationMatch[] = []
     for (const destination of destinations) {
+      // Destinations are sorted. Once a match is found, only its peers can make it ambiguous.
+      const best = bestMatches[0]
+      if (best && compareSpecificity(best, destination) !== 0) break
+
       const params = matchPathSegments(destination.segments, parts)
-      if (params !== null) matches.push({ ...destination, params })
+      if (params !== null) bestMatches.push({ ...destination, params })
     }
 
-    // Remove empty splat fallbacks as a group when any exact destination matches.
-    // Applying this as a pairwise tiebreaker can give inconsistent results for three overlapping patterns.
-    const hasExact = matches.some(({ segments }) => segments.at(-1)?.kind !== 'splat')
-    const eligible = hasExact
-      ? matches.filter(({ segments, params }) => segments.at(-1)?.kind !== 'splat' || params['*'] !== '')
-      : matches
-    const best = eligible[0]
+    const best = bestMatches[0]
     if (!best) return null
 
-    const runnerUp = eligible[1]
-    if (runnerUp && compareSpecificity(best, runnerUp) === 0) {
-      const tied = eligible.filter((match) => compareSpecificity(best, match) === 0)
-      const details = tied.map(({ node }) => `"${node.pattern}" (${node.file}, node ${node.id})`).join(', ')
+    if (bestMatches.length > 1) {
+      const details = bestMatches.map(({ node }) => `"${node.pattern}" (${node.file}, node ${node.id})`).join(', ')
       throw new Error(`Ambiguous route match for "${pathname}": ${details}.`)
     }
 
