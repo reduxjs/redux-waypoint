@@ -1,6 +1,6 @@
 import type { Params } from './params'
 
-type PathSegment = { kind: 'static'; value: string } | { kind: 'param'; name: string } | { kind: 'splat' }
+export type PathSegment = { kind: 'static'; value: string } | { kind: 'param'; name: string } | { kind: 'splat' }
 
 /** Decode one segment exactly once. A raw, unpaired surrogate also has no UTF-8 representation. */
 function decodeSegment(text: string): string | null {
@@ -144,64 +144,77 @@ export function interpolatePath<Path extends string>(pattern: Path, params: Para
 }
 
 /**
- * A string splat loses the distinction between an encoded slash and a separator: a%2Fb
- * and a/b both capture a/b. Validate the joined value as interpolation will interpret it,
- * so every successful capture can be interpolated without introducing empty or dot segments.
+ * Split the original pathname before decoding so a slash inside an encoded value remains
+ * part of one segment. Preserve the final empty segment for root and trailing-slash matches.
  */
-function decodeSplat(parts: string[]): string | null {
-  const values: string[] = []
-  for (const part of parts) {
-    const value = decodeSegment(part)
-    if (value === null) return null
-    values.push(value)
+export function parsePathname(pathname: string): string[] | null {
+  if (
+    typeof pathname !== 'string' ||
+    !pathname.startsWith('/') ||
+    pathname.includes('//') ||
+    /[?#\\\t\r\n]/.test(pathname)
+  ) {
+    return null
   }
 
-  const capture = values.join('/')
-  return validSplatParts(capture.split('/')) ? capture : null
+  const parts: string[] = []
+  for (const part of pathname.slice(1).split('/')) {
+    const value = decodeSegment(part)
+    if (value === null || isDotSegment(value)) return null
+    parts.push(value)
+  }
+  return parts
 }
 
-/**
- * Match one complete pathname, including its trailing slash. Split before decoding each segment
- * once. Compare decoded strings exactly, preserving case and distinct Unicode code points.
- * With a terminal splat, both the bare prefix and the prefix with a trailing slash capture ''.
- * Invalid patterns throw, while malformed pathnames and mismatches return null.
- */
-export function matchPath<Path extends string>(pattern: Path, pathname: string): Params<Path> | null {
-  const segments = parsePath(pattern)
-
-  if (typeof pathname !== 'string' || !pathname.startsWith('/') || /[?#\\\t\r\n]/.test(pathname)) return null
-
-  const parts = pathname.slice(1).split('/')
+/** Match a parsed pattern against the decoded segments of one complete pathname. */
+export function matchPathSegments(
+  segments: readonly PathSegment[],
+  parts: readonly string[],
+): Record<string, string> | null {
   if (segments.at(-1)?.kind !== 'splat' && parts.length !== segments.length) return null
 
   const captures = new Map<string, string>()
 
   for (const [index, segment] of segments.entries()) {
     if (segment.kind === 'splat') {
-      const capture = decodeSplat(parts.slice(index))
-      if (capture === null) return null
+      // Encoded and literal slashes coincide in a string splat. The joined capture must still
+      // be valid input to interpolation, including when the remainder is empty.
+      const capture = parts.slice(index).join('/')
+      if (!validSplatParts(capture.split('/'))) return null
       captures.set('*', capture)
       break
     }
 
-    const part = parts[index]
-    if (part === undefined) return null
-
-    const value = decodeSegment(part)
-    if (value === null) return null
+    const value = parts[index]
+    if (value === undefined) return null
 
     if (segment.kind === 'static') {
       if (value !== segment.value) return null
       continue
     }
 
-    if (value === '' || isDotSegment(value)) return null
+    if (value === '') return null
 
     const previous = captures.get(segment.name)
     if (previous !== undefined && previous !== value) return null
     captures.set(segment.name, value)
   }
 
-  // Every required name was captured. fromEntries creates own properties even for "__proto__".
-  return Object.fromEntries(captures) as Params<Path>
+  // Create own properties even for names like "__proto__".
+  return Object.fromEntries(captures)
+}
+
+/**
+ * Match one complete pathname, including its trailing slash. Compare decoded strings exactly,
+ * preserving case and distinct Unicode code points. With a terminal splat, both the bare prefix
+ * and the prefix with a trailing slash capture ''. Invalid patterns throw, while malformed
+ * pathnames and mismatches return null.
+ */
+export function matchPath<Path extends string>(pattern: Path, pathname: string): Params<Path> | null {
+  const segments = parsePath(pattern)
+  const parts = parsePathname(pathname)
+  if (parts === null) return null
+
+  // A successful match captured every name in the literal pattern.
+  return matchPathSegments(segments, parts) as Params<Path> | null
 }
