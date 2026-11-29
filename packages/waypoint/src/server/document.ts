@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 
+import type { RouteProps } from '../module-types'
 import type { RouteNode } from '../route-tree'
 
 import { createElement } from 'react'
@@ -8,7 +9,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createRouteMatcher } from '../match-routes'
 
 type DocumentModule = {
-  default: ComponentType<{ params: Readonly<Record<string, string>>; children: ReactNode }>
+  default: ComponentType<RouteProps<{}>>
+  // Static rendering can only supply data for modules without a loader.
+  loader?: never
 }
 
 /** The runtime owns the outer document. Route modules supply its body through ordinary React composition. */
@@ -45,7 +48,7 @@ export function createDocumentHandler(routes: readonly RouteNode[], modules: Rea
       const component = Object.hasOwn(modules, node.file) && modules[node.file]?.default
       if (!component) throw new Error(`Missing default component for route module "${node.file}".`)
 
-      return createElement(component, { params: match.params, children })
+      return createElement(component, { params: match.params, children, data: {}, loaderData: {} })
     }, null)
 
     return new Response(renderDocument(content), options)

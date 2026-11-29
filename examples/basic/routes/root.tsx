@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import type { RouteProps } from '@reduxjs/waypoint'
 
-export default function RootLayout({ children }: { children?: ReactNode }) {
+export default function RootLayout({ children }: RouteProps<typeof import('./root')>) {
   return (
     <>
       <title>Redux Waypoint 🧭</title>
