@@ -20,14 +20,13 @@
     }
   },
   "files": [
-    "bin",
     "dist",
     "src",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsdown --config ../../tsdown.config.ts",
+    "build": "tsdown --config ../../tsdown.config.ts src/index.ts src/cli.ts",
     "typecheck": "tsc -p tsconfig.json",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz",
     "clean": "git clean -fdX ."
@@ -39,7 +38,7 @@
     "node": "^24.20.0 || >=26.0.0"
   },
   "bin": {
-    "waypoint-server": "./bin/waypoint-server.mjs"
+    "waypoint-server": "./dist/cli.mjs"
   },
   "dependencies": {
     "@reduxjs/waypoint-node": "workspace:*"

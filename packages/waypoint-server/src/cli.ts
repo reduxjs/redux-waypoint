@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { createWaypointServer } from '@reduxjs/waypoint-server'
 import { once } from 'node:events'
+
+import { createWaypointServer } from './index'
 
 const host = process.env.HOST || '127.0.0.1'
 const configuredPort = process.env.PORT ?? '3000'
