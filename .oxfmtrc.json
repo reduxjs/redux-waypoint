@@ -3,7 +3,7 @@
   "singleQuote": true,
   "semi": false,
   "printWidth": 120,
-  "sortPackageJson": false,
+  "sortPackageJson": { "sortScripts": true },
   "ignorePatterns": ["**/dist/**", "**/.artifacts/**", "**/coverage/**", "pnpm-lock.yaml", ".github/README.md"],
   "sortImports": {
     "groups": [

@@ -1,0 +1,21 @@
+{
+  "name": "waypoint-example-basic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsdown --config tsdown.config.ts",
+    "start": "waypoint-server",
+    "test:smoke": "node --test test/smoke.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@reduxjs/waypoint": "workspace:*",
+    "@reduxjs/waypoint-server": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:"
+  }
+}

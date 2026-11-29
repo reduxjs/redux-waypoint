@@ -47,5 +47,8 @@ jobs:
       # Check formatting, linting, types, and tests.
       - run: pnpm check
 
-      # Build the packages and validate their npm tarballs.
+      # Build and validate the tarballs, then serve a fixture with the packed runner.
       - run: pnpm pack:check
+
+      # Start the built example through the installed server CLI and exercise it over HTTP.
+      - run: pnpm --filter waypoint-example-basic test:smoke
