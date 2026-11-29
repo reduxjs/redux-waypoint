@@ -3,6 +3,10 @@
     "target": "ES2022",
     "lib": ["ES2022"],
     "types": [],
+    "paths": {
+      "@reduxjs/waypoint": ["./packages/waypoint/src/index.ts"],
+      "@reduxjs/waypoint-node": ["./packages/waypoint-node/src/index.ts"]
+    },
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,

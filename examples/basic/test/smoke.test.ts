@@ -3,6 +3,9 @@ import type { Readable } from 'node:stream'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { findPackageJSON } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 
@@ -14,10 +17,16 @@ async function listeningUrl(stdout: Readable): Promise<string> {
   throw new Error('The example server exited before reporting its listening address.')
 }
 
-test('the built example serves full document requests', async () => {
-  const server = spawn(process.execPath, ['dist/server.mjs'], {
+test('waypoint-server serves the built application handler over HTTP', async () => {
+  // Launch the installed binary with Node directly so teardown owns the server process on every platform.
+  const manifestPath = findPackageJSON('@reduxjs/waypoint-server', import.meta.url)
+  assert.ok(manifestPath, 'The example needs @reduxjs/waypoint-server installed')
+  const { bin } = JSON.parse(await readFile(manifestPath, 'utf8'))
+  const cliPath = resolve(dirname(manifestPath), bin['waypoint-server'])
+
+  const server = spawn(process.execPath, [cliPath], {
     cwd: new URL('../', import.meta.url),
-    env: { ...process.env, PORT: '0' },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
     timeout: 30_000,
   })
@@ -49,6 +58,15 @@ test('the built example serves full document requests', async () => {
 
     const missing = await getDocument('/missing', 404)
     assert.match(missing, /<h1>Not Found<\/h1>/)
+
+    const head = await fetch(new URL('/projects/42', origin), { method: 'HEAD', signal: AbortSignal.timeout(5_000) })
+    assert.equal(head.status, 200)
+    assert.match(head.headers.get('content-type') ?? '', /^text\/html\b/i)
+    assert.equal(await head.text(), '')
+
+    const post = await fetch(new URL('/', origin), { method: 'POST', signal: AbortSignal.timeout(5_000) })
+    assert.equal(post.status, 405)
+    assert.equal(post.headers.get('allow'), 'GET, HEAD')
   } finally {
     server.kill()
     await closed

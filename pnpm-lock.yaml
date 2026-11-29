@@ -254,6 +254,9 @@ importers:
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -285,6 +288,22 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+
+  packages/waypoint-node:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+
+  packages/waypoint-server:
+    dependencies:
+      '@reduxjs/waypoint-node':
+        specifier: workspace:*
+        version: link:../waypoint-node
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
 
 packages:
 

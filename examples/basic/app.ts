@@ -14,7 +14,7 @@ const routes = defineRoutes([
   ]),
 ])
 
-export const handleDocument = createDocumentHandler(routes, {
+export default createDocumentHandler(routes, {
   './routes/root.tsx': root,
   './routes/home.tsx': home,
   './routes/projects.tsx': projects,

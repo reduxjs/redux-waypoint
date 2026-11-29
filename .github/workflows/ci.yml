@@ -50,5 +50,5 @@ jobs:
       # Build the packages and validate their npm tarballs.
       - run: pnpm pack:check
 
-      # Exercise the built example over HTTP.
+      # Start the built example through the installed server CLI and exercise it over HTTP.
       - run: pnpm --filter waypoint-example-basic test:smoke
