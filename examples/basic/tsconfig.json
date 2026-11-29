@@ -7,5 +7,5 @@
       "@reduxjs/waypoint": ["../../packages/waypoint/src/index.ts"]
     }
   },
-  "include": ["*.ts", "routes/*.tsx"]
+  "include": ["*.ts", "routes/*.tsx", "test/*.ts"]
 }
