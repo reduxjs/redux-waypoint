@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["node", "react"],
+    "paths": {
+      "@reduxjs/waypoint": ["../../packages/waypoint/src/index.ts"]
+    }
+  },
+  "include": ["*.ts", "routes/*.tsx"]
+}

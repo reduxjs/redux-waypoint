@@ -7,9 +7,13 @@ linkWorkspacePackages: false
 catalog:
   '@arethetypeswrong/cli': 0.18.5
   '@types/node': 24.19.2
+  '@types/react': 19.3.3
+  '@types/react-dom': 19.3.0
   oxfmt: 0.79.0
   oxlint: 1.94.0
   publint: 0.3.25
+  react: 19.3.1
+  react-dom: 19.3.1
   tsdown: 0.23.7
   typescript: 7.0.2
   vitest: 5.1.1

@@ -1,0 +1,19 @@
+{
+  "name": "waypoint-example-basic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsdown --no-config server.ts",
+    "start": "pnpm --filter @reduxjs/waypoint build && pnpm run build && node dist/server.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@reduxjs/waypoint": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:"
+  }
+}
