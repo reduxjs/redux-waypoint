@@ -1,4 +1,4 @@
-import type { Params } from './params.js'
+import type { Params } from './params'
 
 type PathSegment =
   | { kind: 'static'; text: string }
