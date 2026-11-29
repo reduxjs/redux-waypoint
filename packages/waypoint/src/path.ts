@@ -22,7 +22,7 @@ function isDotSegment(value: string): boolean {
  * preserves the slash in both the root path and patterns ending in a slash.
  * Store the decoded static value so raw and percent-encoded spellings have the same meaning.
  */
-function parsePath(pattern: string): PathSegment[] {
+export function parsePath(pattern: string): PathSegment[] {
   if (typeof pattern !== 'string') {
     throw new TypeError('A path pattern must be a string.')
   }
