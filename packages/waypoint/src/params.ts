@@ -7,6 +7,13 @@ type LowercaseLetter = Characters<'abcdefghijklmnopqrstuvwxyz'>
 type NameStart = LowercaseLetter | Uppercase<LowercaseLetter> | '_'
 type NameCharacter = NameStart | Characters<'0123456789'>
 
+/**
+ * Turn the text after a colon into one required property. For `"id2"`, the
+ * first letter is a valid start and both remaining characters belong to the
+ * name alphabet, so the result is `{ id2: string }`. An invalid name yields
+ * `never`. A name known only as `string` needs a dictionary because its key
+ * will only be available at runtime.
+ */
 type ParamForName<Name extends string> = string extends Name
   ? Record<string, string>
   : Name extends `${NameStart}${infer Tail}`
@@ -15,24 +22,35 @@ type ParamForName<Name extends string> = string extends Name
       : never
     : never
 
+type Dot = '.' | '%2e' | '%2E'
+type DotSegment = Dot | `${Dot}${Dot}`
+
 /**
- * Each segment contributes to the parameter object through intersection.
- * Static text adds no requirements (`unknown`), while one malformed
- * segment invalidates the whole pattern (`never`).
+ * Classify one segment for CollectParams. A named segment gets its property
+ * from ParamForName. Static text contributes `unknown`, which leaves the
+ * accumulated properties intact. A malformed segment contributes `never`,
+ * which makes the entire intersection invalid.
  */
 type SegmentParams<Segment extends string> = string extends Segment
   ? Record<string, string>
   : Segment extends `:${infer Name}`
     ? ParamForName<Name>
-    : Segment extends `${string}:${string}`
+    : Segment extends DotSegment | `${string}:${string}`
       ? never
       : unknown
 
+/**
+ * Walk the path one slash at a time. Each recursive call carries the
+ * requirements collected so far in `Found`. An intersection means the
+ * caller must supply every named parameter. For `:user/posts/:post`,
+ * `Found` starts as `unknown`, gains `{ user: string }`, passes through
+ * `posts` unchanged, and finally gains `{ post: string }`.
+ */
 type CollectParams<Path extends string, Found = unknown> = Path extends `${infer Segment}/${infer Rest}`
   ? CollectParams<Rest, Found & SegmentParams<Segment>>
   : Found & SegmentParams<Path>
 
-/** Show a single object in editor tooltips, including for a static path. */
+/** Present the collected intersection as one object, or require an empty object when a static path adds no keys. */
 type ParamObject<Found> = keyof Found extends never ? Record<string, never> : { [Key in keyof Found]: Found[Key] }
 
 type InvalidPathText = '//' | '?' | '#' | '*' | '\\' | '\t' | '\r' | '\n'
@@ -40,7 +58,8 @@ type InvalidPathText = '//' | '?' | '#' | '*' | '\\' | '\t' | '\r' | '\n'
 /**
  * The required string parameters in an absolute URL path pattern. Write a
  * single slash between segments. A trailing slash is preserved. Raw query
- * strings, fragments, and splats are outside the path grammar.
+ * strings, fragments, and splats are outside the path grammar. Static dot
+ * segments are invalid, including percent-encoded spellings of `.` and `..`.
  *
  * Each `:name` occupies a whole segment. Names start with an ASCII letter
  * or underscore and may also contain digits after the first character.

@@ -27,6 +27,11 @@ function parsePath(pattern: string): PathSegment[] {
 
   const segments = pattern.slice(1).split('/')
   return segments.map((segment) => {
+    // Browsers resolve whole dot segments even when either dot is written as %2E.
+    if (/^(?:\.|%2e){1,2}$/i.test(segment)) {
+      throw new Error(`Invalid dot segment "${segment}" in path "${pattern}".`)
+    }
+
     if (!segment.includes(':')) {
       return { kind: 'static', text: segment }
     }

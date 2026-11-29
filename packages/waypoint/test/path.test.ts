@@ -17,6 +17,18 @@ describe('interpolatePath', () => {
     expect(path).toBe('/users/42/posts/17/edit/')
   })
 
+  test.each(['/.', '/a/../b', '/%2e/b', '/a/%2E', '/a/.%2e/', '/%2E./b', '/a/%2e%2E', '/%2E%2e/b'])(
+    'rejects the static dot segment in %s',
+    (pattern) => {
+      expect(() => interpolatePath(pattern, {})).toThrow(/invalid dot segment/i)
+    },
+  )
+
+  test('preserves dotted names and escapes that do not form dot segments', () => {
+    const pattern = '/v1.0/report..txt/.hidden/.../%2Etxt/%252E'
+    expect(interpolatePath(pattern, {})).toBe(pattern)
+  })
+
   test('reuses a value wherever the same parameter name appears', () => {
     expect(interpolatePath('/:_id2/copy/:_id2', { _id2: 'abc' })).toBe('/abc/copy/abc')
   })

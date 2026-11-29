@@ -54,3 +54,12 @@ test('rejects malformed parameter names and unsupported syntax', () => {
   expectTypeOf<Params<'/:9id' | '/:user-id' | '/:á' | '/:a:b'>>().toBeNever()
   expectTypeOf<Params<'/:id?' | '/files/*' | '/:id/*rest'>>().toBeNever()
 })
+
+test('rejects whole static dot segments, including encoded and mixed spellings', () => {
+  expectTypeOf<Params<'/.' | '/a/../b' | '/%2e/b' | '/a/%2E'>>().toBeNever()
+  expectTypeOf<Params<'/:id/.%2e/' | '/%2E./:id' | '/a/%2e%2E' | '/%2E%2e/b'>>().toBeNever()
+})
+
+test('infers parameters alongside legitimate dotted segments', () => {
+  expectTypeOf<Params<'/v1.0/report..txt/.hidden/.../%2Etxt/%252E/:id'>>().toEqualTypeOf<{ id: string }>()
+})
