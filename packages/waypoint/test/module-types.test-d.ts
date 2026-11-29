@@ -21,7 +21,7 @@ test('a layout with no loader receives children, decoded params, and empty data'
   expectTypeOf<Props['loaderData']['project']>()
 })
 
-test('a self-referencing module infers a synchronous loader result without a return annotation', () => {
+test('a self-referencing module infers interface fields from a synchronous loader', () => {
   type Props = Parameters<Project['default']>[0]
   type ProjectData = { id: string }
 
@@ -32,12 +32,32 @@ test('a self-referencing module infers a synchronous loader result without a ret
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ project: Promise<ProjectData>; showArchived: boolean }>()
 })
 
-test('only top-level promise fields are fulfilled in data, and loaderData retains their promises', () => {
+test('an async loader returning an interface resolves only its top-level promise fields', () => {
   type Props = Parameters<Activity['default']>[0]
   type Deferred = { cursor: Promise<string | null> }
 
   expectTypeOf<Props['data']>().toEqualTypeOf<{ status: number; summary: string; deferred: Deferred }>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ status: number; summary: Promise<string>; deferred: Deferred }>()
+})
+
+test('preserves fields inferred directly from an object literal', () => {
+  const loader = () => ({ title: Promise.resolve('Projects'), count: 1 })
+  type Props = RouteProps<{ loader: typeof loader }>
+
+  expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ title: Promise<string>; count: number }>()
+  expectTypeOf<Props['data']>().toEqualTypeOf<{ title: string; count: number }>()
+})
+
+test('preserves each branch of a union of valid records', () => {
+  interface Available {
+    kind: 'available'
+    titles: Promise<string[]>
+  }
+  type Missing = { kind: 'missing'; reason: string }
+  type Props = RouteProps<{ loader: () => Promise<Available | Missing> }>
+
+  expectTypeOf<Props['loaderData']>().toEqualTypeOf<Available | Missing>()
+  expectTypeOf<Props['data']>().toEqualTypeOf<{ kind: 'available'; titles: string[] } | Missing>()
 })
 
 test('invalid loader results provide no usable data or loaderData', () => {
@@ -48,6 +68,15 @@ test('invalid loader results provide no usable data or loaderData', () => {
   expectTypeOf<LoaderViews<() => string>>().toBeNever()
   expectTypeOf<LoaderViews<void>>().toBeNever()
   expectTypeOf<LoaderViews<Promise<Response>>>().toBeNever()
-  expectTypeOf<LoaderViews<{ name: string } | null>>().toBeNever()
   expectTypeOf<RouteProps<{ loader: string }>>().toBeNever()
+})
+
+test('a non-record branch invalidates the entire loader result', () => {
+  type MixedViews<Other> = RouteProps<{ loader: () => Promise<{ name: string } | Other> }>['data' | 'loaderData']
+
+  expectTypeOf<MixedViews<number>>().toBeNever()
+  expectTypeOf<MixedViews<null>>().toBeNever()
+  expectTypeOf<MixedViews<readonly string[]>>().toBeNever()
+  expectTypeOf<MixedViews<() => string>>().toBeNever()
+  expectTypeOf<MixedViews<Response>>().toBeNever()
 })

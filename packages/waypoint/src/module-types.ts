@@ -3,8 +3,9 @@ import type { ReactNode } from 'react'
 /** Local module exports do not identify a URL pattern. A given parameter may be absent. */
 type ModuleParams = Readonly<Record<string, string | undefined>>
 
-/** Use the host's Fetch type without requiring DOM or Node globals in every compilation. */
-type FetchRequest = typeof globalThis extends { Request: { prototype: infer Request } } ? Request : never
+/** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
+type FetchInstance<Name extends 'Request' | 'Response'> =
+  typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
 /**
  * Inputs for a route's server loader. The module parameter is reserved for local schema
@@ -12,12 +13,22 @@ type FetchRequest = typeof globalThis extends { Request: { prototype: infer Requ
  * when the argument is typed with LoaderArgs<typeof import('./project')>.
  */
 export type LoaderArgs<_Module> = {
-  request: FetchRequest
+  request: FetchInstance<'Request'>
   params: ModuleParams
 }
 
-/** Validate the entire awaited result, including every branch of a union. */
-type LoaderRecord<Result> = [Result] extends [Record<string, unknown>] ? Result : never
+type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'>
+
+/**
+ * Interfaces can describe fields without declaring an index signature. Require every union
+ * member to be an object, and reject the whole result if any member has a known non-record
+ * shape. Checking whether an object has a plain prototype requires runtime validation.
+ */
+type LoaderRecord<Result> = [Result] extends [object]
+  ? [Extract<Result, NonRecordObject>] extends [never]
+    ? Result
+    : never
+  : never
 
 /** Await each field independently, preserving any promises inside its resolved value. */
 type ResolvedFields<Fields> = { [Key in keyof Fields]: Awaited<Fields[Key]> }
