@@ -1,5 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Toolkit's declarations assume host globals and optional properties that admit undefined.
+    "skipLibCheck": true
+  },
   "include": ["src"],
   "exclude": ["src/server"]
 }

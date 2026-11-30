@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 
+import type { DefaultStore } from './store'
+
 /** Local module exports do not identify a URL pattern. A given parameter may be absent. */
 type ModuleParams = Readonly<Record<string, string | undefined>>
 
@@ -10,9 +12,11 @@ type FetchInstance<Name extends 'Request' | 'Response'> =
 /**
  * Inputs for a route's server loader. The module parameter is reserved for local schema
  * inference. Keeping it independent of the loader lets its return type be inferred even
- * when the argument is typed with LoaderArgs<typeof import('./project')>.
+ * when the argument is typed with LoaderArgs<typeof import('./project')>. Pass the
+ * application's inferred store type to access its reducers and dispatch extensions.
  */
-export type LoaderArgs<_Module> = {
+export type LoaderArgs<_Module, AppStore = DefaultStore> = {
+  store: AppStore
   request: FetchInstance<'Request'>
   params: ModuleParams
 }

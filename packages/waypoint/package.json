@@ -32,14 +32,19 @@
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
   },
+  "dependencies": {
+    "@reduxjs/toolkit": "catalog:"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-redux": "catalog:"
   },
   "peerDependencies": {
-    "@types/react": "^19.0.0"
+    "@types/react": "^19.0.0",
+    "react-redux": "^9.3.1"
   }
 }
