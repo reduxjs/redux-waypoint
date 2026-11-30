@@ -10,7 +10,7 @@ const waypoint = fileURLToPath(new URL('../../packages/waypoint/', import.meta.u
 /** Use the package exports map in an isolated app, including on a clean CI runner.
  * Only the application dependencies come from the existing pnpm installation.
  */
-export async function withConsumer(run: (directory: string) => Promise<void>) {
+export async function withConsumer(run: (directory: string) => void | Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), 'waypoint-types-'))
   try {
     await cp(new URL('./consumer/', import.meta.url), directory, {
