@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 
-import type { ErrorProps, PendingProps } from '../module-types'
+import type { ErrorProps, PendingProps } from '../modules/module-types'
 import type { DocumentStore } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 

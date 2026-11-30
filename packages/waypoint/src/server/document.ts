@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { RouteNode } from '../route-tree'
+import type { RouteNode } from '../routing/route-tree'
 import type { DefaultStore, RouteState } from '../store'
 import type { DocumentModules, DocumentStore, ModuleTable } from './module-binding'
 
@@ -8,7 +8,7 @@ import { createElement } from 'react'
 import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import { Provider } from 'react-redux'
 
-import { createRouteMatcher } from '../match-routes'
+import { createRouteMatcher } from '../routing/match-routes'
 import { createDefaultStore } from '../store'
 import { bindModules } from './module-binding'
 import { renderRouteModules } from './module-boundaries'

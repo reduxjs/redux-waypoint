@@ -1,9 +1,9 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { SelectArgs } from '../module-types'
-import type { ObservedRecord, PromiseReader, RecordField } from '../promise-reader'
+import type { SelectArgs } from '../modules/module-types'
+import type { ObservedRecord, PromiseReader, RecordField } from '../modules/promise-reader'
 
-import { observeRecord, TrackedPromise } from '../promise-reader'
+import { observeRecord, TrackedPromise } from '../modules/promise-reader'
 
 type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 

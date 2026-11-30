@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { DefaultStore } from './store'
+import type { DefaultStore } from '../store'
 
 /** Local module exports do not identify a URL pattern. A given parameter may be absent. */
 type ModuleParams = Readonly<Record<string, string | undefined>>

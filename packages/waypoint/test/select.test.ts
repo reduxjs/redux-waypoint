@@ -3,7 +3,7 @@ import type { ModuleSelector } from '../src/server/module-selection'
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
-import { createPromiseReader } from '../src/promise-reader'
+import { createPromiseReader } from '../src/modules/promise-reader'
 import { startModuleLoader } from '../src/server/load-module'
 import { ModuleSelection } from '../src/server/module-selection'
 import { prepareStore } from '../src/store'

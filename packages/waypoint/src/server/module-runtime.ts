@@ -1,11 +1,11 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { LoaderArgs } from '../module-types'
-import type { RouteNode } from '../route-tree'
+import type { LoaderArgs } from '../modules/module-types'
+import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 
-import { createPromiseReader } from '../promise-reader'
+import { createPromiseReader } from '../modules/promise-reader'
 import { startModuleLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
 

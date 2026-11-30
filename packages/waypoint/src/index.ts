@@ -1,7 +1,7 @@
-export type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from './module-types'
+export type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from './modules/module-types'
 
-export type { Params } from './params'
+export type { Params } from './routing/params'
 
-export { defineRoutes } from './route-tree'
+export { defineRoutes } from './routing/route-tree'
 
-export { index, layout, route } from './routes'
+export { index, layout, route } from './routing/routes'
