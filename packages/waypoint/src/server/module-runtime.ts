@@ -2,12 +2,11 @@ import type { Store } from '@reduxjs/toolkit'
 
 import type { LoaderArgs } from '../module-types'
 import type { RouteNode } from '../route-tree'
-import type { BoundaryModule } from './module-boundaries'
+import type { BoundModule, DocumentStore } from './module-binding'
 import type { ModuleData } from './module-selection'
 
 import { createPromiseReader, prepareModuleData } from './load-module'
 
-type ModuleComponents = Pick<BoundaryModule<Store<unknown>>, 'default' | 'Pending' | 'Error'>
 type ModuleReadiness =
   | { status: 'pending' }
   | { status: 'ready'; fields: ModuleData; serverState: unknown }
@@ -53,10 +52,10 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
 }
 
 /** Pending selections already follow Redux. Reuse a settled projection only while its Redux snapshot is current. */
-function observeSelection<AppStore extends Store<unknown>>(
-  project: ReturnType<typeof prepareModuleData<AppStore>>,
-  select: BoundaryModule<AppStore>['select'],
-  store: AppStore,
+function observeSelection(
+  project: ReturnType<typeof prepareModuleData<DocumentStore>>,
+  select: BoundModule['select'],
+  store: DocumentStore,
   wake: () => void,
   onError: (error: unknown) => void,
 ): CurrentSelection {
@@ -107,7 +106,7 @@ function observeSelection<AppStore extends Store<unknown>>(
 class ErrorOwner {
   readonly members: RoutePresentation[] = []
 
-  constructor(readonly component?: ModuleComponents['Error']) {}
+  constructor(readonly component?: BoundModule['Error']) {}
 
   status(): ModuleReadiness['status'] {
     let status: 'ready' | 'pending' = 'ready'
@@ -126,7 +125,7 @@ export class RoutePresentation {
   private presented?: Exclude<ModuleReadiness, { status: 'pending' }>
 
   constructor(
-    readonly module: ModuleComponents,
+    readonly module: BoundModule,
     readonly owner: ErrorOwner,
     readonly selectionStore: Store<unknown> | undefined,
     private readonly selection: CurrentSelection,
@@ -157,10 +156,10 @@ export class RoutePresentation {
  * application can synchronously dispatch from its last loader. Every selector
  * must see that change, including selectors for earlier files in the chain.
  */
-export function prepareRouteModules<AppStore extends Store<unknown>>(
+export function prepareRouteModules(
   chain: readonly RouteNode[],
-  bindings: ReadonlyMap<string, BoundaryModule<AppStore>>,
-  args: LoaderArgs<unknown, AppStore>,
+  bindings: ReadonlyMap<string, BoundModule>,
+  args: LoaderArgs<unknown, DocumentStore>,
   signal: AbortSignal,
 ) {
   const reader = createPromiseReader()

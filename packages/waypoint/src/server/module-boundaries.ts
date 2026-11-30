@@ -1,24 +1,10 @@
-import type { Store } from '@reduxjs/toolkit'
 import type { ComponentType, ReactNode } from 'react'
 
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '../module-types'
+import type { ErrorProps, PendingProps } from '../module-types'
 import type { RoutePresentation } from './module-runtime'
 
 import { createElement, Suspense } from 'react'
 import { Provider } from 'react-redux'
-
-type RawModule = { loader: () => Record<string, unknown> }
-type LocalLoader<Result> = unknown extends Result ? RawModule : { loader: () => Result }
-type SelectionOf<Selector> = Selector extends (...args: never[]) => unknown ? { select: Selector } : {}
-
-/** Infer component props from the projection its module uses. Raw fields always come from its loader. */
-export type BoundaryModule<AppStore extends Store<unknown>, Result = unknown, Selector = unknown> = {
-  loader?: (args: LoaderArgs<unknown, AppStore>) => Result
-  select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<LocalLoader<Result>>) => unknown
-  default: ComponentType<RouteProps<LocalLoader<Result> & SelectionOf<Selector>>>
-  Pending?: ComponentType<PendingProps>
-  Error?: ComponentType<ErrorProps>
-}
 
 type RouteViewProps = {
   route: RoutePresentation

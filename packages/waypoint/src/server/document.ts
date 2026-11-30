@@ -1,9 +1,8 @@
-import type { Store } from '@reduxjs/toolkit'
 import type { ReactNode } from 'react'
 
 import type { RouteNode } from '../route-tree'
 import type { DefaultStore, RouteState } from '../store'
-import type { BoundaryModule } from './module-boundaries'
+import type { DocumentModules, DocumentStore, ModuleTable } from './module-binding'
 
 import { createElement } from 'react'
 import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
@@ -11,43 +10,14 @@ import { Provider } from 'react-redux'
 
 import { createRouteMatcher } from '../match-routes'
 import { createDefaultStore } from '../store'
+import { bindModules } from './module-binding'
 import { renderRouteModules } from './module-boundaries'
 import { prepareRouteModules } from './module-runtime'
 
-/** Infer loader results and selector functions independently for each statically bound filename. */
-type DocumentModules<Results, Selectors, AppStore extends Store<unknown>> = {
-  readonly [File in keyof Results]: BoundaryModule<
-    AppStore,
-    Results[File],
-    File extends keyof Selectors ? Selectors[File] : unknown
-  >
-} & {
-  readonly [File in keyof Selectors]: { select?: Selectors[File] }
-}
-
-// The overloads check the author-facing types. Filename lookup only retains a module's runtime exports.
-type ModuleTable = Readonly<Record<string, { default: unknown }>>
-type DocumentStore = Store<{ waypoint: RouteState }>
 type StoreFactory<AppStore> = (route: RouteState) => AppStore
 type DocumentHandler = (request: Request) => Promise<Response>
 
 const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8' }
-
-/** Resolve all filenames before any request can start a loader. */
-function bindModules(routes: readonly RouteNode[], modules: ModuleTable) {
-  const bindings = new Map<string, BoundaryModule<DocumentStore>>()
-
-  for (const { file } of routes) {
-    if (bindings.has(file)) continue
-    const module = Object.hasOwn(modules, file) ? modules[file] : undefined
-    if (!module?.default) throw new Error(`Missing default component for route module "${file}".`)
-    // Filename lookup erases the individual result type. Keep the component and loader
-    // together so only this module's validated fields are passed back to its component.
-    bindings.set(file, module as BoundaryModule<DocumentStore>)
-  }
-
-  return bindings
-}
 
 /** The runtime owns the outer document. Route modules supply its body through ordinary React composition. */
 function documentElement(content: ReactNode) {
