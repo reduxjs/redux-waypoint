@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../src/index'
+import { defineRoutes, index, layout, route } from '../../src/index'
 
 test('helpers retain literal fragments, filenames, kinds and child declarations', () => {
   const home = index('./index.tsx')
@@ -36,7 +36,7 @@ test('catches invalid literal fragments and structural errors', () => {
   // @ts-expect-error Splats must be terminal.
   route('files/*/edit', './edit.tsx')
   // @ts-expect-error Module references are filenames.
-  route('home', () => import('../src/index'))
+  route('home', () => import('../../src/index'))
   // @ts-expect-error Layouts take an array of child declarations.
   layout('shell.tsx', index('home.tsx'))
   // @ts-expect-error Index declarations cannot have children.

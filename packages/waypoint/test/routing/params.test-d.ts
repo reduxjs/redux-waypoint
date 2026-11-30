@@ -1,4 +1,4 @@
-import type { Params } from '../src/index'
+import type { Params } from '../../src/index'
 
 import { expectTypeOf, test } from 'vitest'
 

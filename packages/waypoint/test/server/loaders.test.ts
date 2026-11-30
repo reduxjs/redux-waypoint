@@ -2,8 +2,8 @@ import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../src/index'
-import { createDocumentHandler } from '../src/server/document'
+import { defineRoutes, index, layout, route } from '../../src/index'
+import { createDocumentHandler } from '../../src/server/document'
 
 test('starts every matched loader before waiting and gives each module its own result', async () => {
   const request = new Request('https://example.com/projects/a%2Fb?tab=summary')

@@ -1,7 +1,7 @@
 import { expectTypeOf, test } from 'vitest'
 
-import { defineRoutes, route } from '../src/index'
-import { createRouteMatcher } from '../src/routing/match-routes'
+import { defineRoutes, route } from '../../src/index'
+import { createRouteMatcher } from '../../src/routing/match-routes'
 
 test('a successful match carries normalized nodes and decoded string parameters', () => {
   const nodes = defineRoutes([route('projects/:id/*', 'files')])

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../src/index'
-import { createRouteMatcher } from '../src/routing/match-routes'
+import { defineRoutes, index, layout, route } from '../../src/index'
+import { createRouteMatcher } from '../../src/routing/match-routes'
 
 describe('matching a route tree', () => {
   test('returns the original nodes from the root through the destination', () => {

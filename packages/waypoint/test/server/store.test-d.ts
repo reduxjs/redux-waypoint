@@ -2,9 +2,9 @@ import type { LoaderArgs } from '@reduxjs/waypoint'
 
 import { expectTypeOf, test } from 'vitest'
 
-import { createDocumentHandler } from '../src/server/document'
-import { prepareStore } from '../src/store'
-import { readVisits, visits } from './fixtures/visits'
+import { createDocumentHandler } from '../../src/server/document'
+import { prepareStore } from '../../src/store'
+import { readVisits, visits } from '../fixtures/visits'
 
 test('the request store infers both reducer states, thunks, and middleware dispatch extensions', () => {
   const createStore = prepareStore({

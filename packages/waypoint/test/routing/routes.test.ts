@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../src/index'
+import { defineRoutes, index, layout, route } from '../../src/index'
 
 describe('defineRoutes', () => {
   test('composes relative paths and preserves the ordered chain of enclosing modules', () => {
@@ -77,7 +77,7 @@ describe('defineRoutes', () => {
       [[null], /expected a route declaration/i],
       [[{ kind: 'other', file: 'x' }], /unknown.*kind/i],
       [[{ kind: 'route', file: 'x' }], /relative route path/i],
-      [[{ kind: 'route', path: 'x', file: () => import('../src/index') }], /module filename/i],
+      [[{ kind: 'route', path: 'x', file: () => import('../../src/index') }], /module filename/i],
       [[{ kind: 'index', file: '  ' }], /module filename/i],
       [[{ kind: 'index', file: 'x', children: [] }], /index cannot have children/i],
       [[{ kind: 'layout', file: 'x', children: [], path: 'sub' }], /layout cannot declare a path/i],

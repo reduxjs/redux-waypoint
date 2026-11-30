@@ -4,5 +4,5 @@
     // Resolve the package's exports map instead of the workspace source aliases.
     "paths": {}
   },
-  "include": ["module-types.test-d.ts"]
+  "include": ["modules/module-types.test-d.ts"]
 }

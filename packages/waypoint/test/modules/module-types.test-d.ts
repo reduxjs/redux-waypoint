@@ -3,9 +3,9 @@ import type { ReactNode } from 'react'
 
 import { expectTypeOf, test } from 'vitest'
 
-type Layout = typeof import('./fixtures/module-types/layout')
-type Project = typeof import('./fixtures/module-types/project')
-type Activity = typeof import('./fixtures/module-types/activity')
+type Layout = typeof import('../fixtures/module-types/layout')
+type Project = typeof import('../fixtures/module-types/project')
+type Activity = typeof import('../fixtures/module-types/activity')
 
 test('a layout with no loader receives children, decoded params, and empty data', () => {
   type Props = Parameters<Layout['default']>[0]
@@ -100,8 +100,8 @@ test('a non-record branch invalidates the entire loader result', () => {
 })
 
 test('a self-referencing module retains the supplied application store and loader inference', () => {
-  type Module = typeof import('./fixtures/module-types/store-project')
-  type AppStore = import('./fixtures/module-types/store-project').AppStore
+  type Module = typeof import('../fixtures/module-types/store-project')
+  type AppStore = import('../fixtures/module-types/store-project').AppStore
 
   expectTypeOf<LoaderArgs<Module, AppStore>['store']>().toEqualTypeOf<AppStore>()
   expectTypeOf<Parameters<Module['default']>[0]['data']>().toEqualTypeOf<{ previous: number; current: number }>()
@@ -113,7 +113,7 @@ test('pending and error presentations expose only their available route context'
 })
 
 test('a self-referencing selector reads raw loader fields and defines the projected data', () => {
-  type Module = typeof import('./fixtures/module-types/project-selection')
+  type Module = typeof import('../fixtures/module-types/project-selection')
   type Props = Parameters<Module['default']>[0]
   type Context = Parameters<Module['select']>[1]
   type Raw = ReturnType<Module['loader']>
@@ -130,7 +130,7 @@ test('a self-referencing selector reads raw loader fields and defines the projec
 })
 
 test('a module with only a selector projects state with empty raw loader data', () => {
-  type Module = typeof import('./fixtures/module-types/projects-count')
+  type Module = typeof import('../fixtures/module-types/projects-count')
   type Props = Parameters<Module['default']>[0]
 
   expectTypeOf<Props['data']>().toEqualTypeOf<{ total: number; heading: string }>()
@@ -155,7 +155,7 @@ test('invalid selector returns invalidate the projection and preserve the loader
 })
 
 test('each module in a union keeps its own loader record and presentation data', () => {
-  type Selected = typeof import('./fixtures/module-types/project-selection')
+  type Selected = typeof import('../fixtures/module-types/project-selection')
   type PossibleModules = Project | Selected
 
   expectTypeOf<RouteProps<PossibleModules>>().toEqualTypeOf<RouteProps<Project> | RouteProps<Selected>>()

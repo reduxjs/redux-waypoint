@@ -2,10 +2,10 @@ import { createElement } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../src/index'
-import { createDocumentHandler } from '../src/server/document'
-import { prepareStore } from '../src/store'
-import { readVisits, visits } from './fixtures/visits'
+import { defineRoutes, index, layout, route } from '../../src/index'
+import { createDocumentHandler } from '../../src/server/document'
+import { prepareStore } from '../../src/store'
+import { readVisits, visits } from '../fixtures/visits'
 
 const createAppStore = prepareStore({
   reducer: { visits: visits.reducer },
