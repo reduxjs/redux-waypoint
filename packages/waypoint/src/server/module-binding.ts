@@ -5,7 +5,9 @@ import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } fro
 import type { RouteNode } from '../route-tree'
 import type { RouteState } from '../store'
 
-export type DocumentStore = Store<{ waypoint: RouteState }>
+export type DocumentState = { waypoint: RouteState }
+
+export type DocumentStore = Store<DocumentState>
 
 type RawLoader = { loader: () => Record<string, unknown> }
 type LocalLoader<Result> = unknown extends Result ? RawLoader : { loader: () => Result }

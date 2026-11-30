@@ -129,7 +129,7 @@ export function createDocumentHandler(
       { request, params: match.params, store },
       signal,
     )
-    const content = renderRouteModules(routes, match.params, waitForChange)
+    const content = renderRouteModules(routes, match.params, store, waitForChange)
 
     return streamDocument(createElement(Provider, { store, children: content }), rootFailure, request.signal, () =>
       lifetime.abort(),

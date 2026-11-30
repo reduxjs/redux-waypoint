@@ -2,16 +2,12 @@ import type { Store } from '@reduxjs/toolkit'
 
 import type { LoaderArgs } from '../module-types'
 import type { RouteNode } from '../route-tree'
-import type { BoundModule, DocumentStore } from './module-binding'
-import type { ModuleData } from './module-selection'
+import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
+import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 
-import { createPromiseReader, prepareModuleData } from './load-module'
-
-type ModuleReadiness =
-  | { status: 'pending' }
-  | { status: 'ready'; fields: ModuleData; serverState: unknown }
-  | { status: 'failed' }
-type CurrentSelection = () => ModuleReadiness
+import { createPromiseReader } from '../promise-reader'
+import { startModuleLoader } from './load-module'
+import { ModuleSelection } from './module-selection'
 
 /**
  * All suspended views can wait on the same change. A wakeup only signals that a
@@ -51,99 +47,48 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
   return { wait, wake }
 }
 
-/** Pending selections already follow Redux. Reuse a settled projection only while its Redux snapshot is current. */
-function observeSelection(
-  project: ReturnType<typeof prepareModuleData<DocumentStore>>,
-  select: BoundModule['select'],
-  store: DocumentStore,
-  wake: () => void,
-  onError: (error: unknown) => void,
-): CurrentSelection {
-  let readiness: ModuleReadiness | undefined
-  let selectedState: unknown
-
-  const pick: typeof select =
-    select &&
-    ((state, context) => {
-      // Includes the final evaluation when a dependency settles.
-      selectedState = state
-      return select(state, context)
-    })
-
-  function ready(fields: ModuleData): ModuleReadiness {
-    return { status: 'ready', fields, serverState: selectedState }
-  }
-
-  return () => {
-    if (readiness && (!pick || readiness.status === 'pending' || Object.is(selectedState, store.getState()))) {
-      return readiness
-    }
-
-    selectedState = store.getState()
-    const result = project(pick)
-    if (result instanceof Promise) {
-      readiness = { status: 'pending' }
-      void result.then(
-        (fields) => {
-          readiness = ready(fields)
-          wake()
-        },
-        (error: unknown) => {
-          readiness = { status: 'failed' }
-          onError(error)
-          wake()
-        },
-      )
-    } else {
-      readiness = ready(result)
-    }
-
-    return readiness
-  }
-}
-
 /** An Error owner can only reveal its layout once every member it would replace is ready. */
 class ErrorOwner {
   readonly members: RoutePresentation[] = []
 
   constructor(readonly component?: BoundModule['Error']) {}
 
-  status(): ModuleReadiness['status'] {
+  readiness(): { status: 'ready' | 'pending' } | FailedSelection {
     let status: 'ready' | 'pending' = 'ready'
     for (const member of this.members) {
       const readiness = member.current()
-      if (readiness.status === 'failed') return 'failed'
+      if (readiness.status === 'failed') return readiness
       if (readiness.status === 'pending') status = 'pending'
     }
 
-    return status
+    return { status }
   }
 }
 
 /** Each occurrence of a file takes its own snapshot when its default or error presentation begins. */
 export class RoutePresentation {
-  private presented?: Exclude<ModuleReadiness, { status: 'pending' }>
+  private presented?: SettledSelection<DocumentState>
 
   constructor(
     readonly module: BoundModule,
     readonly owner: ErrorOwner,
-    readonly selectionStore: Store<unknown> | undefined,
-    private readonly selection: CurrentSelection,
+    private readonly selection: ModuleSelection<DocumentState>,
   ) {
     owner.members.push(this)
   }
 
-  current(): ModuleReadiness {
-    return this.presented ?? this.selection()
+  current(): ModuleReadiness<DocumentState> {
+    return this.presented ?? this.selection.current()
   }
 
-  present(): ModuleReadiness {
+  present(): ModuleReadiness<DocumentState> {
     const result = this.current()
 
     // After a shell has streamed, a suspended ancestor may be the only position
     // still able to present the owner's failure. A hidden child can wake it.
     if (result.status === 'pending') {
-      return this.owner.status() === 'failed' ? { status: 'failed' } : result
+      const group = this.owner.readiness()
+      return group.status === 'failed' ? group : result
     }
 
     this.presented = result
@@ -163,37 +108,46 @@ export function prepareRouteModules(
   signal: AbortSignal,
 ) {
   const reader = createPromiseReader()
-  const files = new Set(chain.map(({ file }) => file))
-  const executions = Array.from(files, (file) => {
-    const module = bindings.get(file)!
-    return { file, module, project: prepareModuleData(file, module.loader, args, reader, signal) }
-  })
-
-  const changes = presentationChanges(executions.some(({ module }) => module.select) ? args.store : undefined, signal)
+  const hasSelectors = chain.some(({ file }) => bindings.get(file)!.select)
+  const changes = presentationChanges(hasSelectors ? args.store : undefined, signal)
   const root = new ErrorOwner()
   let failRoot!: (value: null) => void
   const rootFailure = new Promise<null>((resolve) => {
     failRoot = resolve
   })
 
-  const selections = new Map<string, CurrentSelection>()
-  for (const { file, module, project } of executions) {
-    const selection = observeSelection(project, module.select, args.store, changes.wake, (error) => {
-      if (signal.aborted) return
-      console.error(`Module "${file}" failed.`, error)
-      if (root.status() === 'failed') failRoot(null)
-    })
+  function onSettle(file: string, result: SettledSelection<DocumentState>) {
+    if (signal.aborted) return
 
-    selection()
-    selections.set(file, selection)
+    if (result.status === 'failed') {
+      console.error(`Module "${file}" failed.`, result.error)
+      if (root.readiness().status === 'failed') failRoot(null)
+    }
+
+    changes.wake()
   }
 
+  const selections = new Map<string, ModuleSelection<DocumentState>>()
   let owner = root
+
   const routes = chain.map(({ file }) => {
     const module = bindings.get(file)!
+    let selection = selections.get(file)
+
+    if (!selection) {
+      const record = startModuleLoader(file, module.loader, args, reader)
+      const context = { file, reader, store: args.store, params: args.params, signal }
+      selection = new ModuleSelection(record, module.select, context, (result) => onSettle(file, result))
+      selections.set(file, selection)
+    }
+
     if (module.Error) owner = new ErrorOwner(module.Error)
-    return new RoutePresentation(module, owner, module.select ? args.store : undefined, selections.get(file)!)
+    return new RoutePresentation(module, owner, selection)
   })
+
+  // Establish Error ownership before a selection can report a failure, including
+  // failures in descendants that React never reaches.
+  for (const selection of selections.values()) selection.current()
 
   return { routes, waitForChange: changes.wait, rootFailure }
 }

@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 
 import type { ErrorProps, PendingProps } from '../module-types'
+import type { DocumentStore } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { createElement, Suspense } from 'react'
@@ -19,14 +20,13 @@ function failureView(ErrorView: ComponentType<ErrorProps> | undefined, params: P
     : createElement('h1', null, 'Internal Server Error')
 }
 
-function ModuleView({ route, params, children, waitForChange }: RouteViewProps) {
+function ModuleView({ route, params, children, store, waitForChange }: RouteViewProps & { store: DocumentStore }) {
   const result = route.present()
   if (result.status === 'failed') return failureView(route.owner.component, params)
   if (result.status === 'pending') throw waitForChange()
 
   const component = route.module.default
-  const store = route.selectionStore
-  if (!store) return createElement(component, { ...result.fields, params, children })
+  if (!route.module.select) return createElement(component, { ...result.fields, params, children })
 
   // React can retry the default component with the same props after a native use()
   // suspends. Give its selector hooks the Redux snapshot that produced those props.
@@ -34,11 +34,11 @@ function ModuleView({ route, params, children, waitForChange }: RouteViewProps) 
   const childRoute = children === null ? null : createElement(Provider, { store, children })
   const view = createElement(component, { ...result.fields, params, children: childRoute })
 
-  return createElement(Provider, { store, serverState: result.serverState, children: view })
+  return createElement(Provider, { store, serverState: result.state, children: view })
 }
 
 function ErrorRegion({ route, params, children, waitForChange }: RouteViewProps) {
-  const status = route.owner.status()
+  const { status } = route.owner.readiness()
   if (status === 'failed') return failureView(route.owner.component, params)
   if (status === 'pending') throw waitForChange()
 
@@ -49,10 +49,11 @@ function ErrorRegion({ route, params, children, waitForChange }: RouteViewProps)
 export function renderRouteModules(
   routes: readonly RoutePresentation[],
   params: PendingProps['params'],
+  store: DocumentStore,
   waitForChange: () => Promise<void>,
 ): ReactNode {
   return routes.reduceRight<ReactNode>((children, route) => {
-    let view: ReactNode = createElement(ModuleView, { route, params, children, waitForChange })
+    let view: ReactNode = createElement(ModuleView, { route, params, children, store, waitForChange })
 
     if (route.module.Error) view = createElement(ErrorRegion, { route, params, children: view, waitForChange })
 

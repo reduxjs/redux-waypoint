@@ -1,8 +1,11 @@
+import type { ModuleSelector } from '../src/server/module-selection'
+
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
 import { createPromiseReader } from '../src/promise-reader'
-import { prepareModuleData } from '../src/server/load-module'
+import { startModuleLoader } from '../src/server/load-module'
+import { ModuleSelection } from '../src/server/module-selection'
 import { prepareStore } from '../src/store'
 
 const request = new Request('https://example.com/projects')
@@ -20,7 +23,15 @@ function prepare(
   reader = createPromiseReader(),
   signal = request.signal,
 ) {
-  return prepareModuleData('project', loader, args, reader, signal)
+  const record = startModuleLoader('project', loader, args, reader)
+  const context = { file: 'project', reader, params: args.params, store: args.store, signal }
+  return (select?: ModuleSelector<ReturnType<typeof args.store.getState>>) => {
+    const selection = new ModuleSelection(record, select, context, () => {})
+    const result = selection.current()
+    if (result.status === 'pending') return result.work
+    if (result.status === 'failed') throw result.error
+    return result.fields
+  }
 }
 
 function deferred<Value>() {
@@ -105,6 +116,30 @@ test('settling a field returned directly by select reevaluates the selector with
   title.resolve('ready')
   expect((await selecting).data).toEqual({ title: 'ready', revision: 1 })
   expect(selectState.mock.calls).toEqual([[0], [1], [1]])
+})
+
+test('a pending selection retains its identity and remembers the state of its final evaluation', async () => {
+  const { params, store } = requestArgs()
+  const original = deferred<number>()
+  const selection = new ModuleSelection(
+    { raw: {}, fields: [] },
+    (state) => ({ revision: state.revision || original.promise }),
+    { file: 'page', params, store, reader: createPromiseReader(), signal: request.signal },
+    () => {},
+  )
+
+  const pending = selection.current()
+  if (pending.status !== 'pending') throw new Error('Expected the original selection to suspend')
+
+  store.dispatch({ type: 'refresh' })
+  expect(selection.current()).toBe(pending)
+  // Revision 1 finished the selection. Revision 2 arrives before its promise callback.
+  store.dispatch({ type: 'refresh' })
+  expect((await pending.work).data).toEqual({ revision: 1 })
+
+  const current = selection.current()
+  expect(current).toMatchObject({ status: 'ready', fields: { data: { revision: 2 } }, state: store.getState() })
+  expect(selection.current()).toBe(current)
 })
 
 test('aborting a pending selection detaches its store subscription and promise listeners', async () => {

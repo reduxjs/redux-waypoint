@@ -5,7 +5,7 @@ import type { ObservedRecord, PromiseReader, RecordField } from '../promise-read
 
 import { observeRecord, TrackedPromise } from '../promise-reader'
 
-export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
+type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 
 type ReadableStore<State = unknown> = Pick<Store<State>, 'getState' | 'subscribe'>
 type SelectorContext = SelectArgs<{ loader: () => Record<string, unknown> }>
@@ -134,30 +134,96 @@ type ProjectionContext<State> = {
   signal: AbortSignal
 }
 
-/** Project the original loader record. A pending selection owns its subscriptions until
- * it settles or the rendering lifetime ends. Plain records keep the synchronous fast path.
+type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State }
+
+export type FailedSelection = { status: 'failed'; error: unknown }
+
+export type SettledSelection<State> = ReadySelection<State> | FailedSelection
+
+/** Repeated reads of a pending projection share its promise. */
+export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleData> } | SettledSelection<State>
+
+/**
+ * One selection per matched file. While pending, followSelection tracks its dependencies.
+ * Once settled, the next consumer rechecks the Redux snapshot. Presenting a result at one
+ * route node never freezes the selection for another occurrence of the same file.
  */
-export function projectModule<State>(
-  record: ObservedRecord | Promise<ObservedRecord>,
-  select: ModuleSelector<State> | undefined,
-  { file, reader, params, store, signal }: ProjectionContext<State>,
-): ModuleData | Promise<ModuleData> {
-  function project(record: ObservedRecord) {
-    signal.throwIfAborted()
-    if (!select) return defaultProjection(record)
+export class ModuleSelection<State> {
+  private readiness?: ModuleReadiness<State>
+  private selectedState: State
 
-    const context = { params, loaderData: record.raw, read: reader.read }
-    const evaluate = () => evaluateSelection(file, () => select(store.getState(), context), reader, record)
-    const selection = evaluate()
-
-    return selection.status === 'ready'
-      ? selection.value
-      : followSelection(selection.dependencies, evaluate, store, signal)
+  constructor(
+    private record: ObservedRecord | Promise<ObservedRecord>,
+    private readonly select: ModuleSelector<State> | undefined,
+    private readonly context: ProjectionContext<State>,
+    private readonly onSettle: (result: SettledSelection<State>) => void,
+  ) {
+    this.selectedState = context.store.getState()
   }
 
-  try {
-    return record instanceof Promise ? record.then(project) : project(record)
-  } catch (error) {
-    return Promise.reject(error)
+  current(): ModuleReadiness<State> {
+    const state = this.context.store.getState()
+    if (this.readiness?.status === 'pending') return this.readiness
+    if (this.readiness && (!this.select || Object.is(this.selectedState, state))) return this.readiness
+
+    this.selectedState = state
+    const work = this.project()
+
+    if (work instanceof Promise) {
+      this.readiness = { status: 'pending', work }
+      void work.then(
+        (fields) => this.settle(this.ready(fields)),
+        (error: unknown) => this.settle({ status: 'failed', error }),
+      )
+    } else {
+      this.readiness = this.ready(work)
+    }
+
+    return this.readiness
+  }
+
+  private ready(fields: ModuleData): ReadySelection<State> {
+    return { status: 'ready', fields, state: this.selectedState }
+  }
+
+  private settle(result: SettledSelection<State>) {
+    this.readiness = result
+    this.onSettle(result)
+  }
+
+  private project(): ModuleData | Promise<ModuleData> {
+    try {
+      if (this.record instanceof Promise) {
+        return this.record.then((record) => {
+          // Keep the observed raw fields available synchronously for future selections.
+          this.record = record
+          return this.projectRecord(record)
+        })
+      }
+
+      return this.projectRecord(this.record)
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  private projectRecord(record: ObservedRecord) {
+    const { file, reader, params, store, signal } = this.context
+    signal.throwIfAborted()
+
+    const select = this.select
+    if (select === undefined) return defaultProjection(record)
+
+    const args = { params, loaderData: record.raw, read: reader.read }
+    const evaluate = () => {
+      // A pending selection can retry on a later state. Pin the state that produced
+      // the result, even when another dispatch precedes its settlement callback.
+      this.selectedState = store.getState()
+      return evaluateSelection(file, () => select(this.selectedState, args), reader, record)
+    }
+    const result = evaluate()
+    if (result.status === 'ready') return result.value
+
+    return followSelection(result.dependencies, evaluate, store, signal)
   }
 }
