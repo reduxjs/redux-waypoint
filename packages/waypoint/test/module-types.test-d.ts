@@ -40,6 +40,24 @@ test('an async loader returning an interface resolves only its top-level promise
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ status: number; summary: Promise<string>; deferred: Deferred }>()
 })
 
+test('awaits custom thenables and keeps promises inside objects and arrays', () => {
+  type Project = { title: string; activity: Promise<string[]> }
+  type ProjectThenable = { then(resolve: (project: Project) => void): void }
+  type Fields = {
+    project: ProjectThenable
+    related: readonly Promise<Project>[]
+    __proto__: Promise<string>
+  }
+  type Props = RouteProps<{ loader: () => Promise<Fields> }>
+
+  expectTypeOf<Props['loaderData']>().toEqualTypeOf<Fields>()
+  expectTypeOf<Props['data']>().toEqualTypeOf<{
+    project: Project
+    related: readonly Promise<Project>[]
+    __proto__: string
+  }>()
+})
+
 test('preserves fields inferred directly from an object literal', () => {
   const loader = () => ({ title: Promise.resolve('Projects'), count: 1 })
   type Props = RouteProps<{ loader: typeof loader }>
