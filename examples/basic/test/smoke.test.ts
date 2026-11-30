@@ -36,7 +36,9 @@ test('waypoint-server serves the built application handler over HTTP', async () 
     assert.match(unicodeProject, /<h2>Coffee map<\/h2>/)
     assert.match(unicodeProject, /A neighborhood directory of coffee shops\./)
 
-    const slow = await fetch(new URL('/projects/42?demo=slow', origin), { signal: AbortSignal.timeout(5_000) })
+    const slow = await fetch(new URL('/projects/42?demo=slow&sort=name', origin), {
+      signal: AbortSignal.timeout(5_000),
+    })
     assert.equal(slow.status, 200)
     assert.ok(slow.body)
     const reader = slow.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -47,6 +49,7 @@ test('waypoint-server serves the built application handler over HTTP', async () 
       shell += value
     }
     assert.match(shell, /<h1>Projects<\/h1>/)
+    assert.match(shell, /Coffee map<\/a>.*Trail atlas<\/a>/s)
     assert.doesNotMatch(shell, /<h2>Trail atlas<\/h2>/)
 
     let completion = ''

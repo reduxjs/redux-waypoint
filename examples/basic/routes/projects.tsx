@@ -1,13 +1,14 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
-
-import { useSelector } from 'react-redux'
 
 import { listProjects } from '../projects'
 import { sortByName } from '../store'
 
-export function loader({ store, request }: LoaderArgs<typeof import('./projects'), AppStore>) {
+type Module = typeof import('./projects')
+type RootState = ReturnType<AppStore['getState']>
+
+export function loader({ store, request }: LoaderArgs<Module, AppStore>) {
   if (new URL(request.url).searchParams.get('sort') === 'name') {
     store.dispatch(sortByName())
   }
@@ -15,18 +16,22 @@ export function loader({ store, request }: LoaderArgs<typeof import('./projects'
   return { projects: listProjects() }
 }
 
-export default function ProjectsLayout({ data, children }: RouteProps<typeof import('./projects')>) {
-  const alphabetical = useSelector((state: ReturnType<AppStore['getState']>) => state.projectList.alphabetical)
-  const projects = alphabetical ? [...data.projects].sort((a, b) => a.name.localeCompare(b.name)) : data.projects
+export function select(state: RootState, { loaderData, read }: SelectArgs<Module>) {
+  const projects = read(loaderData.projects)
+  const ordered = state.projectList.alphabetical ? [...projects].sort((a, b) => a.name.localeCompare(b.name)) : projects
 
+  return { links: ordered.map(({ id, name }) => ({ href: `/projects/${encodeURIComponent(id)}`, label: name })) }
+}
+
+export default function ProjectsLayout({ data, children }: RouteProps<Module>) {
   return (
     <>
       <h1>Projects</h1>
       <a href="/projects?sort=name">Sort by name</a>
       <ul>
-        {projects.map((project) => (
-          <li key={project.id}>
-            <a href={`/projects/${encodeURIComponent(project.id)}`}>{project.name}</a>
+        {data.links.map(({ href, label }) => (
+          <li key={href}>
+            <a href={href}>{label}</a>
           </li>
         ))}
       </ul>

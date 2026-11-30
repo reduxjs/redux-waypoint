@@ -27,14 +27,14 @@ export type LoaderArgs<_Module, AppStore = DefaultStore> = {
   params: ModuleParams
 }
 
-type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'>
+type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'> | { then: CallableFunction }
 
 /**
  * Interfaces can describe fields without declaring an index signature. Require every union
  * member to be an object, and reject the whole result if any member has a known non-record
  * shape. Checking whether an object has a plain prototype requires runtime validation.
  */
-type LoaderRecord<Result> = [Result] extends [object]
+type ModuleRecord<Result> = [Result] extends [object]
   ? [Extract<Result, NonRecordObject>] extends [never]
     ? Result
     : never
@@ -43,20 +43,46 @@ type LoaderRecord<Result> = [Result] extends [object]
 /** Await each field independently, preserving any promises inside its resolved value. */
 type ResolvedFields<Fields> = { [Key in keyof Fields]: Awaited<Fields[Key]> }
 
-type PropsWithData<Fields> = {
-  params: ModuleParams
-  children: ReactNode
-  loaderData: Fields
-  data: ResolvedFields<Fields>
-}
-
 /**
- * Props for a route component, derived from its own module exports. `loaderData` holds
- * the returned record once the loader itself settles. `data` fulfills its top-level
- * fields. A module without a loader gets an empty record for both views.
+ * Derive the raw record from the loader alone. A selector can therefore refer to its own
+ * module in SelectArgs without asking TypeScript to infer the selector's return type first.
  */
-export type RouteProps<Module> = Module extends { loader: (...args: never[]) => infer Result }
-  ? PropsWithData<LoaderRecord<Awaited<Result>>>
+type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer Result }
+  ? { loaderData: ModuleRecord<Awaited<Result>> }
   : 'loader' extends keyof Module
     ? never
-    : PropsWithData<Record<never, never>>
+    : { loaderData: Record<never, never> }
+
+/**
+ * Context for a synchronous module selector. Read a plain value directly, or suspend on a
+ * promise until its fulfilled value has been observed in this request. A retry uses the
+ * current Redux state. Keep promise identities stable across calls. loaderData retains
+ * the loader's raw fields.
+ */
+export type SelectArgs<Module> = LoaderFields<Module> & {
+  params: ModuleParams
+  read<Value>(value: Value): Awaited<Value>
+}
+
+/** A selector must return its record synchronously. Only the record's top-level fields are awaited. */
+type ProjectedData<Module, Raw> = [Raw] extends [never]
+  ? never
+  : Module extends { select: (...args: never[]) => infer Result }
+    ? ResolvedFields<ModuleRecord<Result>>
+    : 'select' extends keyof Module
+      ? never
+      : ResolvedFields<Raw>
+
+/**
+ * Props derived from a route's local module exports. loaderData holds the original record
+ * once the loader settles. data fulfills the top-level fields returned by select, or by
+ * the loader when the module has no selector. A module without a loader has empty loaderData.
+ * For a union of modules, keep each loader's record paired with that same module's projection.
+ */
+export type RouteProps<Module> = Module extends unknown
+  ? LoaderFields<Module> & {
+      params: ModuleParams
+      children: ReactNode
+      data: ProjectedData<Module, LoaderFields<Module>['loaderData']>
+    }
+  : never

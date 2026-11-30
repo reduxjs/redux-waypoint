@@ -15,7 +15,7 @@ const projects = [
   },
 ]
 
-export function listProjects() {
+export async function listProjects() {
   return projects.map(({ id, name }) => ({ id, name }))
 }
 
