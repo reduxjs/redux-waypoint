@@ -6,5 +6,5 @@
     "jsx": "react-jsx",
     "skipLibCheck": true
   },
-  "include": ["*.config.ts", "packages/*/test/**/*.ts"]
+  "include": ["*.config.ts", "packages/*/test/**/*.ts", "test/type-boundaries/*.ts"]
 }

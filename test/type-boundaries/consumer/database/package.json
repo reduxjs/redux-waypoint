@@ -1,0 +1,14 @@
+{
+  "name": "waypoint-probe-db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      }
+    }
+  }
+}

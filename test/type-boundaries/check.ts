@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { tsc, withConsumer } from './stage.ts'
+
+/** Compiler failures are controls. Require a diagnostic from the file and operation under test. */
+function compile(directory: string, args: string[], expectedError?: RegExp) {
+  const result = spawnSync(process.execPath, [tsc, ...args, '--pretty', 'false'], {
+    cwd: directory,
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
+  if (result.error) throw result.error
+  const output = (result.stdout + result.stderr).replaceAll('\\', '/')
+
+  if (expectedError) {
+    assert.ok(result.status && result.status > 0, output)
+    assert.match(output, expectedError)
+  } else {
+    assert.equal(result.status, 0, output)
+  }
+
+  return output
+}
+
+async function checkCompiler(directory: string) {
+  compile(directory, ['-p', 'browser'], /error TS6305:/)
+  compile(directory, ['-b'])
+
+  const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
+  assert.match(browser, /node_modules\/@reduxjs\/waypoint\/dist\/index\.d\.mts/)
+  assert.match(browser, /dist\/server\/project\.d\.ts/)
+  assert.doesNotMatch(browser, /node_modules\/(?:@types\/node|waypoint-probe-db)\//)
+  const view = await readFile(join(directory, 'dist/browser/project.js'), 'utf8')
+  assert.match(view, /react\/jsx-runtime/)
+  assert.doesNotMatch(view, /\.\.\/server\/|waypoint-probe-db|node:/)
+
+  // An ordinary type import of a named driver result can bring its ambient types into every browser file.
+  compile(directory, ['-p', 'controls/tsconfig.raw.json'])
+  const leaking = compile(directory, ['-p', 'controls/tsconfig.raw.json', '--listFilesOnly'])
+  assert.match(leaking, /node_modules\/waypoint-probe-db\//)
+  assert.match(leaking, /node_modules\/@types\/node\//)
+  const raw = await readFile(join(directory, 'dist/server/raw.d.ts'), 'utf8')
+  const projected = await readFile(join(directory, 'dist/server/projected.d.ts'), 'utf8')
+  assert.match(raw, /waypoint-probe-db/)
+  assert.match(raw, /\bBuffer\b/)
+  assert.doesNotMatch(projected, /waypoint-probe-db|\bBuffer\b|\bany\b/)
+  assert.match(projected, /Uint8Array/)
+
+  // In isolation a bare Buffer takes a different path: no driver imports its declaration.
+  // The control checks for the resulting loss of field type with the application's skipLibCheck setting.
+  compile(directory, ['-p', 'controls/tsconfig.buffer.json'])
+
+  // A tsconfig assigns one environment to a whole file, including all of its exports.
+  compile(directory, ['-p', 'server', '--emitDeclarationOnly', 'false', '--outDir', 'dist/ssr-js'])
+  const colocated = await readFile(join(directory, 'dist/ssr-js/project.js'), 'utf8')
+  assert.match(colocated, /export function loader\(/)
+  assert.match(colocated, /export default function Project\(/)
+  assert.match(colocated, /from ['"]waypoint-probe-db['"]/)
+  execFileSync(process.execPath, ['dist/ssr-js/run.js'], { cwd: directory, stdio: 'inherit' })
+  compile(
+    directory,
+    ['-p', 'controls/tsconfig.colocated.json'],
+    /server\/project\.tsx\(.*error TS2307:.*waypoint-probe-db/,
+  )
+  compile(directory, ['-p', 'controls/tsconfig.nodenext.json'], /server\/projected\.ts\(.*error TS2835:/)
+
+  // Native Node ESM accepts emitted .js specifiers. Applications targeting a bundler can keep extensionless sources.
+  const helper = join(directory, 'server/projected.ts')
+  const original = await readFile(helper, 'utf8')
+  await writeFile(helper, original.replace(/from '(\.\/(?:raw|structural))'/g, "from '$1.js'"))
+  compile(directory, ['-p', 'controls/tsconfig.nodenext.json'])
+  await writeFile(helper, original)
+
+  const route = join(directory, 'server/project.tsx')
+  const source = await readFile(route, 'utf8')
+  assert.ok(source.includes('revision: 1'))
+  await writeFile(route, source.replace('revision: 1', 'version: 1'))
+  const changed = compile(directory, ['-b'], /browser\/project\.tsx\(.*error TS2339: Property 'revision'/)
+  assert.equal(changed.match(/error TS\d+:/g)?.length, 1, changed)
+}
+
+function checkReactConditions(directory: string) {
+  const inspect = "console.log(typeof (await import('react-dom/server')).renderToReadableStream)"
+  const ssr = execFileSync(process.execPath, ['--input-type=module', '-e', inspect], {
+    cwd: directory,
+    encoding: 'utf8',
+  })
+  assert.equal(ssr.trim(), 'function')
+
+  const rsc = spawnSync(process.execPath, ['--conditions=react-server', '--input-type=module', '-e', inspect], {
+    cwd: directory,
+    encoding: 'utf8',
+  })
+  if (rsc.error) throw rsc.error
+  assert.notEqual(rsc.status, 0)
+  assert.match(rsc.stderr, /react-dom\/server is not supported in React Server Components/i)
+}
+
+await withConsumer(async (directory) => {
+  await checkCompiler(directory)
+  checkReactConditions(directory)
+  console.log(
+    'Packed consumer: project references, declaration isolation, export conditions and incremental diagnostics passed.',
+  )
+})
