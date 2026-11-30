@@ -6,6 +6,7 @@ import * as home from './routes/home'
 import * as project from './routes/project'
 import * as projects from './routes/projects'
 import * as root from './routes/root'
+import { createStore } from './store'
 
 const routes = defineRoutes([
   layout('./routes/root.tsx', [
@@ -14,9 +15,13 @@ const routes = defineRoutes([
   ]),
 ])
 
-export default createDocumentHandler(routes, {
-  './routes/root.tsx': root,
-  './routes/home.tsx': home,
-  './routes/projects.tsx': projects,
-  './routes/project.tsx': project,
-})
+export default createDocumentHandler(
+  routes,
+  {
+    './routes/root.tsx': root,
+    './routes/home.tsx': home,
+    './routes/projects.tsx': projects,
+    './routes/project.tsx': project,
+  },
+  createStore,
+)

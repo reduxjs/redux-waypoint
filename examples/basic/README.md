@@ -16,3 +16,6 @@ Open [the example](http://127.0.0.1:3000) and follow the links to
 document. The projects layout loads the list of project links. Its child looks
 up a project by the decoded ID and renders its name and description. Set `HOST`
 or `PORT` to change the listening address.
+
+On `/projects?sort=name`, the layout loader dispatches a sort preference to the
+request’s Redux store. The layout selects the preference to order the project links.

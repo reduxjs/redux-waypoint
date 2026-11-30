@@ -1,0 +1,44 @@
+import type { LoaderArgs } from '@reduxjs/waypoint'
+
+import { expectTypeOf, test } from 'vitest'
+
+import { createDocumentHandler } from '../src/server/document'
+import { prepareStore } from '../src/store'
+import { readVisits, visits } from './fixtures/visits'
+
+test('the request store infers both reducer states, thunks, and middleware dispatch extensions', () => {
+  const createStore = prepareStore({
+    reducer: { visits: visits.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(readVisits),
+  })
+  const store = createStore({ pathname: '/', pattern: '/' })
+
+  expectTypeOf(store.getState().visits).toEqualTypeOf<number>()
+  expectTypeOf(store.getState().waypoint.pathname).toEqualTypeOf<string>()
+  expectTypeOf(store.dispatch('readVisits')).toEqualTypeOf<number>()
+  const count = store.dispatch((dispatch, getState) => {
+    dispatch(visits.actions.increment())
+    return getState().visits
+  })
+  expectTypeOf(count).toEqualTypeOf<number>()
+  type AppStore = ReturnType<typeof createStore>
+  const modules = {
+    home: {
+      loader: ({ store }: LoaderArgs<{}, AppStore>) => ({ visits: store.dispatch('readVisits') }),
+      default: () => null,
+    },
+  }
+  createDocumentHandler([], modules, createStore)
+  // @ts-expect-error A loader that needs app middleware cannot use the default store.
+  createDocumentHandler([], modules)
+})
+
+test('the default request store exposes framework state and ordinary thunk dispatch', () => {
+  const store = prepareStore()({ pathname: '/', pattern: '/' })
+  const pathname = store.dispatch((_dispatch, getState) => getState().waypoint.pathname)
+
+  expectTypeOf<LoaderArgs<{}>['store']>().toEqualTypeOf<typeof store>()
+  expectTypeOf(pathname).toEqualTypeOf<string>()
+  // @ts-expect-error Application state requires a configured reducer.
+  expectTypeOf(store.getState().visits)
+})

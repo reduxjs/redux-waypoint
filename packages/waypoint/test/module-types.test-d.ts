@@ -80,3 +80,11 @@ test('a non-record branch invalidates the entire loader result', () => {
   expectTypeOf<MixedViews<() => string>>().toBeNever()
   expectTypeOf<MixedViews<Response>>().toBeNever()
 })
+
+test('a self-referencing module retains the supplied application store and loader inference', () => {
+  type Module = typeof import('./fixtures/module-types/store-project')
+  type AppStore = import('./fixtures/module-types/store-project').AppStore
+
+  expectTypeOf<LoaderArgs<Module, AppStore>['store']>().toEqualTypeOf<AppStore>()
+  expectTypeOf<Parameters<Module['default']>[0]['data']>().toEqualTypeOf<{ previous: number; current: number }>()
+})

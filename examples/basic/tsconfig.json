@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "types": ["node", "react"]

@@ -1,6 +1,6 @@
 import type { LoaderArgs } from '../module-types'
 
-type Loader = (args: LoaderArgs<unknown>) => unknown
+type Loader<AppStore> = (args: LoaderArgs<unknown, AppStore>) => unknown
 
 type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 
@@ -23,10 +23,10 @@ function isThenable(value: unknown): boolean {
  * Keep the raw loader result and snapshot its own fields for rendering. Only the outer
  * loader may be asynchronous. Nested objects pass through with their identity intact.
  */
-export async function loadModuleData(
+export async function loadModuleData<AppStore>(
   file: string,
-  loader: Loader | undefined,
-  args: LoaderArgs<unknown>,
+  loader: Loader<AppStore> | undefined,
+  args: LoaderArgs<unknown, AppStore>,
 ): Promise<ModuleData> {
   if (loader === undefined) return { data: {}, loaderData: {} }
 
