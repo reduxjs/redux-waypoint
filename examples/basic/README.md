@@ -19,3 +19,24 @@ or `PORT` to change the listening address.
 
 On `/projects?sort=name`, the layout loader dispatches a sort preference to the
 request’s Redux store. The layout selects the preference to order the project links.
+
+Open `/projects/42?demo=slow` to see the project’s `Pending` presentation inside
+the projects layout. When the details arrive, an ordinary child reads the
+nested update promise with React’s `use` under its own `Suspense` boundary.
+Open `/projects/42?demo=error` to see the route’s `Error` presentation.
+
+On the server, a module’s `Error` owns loader and required-field failures down to
+the next module with its own `Error`. Its layout waits for the work it owns
+before revealing its normal content. This lets it show the right error view
+even when a descendant fails late. While the layout is waiting, its own
+fallback may appear before a child's `Pending` can render. An independently
+owned child can stream inside an already visible layout.
+
+A failure with no owning `Error` gets a generic 500 page if the shell has yet
+to stream. Once headers and ancestor HTML have been sent, the status is fixed
+and the failing module displays a generic error in place. Unexpected component
+render exceptions produce a generic 500 before the shell, or stop the response
+stream afterward. Client recovery would require a hydrated application.
+
+Modules own promises nested inside loader fields, including handling any
+rejection that could happen before a component calls `use`.

@@ -1,4 +1,4 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { ErrorProps, LoaderArgs, PendingProps, RouteProps } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import { expectTypeOf, test } from 'vitest'
@@ -105,4 +105,9 @@ test('a self-referencing module retains the supplied application store and loade
 
   expectTypeOf<LoaderArgs<Module, AppStore>['store']>().toEqualTypeOf<AppStore>()
   expectTypeOf<Parameters<Module['default']>[0]['data']>().toEqualTypeOf<{ previous: number; current: number }>()
+})
+
+test('pending and error presentations expose only their available route context', () => {
+  expectTypeOf<PendingProps>().toEqualTypeOf<{ params: LoaderArgs<{}>['params'] }>()
+  expectTypeOf<ErrorProps>().toEqualTypeOf<{ params: PendingProps['params']; error: { readonly message: string } }>()
 })

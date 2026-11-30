@@ -134,7 +134,8 @@ test('a failed loader leaves the next request with fresh application state', asy
     createAppStore,
   )
 
-  await expect(handle(new Request('https://example.com/fail'))).rejects.toThrow('Failed after dispatch')
+  const failed = await handle(new Request('https://example.com/fail'))
+  expect(failed.status).toBe(500)
   const next = await handle(new Request('https://example.com/next'))
   expect(await next.text()).toContain('<p>0</p>')
 })

@@ -36,6 +36,27 @@ test('waypoint-server serves the built application handler over HTTP', async () 
     assert.match(unicodeProject, /<h2>Coffee map<\/h2>/)
     assert.match(unicodeProject, /A neighborhood directory of coffee shops\./)
 
+    const slow = await fetch(new URL('/projects/42?demo=slow', origin), { signal: AbortSignal.timeout(5_000) })
+    assert.equal(slow.status, 200)
+    assert.ok(slow.body)
+    const reader = slow.body.pipeThrough(new TextDecoderStream()).getReader()
+    let shell = ''
+    while (!shell.includes('Loading project details…')) {
+      const { done, value } = await reader.read()
+      assert.ok(!done, 'Expected the project pending presentation in the shell')
+      shell += value
+    }
+    assert.match(shell, /<h1>Projects<\/h1>/)
+    assert.doesNotMatch(shell, /<h2>Trail atlas<\/h2>/)
+
+    let completion = ''
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) completion += chunk.value
+    assert.match(completion, /<h2>Trail atlas<\/h2>.*Loading latest update….*The north loop is now on the map\./s)
+
+    const failed = await getDocument('/projects/42?demo=error&sort=name', 200)
+    assert.match(failed, /Coffee map<\/a>.*Trail atlas<\/a>.*<h2>Project unavailable<\/h2>/s)
+    assert.doesNotMatch(failed, /Simulated project lookup failure/)
+
     const missing = await getDocument('/missing', 404)
     assert.match(missing, /<h1>Not Found<\/h1>/)
 
