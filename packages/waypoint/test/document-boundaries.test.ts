@@ -1,3 +1,5 @@
+import type { SelectArgs } from '../src/index'
+
 import { setImmediate } from 'node:timers/promises'
 import { createElement, Suspense, use } from 'react'
 import { useSelector, useStore } from 'react-redux'
@@ -5,6 +7,8 @@ import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../src/index'
 import { createDocumentHandler } from '../src/server/document'
+import { prepareStore } from '../src/store'
+import { visits } from './fixtures/visits'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -371,3 +375,150 @@ test('request cancellation interrupts rendering before a suspended shell is read
   field.reject(new Error('loader finished after cancellation'))
   await setImmediate()
 })
+
+test.each(['read', 'return'] as const)(
+  'waits for a selected dependency via %s and ignores unused loader promises',
+  async (mode) => {
+    const title = deferred<string>()
+    const ignored = deferred<string>()
+    const raw = { title: title.promise, unused: deferred<string>().promise, failed: ignored.promise }
+    const handle = createDocumentHandler(defineRoutes([route(':id', 'page')]), {
+      page: {
+        loader: () => raw,
+        select(_state: unknown, { loaderData, read, params }: SelectArgs<{ loader: () => typeof raw }>) {
+          return { id: params.id, label: mode === 'read' ? read(loaderData.title) : loaderData.title }
+        },
+        Pending: () => createElement('p', null, 'Preparing selection'),
+        Error: () => createElement('p', null, 'Selection failed'),
+        default({ data, loaderData }) {
+          expect(loaderData).toBe(raw)
+          expect(loaderData.title).toBe(title.promise)
+          return createElement('h1', null, `${data.id}: ${data.label}`)
+        },
+      },
+    })
+
+    const read = readDocument(await handle(new Request('https://example.com/a%2Fb')))
+    await read('<p>Preparing selection</p>')
+    ignored.reject(new Error('Unused private failure'))
+    await setImmediate()
+    title.resolve('Ready')
+    const later = await read()
+
+    expect(later).toContain('<h1>a/b: Ready</h1>')
+    expect(later).not.toContain('Selection failed')
+    expect(later).not.toContain('Unused private failure')
+  },
+)
+
+test('reselects current Redux state while suspended and ignores a superseded dependency failure', async () => {
+  const oldTitle = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    {
+      home: {
+        select(state: ReturnType<typeof store.getState>, { read }: SelectArgs<{}>) {
+          return { label: state.visits ? `Visits: ${state.visits}` : read(oldTitle.promise) }
+        },
+        Pending: () => createElement('p', null, 'Waiting for title'),
+        Error: () => createElement('p', null, 'Title failed'),
+        default: ({ data }) => createElement('h1', null, data.label),
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  await read('Waiting for title')
+  store.dispatch(visits.actions.increment())
+  oldTitle.reject(new Error('Stale private failure'))
+  const later = await read()
+  expect(later).toContain('<h1>Visits: 1</h1>')
+  expect(later).not.toContain('Title failed')
+  await setImmediate()
+})
+
+test.each(['throw', 'read', 'return'] as const)(
+  'handles a selector %s failure with the nearest safe Error presentation',
+  async (mode) => {
+    const reason = new Error('private selection details')
+    const handle = createDocumentHandler(defineRoutes([layout('outer', [index('home')])]), {
+      outer: {
+        Error: () => createElement('p', null, 'Outer failure'),
+        default: ({ children }) => createElement('main', null, children),
+      },
+      home: {
+        loader: () => ({ title: Promise.reject(reason) }),
+        select(_state, { read, loaderData }) {
+          if (mode === 'throw') throw reason
+          return { label: mode === 'read' ? read(loaderData.title) : loaderData.title }
+        },
+        Error: ({ error }) => createElement('p', null, `Local failure: ${error.message}`),
+        default: () => createElement('h1', null, 'Selected content'),
+      },
+    })
+
+    const response = await handle(new Request('https://example.com/'))
+    const html = await response.text()
+    expect(html).toContain('Local failure:')
+    expect(html).not.toContain('Outer failure')
+    expect(html).not.toContain('private selection details')
+    expect(html).not.toContain('Selected content')
+  },
+)
+
+test.each(['complete', 'abort'] as const)(
+  'releases a hidden child selector when the document ends via %s',
+  async (finish) => {
+    const parentTitle = deferred<string>()
+    const childValue = deferred<string>()
+    const childSelect = vi.fn(() => ({ value: childValue.promise }))
+    const childView = vi.fn(() => null)
+    const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+    const subscribe = store.subscribe
+    const unsubscribe = vi.fn()
+    const registrations = vi.spyOn(store, 'subscribe').mockImplementation((listener) => {
+      const detach = subscribe(listener)
+      return () => {
+        detach()
+        unsubscribe(listener)
+      }
+    })
+    const handle = createDocumentHandler(
+      defineRoutes([layout('parent', [index('child')])]),
+      {
+        parent: {
+          loader: () => ({ title: parentTitle.promise }),
+          Pending: () => createElement('p', null, 'Waiting for parent'),
+          Error: () => null,
+          default: ({ data }) => createElement('h1', null, data.title),
+        },
+        child: { select: childSelect, Error: () => null, default: childView },
+      },
+      () => store,
+    )
+
+    const controller = new AbortController()
+    const read = readDocument(await handle(new Request('https://example.com/', { signal: controller.signal })))
+    await read('Waiting for parent')
+    expect(registrations).toHaveBeenCalled()
+    expect(childSelect).toHaveBeenCalled()
+    if (finish === 'complete') {
+      parentTitle.resolve('Done')
+      expect(await read()).toContain('<h1>Done</h1>')
+    } else {
+      const ended = read().catch(() => {})
+      controller.abort()
+      await ended
+      parentTitle.reject(new Error('Parent settled after cancellation'))
+    }
+    expect(childView).not.toHaveBeenCalled()
+    const evaluations = childSelect.mock.calls.length
+    store.dispatch(visits.actions.increment())
+    childValue.reject(new Error('Child settled after document ended'))
+    await setImmediate()
+    expect(childSelect).toHaveBeenCalledTimes(evaluations)
+    expect(unsubscribe).toHaveBeenCalledTimes(registrations.mock.calls.length)
+  },
+)

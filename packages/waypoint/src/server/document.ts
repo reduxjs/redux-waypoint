@@ -13,8 +13,19 @@ import { createRouteMatcher } from '../match-routes'
 import { createDefaultStore } from '../store'
 import { createModulePresentation } from './module-boundaries'
 
-type DocumentModules<Results, AppStore> = { readonly [File in keyof Results]: BoundaryModule<AppStore, Results[File]> }
+/** Infer loader results and selector functions independently for each statically bound filename. */
+type DocumentModules<Results, Selectors, AppStore extends Store<unknown>> = {
+  readonly [File in keyof Results]: BoundaryModule<
+    AppStore,
+    Results[File],
+    File extends keyof Selectors ? Selectors[File] : unknown
+  >
+} & {
+  readonly [File in keyof Selectors]: { select?: Selectors[File] }
+}
 
+// The overloads check the author-facing types. Filename lookup only retains a module's runtime exports.
+type ModuleTable = Readonly<Record<string, { default: unknown }>>
 type DocumentStore = Store<{ waypoint: RouteState }>
 type StoreFactory<AppStore> = (route: RouteState) => AppStore
 type DocumentHandler = (request: Request) => Promise<Response>
@@ -22,11 +33,9 @@ type DocumentHandler = (request: Request) => Promise<Response>
 const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8' }
 
 /** Resolve all filenames before any request can start a loader. */
-function bindModules<Results extends Record<string, unknown>>(
-  routes: readonly RouteNode[],
-  modules: DocumentModules<Results, never>,
-) {
+function bindModules(routes: readonly RouteNode[], modules: ModuleTable) {
   const bindings = new Map<string, BoundaryModule<DocumentStore>>()
+
   for (const { file } of routes) {
     if (bindings.has(file)) continue
     const module = Object.hasOwn(modules, file) ? modules[file] : undefined
@@ -35,6 +44,7 @@ function bindModules<Results extends Record<string, unknown>>(
     // together so only this module's validated fields are passed back to its component.
     bindings.set(file, module as BoundaryModule<DocumentStore>)
   }
+
   return bindings
 }
 
@@ -57,7 +67,12 @@ function statusDocument(status: number, message: string): Response {
 }
 
 /** Stream the React shell as soon as it is ready. Only failures before that point can change HTTP status. */
-async function streamDocument(content: ReactNode, rootFailure: Promise<null>, requestSignal: AbortSignal) {
+async function streamDocument(
+  content: ReactNode,
+  rootFailure: Promise<null>,
+  requestSignal: AbortSignal,
+  finish: () => void,
+) {
   const controller = new AbortController()
   const signal = AbortSignal.any([requestSignal, controller.signal])
   const shell = renderToReadableStream(documentElement(content), {
@@ -70,14 +85,16 @@ async function streamDocument(content: ReactNode, rootFailure: Promise<null>, re
       controller.abort(new Error('Document rendering failed.'))
     },
   }).then((stream) => {
-    // A disconnect can abort the remaining Suspense work after the Response has been returned.
-    void stream.allReady.catch(() => {})
+    // Hidden descendants can still have pending selections once React has finished rendering.
+    void stream.allReady.then(finish, finish)
     return stream
   })
 
   try {
     const stream = await Promise.race([shell, rootFailure])
+
     requestSignal.throwIfAborted()
+
     if (stream && !controller.signal.aborted) {
       const body = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal })
       return new Response(body, { headers: htmlHeaders })
@@ -87,6 +104,9 @@ async function streamDocument(content: ReactNode, rootFailure: Promise<null>, re
     if (requestSignal.aborted) throw error
     // React reported a shell rendering exception. Keep its message and stack out of the response.
   }
+
+  finish()
+
   return statusDocument(500, 'Internal Server Error')
 }
 
@@ -94,18 +114,22 @@ async function streamDocument(content: ReactNode, rootFailure: Promise<null>, re
  * Bind a normalized tree to its statically imported modules. Compile the matcher once per
  * application, then use the request URL's pathname for every document request.
  */
-export function createDocumentHandler<Results extends Record<string, unknown>>(
+export function createDocumentHandler<
+  Results extends Record<string, unknown>,
+  Selectors extends Record<string, unknown>,
+>(routes: readonly RouteNode[], modules: DocumentModules<Results, Selectors, DefaultStore>): DocumentHandler
+export function createDocumentHandler<
+  Results extends Record<string, unknown>,
+  Selectors extends Record<string, unknown>,
+  AppStore extends DocumentStore,
+>(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, DefaultStore>,
-): DocumentHandler
-export function createDocumentHandler<Results extends Record<string, unknown>, AppStore extends DocumentStore>(
-  routes: readonly RouteNode[],
-  modules: DocumentModules<Results, NoInfer<AppStore>>,
+  modules: DocumentModules<Results, Selectors, NoInfer<AppStore>>,
   createStore: StoreFactory<AppStore>,
 ): DocumentHandler
-export function createDocumentHandler<Results extends Record<string, unknown>>(
+export function createDocumentHandler(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, never>,
+  modules: ModuleTable,
   createStore: StoreFactory<DocumentStore> = createDefaultStore,
 ): DocumentHandler {
   const matchRoutes = createRouteMatcher(routes)
@@ -126,11 +150,21 @@ export function createDocumentHandler<Results extends Record<string, unknown>>(
 
     request.signal.throwIfAborted()
     const store = createStore({ pathname, pattern: match.chain.at(-1)!.pattern })
-    const { content, rootFailure } = createModulePresentation(match.chain, bindings, {
-      request,
-      params: match.params,
-      store,
-    })
-    return streamDocument(createElement(Provider, { store, children: content }), rootFailure, request.signal)
+    const lifetime = new AbortController()
+    const signal = AbortSignal.any([request.signal, lifetime.signal])
+    const { content, rootFailure } = createModulePresentation(
+      match.chain,
+      bindings,
+      {
+        request,
+        params: match.params,
+        store,
+      },
+      signal,
+    )
+
+    return streamDocument(createElement(Provider, { store, children: content }), rootFailure, request.signal, () =>
+      lifetime.abort(),
+    )
   }
 }

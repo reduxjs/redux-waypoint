@@ -31,6 +31,12 @@ test('the request store infers both reducer states, thunks, and middleware dispa
   createDocumentHandler([], modules, createStore)
   // @ts-expect-error A loader that needs app middleware cannot use the default store.
   createDocumentHandler([], modules)
+
+  const select = (state: ReturnType<AppStore['getState']>) => ({ count: state.visits })
+  const selected = { home: { select, default: () => null } }
+  createDocumentHandler([], selected, createStore)
+  // @ts-expect-error This selector requires the application's visits reducer.
+  createDocumentHandler([], selected)
 })
 
 test('the default request store exposes framework state and ordinary thunk dispatch', () => {

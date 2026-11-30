@@ -1,23 +1,28 @@
+import type { Store } from '@reduxjs/toolkit'
 import type { ComponentType, ReactNode } from 'react'
 
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps } from '../module-types'
+import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '../module-types'
 import type { RouteNode } from '../route-tree'
 
 import { createElement, Suspense, use } from 'react'
 
-import { loadModuleData } from './load-module'
+import { createPromiseReader, prepareModuleData } from './load-module'
 
-type RenderProps = RouteProps<{ loader: () => Record<string, unknown> }>
+type RawModule = { loader: () => Record<string, unknown> }
+type RenderProps = RouteProps<RawModule>
+type LocalLoader<Result> = unknown extends Result ? RawModule : { loader: () => Result }
+type SelectionOf<Selector> = Selector extends (...args: never[]) => unknown ? { select: Selector } : {}
 
-/** Infer component props from the file's loader result before storing it in the filename lookup. */
-export type BoundaryModule<AppStore, Result = unknown> = {
-  default: ComponentType<unknown extends Result ? RenderProps : RouteProps<{ loader: () => Result }>>
+/** Infer component props from the projection its module uses. Raw fields always come from its loader. */
+export type BoundaryModule<AppStore extends Store<unknown>, Result = unknown, Selector = unknown> = {
   loader?: (args: LoaderArgs<unknown, AppStore>) => Result
+  select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<LocalLoader<Result>>) => unknown
+  default: ComponentType<RouteProps<LocalLoader<Result> & SelectionOf<Selector>>>
   Pending?: ComponentType<PendingProps>
   Error?: ComponentType<ErrorProps>
 }
 
-type ModuleData = Awaited<ReturnType<typeof loadModuleData>>
+type ModuleData = Awaited<ReturnType<ReturnType<typeof prepareModuleData>>>
 type Readiness<Value> = { value: Value } | { promise: Promise<Value>; value?: Value }
 
 /** Save the settled value so ready work can render immediately. React only sees a stable promise and a safe outcome. */
@@ -49,7 +54,9 @@ function ModuleView({
   children: ReactNode
 }) {
   const data = useReady(fields)
+
   if (!data) return createElement('h1', null, 'Internal Server Error')
+
   return createElement(component, { ...data, params, children })
 }
 
@@ -70,28 +77,39 @@ function ErrorRegion({
 }
 
 /** Start each matched file once and compose node-local presentation inside its nearest enclosing boundaries. */
-export function createModulePresentation<AppStore>(
+export function createModulePresentation<AppStore extends Store<unknown>>(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundaryModule<AppStore>>,
   args: LoaderArgs<unknown, AppStore>,
+  signal: AbortSignal,
 ) {
-  const loads = new Map<string, ModuleData | Promise<ModuleData>>()
+  const reader = createPromiseReader()
+  // Start every loader first: a synchronous dispatch by a later route is visible to the
+  // first selector, and no selector can introduce a waterfall between loaders.
+  const files = new Set(chain.map(({ file }) => file))
+  const prepared = Array.from(files, (file) => {
+    const module = bindings.get(file)!
+    return { file, module, project: prepareModuleData(file, module.loader, args, reader, signal) }
+  })
+
+  const loads = new Map(
+    prepared.map(({ file, module, project }) => {
+      const work = project(module.select)
+      if (work instanceof Promise) {
+        void work.catch((error: unknown) => {
+          if (!signal.aborted) console.error(`Module "${file}" failed.`, error)
+        })
+      }
+      return [file, work] as const
+    }),
+  )
+
   const unowned: Promise<ModuleData>[] = []
   let owner = unowned
 
   const nodes = chain.map(({ file }) => {
     const module = bindings.get(file)!
-    let work = loads.get(file)
-    if (!work) {
-      work = loadModuleData(file, module.loader, args)
-      if (work instanceof Promise) {
-        void work.catch((error: unknown) => {
-          if (!args.request.signal.aborted) console.error(`Loader for "${file}" failed.`, error)
-        })
-      }
-      loads.set(file, work)
-    }
-
+    const work = loads.get(file)!
     const owned: Promise<ModuleData>[] | undefined = module.Error ? [] : undefined
     if (owned) owner = owned
     if (work instanceof Promise) owner.push(work)

@@ -1,4 +1,4 @@
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps } from '@reduxjs/waypoint'
+import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import { expectTypeOf, test } from 'vitest'
@@ -110,4 +110,53 @@ test('a self-referencing module retains the supplied application store and loade
 test('pending and error presentations expose only their available route context', () => {
   expectTypeOf<PendingProps>().toEqualTypeOf<{ params: LoaderArgs<{}>['params'] }>()
   expectTypeOf<ErrorProps>().toEqualTypeOf<{ params: PendingProps['params']; error: { readonly message: string } }>()
+})
+
+test('a self-referencing selector reads raw loader fields and defines the projected data', () => {
+  type Module = typeof import('./fixtures/module-types/project-selection')
+  type Props = Parameters<Module['default']>[0]
+  type Context = Parameters<Module['select']>[1]
+  type Raw = ReturnType<Module['loader']>
+
+  expectTypeOf<Context['loaderData']>().toEqualTypeOf<Raw>()
+  expectTypeOf<Props['loaderData']>().toEqualTypeOf<Raw>()
+  expectTypeOf<Context['params']>().toEqualTypeOf<LoaderArgs<Module>['params']>()
+  expectTypeOf<Context['read']>().toEqualTypeOf<<T>(value: T) => Awaited<T>>()
+  expectTypeOf<Props['data']>().toEqualTypeOf<{
+    heading: string
+    activity: string[]
+    deferred: { activity: Promise<string[]> }
+  }>()
+})
+
+test('a module with only a selector projects state with empty raw loader data', () => {
+  type Module = typeof import('./fixtures/module-types/projects-count')
+  type Props = Parameters<Module['default']>[0]
+
+  expectTypeOf<Props['data']>().toEqualTypeOf<{ total: number; heading: string }>()
+  expectTypeOf<Props['loaderData']>().toEqualTypeOf<SelectArgs<Module>['loaderData']>()
+  expectTypeOf<{}>().toExtend<Props['loaderData']>()
+  // @ts-expect-error Project count comes from the selector, not from a loader.
+  expectTypeOf<Props['loaderData']['total']>()
+})
+
+test('invalid selector returns invalidate the projection and preserve the loader record', () => {
+  type Raw = { id: string }
+  type Props<Result> = RouteProps<{ loader: () => Raw; select: () => Result }>
+
+  expectTypeOf<Props<Promise<Raw>>['loaderData']>().toEqualTypeOf<Raw>()
+  expectTypeOf<Props<Promise<Raw>>['data']>().toBeNever()
+  expectTypeOf<Props<Raw | PromiseLike<Raw>>['data']>().toBeNever()
+  expectTypeOf<Props<Raw | null>['data']>().toBeNever()
+  expectTypeOf<Props<string>['data']>().toBeNever()
+  expectTypeOf<Props<readonly string[]>['data']>().toBeNever()
+  expectTypeOf<Props<() => Raw>['data']>().toBeNever()
+  expectTypeOf<Props<Response>['data']>().toBeNever()
+})
+
+test('each module in a union keeps its own loader record and presentation data', () => {
+  type Selected = typeof import('./fixtures/module-types/project-selection')
+  type PossibleModules = Project | Selected
+
+  expectTypeOf<RouteProps<PossibleModules>>().toEqualTypeOf<RouteProps<Project> | RouteProps<Selected>>()
 })

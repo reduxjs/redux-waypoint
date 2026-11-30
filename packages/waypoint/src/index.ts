@@ -1,4 +1,4 @@
-export type { ErrorProps, LoaderArgs, PendingProps, RouteProps } from './module-types'
+export type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from './module-types'
 
 export type { Params } from './params'
 

@@ -18,15 +18,25 @@ up a project by the decoded ID and renders its name and description. Set `HOST`
 or `PORT` to change the listening address.
 
 On `/projects?sort=name`, the layout loader dispatches a sort preference to the
-request’s Redux store. The layout selects the preference to order the project links.
+request’s Redux store and starts loading the project list. The layout’s named
+`select` calls `read(loaderData.projects)` and uses the sort preference to
+produce ordered links. The component renders those links from `data.links`.
+
+Selectors are synchronous and pure. Start asynchronous work in the loader so
+each evaluation reads or returns the same Promise for that work. While a
+selection is pending, Redux state changes and selected dependencies settling
+can both trigger a fresh evaluation. Once its data is ready, the server uses
+that snapshot for the module. Subsequent dispatches cannot update streamed HTML.
+An unused loader promise stays in `loaderData`, with its rejection observed;
+only selected dependencies block this module or reach its error presentation.
 
 Open `/projects/42?demo=slow` to see the project’s `Pending` presentation inside
 the projects layout. When the details arrive, an ordinary child reads the
 nested update promise with React’s `use` under its own `Suspense` boundary.
 Open `/projects/42?demo=error` to see the route’s `Error` presentation.
 
-On the server, a module’s `Error` owns loader and required-field failures down to
-the next module with its own `Error`. Its layout waits for the work it owns
+On the server, a module’s `Error` owns loader, selector, and required-field failures
+down to the next module with its own `Error`. Its layout waits for the work it owns
 before revealing its normal content. This lets it show the right error view
 even when a descendant fails late. While the layout is waiting, its own
 fallback may appear before a child's `Pending` can render. An independently
