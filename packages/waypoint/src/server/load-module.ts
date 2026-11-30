@@ -1,7 +1,7 @@
-import type { LoaderArgs } from '../module-types'
-import type { ObservedRecord, PromiseReader } from '../promise-reader'
+import type { LoaderArgs } from '../modules/module-types'
+import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
 
-import { observeRecord } from '../promise-reader'
+import { observeRecord } from '../modules/promise-reader'
 
 type Loader<AppStore> = (args: LoaderArgs<unknown, AppStore>) => unknown
 

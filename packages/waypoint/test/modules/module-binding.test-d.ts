@@ -1,9 +1,9 @@
 import { expectTypeOf, test } from 'vitest'
 
-import { createDocumentHandler } from '../src/server/document'
-import { prepareStore } from '../src/store'
-import * as project from './fixtures/module-types/project'
-import * as projectSelection from './fixtures/module-types/project-selection'
+import { createDocumentHandler } from '../../src/server/document'
+import { prepareStore } from '../../src/store'
+import * as project from '../fixtures/module-types/project'
+import * as projectSelection from '../fixtures/module-types/project-selection'
 
 test('binding modules retains the loader, selector and component types for each file', () => {
   const createStore = prepareStore({ reducer: { showActivity: (state = true) => state } })

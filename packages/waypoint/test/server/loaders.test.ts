@@ -2,21 +2,19 @@ import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../src/index'
-import { createDocumentHandler } from '../src/server/document'
+import { defineRoutes, index, layout, route } from '../../src/index'
+import { createDocumentHandler } from '../../src/server/document'
+import { deferred } from '../helpers/async'
 
 test('starts every matched loader before waiting and gives each module its own result', async () => {
   const request = new Request('https://example.com/projects/a%2Fb?tab=summary')
-  const deferred = { title: new Promise<string>(() => {}) }
-  const layoutData = { title: 'Projects', deferred }
+  const nested = { title: new Promise<string>(() => {}) }
+  const layoutData = { title: 'Projects', deferred: nested }
   const projectData = { title: 'Project details' }
   const indexData = { title: 'Overview' }
   const calls: string[] = []
 
-  let releaseLayout!: () => void
-  const layoutGate = new Promise<void>((resolve) => {
-    releaseLayout = resolve
-  })
+  const layoutGate = deferred<void>()
 
   const handle = createDocumentHandler(
     defineRoutes([
@@ -31,12 +29,12 @@ test('starts every matched loader before waiting and gives each module its own r
           expect(incoming).toBe(request)
           expect(params).toEqual({ id: 'a/b' })
           calls.push('shell')
-          await layoutGate
+          await layoutGate.promise
           return layoutData
         },
         default({ data, loaderData, children }) {
           expect(loaderData).toBe(layoutData)
-          expect(data.deferred).toBe(deferred)
+          expect(data.deferred).toBe(nested)
           return createElement('main', { title: String(data.title) }, children)
         },
       },
@@ -83,7 +81,7 @@ test('starts every matched loader before waiting and gives each module its own r
   try {
     expect(calls.sort()).toEqual(['overview', 'project', 'shell'])
   } finally {
-    releaseLayout()
+    layoutGate.resolve()
   }
   const response = await pending
   expect(await response.text()).toContain('<main title="Projects"><section title="Project details"><h1>Overview</h1>')
@@ -141,15 +139,12 @@ test('loads a reused module once per request and renders both matched nodes', as
 })
 
 test('keeps pending loader fields local to overlapping requests', async () => {
-  let releaseFirst!: () => void
-  const gate = new Promise<void>((resolve) => {
-    releaseFirst = resolve
-  })
+  const firstLoader = deferred<void>()
 
   const handle = createDocumentHandler(defineRoutes([route(':id', 'project')]), {
     project: {
       loader({ params }) {
-        return { title: params.id === 'first' ? gate.then(() => params.id) : Promise.resolve(params.id) }
+        return { title: params.id === 'first' ? firstLoader.promise.then(() => params.id) : Promise.resolve(params.id) }
       },
       default: ({ data }) => createElement('h1', null, String(data.title)),
     },
@@ -160,7 +155,7 @@ test('keeps pending loader fields local to overlapping requests', async () => {
     const second = await handle(new Request('https://example.com/second'))
     expect(await second.text()).toContain('<h1>second</h1>')
   } finally {
-    releaseFirst()
+    firstLoader.resolve()
   }
   expect(await (await first).text()).toContain('<h1>first</h1>')
 })
@@ -214,10 +209,7 @@ test.each([
 })
 
 test('resolves top-level fields concurrently and waits for unread fields before rendering', async () => {
-  let release!: () => void
-  const unread = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const unread = deferred<void>()
   const then = vi.fn((resolve: (title: string) => void) => resolve('Home'))
   const readThen = vi.fn(() => then)
   const title = {
@@ -230,7 +222,7 @@ test('resolves top-level fields concurrently and waits for unread fields before 
   const list = [nested.pending]
   const promisedList = Promise.resolve(list)
   const raw = Object.freeze({
-    unread,
+    unread: unread.promise,
     get title() {
       return readTitle()
     },
@@ -246,7 +238,7 @@ test('resolves top-level fields concurrently and waits for unread fields before 
       default({ data, loaderData }) {
         rendered()
         expect(loaderData).toBe(raw)
-        expect(loaderData.unread).toBe(unread)
+        expect(loaderData.unread).toBe(unread.promise)
         expect(loaderData.promisedList).toBe(promisedList)
         expect(data.nested).toBe(nested)
         expect(data.list).toBe(list)
@@ -264,7 +256,7 @@ test('resolves top-level fields concurrently and waits for unread fields before 
     expect(readTitle).toHaveBeenCalledOnce()
     expect(rendered).not.toHaveBeenCalled()
   } finally {
-    release()
+    unread.resolve()
   }
   const response = await pending
   expect(await response.text()).toContain('<h1>Home</h1>')

@@ -1,8 +1,8 @@
 import type { Store } from '@reduxjs/toolkit'
 import type { ComponentType } from 'react'
 
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '../module-types'
-import type { RouteNode } from '../route-tree'
+import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '../modules/module-types'
+import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 
 export type DocumentState = { waypoint: RouteState }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { interpolatePath, matchPath } from '../src/path'
+import { interpolatePath, matchPath } from '../../src/routing/path'
 
 describe('interpolatePath', () => {
   test('preserves root, static segments, escapes, and trailing slashes', () => {
