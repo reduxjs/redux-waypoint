@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { SelectArgs } from '../src/index'
 
 import { setImmediate } from 'node:timers/promises'
@@ -522,3 +524,156 @@ test.each(['complete', 'abort'] as const)(
     expect(unsubscribe).toHaveBeenCalledTimes(registrations.mock.calls.length)
   },
 )
+
+test('a delayed first render gets the same Redux snapshot through selected data and useSelector', async () => {
+  const parent = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  type State = ReturnType<typeof store.getState>
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [index('page')])]),
+    {
+      shell: {
+        async loader({ store }) {
+          const title = await parent.promise
+          store.dispatch(visits.actions.increment())
+          return { title }
+        },
+        Pending: () => createElement('p', null, 'Preparing shell'),
+        default: ({ children }) => createElement('main', null, children),
+      },
+      page: {
+        select: (state: State) => ({ count: state.visits }),
+        default: ({ data }) => {
+          const count = useSelector((state: State) => state.visits)
+          return createElement('p', null, `Selected ${data.count}, hook ${count}`)
+        },
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  await read('Preparing shell')
+  parent.resolve('Ready')
+
+  expect(await read()).toContain('<p>Selected 1, hook 1</p>')
+})
+
+test('an initially ready child can suspend at its own Pending before its first render', async () => {
+  const parent = deferred<string>()
+  const updated = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [index('page')])]),
+    {
+      shell: {
+        loader: () => ({ title: parent.promise }),
+        Pending: () => createElement('p', null, 'Preparing shell'),
+        default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell'), children),
+      },
+      page: {
+        select: (state: ReturnType<typeof store.getState>) => ({ title: state.visits ? updated.promise : 'Original' }),
+        Pending: () => createElement('p', null, 'Preparing updated title'),
+        Error: () => null,
+        default: ({ data }) => createElement('h2', null, data.title),
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  await read('Preparing shell')
+  store.dispatch(visits.actions.increment())
+  parent.resolve('Ready')
+  const shell = await read('Preparing updated title')
+  expect(shell).toContain('<h1>Shell</h1>')
+  expect(shell).not.toContain('Original')
+
+  updated.resolve('Updated title')
+  expect(await read()).toContain('<h2>Updated title</h2>')
+})
+
+test('a newly rejected child selection reaches its inherited Error before the owner reveals', async () => {
+  const parent = deferred<string>()
+  const failure = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [index('page')])]),
+    {
+      shell: {
+        loader: () => ({ title: parent.promise }),
+        Pending: () => createElement('p', null, 'Preparing shell'),
+        Error: () => createElement('p', null, 'Shell unavailable'),
+        default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell ready'), children),
+      },
+      page: {
+        loader: () => ({ updated: failure.promise }),
+        select(
+          state: ReturnType<typeof store.getState>,
+          { loaderData, read }: SelectArgs<{ loader: () => { updated: Promise<string> } }>,
+        ) {
+          return { title: state.visits ? read(loaderData.updated) : 'Original' }
+        },
+        default: ({ data }) => createElement('h2', null, data.title),
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  await read('Preparing shell')
+  failure.reject(new Error('private title failure'))
+  await setImmediate()
+  store.dispatch(visits.actions.increment())
+  const later = await read()
+  parent.resolve('Ready')
+
+  expect(later).toContain('<p>Shell unavailable</p>')
+  expect(later).not.toContain('Shell ready')
+  expect(later).not.toContain('Original')
+  expect(later).not.toContain('private title failure')
+})
+
+test('a child first reached behind native Suspense uses its inherited Error inside the streamed layout', async () => {
+  const reveal = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  function DelayedChildren({ children }: { children: ReactNode }) {
+    use(reveal.promise)
+    return children
+  }
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [index('page')])]),
+    {
+      shell: {
+        default: ({ children }) =>
+          createElement(
+            'main',
+            null,
+            createElement('h1', null, 'Projects'),
+            createElement(Suspense, { fallback: 'Waiting for section' }, createElement(DelayedChildren, { children })),
+          ),
+        Error: () => createElement('p', null, 'Section unavailable'),
+      },
+      page: {
+        select(state: ReturnType<typeof store.getState>) {
+          if (state.visits) throw new Error('private failure at presentation')
+          return { label: 'Original' }
+        },
+        default: ({ data }) => createElement('p', null, data.label),
+      },
+    },
+    () => store,
+  )
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  expect(await read('Waiting for section')).toContain('<h1>Projects</h1>')
+  store.dispatch(visits.actions.increment())
+  reveal.resolve('Ready')
+  const later = await read()
+  expect(later).toContain('<p>Section unavailable</p>')
+  expect(later).not.toContain('Original')
+  expect(later).not.toContain('private failure')
+})

@@ -4,7 +4,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '../module-types'
 import type { RouteNode } from '../route-tree'
 
-import { createElement, Suspense, use } from 'react'
+import { createElement, Suspense } from 'react'
 
 import { createPromiseReader, prepareModuleData } from './load-module'
 
@@ -23,57 +23,151 @@ export type BoundaryModule<AppStore extends Store<unknown>, Result = unknown, Se
 }
 
 type ModuleData = Awaited<ReturnType<ReturnType<typeof prepareModuleData>>>
-type Readiness<Value> = { value: Value } | { promise: Promise<Value>; value?: Value }
+/** A projection has no value while pending, and a null value on failure. */
+type Fields = { value?: ModuleData | null }
+type CurrentFields = () => ModuleData | null | undefined
+type ErrorOwner = { presentation?: ComponentType<ErrorProps>; members: CurrentFields[] }
 
-/** Save the settled value so ready work can render immediately. React only sees a stable promise and a safe outcome. */
-function observe<Value>(work: Value | Promise<Value>, failure: Value): Readiness<Value> {
-  if (!(work instanceof Promise)) return { value: work }
+/**
+ * A wakeup asks React to check current fields again. It carries no data from the state
+ * that originally suspended the render. Suspended views share it until something changes.
+ */
+function renderWakeup(store: Store<unknown> | undefined, signal: AbortSignal) {
+  let pending: Promise<void> | undefined
+  let notify: (() => void) | undefined
 
-  const ready: Readiness<Value> = {
-    promise: work.then(
-      (value) => (ready.value = value),
-      () => (ready.value = failure),
-    ),
+  function suspend(): never {
+    signal.throwIfAborted()
+
+    pending ??= new Promise<void>((resolve) => {
+      const state = store?.getState()
+      const unsubscribe = store?.subscribe(() => {
+        if (!Object.is(state, store.getState())) wake()
+      })
+
+      notify = () => {
+        unsubscribe?.()
+        signal.removeEventListener('abort', wake)
+        pending = undefined
+        notify = undefined
+        resolve()
+      }
+
+      signal.addEventListener('abort', wake, { once: true })
+    })
+
+    throw pending
   }
-  return ready
+
+  function wake() {
+    notify?.()
+  }
+
+  return { suspend, wake }
 }
 
-function useReady<Value>(ready: Readiness<Value>): Value {
-  return 'value' in ready ? ready.value : use(ready.promise)
+function failureView(ErrorView: ErrorOwner['presentation'], params: PendingProps['params']) {
+  return ErrorView
+    ? createElement(ErrorView, { params, error: { message: 'Unable to load this route.' } })
+    : createElement('h1', null, 'Internal Server Error')
 }
 
 function ModuleView({
   component,
-  fields,
+  present,
   params,
   children,
+  suspend,
+  region,
 }: {
   component: ComponentType<RenderProps>
-  fields: Readiness<ModuleData | null>
+  present: CurrentFields
   params: PendingProps['params']
   children: ReactNode
+  suspend: () => never
+  region: ErrorOwner
 }) {
-  const data = useReady(fields)
+  const value = present()
+  if (value === null) return failureView(region.presentation, params)
 
-  if (!data) return createElement('h1', null, 'Internal Server Error')
+  if (value === undefined) {
+    // A failing child may be hidden behind this suspended module after the shell has streamed.
+    if (region.members.some((current) => current() === null)) return failureView(region.presentation, params)
+    return suspend()
+  }
 
-  return createElement(component, { ...data, params, children })
+  return createElement(component, { ...value, params, children })
 }
 
 function ErrorRegion({
-  ready,
-  presentation,
+  region,
   params,
   children,
+  suspend,
 }: {
-  ready: Readiness<boolean>
-  presentation: ComponentType<ErrorProps>
+  region: ErrorOwner
   params: PendingProps['params']
   children: ReactNode
+  suspend: () => never
 }) {
-  return useReady(ready)
-    ? children
-    : createElement(presentation, { params, error: { message: 'Unable to load this route.' } })
+  // Recheck the whole owner group before revealing its layout. A failure takes priority
+  // over a pending sibling. Deeper Error owners make their own reveal decisions.
+  const values = region.members.map((current) => current())
+
+  if (values.includes(null)) return failureView(region.presentation, params)
+  if (values.includes(undefined)) return suspend()
+
+  return children
+}
+
+/**
+ * Reuse a selection while its Redux snapshot is current. Pending work already follows
+ * Redux updates. Record the state used by each evaluation, including its final retry.
+ */
+function observeModule<AppStore extends Store<unknown>>(
+  project: ReturnType<typeof prepareModuleData<AppStore>>,
+  select: BoundaryModule<AppStore>['select'],
+  store: AppStore,
+  wake: () => void,
+  onError: (error: unknown) => void,
+): CurrentFields {
+  let latest: Fields | undefined
+  let selectedState: unknown
+
+  const pick: typeof select =
+    select &&
+    ((state, context) => {
+      selectedState = state
+      return select(state, context)
+    })
+
+  return () => {
+    const state = store.getState()
+    if (latest && (!pick || latest.value === undefined || Object.is(selectedState, state))) return latest.value
+
+    selectedState = state
+    const fields: Fields = {}
+    latest = fields
+
+    const work = project(pick)
+
+    if (work instanceof Promise) {
+      void work.then(
+        (data) => {
+          fields.value = data
+          wake()
+        },
+        (error: unknown) => {
+          fields.value = null
+          onError(error)
+          wake()
+        },
+      )
+    } else {
+      fields.value = work
+    }
+    return fields.value
+  }
 }
 
 /** Start each matched file once and compose node-local presentation inside its nearest enclosing boundaries. */
@@ -92,54 +186,63 @@ export function createModulePresentation<AppStore extends Store<unknown>>(
     return { file, module, project: prepareModuleData(file, module.loader, args, reader, signal) }
   })
 
+  const { wake, suspend } = renderWakeup(prepared.some(({ module }) => module.select) ? args.store : undefined, signal)
+  let failRoot!: (value: null) => void
+  const rootFailure = new Promise<null>((resolve) => {
+    failRoot = resolve
+  })
+  const root: ErrorOwner = { members: [] }
+
   const loads = new Map(
     prepared.map(({ file, module, project }) => {
-      const work = project(module.select)
-      if (work instanceof Promise) {
-        void work.catch((error: unknown) => {
-          if (!signal.aborted) console.error(`Module "${file}" failed.`, error)
-        })
-      }
-      return [file, work] as const
+      const current = observeModule(project, module.select, args.store, wake, (error) => {
+        if (signal.aborted) return
+        console.error(`Module "${file}" failed.`, error)
+        if (root.members.some((fields) => fields() === null)) failRoot(null)
+      })
+      current()
+      return [file, current] as const
     }),
   )
 
-  const unowned: Promise<ModuleData>[] = []
-  let owner = unowned
-
+  let region = root
   const nodes = chain.map(({ file }) => {
     const module = bindings.get(file)!
-    const work = loads.get(file)!
-    const owned: Promise<ModuleData>[] | undefined = module.Error ? [] : undefined
-    if (owned) owner = owned
-    if (work instanceof Promise) owner.push(work)
+    const current = loads.get(file)!
 
-    return { module, work, owned, hasErrorOwner: owner !== unowned }
-  })
+    if (module.Error) region = { members: [], presentation: module.Error }
 
-  // After the shell commits, an unowned failure must also wake any pending enclosing
-  // module. Otherwise its Pending could hide the failing child indefinitely.
-  const rootFailure = new Promise<null>((resolve) => {
-    for (const work of unowned) void work.catch(() => resolve(null))
+    // A reused file can appear at different positions. Pin each node's fields only
+    // when its view takes them, independently of the other occurrences.
+    let presented: ModuleData | null | undefined
+    const fields = () => (presented === undefined ? current() : presented)
+    const present = () => {
+      presented = fields()
+      return presented
+    }
+
+    region.members.push(fields)
+
+    return { module, present, region }
   })
 
   const { params } = args
-  const content = nodes.reduceRight<ReactNode>((children, { module, work, owned, hasErrorOwner }) => {
-    const fields = observe(!hasErrorOwner && work instanceof Promise ? Promise.race([work, rootFailure]) : work, null)
+  const content = nodes.reduceRight<ReactNode>((children, { module, present, region }) => {
+    let view: ReactNode = createElement(ModuleView, {
+      component: module.default,
+      present,
+      params,
+      children,
+      suspend,
+      region,
+    })
 
-    // A server stream cannot retract a revealed layout. Wait for all failures that
-    // this Error owns to be ruled out before revealing its default view. A nested
-    // Error owns a separate group, so its work does not delay this boundary.
-    let view: ReactNode = createElement(ModuleView, { component: module.default, fields, params, children })
-    if (module.Error && owned?.length) {
-      const ready = observe(
-        Promise.all(owned).then(() => true),
-        false,
-      )
-      view = createElement(ErrorRegion, { ready, presentation: module.Error, params, children: view })
+    if (module.Error) {
+      view = createElement(ErrorRegion, { region, params, children: view, suspend })
     }
 
     if (!module.Pending) return view
+
     return createElement(Suspense, { fallback: createElement(module.Pending, { params }) }, view)
   }, null)
 

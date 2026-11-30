@@ -180,7 +180,16 @@ export function prepareModuleData<AppStore extends ReadableStore>(
     const result = loader === undefined ? {} : loader(args)
     const dependency = reader.track(result)
 
-    work = dependency ? dependency.promise.then(snapshot) : snapshot(result)
+    // Keep the settled raw snapshot available synchronously when a selector is checked again.
+    if (dependency) {
+      work = dependency.promise.then((value) => {
+        const ready = snapshot(value)
+        work = ready
+        return ready
+      })
+    } else {
+      work = snapshot(result)
+    }
   } catch (error) {
     work = Promise.reject(error)
   }

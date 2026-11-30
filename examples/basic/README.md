@@ -25,8 +25,10 @@ produce ordered links. The component renders those links from `data.links`.
 Selectors are synchronous and pure. Start asynchronous work in the loader so
 each evaluation reads or returns the same Promise for that work. While a
 selection is pending, Redux state changes and selected dependencies settling
-can both trigger a fresh evaluation. Once its data is ready, the server uses
-that snapshot for the module. Subsequent dispatches cannot update streamed HTML.
+can both trigger a fresh evaluation. Before a module first renders, the server
+checks its selection against the current Redux state, including changes made
+while an enclosing layout was pending. Subsequent dispatches cannot update
+HTML already sent to the browser.
 An unused loader promise stays in `loaderData`, with its rejection observed;
 only selected dependencies block this module or reach its error presentation.
 
@@ -40,7 +42,9 @@ down to the next module with its own `Error`. Its layout waits for the work it o
 before revealing its normal content. This lets it show the right error view
 even when a descendant fails late. While the layout is waiting, its own
 fallback may appear before a child's `Pending` can render. An independently
-owned child can stream inside an already visible layout.
+owned child can stream inside an already visible layout. If native Suspense
+delays a child's first render until after its error owner has streamed, a newly
+failing selection shows the owner's error presentation at the child's position.
 
 A failure with no owning `Error` gets a generic 500 page if the shell has yet
 to stream. Once headers and ancestor HTML have been sent, the status is fixed
