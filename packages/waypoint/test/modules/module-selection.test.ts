@@ -7,6 +7,7 @@ import { createPromiseReader } from '../../src/modules/promise-reader'
 import { startModuleLoader } from '../../src/server/load-module'
 import { ModuleSelection } from '../../src/server/module-selection'
 import { prepareStore } from '../../src/store'
+import { deferred } from '../helpers/async'
 
 const request = new Request('https://example.com/projects')
 const makeStore = prepareStore({
@@ -32,16 +33,6 @@ function prepare(
     if (result.status === 'failed') throw result.error
     return result.fields
   }
-}
-
-function deferred<Value>() {
-  let resolve!: (value: Value) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<Value>((yes, no) => {
-    resolve = yes
-    reject = no
-  })
-  return { promise, resolve, reject }
 }
 
 test('a request shares observation of an immutable thenable across its modules', async () => {

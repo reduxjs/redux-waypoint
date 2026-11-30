@@ -6,6 +6,7 @@ import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../../src/server/document'
 import { prepareStore } from '../../src/store'
 import { readVisits, visits } from '../fixtures/visits'
+import { deferred } from '../helpers/async'
 
 const createAppStore = prepareStore({
   reducer: { visits: visits.reducer },
@@ -78,10 +79,7 @@ test('matched loaders and React Redux hooks use the same configured store', asyn
 })
 
 test('overlapping documents retain independent state even when their loaders resume out of order', async () => {
-  let resume!: () => void
-  const gate = new Promise<void>((resolve) => {
-    resume = resolve
-  })
+  const firstLoader = deferred<void>()
   const factory = vi.fn(createAppStore)
   const handle = createDocumentHandler(
     defineRoutes([route(':name', 'page')]),
@@ -89,7 +87,7 @@ test('overlapping documents retain independent state even when their loaders res
       page: {
         async loader({ params, store }) {
           store.dispatch(visits.actions.increment())
-          if (params.name === 'first') await gate
+          if (params.name === 'first') await firstLoader.promise
           return {}
         },
         default() {
@@ -106,7 +104,7 @@ test('overlapping documents retain independent state even when their loaders res
     const second = await handle(new Request('https://example.com/second'))
     expect(await second.text()).toContain('<p>/second:1</p>')
   } finally {
-    resume()
+    firstLoader.resolve()
   }
   expect(await (await first).text()).toContain('<p>/first:1</p>')
   expect(factory).toHaveBeenCalledTimes(2)

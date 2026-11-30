@@ -9,13 +9,13 @@ import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../../src/server/document'
-import { prepareStore } from '../../src/store'
 import { visits } from '../fixtures/visits'
+import { createVisitsStore } from '../fixtures/visits-store'
 import { deferred, readDocument } from '../helpers/async'
 
 test('a reused module shares its loader while each matched node presents the current selection', async () => {
   const reveal = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
   const loader = vi.fn(() => ({ label: 'Visits' }))
   const handle = createDocumentHandler(
     defineRoutes([layout('shared', [layout('middle', [index('shared')])])]),
@@ -121,7 +121,7 @@ test.each(['read', 'return'] as const)(
 
 test('reselects current Redux state while suspended and ignores a superseded dependency failure', async () => {
   const oldTitle = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
   const handle = createDocumentHandler(
     defineRoutes([index('home')]),
     {
@@ -149,7 +149,7 @@ test('reselects current Redux state while suspended and ignores a superseded dep
 
 test('a delayed first render gets the same Redux snapshot through selected data and useSelector', async () => {
   const parent = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
   type State = ReturnType<typeof store.getState>
 
   const handle = createDocumentHandler(
@@ -184,7 +184,7 @@ test('a delayed first render gets the same Redux snapshot through selected data 
 
 test('a default component retrying native use keeps selected props and hooks on its presentation snapshot', async () => {
   const reveal = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
   type State = ReturnType<typeof store.getState>
 
   const handle = createDocumentHandler(
@@ -228,7 +228,7 @@ test('a default component retrying native use keeps selected props and hooks on 
 test('an initially ready child can suspend at its own Pending before its first render', async () => {
   const parent = deferred<string>()
   const updated = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
 
   const handle = createDocumentHandler(
     defineRoutes([layout('shell', [index('page')])]),
@@ -263,7 +263,7 @@ test('an initially ready child can suspend at its own Pending before its first r
 test('a newly rejected child selection reaches its inherited Error before the owner reveals', async () => {
   const parent = deferred<string>()
   const failure = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
 
   const handle = createDocumentHandler(
     defineRoutes([layout('shell', [index('page')])]),
@@ -304,7 +304,7 @@ test('a newly rejected child selection reaches its inherited Error before the ow
 
 test('a child first reached behind native Suspense uses its inherited Error inside the streamed layout', async () => {
   const reveal = deferred<string>()
-  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = createVisitsStore()
   function DelayedChildren({ children }: { children: ReactNode }) {
     use(reveal.promise)
     return children

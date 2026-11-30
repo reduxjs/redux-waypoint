@@ -4,8 +4,8 @@ import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../../src/server/document'
-import { prepareStore } from '../../src/store'
 import { visits } from '../fixtures/visits'
+import { createVisitsStore } from '../fixtures/visits-store'
 import { deferred, readDocument } from '../helpers/async'
 
 test('streams ready parent HTML and local Pending before rendering a resolved child', async () => {
@@ -149,7 +149,7 @@ test.each(['complete', 'abort'] as const)(
     const childValue = deferred<string>()
     const childSelect = vi.fn(() => ({ value: childValue.promise }))
     const childView = vi.fn(() => null)
-    const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+    const store = createVisitsStore()
     const subscribe = store.subscribe
     const unsubscribe = vi.fn()
     const registrations = vi.spyOn(store, 'subscribe').mockImplementation((listener) => {
