@@ -11,7 +11,8 @@ import { Provider } from 'react-redux'
 
 import { createRouteMatcher } from '../match-routes'
 import { createDefaultStore } from '../store'
-import { createModulePresentation } from './module-boundaries'
+import { renderRouteModules } from './module-boundaries'
+import { prepareRouteModules } from './module-runtime'
 
 /** Infer loader results and selector functions independently for each statically bound filename. */
 type DocumentModules<Results, Selectors, AppStore extends Store<unknown>> = {
@@ -152,16 +153,13 @@ export function createDocumentHandler(
     const store = createStore({ pathname, pattern: match.chain.at(-1)!.pattern })
     const lifetime = new AbortController()
     const signal = AbortSignal.any([request.signal, lifetime.signal])
-    const { content, rootFailure } = createModulePresentation(
+    const { routes, waitForChange, rootFailure } = prepareRouteModules(
       match.chain,
       bindings,
-      {
-        request,
-        params: match.params,
-        store,
-      },
+      { request, params: match.params, store },
       signal,
     )
+    const content = renderRouteModules(routes, match.params, waitForChange)
 
     return streamDocument(createElement(Provider, { store, children: content }), rootFailure, request.signal, () =>
       lifetime.abort(),
