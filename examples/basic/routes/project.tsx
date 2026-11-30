@@ -2,9 +2,8 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { findProject } from '../projects'
 
-export async function loader({ params }: LoaderArgs<typeof import('./project')>) {
-  const project = await findProject(params.projectId)
-  return { project }
+export function loader({ params }: LoaderArgs<typeof import('./project')>) {
+  return { project: findProject(params.projectId) }
 }
 
 export default function Project({ data }: RouteProps<typeof import('./project')>) {

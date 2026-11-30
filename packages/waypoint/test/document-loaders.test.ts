@@ -140,7 +140,7 @@ test('loads a reused module once per request and renders both matched nodes', as
   expect(loader).toHaveBeenCalledTimes(2)
 })
 
-test('keeps loader results local to overlapping requests', async () => {
+test('keeps pending loader fields local to overlapping requests', async () => {
   let releaseFirst!: () => void
   const gate = new Promise<void>((resolve) => {
     releaseFirst = resolve
@@ -148,9 +148,8 @@ test('keeps loader results local to overlapping requests', async () => {
 
   const handle = createDocumentHandler(defineRoutes([route(':id', 'project')]), {
     project: {
-      async loader({ params }) {
-        if (params.id === 'first') await gate
-        return { title: params.id }
+      loader({ params }) {
+        return { title: params.id === 'first' ? gate.then(() => params.id) : Promise.resolve(params.id) }
       },
       default: ({ data }) => createElement('h1', null, String(data.title)),
     },
@@ -167,13 +166,14 @@ test('keeps loader results local to overlapping requests', async () => {
 })
 
 test('accepts a null-prototype record and preserves its identity in loaderData', async () => {
-  const record = Object.assign(Object.create(null), { title: 'Home', ['__proto__']: 'field' })
+  const record = Object.assign(Object.create(null), { title: 'Home', ['__proto__']: Promise.resolve('field') })
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
       loader: () => record,
       default: ({ data, loaderData }) => {
         expect(loaderData).toBe(record)
         expect(Object.hasOwn(data, '__proto__')).toBe(true)
+        expect(data['__proto__']).toBe('field')
         return createElement('h1', null, String(data.title))
       },
     },
@@ -203,34 +203,75 @@ test.each([
   expect(render).not.toHaveBeenCalled()
 })
 
-test('rejects top-level promise fields and observes every sibling rejection', async () => {
+test('resolves top-level fields concurrently and waits for unread fields before rendering', async () => {
+  let release!: () => void
+  const unread = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const then = vi.fn((resolve: (title: string) => void) => resolve('Home'))
+  const title = { then }
+  const readTitle = vi.fn(() => title)
+  const nested = { pending: new Promise<string>(() => {}) }
+  const list = [nested.pending]
+  const promisedList = Promise.resolve(list)
+  const raw = Object.freeze({
+    unread,
+    get title() {
+      return readTitle()
+    },
+    nested,
+    list,
+    promisedList,
+  })
+
+  const rendered = vi.fn()
+  const handle = createDocumentHandler(defineRoutes([index('home')]), {
+    home: {
+      loader: async () => raw,
+      default({ data, loaderData }) {
+        rendered()
+        expect(loaderData).toBe(raw)
+        expect(loaderData.unread).toBe(unread)
+        expect(loaderData.promisedList).toBe(promisedList)
+        expect(data.nested).toBe(nested)
+        expect(data.list).toBe(list)
+        expect(data.promisedList).toBe(list)
+        return createElement('h1', null, data.title)
+      },
+    },
+  })
+
+  const pending = handle(new Request('https://example.com/'))
+  try {
+    await setImmediate()
+    expect(then).toHaveBeenCalledOnce()
+    expect(readTitle).toHaveBeenCalledOnce()
+    expect(rendered).not.toHaveBeenCalled()
+  } finally {
+    release()
+  }
+  const response = await pending
+  expect(await response.text()).toContain('<h1>Home</h1>')
+})
+
+test('propagates the first rejected field and observes later sibling rejections', async () => {
+  const failure = new Error('Title failed')
   const render = vi.fn(() => null)
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
       loader: () => ({
-        first: Promise.resolve('even a fulfilled field is unsupported'),
-        second: Promise.reject(new Error('second field failed')),
-        third: setImmediate().then(() => {
-          throw new Error('third field failed')
+        title: Promise.reject(failure),
+        details: setImmediate().then(() => {
+          throw new Error('Details failed')
         }),
       }),
       default: render,
     },
   })
 
-  await expect(handle(new Request('https://example.com/'))).rejects.toThrow(/promise/i)
+  await expect(handle(new Request('https://example.com/'))).rejects.toBe(failure)
   await setImmediate()
   expect(render).not.toHaveBeenCalled()
-})
-
-test.each([
-  ['a fulfilled promise', Promise.resolve('Home')],
-  ['a custom thenable', { then: (resolve: (title: string) => void) => resolve('Home') }],
-] as const)('rejects %s stored in a top-level field', async (_description, title) => {
-  const handle = createDocumentHandler(defineRoutes([index('home')]), {
-    home: { loader: () => ({ title }), default: () => null },
-  })
-  await expect(handle(new Request('https://example.com/'))).rejects.toThrow(/promise|thenable/i)
 })
 
 test('observes later fields even if an earlier getter throws', async () => {
@@ -259,11 +300,11 @@ test('propagates a rejected outer loader promise', async () => {
   await expect(handle(new Request('https://example.com/'))).rejects.toBe(failure)
 })
 
-test('propagates a thrown loader error and observes later failures from other matched loaders', async () => {
+test('observes a later field rejection after a sibling loader throws', async () => {
   const failure = new Error('The layout could not load')
   const indexLoader = vi.fn(async () => {
     await setImmediate()
-    throw new Error('The index could not load')
+    return { title: Promise.reject(new Error('The index title could not load')) }
   })
   const render = vi.fn(() => null)
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {

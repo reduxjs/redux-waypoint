@@ -10,18 +10,9 @@ function isPlainRecord(value: unknown): value is Record<PropertyKey, unknown> {
   return prototype === null || prototype === Object.prototype
 }
 
-function isThenable(value: unknown): boolean {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    'then' in value &&
-    typeof value.then === 'function'
-  )
-}
-
 /**
- * Keep the raw loader result and snapshot its own fields for rendering. Only the outer
- * loader may be asynchronous. Nested objects pass through with their identity intact.
+ * Keep the raw loader record and await each of its own fields for rendering. Nested
+ * objects and arrays pass through by reference. Their promises are owned by the caller.
  */
 export async function loadModuleData<AppStore>(
   file: string,
@@ -33,17 +24,10 @@ export async function loadModuleData<AppStore>(
   const loaderData = await loader(args)
   if (!isPlainRecord(loaderData)) throw new TypeError(`Loader for "${file}" must return a plain record.`)
 
-  // Read each field once, including getters. Isolate field errors so a bad sibling can't
-  // prevent a rejected promise later in the record from receiving a rejection handler.
+  // Read each field inside its own async callback so even a throwing getter allows the
+  // remaining fields to be observed. All top-level fields are required before rendering.
   const entries = await Promise.all(
-    Reflect.ownKeys(loaderData).map(async (key) => {
-      const value = loaderData[key]
-      if (isThenable(value)) {
-        void Promise.resolve(value).catch(() => {})
-        throw new TypeError(`Loader for "${file}" returned an unsupported Promise or thenable field "${String(key)}".`)
-      }
-      return [key, value] as const
-    }),
+    Reflect.ownKeys(loaderData).map(async (key) => [key, await loaderData[key]] as const),
   )
 
   return { data: Object.fromEntries(entries), loaderData }
