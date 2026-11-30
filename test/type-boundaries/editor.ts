@@ -1,0 +1,230 @@
+import type { Readable } from 'node:stream'
+
+import assert from 'node:assert/strict'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+type Reply = {
+  id?: number | string
+  method?: string
+  params?: { items: unknown[] }
+  result?: unknown
+  error?: { message: string }
+}
+
+/** LSP messages have byte-counted bodies. One stdout chunk can contain part of a message or several messages. */
+async function* replies(stdout: Readable) {
+  let buffer = Buffer.alloc(0)
+  for await (const chunk of stdout) {
+    buffer = Buffer.concat([buffer, chunk])
+    let separator: number
+    while ((separator = buffer.indexOf('\r\n\r\n')) !== -1) {
+      const header = buffer.toString('ascii', 0, separator)
+      const length = header.match(/Content-Length: (\d+)/i)?.[1]
+      assert.ok(length, 'Missing LSP Content-Length')
+      const end = separator + 4 + Number(length)
+      if (buffer.length < end) break
+
+      const message: Reply = JSON.parse(buffer.toString('utf8', separator + 4, end))
+      buffer = buffer.subarray(end)
+      if (message.id !== undefined) yield message
+    }
+  }
+}
+
+/** Send one editor request at a time to the installed native language server. */
+async function startEditor(root: string, tsc: string) {
+  const child = spawn(process.execPath, [tsc, '--lsp', '--stdio'], {
+    cwd: root,
+    stdio: 'pipe',
+    timeout: 30_000,
+  })
+  await once(child, 'spawn')
+  const closed = once(child, 'close')
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk
+  })
+  const responses = replies(child.stdout)
+  let sequence = 0
+
+  function write(message: object) {
+    const body = JSON.stringify({ jsonrpc: '2.0', ...message })
+    child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+  }
+
+  function send(method: string, params: unknown) {
+    write({ method, params })
+  }
+
+  async function request<Result>(method: string, params: unknown) {
+    write({ method, params, id: ++sequence })
+    for (;;) {
+      const { value, done } = await responses.next()
+      assert.ok(!done, `Language server closed during ${method}: ${stderr}`)
+
+      if (value.method) {
+        // Acknowledge registrations and use the server's default workspace settings.
+        const result = value.method === 'workspace/configuration' ? value.params?.items.map(() => null) : null
+        write({ id: value.id, result })
+        continue
+      }
+
+      assert.equal(value.id, sequence)
+      if (value.error) throw new Error(`${method}: ${value.error.message}`)
+      return value.result as Result
+    }
+  }
+
+  async function close() {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      await closed
+      return
+    }
+
+    try {
+      await request('shutdown', undefined)
+      send('exit', undefined)
+    } finally {
+      child.stdin.end()
+      await responses.return(undefined)
+      await closed
+    }
+  }
+
+  return { request, send, close }
+}
+
+type DiagnosticReport = { items: { code: number; message: string }[] }
+type Mode = 'live' | 'declarations missing' | 'declarations built'
+
+const expectedDiagnostics: Record<Mode, number[]> = {
+  live: [],
+  'declarations missing': [2591, 2591, 6305],
+  'declarations built': [2591, 2591],
+}
+
+async function inspect(root: string, tsc: string, mode: Mode) {
+  const rootUri = pathToFileURL(root).href
+  const browser = join(root, 'browser', 'project.tsx')
+  const server = join(root, 'server', 'project.tsx')
+  const textDocument = { uri: pathToFileURL(browser).href }
+  const serverUri = pathToFileURL(server).href
+
+  // Open real application source with two additional, unsaved browser-global lookups.
+  const browserText = readFileSync(browser, 'utf8') + '\nvoid process.pid\nvoid Buffer.byteLength\n'
+  const serverText = readFileSync(server, 'utf8')
+  const lines = browserText.split('\n')
+  const line = lines.findIndex((text) => text.includes('loaderData.revision'))
+  assert.ok(line >= 0, 'Missing browser field probe')
+  const position = { line, character: lines[line]!.indexOf('loaderData.revision') + 'loaderData.'.length }
+
+  const editor = await startEditor(root, tsc)
+  try {
+    await editor.request('initialize', {
+      processId: process.pid,
+      rootUri,
+      workspaceFolders: [{ name: 'consumer', uri: rootUri }],
+      capabilities: { textDocument: { diagnostic: {}, hover: { contentFormat: ['markdown'] } } },
+    })
+    editor.send('initialized', {})
+    editor.send('textDocument/didOpen', {
+      textDocument: { ...textDocument, languageId: 'typescriptreact', version: 1, text: browserText },
+    })
+
+    const diagnostics = async () =>
+      (await editor.request<DiagnosticReport>('textDocument/diagnostic', { textDocument })).items
+    const initial = await diagnostics()
+    const missing = mode === 'declarations missing'
+    const codes = initial.map(({ code }) => code).sort((a, b) => a - b)
+    assert.deepEqual(codes, expectedDiagnostics[mode], JSON.stringify(initial))
+
+    const hover = await editor.request<{ contents: { value: string } }>('textDocument/hover', {
+      textDocument,
+      position,
+    })
+    const locations = await editor.request<{ uri: string }[]>('textDocument/definition', { textDocument, position })
+    if (missing) {
+      assert.match(hover.contents.value, /\bany\b/)
+      assert.deepEqual(locations, [])
+      return
+    }
+
+    assert.match(hover.contents.value, /revision: number/)
+    // Source redirects on a clean checkout and declaration maps after a build both navigate to the loader.
+    assert.ok(
+      locations.some(({ uri }) => relative(fileURLToPath(uri), server) === ''),
+      JSON.stringify(locations),
+    )
+
+    const edited = serverText.replace('revision: 1', 'version: 1')
+    assert.notEqual(edited, serverText)
+    editor.send('textDocument/didOpen', {
+      textDocument: { uri: serverUri, languageId: 'typescriptreact', version: 1, text: serverText },
+    })
+    editor.send('textDocument/didChange', {
+      textDocument: { uri: serverUri, version: 2 },
+      contentChanges: [{ text: edited }],
+    })
+    const updated = await diagnostics()
+    assert.equal(
+      updated.some(({ code, message }) => code === 2339 && message.includes("'revision'")),
+      mode === 'live',
+      JSON.stringify(updated),
+    )
+  } finally {
+    await editor.close()
+  }
+}
+
+/** Compare a clean editor with a declaration-backed editor in the disposable consumer. */
+export async function checkEditor(root: string, tsc: string) {
+  assert.ok(!existsSync(join(root, 'dist', 'server', 'project.d.ts')), 'Expected a fresh consumer')
+  const browserConfig = join(root, 'browser', 'tsconfig.json')
+  const original = readFileSync(browserConfig, 'utf8')
+  await inspect(root, tsc, 'live')
+
+  try {
+    const config = JSON.parse(original)
+    config.compilerOptions.disableSourceOfProjectReferenceRedirect = true
+    writeFileSync(browserConfig, JSON.stringify(config))
+    await inspect(root, tsc, 'declarations missing')
+
+    execFileSync(process.execPath, [tsc, '-b'], { cwd: root, stdio: 'inherit' })
+    await inspect(root, tsc, 'declarations built')
+    checkBrowserLint(root)
+  } finally {
+    writeFileSync(browserConfig, original)
+  }
+}
+
+/** Replay the same unqualified, qualified, and locally shadowed names on either side of the file boundary. */
+function checkBrowserLint(root: string) {
+  const code = [
+    'export const bare = [process.pid, Buffer.byteLength]',
+    'export const qualified = [globalThis.process.pid, globalThis.Buffer.byteLength]',
+    'export const local = (process: string, Buffer: number) => [process, Buffer]',
+  ].join('\n')
+  const files = ['browser/lint-control.tsx', 'server/lint-control.tsx']
+  for (const file of files) writeFileSync(join(root, file), code)
+  copyFileSync(new URL('./editor-oxlint.json', import.meta.url), join(root, 'editor-oxlint.json'))
+
+  const oxlint = join(dirname(fileURLToPath(import.meta.resolve('oxlint/package.json'))), 'bin/oxlint')
+  const run = spawnSync(process.execPath, [oxlint, '-c', 'editor-oxlint.json', '-f', 'json', ...files], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  if (run.error) throw run.error
+  assert.equal(run.status, 1, run.stderr || run.stdout)
+
+  const { diagnostics }: { diagnostics: { code: string; filename: string; labels: { span: { line: number } }[] }[] } =
+    JSON.parse(run.stdout)
+  for (const entry of diagnostics) {
+    assert.equal(entry.code, 'eslint(no-restricted-globals)')
+    assert.equal(relative(resolve(root, entry.filename), join(root, files[0]!)), '')
+  }
+  assert.deepEqual(diagnostics.map((entry) => entry.labels[0]?.span.line).sort(), [1, 1, 2, 2])
+}

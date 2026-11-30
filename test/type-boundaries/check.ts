@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { checkEditor } from './editor.ts'
 import { tsc, withConsumer } from './stage.ts'
 
 /** Compiler failures are controls. Require a diagnostic from the file and operation under test. */
@@ -105,4 +106,9 @@ await withConsumer(async (directory) => {
   console.log(
     'Packed consumer: project references, declaration isolation, export conditions and incremental diagnostics passed.',
   )
+})
+
+await withConsumer(async (directory) => {
+  await checkEditor(directory, tsc)
+  console.log('Native editor: clean inference, unsaved edits, source navigation and browser lint controls passed.')
 })
