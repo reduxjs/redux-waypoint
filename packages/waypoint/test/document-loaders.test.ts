@@ -199,7 +199,17 @@ test.each([
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: { loader: () => result, default: render },
   })
-  await expect(handle(new Request('https://example.com/'))).rejects.toThrow(/record|plain object/i)
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const response = await handle(new Request('https://example.com/'))
+    expect(response.status).toBe(500)
+    expect(report).toHaveBeenCalledWith(
+      expect.stringContaining('home'),
+      expect.objectContaining({ message: expect.stringMatching(/plain record/i) }),
+    )
+  } finally {
+    report.mockRestore()
+  }
   expect(render).not.toHaveBeenCalled()
 })
 
@@ -209,7 +219,12 @@ test('resolves top-level fields concurrently and waits for unread fields before 
     release = resolve
   })
   const then = vi.fn((resolve: (title: string) => void) => resolve('Home'))
-  const title = { then }
+  const readThen = vi.fn(() => then)
+  const title = {
+    get then() {
+      return readThen()
+    },
+  }
   const readTitle = vi.fn(() => title)
   const nested = { pending: new Promise<string>(() => {}) }
   const list = [nested.pending]
@@ -245,6 +260,7 @@ test('resolves top-level fields concurrently and waits for unread fields before 
   try {
     await setImmediate()
     expect(then).toHaveBeenCalledOnce()
+    expect(readThen).toHaveBeenCalledOnce()
     expect(readTitle).toHaveBeenCalledOnce()
     expect(rendered).not.toHaveBeenCalled()
   } finally {
@@ -269,7 +285,9 @@ test('propagates the first rejected field and observes later sibling rejections'
     },
   })
 
-  await expect(handle(new Request('https://example.com/'))).rejects.toBe(failure)
+  const response = await handle(new Request('https://example.com/'))
+  expect(response.status).toBe(500)
+  expect(await response.text()).not.toContain(failure.message)
   await setImmediate()
   expect(render).not.toHaveBeenCalled()
 })
@@ -288,7 +306,9 @@ test('observes later fields even if an earlier getter throws', async () => {
     },
   })
 
-  await expect(handle(new Request('https://example.com/'))).rejects.toBe(failure)
+  const response = await handle(new Request('https://example.com/'))
+  expect(response.status).toBe(500)
+  expect(await response.text()).not.toContain(failure.message)
   await setImmediate()
 })
 
@@ -297,7 +317,9 @@ test('propagates a rejected outer loader promise', async () => {
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: { loader: () => Promise.reject(failure), default: () => null },
   })
-  await expect(handle(new Request('https://example.com/'))).rejects.toBe(failure)
+  const response = await handle(new Request('https://example.com/'))
+  expect(response.status).toBe(500)
+  expect(await response.text()).not.toContain(failure.message)
 })
 
 test('observes a later field rejection after a sibling loader throws', async () => {
@@ -317,7 +339,9 @@ test('observes a later field rejection after a sibling loader throws', async () 
     home: { loader: indexLoader, default: render },
   })
 
-  await expect(handle(new Request('https://example.com/'))).rejects.toBe(failure)
+  const response = await handle(new Request('https://example.com/'))
+  expect(response.status).toBe(500)
+  expect(await response.text()).not.toContain(failure.message)
   await setImmediate()
   expect(indexLoader).toHaveBeenCalledOnce()
   expect(render).not.toHaveBeenCalled()

@@ -5,6 +5,12 @@ import type { DefaultStore } from './store'
 /** Local module exports do not identify a URL pattern. A given parameter may be absent. */
 type ModuleParams = Readonly<Record<string, string | undefined>>
 
+/** Route context available while a module's required fields are pending. */
+export type PendingProps = { params: ModuleParams }
+
+/** Route context and a public message for a failed module or one of its descendants. */
+export type ErrorProps = { params: ModuleParams; error: { readonly message: string } }
+
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
 type FetchInstance<Name extends 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
