@@ -87,6 +87,40 @@ test('a synchronously available module renders without its pending presentation'
   expect(html).not.toContain('Pending page')
 })
 
+test('a reused module shares its loader while each matched node presents the current selection', async () => {
+  const reveal = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const loader = vi.fn(() => ({ label: 'Visits' }))
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shared', [layout('middle', [index('shared')])])]),
+    {
+      shared: {
+        loader,
+        select(state: ReturnType<typeof store.getState>, { loaderData }) {
+          return { label: `${loaderData.label}: ${state.visits}` }
+        },
+        default: ({ data, children }) => createElement('section', null, createElement('p', null, data.label), children),
+      },
+      middle: {
+        loader: () => ({ title: reveal.promise }),
+        Pending: () => createElement('p', null, 'Waiting for middle layout'),
+        Error: () => null,
+        default: ({ children }) => children,
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  expect(await read('Waiting for middle layout')).toContain('<p>Visits: 0</p>')
+
+  store.dispatch(visits.actions.increment())
+  reveal.resolve('Ready')
+
+  expect(await read()).toContain('<p>Visits: 1</p>')
+  expect(loader).toHaveBeenCalledOnce()
+})
+
 test('a child with its own Error can still suspend to a parent Pending', async () => {
   const title = deferred<string>()
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
@@ -558,6 +592,49 @@ test('a delayed first render gets the same Redux snapshot through selected data 
   parent.resolve('Ready')
 
   expect(await read()).toContain('<p>Selected 1, hook 1</p>')
+})
+
+test('a default component retrying native use keeps selected props and hooks on its presentation snapshot', async () => {
+  const reveal = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  type State = ReturnType<typeof store.getState>
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [index('page')])]),
+    {
+      shell: {
+        select: (state: State) => ({ count: state.visits }),
+        Pending: () => createElement('p', null, 'Waiting for shell'),
+        default({ data, children }) {
+          use(reveal.promise)
+          const count = useSelector((state: State) => state.visits)
+
+          return createElement(
+            'main',
+            null,
+            createElement('p', null, `Selected ${data.count}, hook ${count}`),
+            children,
+          )
+        },
+      },
+      page: {
+        default() {
+          const count = useSelector((state: State) => state.visits)
+          return createElement('p', null, `First child render: ${count}`)
+        },
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  await read('Waiting for shell')
+  store.dispatch(visits.actions.increment())
+  reveal.resolve('Ready')
+
+  const html = await read()
+  expect(html).toContain('<p>Selected 0, hook 0</p>')
+  expect(html).toContain('<p>First child render: 1</p>')
 })
 
 test('an initially ready child can suspend at its own Pending before its first render', async () => {
