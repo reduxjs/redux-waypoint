@@ -5,6 +5,7 @@ import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } fro
 import type { RouteNode } from '../route-tree'
 
 import { createElement, Suspense } from 'react'
+import { Provider } from 'react-redux'
 
 import { createPromiseReader, prepareModuleData } from './load-module'
 
@@ -26,6 +27,7 @@ type ModuleData = Awaited<ReturnType<ReturnType<typeof prepareModuleData>>>
 /** A projection has no value while pending, and a null value on failure. */
 type Fields = { value?: ModuleData | null }
 type CurrentFields = () => ModuleData | null | undefined
+type PresentedFields = { value: ModuleData | null; serverState: unknown }
 type ErrorOwner = { presentation?: ComponentType<ErrorProps>; members: CurrentFields[] }
 
 /**
@@ -77,26 +79,36 @@ function ModuleView({
   present,
   params,
   children,
+  selectionStore,
   suspend,
   region,
 }: {
   component: ComponentType<RenderProps>
-  present: CurrentFields
+  present: () => PresentedFields | undefined
   params: PendingProps['params']
   children: ReactNode
+  selectionStore: Store<unknown> | undefined
   suspend: () => never
   region: ErrorOwner
 }) {
-  const value = present()
-  if (value === null) return failureView(region.presentation, params)
+  const fields = present()
+  if (fields?.value === null) return failureView(region.presentation, params)
 
-  if (value === undefined) {
+  if (fields === undefined) {
     // A failing child may be hidden behind this suspended module after the shell has streamed.
     if (region.members.some((current) => current() === null)) return failureView(region.presentation, params)
     return suspend()
   }
 
-  return createElement(component, { ...value, params, children })
+  if (!selectionStore) return createElement(component, { ...fields.value, params, children })
+
+  // React can retry the default component with the same props after a native use()
+  // suspends. Give its selector hooks the Redux snapshot that produced those props.
+  // A matched child starts its own presentation against the live request store.
+  const childRoute = children === null ? null : createElement(Provider, { store: selectionStore, children })
+  const view = createElement(component, { ...fields.value, params, children: childRoute })
+
+  return createElement(Provider, { store: selectionStore, serverState: fields.serverState, children: view })
 }
 
 function ErrorRegion({
@@ -214,10 +226,14 @@ export function createModulePresentation<AppStore extends Store<unknown>>(
 
     // A reused file can appear at different positions. Pin each node's fields only
     // when its view takes them, independently of the other occurrences.
-    let presented: ModuleData | null | undefined
-    const fields = () => (presented === undefined ? current() : presented)
+    let presented: PresentedFields | undefined
+    const fields = () => (presented ? presented.value : current())
     const present = () => {
-      presented = fields()
+      if (presented) return presented
+      const value = current()
+      if (value === undefined) return
+
+      presented = { value, serverState: args.store.getState() }
       return presented
     }
 
@@ -233,6 +249,7 @@ export function createModulePresentation<AppStore extends Store<unknown>>(
       present,
       params,
       children,
+      selectionStore: module.select ? args.store : undefined,
       suspend,
       region,
     })

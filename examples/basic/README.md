@@ -27,8 +27,11 @@ each evaluation reads or returns the same Promise for that work. While a
 selection is pending, Redux state changes and selected dependencies settling
 can both trigger a fresh evaluation. Before a module first renders, the server
 checks its selection against the current Redux state, including changes made
-while an enclosing layout was pending. Subsequent dispatches cannot update
-HTML already sent to the browser.
+while an enclosing layout was pending. If the selected component suspends in
+React's `use`, its retry receives the same props. Its `useSelector` hooks
+read the Redux snapshot that produced those props. A child route first
+reached on that retry sees the current store. Subsequent dispatches cannot
+update HTML already sent to the browser.
 An unused loader promise stays in `loaderData`, with its rejection observed;
 only selected dependencies block this module or reach its error presentation.
 

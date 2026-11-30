@@ -594,6 +594,49 @@ test('a delayed first render gets the same Redux snapshot through selected data 
   expect(await read()).toContain('<p>Selected 1, hook 1</p>')
 })
 
+test('a default component retrying native use keeps selected props and hooks on its presentation snapshot', async () => {
+  const reveal = deferred<string>()
+  const store = prepareStore({ reducer: { visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  type State = ReturnType<typeof store.getState>
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [index('page')])]),
+    {
+      shell: {
+        select: (state: State) => ({ count: state.visits }),
+        Pending: () => createElement('p', null, 'Waiting for shell'),
+        default({ data, children }) {
+          use(reveal.promise)
+          const count = useSelector((state: State) => state.visits)
+
+          return createElement(
+            'main',
+            null,
+            createElement('p', null, `Selected ${data.count}, hook ${count}`),
+            children,
+          )
+        },
+      },
+      page: {
+        default() {
+          const count = useSelector((state: State) => state.visits)
+          return createElement('p', null, `First child render: ${count}`)
+        },
+      },
+    },
+    () => store,
+  )
+
+  const read = readDocument(await handle(new Request('https://example.com/')))
+  await read('Waiting for shell')
+  store.dispatch(visits.actions.increment())
+  reveal.resolve('Ready')
+
+  const html = await read()
+  expect(html).toContain('<p>Selected 0, hook 0</p>')
+  expect(html).toContain('<p>First child render: 1</p>')
+})
+
 test('an initially ready child can suspend at its own Pending before its first render', async () => {
   const parent = deferred<string>()
   const updated = deferred<string>()
