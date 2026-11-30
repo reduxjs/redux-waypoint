@@ -1,7 +1,8 @@
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
-import { createPromiseReader, prepareModuleData } from '../src/server/load-module'
+import { createPromiseReader } from '../src/promise-reader'
+import { prepareModuleData } from '../src/server/load-module'
 import { prepareStore } from '../src/store'
 
 const request = new Request('https://example.com/projects')
