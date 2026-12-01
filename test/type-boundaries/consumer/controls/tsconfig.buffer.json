@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.raw.json",
+  "compilerOptions": { "outDir": "../dist/buffer" },
+  "include": ["buffer.ts"],
+  "references": [{ "path": "../server" }]
+}

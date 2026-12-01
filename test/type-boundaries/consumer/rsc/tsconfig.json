@@ -1,0 +1,9 @@
+{
+  "extends": "../server/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../dist/rsc",
+    "customConditions": ["react-server", "node"]
+  },
+  "include": ["platform.ts"]
+}

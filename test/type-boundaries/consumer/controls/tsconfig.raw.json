@@ -1,0 +1,6 @@
+{
+  "extends": "../browser/tsconfig.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "../dist/raw" },
+  "include": ["raw.ts"],
+  "references": [{ "path": "../server" }]
+}

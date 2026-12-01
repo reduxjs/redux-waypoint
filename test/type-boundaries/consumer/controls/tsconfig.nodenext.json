@@ -1,0 +1,10 @@
+{
+  "extends": "../server/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../server",
+    "outDir": "../dist/nodenext",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext"
+  },
+  "include": ["../server/projected.ts", "../server/raw.ts", "../server/structural.ts"]
+}

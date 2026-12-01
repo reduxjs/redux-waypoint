@@ -1,0 +1,12 @@
+{
+  "name": "waypoint-type-consumer",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./platform": {
+      "react-server": "./conditions/rsc.d.ts",
+      "browser": "./conditions/browser.d.ts",
+      "node": "./conditions/server.d.ts"
+    }
+  }
+}

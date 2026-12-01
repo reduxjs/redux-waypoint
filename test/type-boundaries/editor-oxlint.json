@@ -1,0 +1,11 @@
+{
+  "categories": { "correctness": "off" },
+  "overrides": [
+    {
+      "files": ["browser/**/*.tsx"],
+      "rules": {
+        "no-restricted-globals": ["error", { "globals": ["process", "Buffer"], "checkGlobalObject": true }]
+      }
+    }
+  ]
+}
