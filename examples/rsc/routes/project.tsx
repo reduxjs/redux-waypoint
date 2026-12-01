@@ -3,7 +3,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { AppState, AppStore, Update } from '../store'
 
 import { Suspense, use, useEffect, useState } from 'react'
-import { useDispatch, useSelector } from 'react-redux'
+import { useDispatch } from 'react-redux'
 
 import { loadProject } from '../projects.server'
 import { applyUpdate, rename } from '../store'
@@ -14,12 +14,8 @@ export function loader(args: LoaderArgs<Module, AppStore>) {
   return loadProject(args)
 }
 
-function projectTitle(state: AppState) {
-  return state.project.title
-}
-
 export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
-  return { id: loaderData.id, title: projectTitle(state) }
+  return { id: loaderData.id, title: state.project.title }
 }
 
 export function Pending() {
@@ -40,7 +36,6 @@ function DeferredUpdate({ promise }: { promise: Promise<Update> }) {
 }
 
 export default function Project({ data, loaderData, children }: RouteProps<Module>) {
-  const title = useSelector(projectTitle)
   const dispatch = useDispatch<AppStore['dispatch']>()
   const [hydrated, setHydrated] = useState(false)
   useEffect(() => setHydrated(true), [])
@@ -48,12 +43,7 @@ export default function Project({ data, loaderData, children }: RouteProps<Modul
   return (
     <article id="project">
       <h1>Project details for {data.id}</h1>
-      <dl>
-        <dt>Title selected on the server</dt>
-        <dd id="selected">{data.title}</dd>
-        <dt>Current Redux title</dt>
-        <dd id="store">{title}</dd>
-      </dl>
+      <p id="selected">{data.title}</p>
       <button id="increment" disabled={!hydrated} onClick={() => dispatch(rename(`Local ${data.id}`))}>
         Rename locally
       </button>

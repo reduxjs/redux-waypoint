@@ -2,6 +2,8 @@ import { defineStore } from '@reduxjs/waypoint'
 
 const createStore = defineStore({
   reducer: {
+    field: (state = 'cached', action: { type: string }) =>
+      action.type.startsWith('choose/') ? action.type.slice(7) : state,
     revision(state = 0, action: { type: string }) {
       if (action.type === 'edited') return 9
       return action.type === 'revised' ? state + 1 : state
