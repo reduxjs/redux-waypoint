@@ -14,7 +14,8 @@ import { createRequestHandler, originalFields } from '@reduxjs/waypoint/internal
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 import { createElement, Suspense } from 'react'
 
-import { BoundaryView, Presented, RouteSlot, RouteView } from './presentation'
+import { BoundaryView, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
+import { SelectionBoundary } from './selection-boundary'
 
 type RenderHtml = (
   flight: ReadableStream<Uint8Array>,
@@ -178,6 +179,8 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
           component={route.module.default}
           select={client.select}
           file={route.file}
+          Pending={route.module.Pending}
+          Error={route.module.Error}
           data={encodeRecord(outcome.fields.data, () =>
             Reflect.ownKeys(outcome.fields.data).map((key) => [key, Reflect.get(outcome.fields.data, key)]),
           )}
@@ -201,7 +204,8 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
         <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
       ),
     )
-    return <Suspense fallback={fallback}>{view}</Suspense>
+    const pending = client ? <PendingSlot initial={fallback} component={Pending} params={entries} /> : fallback
+    return <Suspense fallback={pending}>{view}</Suspense>
   }, null)
   const model: FlightDocument = {
     root: (
@@ -209,7 +213,11 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
         <head>
           <meta charSet="utf-8" />
         </head>
-        <body>{content}</body>
+        <body>
+          <SelectionBoundary pending={null} failed={<h1>Internal Server Error</h1>}>
+            {content}
+          </SelectionBoundary>
+        </body>
       </html>
     ),
     snapshot: presentation.snapshot.promise,

@@ -74,3 +74,37 @@ test.each(['resolve', 'reject'] as const)('detaches superseded dependencies befo
   // A fresh subscriber can read work that settled while the view was unmounted.
   expect(observer.getSnapshot()).toMatchObject({ status: 'ready', value: { data: { text: 'current' } } })
 })
+
+test('unmount during a Redux notification releases the pending field listener', () => {
+  const inputs = context()
+  const field = deferred<string>()
+  const tracked = inputs.reader.track(field.promise)!
+  const subscribe = tracked.subscribe.bind(tracked)
+  const detach = vi.fn()
+  vi.spyOn(tracked, 'subscribe').mockImplementation((notify) => {
+    const remove = subscribe(notify)
+    return () => {
+      remove()
+      detach()
+    }
+  })
+
+  // An enclosing presentation can dispose its child before Redux reaches the child's
+  // listener in the same dispatch. That last notification must not reattach anything.
+  let unmount: () => void
+  const stopParent = inputs.store.subscribe(() => unmount())
+  const record = observeRecord({ field: field.promise }, inputs.reader)!
+  const select = vi.fn(() => record.raw)
+  const observer = new SelectionObserver(select, record, inputs)
+  unmount = observer.subscribe(() => {})
+
+  try {
+    inputs.store.dispatch({ type: 'increment' })
+    expect(detach).toHaveBeenCalledOnce()
+    expect(select).toHaveBeenCalledOnce()
+    expect(tracked.subscribe).toHaveBeenCalledOnce()
+  } finally {
+    stopParent()
+    field.resolve('finished')
+  }
+})

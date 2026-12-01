@@ -6,7 +6,7 @@ import type { ObservedRecord, PromiseReader, RecordField } from './promise-reade
 import { observeRecord, TrackedPromise } from './promise-reader'
 
 export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
-export type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
+type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
 type SelectorContext = SelectArgs<{ loader: () => Record<string, unknown> }>
 export type ModuleSelector<State> = (state: State, context: SelectorContext) => unknown
 export type SelectionContext<State> = {
@@ -16,9 +16,12 @@ export type SelectionContext<State> = {
   params: SelectorContext['params']
 }
 
+/** When the selector returns a record, available holds the fields already fulfilled.
+ * A read that suspends inside the selector has no returned fields to compare yet.
+ */
 export type SelectionResult =
   | { status: 'ready'; value: ModuleData }
-  | { status: 'pending'; dependencies: Set<TrackedPromise> }
+  | { status: 'pending'; dependencies: Set<TrackedPromise>; available?: Record<string, unknown> }
   | { status: 'failed'; error: unknown }
 
 /** Both read() and returning a top-level thenable can introduce a dependency. */
@@ -52,12 +55,13 @@ function evaluateSelection(
     }
   }
 
-  if (pending.size) return { status: 'pending', dependencies: pending }
+  if (pending.size) return { status: 'pending', dependencies: pending, available: Object.fromEntries(ready) }
   return { status: 'ready', value: { data: Object.fromEntries(ready), loaderData: loader.raw } }
 }
 
 /** Selectors return new records freely. Only changes to their own fields change the projection. */
-function equalFields(left: Record<PropertyKey, unknown>, right: Record<PropertyKey, unknown>) {
+export function equalFields(left: Record<PropertyKey, unknown>, right: Record<PropertyKey, unknown>) {
+  if (left === right) return true
   const keys = Reflect.ownKeys(left)
   return (
     keys.length === Reflect.ownKeys(right).length &&

@@ -1,6 +1,6 @@
 'use client'
 
-import type { ErrorProps, PendingProps, RouteProps } from '@reduxjs/waypoint'
+import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
 import type { ComponentType, ReactNode } from 'react'
 
 import type {
@@ -13,14 +13,19 @@ import type {
   Slot,
   StoreFactory,
 } from './model'
+import type { ViewFields } from './selected-route'
 
 import { receiveDocumentUpdates } from '@reduxjs/waypoint/internal/hydration'
-import { createContext, createElement, use, useContext } from 'react'
+import { createPromiseReader } from '@reduxjs/waypoint/internal/selection'
+import { createContext, createElement, use, useContext, useMemo, useSyncExternalStore } from 'react'
 import { Provider } from 'react-redux'
 
+import { SelectedRoute } from './selected-route'
+import { SelectionBoundary } from './selection-boundary'
+
 type Context = {
-  snapshot: Promise<DocumentState>
-  restore(state: DocumentState): DocumentStore
+  reader: ReturnType<typeof createPromiseReader>
+  store: Promise<DocumentStore>
   record(encoded: FlightRecord): Record<string, unknown>
   presentation?: ServerPresentation | undefined
 }
@@ -43,21 +48,19 @@ export function createDocumentContext(
   onError: (error: unknown) => void,
   presentation?: ServerPresentation,
 ): Context {
-  let store: DocumentStore | undefined
+  // Initial Redux dispatches belong to the document, outside React's render phase.
+  const store = Promise.resolve(snapshot).then((initial) => {
+    const restored = createStore(initial.waypoint, initial)
+    void receiveDocumentUpdates(restored, updates).catch(onError)
+    return restored
+  })
+  void store.catch(onError)
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
 
   return {
+    reader: createPromiseReader(),
     presentation,
-    snapshot,
-    restore(initial) {
-      if (!store) {
-        store = createStore(initial.waypoint, initial)
-        // React-Redux uses the route's serverState for hydration, then reads this live store.
-        // Consume later presentations once per document, independently of React's retries.
-        void receiveDocumentUpdates(store, updates).catch(onError)
-      }
-      return store
-    },
+    store,
     record(encoded) {
       let fields = records.get(encoded)
       if (!fields) {
@@ -90,7 +93,7 @@ function captures(entries: Params): Record<string, string | undefined> {
 
 function usePresentationStore(id: number, slot: Slot) {
   const context = useDocument()
-  const store = context.restore(use(context.snapshot))
+  const store = use(context.store)
   context.presentation?.delivered(id, slot)
   return store
 }
@@ -118,7 +121,9 @@ type ViewProps = {
   id: number
   file: string
   select?: BrowserSelector | undefined
-  component: ComponentType<RouteProps<{ loader: () => Record<string, unknown> }>>
+  component: ComponentType<ViewFields>
+  Pending?: ComponentType<PendingProps> | undefined
+  Error?: ComponentType<ErrorProps> | undefined
   data: FlightRecord
   loaderData: FlightRecord
   params: Params
@@ -126,18 +131,64 @@ type ViewProps = {
   children: ReactNode
 }
 
-export function RouteView({ id, component, snapshot, params, ...props }: ViewProps) {
+export function RouteView({ id, file, select, component, Pending, Error: ErrorView, snapshot, ...props }: ViewProps) {
   const store = usePresentationStore(id, 'view')
-  const { record } = useDocument()
-  const view = createElement(component, {
-    data: record(props.data),
-    loaderData: record(props.loaderData),
-    params: captures(params),
-    children: props.children,
-  })
+  const { reader, record } = useDocument()
+  const params = useMemo(() => captures(props.params), [props.params])
+  const fields = { data: record(props.data), loaderData: record(props.loaderData), children: props.children, params }
+  const view = select ? (
+    <SelectedRoute
+      {...fields}
+      file={file}
+      select={select}
+      component={component}
+      store={store}
+      snapshot={snapshot}
+      reader={reader}
+    />
+  ) : (
+    createElement(component, fields)
+  )
+
   return (
     <Provider store={store} serverState={snapshot}>
-      {view}
+      {Pending || ErrorView ? (
+        <SelectionBoundary
+          pending={Pending && <Pending params={params} />}
+          failed={ErrorView && <ErrorView params={params} error={{ message: 'Unable to load this route.' }} />}
+        >
+          {view}
+        </SelectionBoundary>
+      ) : (
+        view
+      )}
+    </Provider>
+  )
+}
+
+const noSubscription = () => () => {}
+
+/** A native use() in a client component can suspend long after SSR discarded its fallback slot. */
+export function PendingSlot({
+  initial,
+  component: Pending,
+  params,
+}: {
+  initial: ReactNode
+  component: ComponentType<PendingProps>
+  params: Params
+}) {
+  const document = useDocument()
+  const hydrating = useSyncExternalStore(
+    noSubscription,
+    () => false,
+    () => true,
+  )
+  if (hydrating) return initial
+
+  return (
+    <Provider store={use(document.store)}>
+      <Pending params={captures(params)} />
     </Provider>
   )
 }

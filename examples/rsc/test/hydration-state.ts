@@ -80,7 +80,7 @@ test('late loader state reaches the hydrated store and preserves newer client ed
 
           const expected = {
             clean: { selected: 1, hook: 1, current: 1, title: 'loaded', note: '' },
-            edited: { selected: 1, hook: 9, current: 9, title: 'loaded', note: 'my note' },
+            edited: { selected: 9, hook: 9, current: 9, title: 'loaded', note: 'my note' },
           }
           assert.deepEqual({ clean: await readState(clean, 1), edited: await readState(edited, 1) }, expected)
           assert.equal(await clean.getByText('More work pending').isVisible(), true)

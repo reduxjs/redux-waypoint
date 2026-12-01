@@ -23,6 +23,10 @@ const routes = defineRoutes([
 // Workspace tests run before package builds. The packed-consumer test resolves the same imports via npm exports.
 const alias = [
   {
+    find: '@reduxjs/waypoint/internal/selection',
+    replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
+  },
+  {
     find: '@reduxjs/waypoint/internal/hydration',
     replacement: fileURLToPath(new URL('../../waypoint/src/internal/hydration.ts', import.meta.url)),
   },

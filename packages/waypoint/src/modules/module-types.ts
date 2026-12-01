@@ -56,7 +56,7 @@ type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer
 
 /**
  * Context for a synchronous module selector. Read a plain value directly, or suspend on a
- * promise until its fulfilled value has been observed in this request. A retry uses the
+ * promise until its fulfilled value has been observed by the renderer. A retry uses the
  * current Redux state. Keep promise identities stable across calls. loaderData retains
  * the loader's raw fields.
  */
