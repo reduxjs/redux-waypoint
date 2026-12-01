@@ -1,0 +1,36 @@
+import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+
+import type { AppStore, State } from './presentation-store'
+
+import { useSelector, useStore } from 'react-redux'
+
+type Module = typeof import('./quiet-layout')
+
+export async function loader({ store, params }: LoaderArgs<Module, AppStore>) {
+  await Promise.resolve()
+  if (params.id === 'failure') throw new Error('private root loader failure')
+  store.dispatch({ type: 'revised' })
+  const raw = {
+    ignored: Promise.reject(new Error('private unused field')),
+    ['__proto__']: 'captured',
+    empty: undefined,
+  }
+  if (params.id === 'record') Object.setPrototypeOf(raw, null)
+  return raw
+}
+
+export function select(state: State, _args: SelectArgs<Module>) {
+  return { revision: state.revision }
+}
+
+export default function Quiet({ data, loaderData, params }: RouteProps<Module>) {
+  const store = useStore.withTypes<AppStore>()()
+  const selected = useSelector((state: State) => state.revision)
+  if (params.id === 'record') {
+    return (
+      <p>{`Null prototype ${Object.getPrototypeOf(loaderData) === null}, own ${loaderData.__proto__}, empty ${Object.hasOwn(loaderData, 'empty')}`}</p>
+    )
+  }
+  // This layout deliberately omits the matched child.
+  return <p>{`Selected ${data.revision}, hook ${selected}, store ${store.getState().revision}`}</p>
+}

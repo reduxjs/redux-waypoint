@@ -6,6 +6,8 @@
     "build": "vite build",
     "dev": "vite",
     "start": "waypoint-server",
+    "test:browser": "node --test test/browser.ts",
+    "test:flight": "node --test test/flight.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

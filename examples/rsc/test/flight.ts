@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { readDocument } from '../../../packages/waypoint/test/helpers/async.ts'
+import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
+import { withProjectService } from './project-service.ts'
+
+const application = new URL('../', import.meta.url)
+
+test(
+  'a failed Server Component loader reaches the enclosing Error inside the streamed layout',
+  { timeout: 30_000 },
+  async () => {
+    await withProjectService(async (service, hold) => {
+      const detail = hold('archived', 'detail')
+      const update = hold('archived', 'update')
+      await withBuiltExample(
+        application,
+        async (origin) => {
+          const response = await fetch(new URL('/projects/archived', origin), { signal: AbortSignal.timeout(15_000) })
+          assert.equal(response.status, 200)
+          const read = readDocument(response)
+          const shell = await read('Loading project details')
+          assert.match(shell, /<h1>Projects<\/h1>/)
+          assert.doesNotMatch(shell, /<article id="project">/)
+          await Promise.all([detail.started.promise, update.started.promise])
+
+          detail.fail()
+          const html = await read()
+          assert.match(html, /<p id="project-error">Project unavailable<\/p>/)
+          assert.doesNotMatch(shell + html, /Project service failed|Internal service failure/)
+        },
+        { PROJECT_SERVICE_ORIGIN: service },
+      )
+    })
+  },
+)
+
+test('disconnecting a pending document aborts its loader reads', { timeout: 30_000 }, async () => {
+  await withProjectService(async (service, hold) => {
+    const detail = hold('cancel', 'detail')
+    const update = hold('cancel', 'update')
+    await withBuiltExample(
+      application,
+      async (origin) => {
+        const controller = new AbortController()
+        try {
+          const response = await fetch(new URL('/projects/cancel', origin), { signal: controller.signal })
+          const read = readDocument(response)
+          await read('Loading project details')
+          await Promise.all([detail.started.promise, update.started.promise])
+          controller.abort()
+          await assert.rejects(read())
+          await Promise.all([detail.closed.promise, update.closed.promise])
+        } finally {
+          controller.abort()
+        }
+      },
+      { PROJECT_SERVICE_ORIGIN: service },
+    )
+  })
+})
