@@ -1,4 +1,4 @@
-import type { ModuleSelector } from '../../src/server/module-selection'
+import type { ModuleSelector } from '../../src/modules/selection'
 
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'

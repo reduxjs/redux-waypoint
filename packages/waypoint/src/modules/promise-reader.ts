@@ -26,6 +26,10 @@ export class TrackedPromise {
     return dependency
   }
 
+  get pending() {
+    return this.outcome.status === 'pending'
+  }
+
   read(): unknown {
     if (this.outcome.status === 'pending') throw this
     if (this.outcome.status === 'rejected') throw this.outcome.error

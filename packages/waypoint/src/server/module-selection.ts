@@ -1,17 +1,8 @@
-import type { Store } from '@reduxjs/toolkit'
+import type { ObservedRecord, RecordField } from '../modules/promise-reader'
+import type { ModuleData, ModuleSelector, SelectionContext, SelectionResult } from '../modules/selection'
 
-import type { SelectArgs } from '../modules/module-types'
-import type { ObservedRecord, PromiseReader, RecordField } from '../modules/promise-reader'
-
-import { observeRecord, TrackedPromise } from '../modules/promise-reader'
-
-type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
-
-type ReadableStore<State = unknown> = Pick<Store<State>, 'getState' | 'subscribe'>
-type SelectorContext = SelectArgs<{ loader: () => Record<string, unknown> }>
-export type ModuleSelector<State> = (state: State, context: SelectorContext) => unknown
-
-type Selection = { status: 'ready'; value: ModuleData } | { status: 'pending'; dependencies: Set<TrackedPromise> }
+import { TrackedPromise } from '../modules/promise-reader'
+import { SelectionObserver } from '../modules/selection'
 
 /** Without a selector the required fields never change, so they can resolve together once. */
 function defaultProjection({ raw, fields }: ObservedRecord): ModuleData | Promise<ModuleData> {
@@ -27,112 +18,7 @@ function defaultProjection({ raw, fields }: ObservedRecord): ModuleData | Promis
   return Promise.all(entries).then(finish)
 }
 
-/** Both read() and returning a top-level thenable can introduce a dependency. */
-function evaluateSelection(
-  file: string,
-  select: () => unknown,
-  reader: PromiseReader,
-  loader: ObservedRecord,
-): Selection {
-  let selected: unknown
-  try {
-    selected = select()
-  } catch (error) {
-    if (error instanceof TrackedPromise) return { status: 'pending', dependencies: new Set([error]) }
-    throw error
-  }
-
-  const record = selected === loader.raw ? loader : observeRecord(selected, reader)
-  if (reader.track(selected) || !record) {
-    throw new TypeError(`Selector for "${file}" must return a plain record synchronously.`)
-  }
-
-  const pending = new Set<TrackedPromise>()
-  const ready: RecordField[] = []
-  for (const [key, field] of record.fields) {
-    try {
-      ready.push([key, field instanceof TrackedPromise ? field.read() : field])
-    } catch (error) {
-      if (!(error instanceof TrackedPromise)) throw error
-      pending.add(error)
-    }
-  }
-
-  if (pending.size) return { status: 'pending', dependencies: pending }
-  return { status: 'ready', value: { data: Object.fromEntries(ready), loaderData: loader.raw } }
-}
-
-/** Follow the current dependencies only. A Redux change or settlement may replace the
- * entire selection, so detach the previous listeners before each evaluation.
- */
-function followSelection(
-  initial: Set<TrackedPromise>,
-  evaluate: () => Selection,
-  store: ReadableStore,
-  signal: AbortSignal,
-): Promise<ModuleData> {
-  return new Promise((resolve, reject) => {
-    let active = true
-    let listeners: (() => void)[] = []
-    let lastState = store.getState()
-    const unsubscribe = store.subscribe(() => {
-      const state = store.getState()
-      if (Object.is(state, lastState)) return
-      lastState = state
-      retry()
-    })
-
-    function clearDependencies() {
-      for (const detach of listeners) detach()
-      listeners = []
-    }
-
-    function cleanup() {
-      active = false
-      clearDependencies()
-      unsubscribe()
-      signal.removeEventListener('abort', abort)
-    }
-
-    function abort() {
-      cleanup()
-      reject(signal.reason)
-    }
-
-    function watch(dependencies: Set<TrackedPromise>) {
-      listeners = [...dependencies].map((dependency) => dependency.subscribe(retry))
-    }
-
-    function retry() {
-      if (!active) return
-      clearDependencies()
-      try {
-        const next = evaluate()
-        if (next.status === 'pending') {
-          watch(next.dependencies)
-        } else {
-          cleanup()
-          resolve(next.value)
-        }
-      } catch (error) {
-        cleanup()
-        reject(error)
-      }
-    }
-
-    signal.addEventListener('abort', abort, { once: true })
-    if (signal.aborted) abort()
-    else watch(initial)
-  })
-}
-
-type ProjectionContext<State> = {
-  file: string
-  reader: PromiseReader
-  params: SelectorContext['params']
-  store: ReadableStore<State>
-  signal: AbortSignal
-}
+type ProjectionContext<State> = SelectionContext<State> & { signal: AbortSignal }
 
 type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State; record: ObservedRecord }
 
@@ -144,7 +30,7 @@ export type SettledSelection<State> = ReadySelection<State> | FailedSelection
 export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleData> } | SettledSelection<State>
 
 /**
- * One selection per matched file. While pending, followSelection tracks its dependencies.
+ * One selection per matched file. While pending, its observer follows the current dependencies.
  * Once settled, the next consumer rechecks the Redux snapshot. Presenting a result at one
  * route node never freezes the selection for another occurrence of the same file.
  */
@@ -209,22 +95,42 @@ export class ModuleSelection<State> {
   }
 
   private projectRecord(record: ObservedRecord) {
-    const { file, reader, params, store, signal } = this.context
+    const { store, signal } = this.context
     signal.throwIfAborted()
 
     const select = this.select
     if (select === undefined) return defaultProjection(record)
 
-    const args = { params, loaderData: record.raw, read: reader.read }
-    const evaluate = () => {
-      // A pending selection can retry on a later state. Pin the state that produced
-      // the result, even when another dispatch precedes its settlement callback.
+    const observer = new SelectionObserver(select, record, this.context)
+    const read = () => {
+      // Capture the state at selection time. A dispatch can follow before the promise callback.
       this.selectedState = store.getState()
-      return evaluateSelection(file, () => select(this.selectedState, args), reader, record)
+      return observer.getSnapshot()
     }
-    const result = evaluate()
-    if (result.status === 'ready') return result.value
 
-    return followSelection(result.dependencies, evaluate, store, signal)
+    const initial = read()
+    if (initial.status === 'ready') return initial.value
+    if (initial.status === 'failed') throw initial.error
+
+    return new Promise<ModuleData>((resolve, reject) => {
+      const stop = observer.subscribe(() => {
+        const result = read()
+        if (result.status !== 'pending') finish(result)
+      })
+
+      function finish(result: Exclude<SelectionResult, { status: 'pending' }>) {
+        stop()
+        signal.removeEventListener('abort', abort)
+        if (result.status === 'ready') resolve(result.value)
+        else reject(result.error)
+      }
+
+      function abort() {
+        finish({ status: 'failed', error: signal.reason })
+      }
+
+      signal.addEventListener('abort', abort, { once: true })
+      if (signal.aborted) abort()
+    })
   }
 }
