@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { loader } from './project.js'
 import { createStore } from './store.js'
 
-const store = createStore()
+const store = createStore({ pathname: '/projects/42', pattern: '/projects/:id' })
 const result = loader({ params: {}, request: new Request('https://example.test/projects/42'), store })
 assert.deepEqual(await result.project, { id: '42', name: 'Project 42' })
 assert.equal(result.path, store.getState().waypoint.pathname)

@@ -24,8 +24,8 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
 > & { reducer?: Reducers }
 
 /**
- * Prepare the application's Redux configuration once. Each invocation of the returned factory
- * creates a fresh store whose framework reducer starts with the document's matched route.
+ * Prepare the application's Redux configuration once. Each invocation creates a fresh store.
+ * SSR and hydration seed the application reducers from the document's state snapshot.
  * RTK handles middleware and enhancers just as it does for an application-configured store.
  */
 export function prepareStore<
@@ -33,10 +33,11 @@ export function prepareStore<
   Middlewares extends MiddlewareTuple<RequestState<Reducers>> = DefaultMiddleware<RequestState<Reducers>>,
 >({ reducer, ...options }: StoreOptions<Reducers, Middlewares> = {}): (
   route: RouteState,
+  snapshot?: RequestState<Reducers>,
 ) => ReturnType<typeof configureStore<RequestState<Reducers>, UnknownAction, Middlewares>> {
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
 
-  return ({ pathname, pattern }) => {
+  return ({ pathname, pattern }, snapshot) => {
     const initialRoute: RouteState = { pathname, pattern }
 
     // The spread and StateFromReducersMapObject describe the same slice keys. TypeScript
@@ -46,6 +47,7 @@ export function prepareStore<
     return configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
       ...options,
       reducer: reducers as ReducersMapObject<RequestState<Reducers>>,
+      ...(snapshot && { preloadedState: { ...snapshot, waypoint: initialRoute } }),
     })
   }
 }

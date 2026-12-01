@@ -31,24 +31,30 @@
     "build": "tsdown --config ../../tsdown.config.ts",
     "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && node test/packed.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rsc.json && tsc -p tsconfig.ssr.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
+    "@reduxjs/waypoint": "workspace:*",
     "magic-string": "catalog:",
-    "oxc-walker": "catalog:"
+    "oxc-walker": "catalog:",
+    "rsc-html-stream": "catalog:"
   },
   "devDependencies": {
-    "@reduxjs/waypoint": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@vitejs/plugin-rsc": "catalog:",
     "oxc-parser": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "react-redux": "catalog:",
     "vite": "catalog:"
   },
   "peerDependencies": {
     "@vitejs/plugin-rsc": "~0.5.39",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-redux": "^9.3.1",
     "vite": "^8.3.8"
   }
 }

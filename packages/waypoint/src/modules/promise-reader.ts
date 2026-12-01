@@ -8,7 +8,10 @@ export class TrackedPromise {
   private outcome: { status: 'pending' } | SettledPromise = { status: 'pending' }
   private listeners = new Set<() => void>()
 
-  constructor(promise: Promise<unknown>) {
+  constructor(
+    promise: Promise<unknown>,
+    readonly source: unknown = promise,
+  ) {
     this.promise = promise
     void promise.then(
       (value) => this.settle({ status: 'fulfilled', value }),
@@ -57,7 +60,10 @@ export function createPromiseReader() {
     if (typeof then !== 'function') return
 
     const promise = Promise.resolve({ then: (...callbacks: unknown[]) => Reflect.apply(then, value, callbacks) })
-    const dependency = new TrackedPromise(promise)
+    // A foreign thenable may initiate work in then(). Reuse its one observation when
+    // passing the raw field onward. Native promises can retain their original identity.
+    const source = value instanceof Promise && then === Promise.prototype.then ? value : promise
+    const dependency = new TrackedPromise(promise, source)
 
     cache.set(value, dependency)
 
@@ -103,4 +109,11 @@ export function observeRecord(value: unknown, reader: PromiseReader): ObservedRe
   })
 
   return { raw: value, fields }
+}
+
+/** Reuse the original values captured by the observation pass. A throwing getter already
+ * has a rejected promise, and a shared thenable keeps its identity across fields.
+ */
+export function originalFields(record: ObservedRecord) {
+  return record.fields.map(([key, field]): RecordField => [key, field instanceof TrackedPromise ? field.source : field])
 }

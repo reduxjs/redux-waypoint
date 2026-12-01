@@ -51,7 +51,10 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
 class ErrorOwner {
   readonly members: RoutePresentation[] = []
 
-  constructor(readonly component?: BoundModule['Error']) {}
+  constructor(
+    readonly component?: BoundModule['Error'],
+    readonly file?: string,
+  ) {}
 
   readiness(): { status: 'ready' | 'pending' } | FailedSelection {
     let status: 'ready' | 'pending' = 'ready'
@@ -70,6 +73,7 @@ export class RoutePresentation {
   private presented?: SettledSelection<DocumentState>
 
   constructor(
+    readonly file: string,
     readonly module: BoundModule,
     readonly owner: ErrorOwner,
     private readonly selection: ModuleSelection<DocumentState>,
@@ -81,7 +85,15 @@ export class RoutePresentation {
     return this.presented ?? this.selection.current()
   }
 
-  present(): ModuleReadiness<DocumentState> {
+  present(): SettledSelection<DocumentState> | { status: 'pending' } {
+    if (this.presented) return this.presented
+
+    if (this.module.Error) {
+      const group = this.owner.readiness()
+      if (group.status === 'failed') return group
+      if (group.status === 'pending') return { status: 'pending' }
+    }
+
     const result = this.current()
 
     // After a shell has streamed, a suspended ancestor may be the only position
@@ -141,8 +153,8 @@ export function prepareRouteModules(
       selections.set(file, selection)
     }
 
-    if (module.Error) owner = new ErrorOwner(module.Error)
-    return new RoutePresentation(module, owner, selection)
+    if (module.Error) owner = new ErrorOwner(module.Error, file)
+    return new RoutePresentation(file, module, owner, selection)
   })
 
   // Establish Error ownership before a selection can report a failure, including

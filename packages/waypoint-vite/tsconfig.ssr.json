@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "customConditions": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["src/runtime/ssr.tsx"]
+}

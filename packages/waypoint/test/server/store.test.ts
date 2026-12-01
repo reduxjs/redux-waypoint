@@ -159,3 +159,19 @@ test('rejects application reducers that claim the waypoint state key', () => {
   // @ts-expect-error Untyped configuration can supply the reserved reducer key.
   expect(() => prepareStore({ reducer })({ pathname: '/', pattern: '/' })).toThrow(/waypoint/i)
 })
+
+test('document restoration seeds application reducers and middleware in a fresh store', () => {
+  const route = { pathname: '/projects/42', pattern: '/projects/:id' }
+  const server = createAppStore(route)
+  server.dispatch(visits.actions.increment())
+  const snapshot = server.getState()
+  const browser = createAppStore(route, snapshot)
+
+  expect(browser).not.toBe(server)
+  expect(browser.getState()).toEqual(snapshot)
+  expect(browser.dispatch('readVisits')).toBe(1)
+
+  browser.dispatch(visits.actions.increment())
+  expect(browser.getState().visits).toBe(2)
+  expect(server.getState()).toEqual(snapshot)
+})

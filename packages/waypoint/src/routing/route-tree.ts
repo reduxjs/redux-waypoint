@@ -15,6 +15,9 @@ export type RouteNode = {
   readonly file: string
 }
 
+/** The normalized output shared by route declarations and the application build. */
+export type RouteManifest = readonly RouteNode[]
+
 function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['pattern'] {
   if (typeof path !== 'string' || path === '' || path.startsWith('/')) {
     throw new Error(`Expected a nonempty relative route path under "${parent}".`)
@@ -31,7 +34,7 @@ function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['
  * URL. Follow parentId to recover their enclosing modules even when several nodes share a pattern.
  * Filenames are preserved for build-time resolution.
  */
-export function defineRoutes(declarations: readonly RouteDeclaration[]): readonly RouteNode[] {
+export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteManifest {
   if (!Array.isArray(declarations)) throw new TypeError('defineRoutes expects an array of declarations.')
 
   const nodes: RouteNode[] = []
