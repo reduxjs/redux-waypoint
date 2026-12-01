@@ -18,7 +18,7 @@ export interface WaypointOptions {
 export function waypoint(options: WaypointOptions): PluginOption[] {
   const clientRoutes = new Set<string>()
   return [
-    applicationEntries(options),
+    applicationEntries(options, clientRoutes),
     ...routeModules(options.routes, clientRoutes),
     rsc({
       entries,

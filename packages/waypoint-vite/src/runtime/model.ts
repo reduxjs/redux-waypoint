@@ -1,9 +1,15 @@
-import type { LoaderArgs } from '@reduxjs/waypoint'
+import type { LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 import type { ReactReduxContextValue } from 'react-redux'
 
 export type DocumentState = ReturnType<LoaderArgs<unknown>['store']['getState']>
 export type DocumentStore = ReactReduxContextValue<DocumentState>['store']
+
+export type BrowserSelector = (
+  state: DocumentState,
+  context: SelectArgs<{ loader: () => Record<string, unknown> }>,
+) => unknown
+export type ClientViews = ReadonlyMap<string, { select?: BrowserSelector }>
 
 export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: DocumentState) => DocumentStore
 export type FlightDocument = {

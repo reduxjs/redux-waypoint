@@ -4,6 +4,7 @@ import type { ErrorProps, PendingProps, RouteProps } from '@reduxjs/waypoint'
 import type { ComponentType, ReactNode } from 'react'
 
 import type {
+  BrowserSelector,
   DocumentState,
   DocumentStore,
   FlightDocument,
@@ -115,6 +116,8 @@ export function Presented({
 
 type ViewProps = {
   id: number
+  file: string
+  select?: BrowserSelector | undefined
   component: ComponentType<RouteProps<{ loader: () => Record<string, unknown> }>>
   data: FlightRecord
   loaderData: FlightRecord
