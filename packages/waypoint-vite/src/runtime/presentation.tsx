@@ -3,8 +3,17 @@
 import type { ErrorProps, PendingProps, RouteProps } from '@reduxjs/waypoint'
 import type { ComponentType, ReactNode } from 'react'
 
-import type { DocumentState, DocumentStore, FlightRecord, ServerPresentation, Slot, StoreFactory } from './model'
+import type {
+  DocumentState,
+  DocumentStore,
+  FlightDocument,
+  FlightRecord,
+  ServerPresentation,
+  Slot,
+  StoreFactory,
+} from './model'
 
+import { receiveDocumentUpdates } from '@reduxjs/waypoint/internal/hydration'
 import { createContext, createElement, use, useContext } from 'react'
 import { Provider } from 'react-redux'
 
@@ -29,14 +38,25 @@ function useDocument() {
  */
 export function createDocumentContext(
   createStore: StoreFactory,
-  snapshot: Promise<DocumentState>,
+  { snapshot, updates }: FlightDocument,
+  onError: (error: unknown) => void,
   presentation?: ServerPresentation,
 ): Context {
   let store: DocumentStore | undefined
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
+
   return {
     presentation,
     snapshot,
+    restore(initial) {
+      if (!store) {
+        store = createStore(initial.waypoint, initial)
+        // React-Redux uses the route's serverState for hydration, then reads this live store.
+        // Consume later presentations once per document, independently of React's retries.
+        void receiveDocumentUpdates(store, updates).catch(onError)
+      }
+      return store
+    },
     record(encoded) {
       let fields = records.get(encoded)
       if (!fields) {
@@ -45,9 +65,6 @@ export function createDocumentContext(
         records.set(encoded, fields)
       }
       return fields
-    },
-    restore(initial) {
-      return (store ??= createStore(initial.waypoint, initial))
     },
   }
 }

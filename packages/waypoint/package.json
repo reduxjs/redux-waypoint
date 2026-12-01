@@ -31,10 +31,16 @@
         "types": "./dist/server/index.d.mts",
         "default": "./dist/server/index.mjs"
       }
+    },
+    "./internal/hydration": {
+      "import": {
+        "types": "./dist/internal/hydration.d.mts",
+        "default": "./dist/internal/hydration.mjs"
+      }
     }
   },
   "scripts": {
-    "build": "tsdown --config ../../tsdown.config.ts --tsconfig tsconfig.server.json src/index.ts src/server/index.ts",
+    "build": "tsdown --config ../../tsdown.config.ts --tsconfig tsconfig.server.json src/index.ts src/server/index.ts src/internal/hydration.ts",
     "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"

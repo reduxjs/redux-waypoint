@@ -16,9 +16,9 @@ export function createDocumentRenderer(createStore: StoreFactory) {
     let context: ReturnType<typeof createDocumentContext> | undefined
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
-      const { root, snapshot } = use((payload ??= createFromReadableStream<FlightDocument>(server)))
-      context ??= createDocumentContext(createStore, snapshot, presentation)
-      return <DocumentProvider context={context}>{root}</DocumentProvider>
+      const model = use((payload ??= createFromReadableStream<FlightDocument>(server)))
+      context ??= createDocumentContext(createStore, model, lifetime.onError, presentation)
+      return <DocumentProvider context={context}>{model.root}</DocumentProvider>
     }
 
     function finish() {

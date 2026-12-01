@@ -1,6 +1,7 @@
 import type {
   ConfigureStoreOptions,
   Middleware,
+  Reducer,
   ReducersMapObject,
   StateFromReducersMapObject,
   ThunkMiddleware,
@@ -8,7 +9,9 @@ import type {
   UnknownAction,
 } from '@reduxjs/toolkit'
 
-import { configureStore } from '@reduxjs/toolkit'
+import { combineReducers, configureStore } from '@reduxjs/toolkit'
+
+import { withDocumentHydration } from './internal/hydration'
 
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
@@ -22,6 +25,12 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
   ConfigureStoreOptions<RequestState<Reducers>, UnknownAction, Middlewares>,
   'middleware'
 > & { reducer?: Reducers }
+
+// Redux infers state by unwrapping a concrete reducer map. This map is still generic,
+// so retain the state-to-reducer relationship it already checked at the call site.
+const combineRequestReducers = combineReducers as <State extends Record<string, unknown>>(
+  reducers: ReducersMapObject<State>,
+) => Reducer<State>
 
 /**
  * Prepare the application's Redux configuration once. Each invocation creates a fresh store.
@@ -44,9 +53,10 @@ export function prepareStore<
     // cannot prove that relationship for a generic reducer map.
     const reducers = { ...reducer, waypoint: (state = initialRoute) => state }
 
+    const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
     return configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
       ...options,
-      reducer: reducers as ReducersMapObject<RequestState<Reducers>>,
+      reducer: snapshot ? withDocumentHydration(combineRequestReducers(reducerMap)) : reducerMap,
       ...(snapshot && { preloadedState: { ...snapshot, waypoint: initialRoute } }),
     })
   }

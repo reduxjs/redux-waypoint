@@ -11,7 +11,9 @@ import { routes } from './routes'
 export default defineConfig({ plugins: [waypoint({ routes })] })
 ```
 
-An application with its own Redux reducers or middleware can pass `store: './store.ts'`. That shared module default-exports a factory created with Waypoint's `defineStore`. Waypoint creates the request store before running the matched loaders. The first presented route or fallback supplies the initial snapshot for SSR and hydration. Each later route gets the snapshot used for its own presentation. Browser edits use ordinary Redux actions.
+An application with its own Redux reducers or middleware can pass `store: './store.ts'`. That shared module default-exports a factory created with Waypoint's `defineStore`. Waypoint creates the request store before running the matched loaders. The first presented route or fallback supplies the initial snapshot for SSR and hydration. Each later route hydrates with the snapshot used to render its HTML.
+
+As more routes become ready, Waypoint sends changed reducer slices to the live Redux store. A browser action that changes a slice takes ownership of it for the rest of the initial document. Other slices continue receiving server updates until the server finishes rendering. Selected route props describe the server presentation, and React-Redux hooks read the live state after hydration.
 
 Loader fields sent to client components must be public and representable by Flight. For example, copy a database `Buffer` to a `Uint8Array` when returning it as a binary field.
 

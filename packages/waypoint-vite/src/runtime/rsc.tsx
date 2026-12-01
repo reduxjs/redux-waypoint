@@ -43,9 +43,34 @@ type RoutePart = {
  */
 class DocumentSlots implements ServerPresentation {
   readonly snapshot = deferred<DocumentState>()
+  private previousState?: Record<string, unknown>
+  private controller!: ReadableStreamDefaultController<Record<string, unknown>>
+
+  // SSR closes the stream at the last presentation, including when Flight abandons the iterator.
+  readonly updates = new ReadableStream<Record<string, unknown>>({
+    start: (controller) => {
+      this.controller = controller
+    },
+  }).values({ preventCancel: true })
+
+  private finished = false
   private readonly nodes = new Map<number, Partial<Record<Slot, RoutePart>>>()
 
   constructor(private readonly getState: () => DocumentState) {}
+
+  /** Publish loader changes in presentation order, even if an unrelated boundary is still pending. */
+  private captureState() {
+    const state = this.getState()
+    const previous = this.previousState
+    this.previousState = state
+
+    if (!previous) {
+      this.snapshot.resolve(state)
+    } else if (previous !== state) {
+      const changes = Object.entries(state).filter(([key, value]) => !Object.is(previous[key], value))
+      if (changes.length) this.controller.enqueue(Object.fromEntries(changes))
+    }
+  }
 
   create(id: number, kind: Slot, render: () => ReactNode) {
     const node = this.nodes.get(id) ?? {}
@@ -70,7 +95,7 @@ class DocumentSlots implements ServerPresentation {
     }
 
     const content = part.render()
-    this.snapshot.resolve(this.getState())
+    this.captureState()
     part.delivery = deferred<void>()
     part.result.resolve(content)
   }
@@ -84,7 +109,11 @@ class DocumentSlots implements ServerPresentation {
   }
 
   finish() {
-    this.snapshot.resolve(this.getState())
+    if (this.finished) return
+    this.finished = true
+    this.captureState()
+    this.controller.close()
+
     // A layout or Error view can omit descendants. Settle even unvisited slots so
     // Flight can close and the request can release their pending selections.
     for (const node of this.nodes.values()) {
@@ -185,6 +214,7 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
       </html>
     ),
     snapshot: presentation.snapshot.promise,
+    updates: presentation.updates,
   }
   return { model, presentation }
 }

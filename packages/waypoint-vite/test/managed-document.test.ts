@@ -28,6 +28,10 @@ beforeAll(async () => {
     resolve: {
       alias: [
         {
+          find: '@reduxjs/waypoint/internal/hydration',
+          replacement: fileURLToPath(new URL('../../waypoint/src/internal/hydration.ts', import.meta.url)),
+        },
+        {
           find: '@reduxjs/waypoint/internal/server',
           replacement: fileURLToPath(new URL('../../waypoint/src/server/index.ts', import.meta.url)),
         },

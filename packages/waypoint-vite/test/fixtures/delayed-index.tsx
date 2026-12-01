@@ -1,8 +1,9 @@
 import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import type { State } from './presentation-store'
+import type { AppStore, State } from './presentation-store'
 
-import { useSelector } from 'react-redux'
+import { useEffect, useState } from 'react'
+import { useSelector, useStore } from 'react-redux'
 
 type Module = typeof import('./delayed-index')
 
@@ -13,5 +14,25 @@ export function select(state: State, { params }: SelectArgs<Module>) {
 
 export default function Index({ data }: RouteProps<Module>) {
   const revision = useSelector((state: State) => state.revision)
-  return <p>{`Selected ${data.revision}, hook ${revision}`}</p>
+  const store = useStore.withTypes<AppStore>()()
+  const [hydrated, setHydrated] = useState(false)
+  const [report, setReport] = useState({ reading: 0, text: '' })
+  useEffect(() => setHydrated(true), [])
+
+  return (
+    <>
+      <p>{`Selected ${data.revision}, hook ${revision}`}</p>
+      <button
+        disabled={!hydrated}
+        onClick={() => {
+          const { revision: current, title, note } = store.getState()
+          const text = JSON.stringify({ selected: data.revision, hook: revision, current, title, note })
+          setReport(({ reading }) => ({ reading: reading + 1, text }))
+        }}
+      >
+        Read hydrated state
+      </button>
+      <output data-reading={report.reading}>{report.text}</output>
+    </>
+  )
 }

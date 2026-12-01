@@ -1,21 +1,28 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
-import type { AppStore } from './presentation-store'
+import type { AppStore, State } from './presentation-store'
 
-import { Suspense, use } from 'react'
+import { Suspense, use, useEffect, useState } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
 
 type Module = typeof import('./delayed-layout')
 
 export function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
+  const read = (path: string) =>
+    fetch(new URL(path, process.env.LAYOUT_FIXTURE_ORIGIN ?? request.url), { signal: request.signal }).then(
+      (response) => response.text(),
+    )
+
   const later =
     params.mode === 'ready'
       ? null
-      : fetch(new URL('/release', request.url), { signal: request.signal }).then(async (response) => {
-          await response.text()
+      : read('/release').then(() => {
           store.dispatch({ type: 'revised' })
         })
-  return { nested: { later } }
+  const remaining = params.mode === 'hydrating' ? read('/finish') : null
+
+  return { nested: { later, remaining } }
 }
 
 export function Pending() {
@@ -26,18 +33,35 @@ export function Error() {
   return <p>Child unavailable</p>
 }
 
-function Delayed({ later, children }: { later: Promise<void> | null; children: ReactNode }) {
+function Delayed({ later, children }: { later: Promise<unknown> | null; children: ReactNode }) {
   if (later) use(later)
   return children
 }
 
 export default function Layout({ data, children }: RouteProps<Module>) {
+  const dispatch = useDispatch()
+  const revision = useSelector((state: State) => state.revision)
+  const [hydrated, setHydrated] = useState(false)
+  useEffect(() => setHydrated(true), [])
+
   return (
     <main>
+      <link rel="icon" href="data:," />
       <h1>Ready layout</h1>
+      <span id="layout-revision">{revision}</span>
+      <button disabled={!hydrated} onClick={() => dispatch({ type: 'edited' })}>
+        Edit locally
+      </button>
       <Suspense fallback={<p>Waiting for the child</p>}>
         <Delayed later={data.nested.later}>{children}</Delayed>
       </Suspense>
+      {data.nested.remaining && (
+        <Suspense fallback={<p>More work pending</p>}>
+          <Delayed later={data.nested.remaining}>
+            <p>Document complete</p>
+          </Delayed>
+        </Suspense>
+      )}
     </main>
   )
 }
