@@ -11,6 +11,7 @@ export class TrackedPromise {
   constructor(
     promise: Promise<unknown>,
     readonly source: unknown = promise,
+    private readonly onSettle?: (dependency: TrackedPromise) => void,
   ) {
     this.promise = promise
     void promise.then(
@@ -24,6 +25,10 @@ export class TrackedPromise {
     const dependency = new TrackedPromise(Promise.reject(error))
     dependency.outcome = { status: 'rejected', error }
     return dependency
+  }
+
+  get pending() {
+    return this.outcome.status === 'pending'
   }
 
   read(): unknown {
@@ -41,13 +46,14 @@ export class TrackedPromise {
     this.outcome = outcome
     for (const retry of this.listeners) retry()
     this.listeners.clear()
+    this.onSettle?.(this)
   }
 }
 
 /** Promise status belongs to one reader. Native resolution assimilates a foreign thenable
  * using its original receiver and the then method we already read.
  */
-export function createPromiseReader() {
+export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => void) {
   const cache = new WeakMap<object, TrackedPromise>()
 
   function track(value: unknown): TrackedPromise | undefined {
@@ -63,7 +69,7 @@ export function createPromiseReader() {
     // A foreign thenable may initiate work in then(). Reuse its one observation when
     // passing the raw field onward. Native promises can retain their original identity.
     const source = value instanceof Promise && then === Promise.prototype.then ? value : promise
-    const dependency = new TrackedPromise(promise, source)
+    const dependency = new TrackedPromise(promise, source, onSettle)
 
     cache.set(value, dependency)
 

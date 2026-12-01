@@ -11,7 +11,7 @@ import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { waypoint } from '../src'
 import { entries } from '../src/application'
-import { routeModules } from '../src/route-modules'
+import { clientViewSpecifier, routeModules } from '../src/route-modules'
 
 const root = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const routes = defineRoutes([
@@ -22,6 +22,10 @@ const routes = defineRoutes([
 
 // Workspace tests run before package builds. The packed-consumer test resolves the same imports via npm exports.
 const alias = [
+  {
+    find: '@reduxjs/waypoint/internal/selection',
+    replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
+  },
   {
     find: '@reduxjs/waypoint/internal/hydration',
     replacement: fileURLToPath(new URL('../../waypoint/src/internal/hydration.ts', import.meta.url)),
@@ -173,6 +177,11 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(index.select()).toEqual({ heading: 'Project index' })
     expect(forwarded.loader(args)).toEqual(loaderData)
     expect(forwarded.select(store.getState(), context)).toEqual(data)
+    for (const file of ['/project.tsx', '/forwarded.tsx']) {
+      const view = await rsc.runner.import<Omit<Project, 'loader'>>(clientViewSpecifier(file))
+      expect(view.select).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
+      expect(view).not.toHaveProperty('loader')
+    }
     expect(forwarded.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
     for (const view of [route.default, route.Pending, route.Error]) {
       expect(view).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))

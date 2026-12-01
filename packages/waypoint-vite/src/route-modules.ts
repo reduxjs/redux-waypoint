@@ -12,8 +12,16 @@ import { analyzeRoute } from './separate'
 const viewQuery = 'waypoint-view'
 const serverFile = /\.server\.[cm]?[jt]sx?$/
 
+export function clientViewSpecifier(file: string) {
+  return `${file}?${viewQuery}`
+}
+
+export function routeModuleId(path: string, preserveSymlinks: boolean) {
+  return normalizePath(preserveSymlinks ? path : realpathSync(path))
+}
+
 function exportView(names: string[], file: string) {
-  const specifier = JSON.stringify(`./${basename(file)}?${viewQuery}`)
+  const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
 }
 
@@ -37,7 +45,7 @@ export function routeModules(routes: readonly { readonly file: string }[], files
           }
 
           const path = resolve(config.root, file)
-          const id = normalizePath(config.resolve.preserveSymlinks ? path : realpathSync(path))
+          const id = routeModuleId(path, config.resolve.preserveSymlinks)
           if (config.publicDir && normalizePath(path).startsWith(normalizePath(config.publicDir) + '/')) {
             throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
           }

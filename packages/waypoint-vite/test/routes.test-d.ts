@@ -11,3 +11,14 @@ test('a local loader alias and an extracted selector retain route module inferen
   expectTypeOf<RouteProps<Index>['loaderData']>().toEqualTypeOf<{ name: string }>()
   expectTypeOf<RouteProps<Index>['data']>().toEqualTypeOf<{ heading: string }>()
 })
+
+test('reactive route props keep their locally inferred loader and selected fields', () => {
+  type Page = typeof import('./fixtures/selection-page')
+  type Layout = typeof import('./fixtures/selection-layout')
+  type Inherited = typeof import('./fixtures/inherited-selection')
+
+  expectTypeOf<RouteProps<Page>['loaderData']['first']>().toEqualTypeOf<Promise<string>>()
+  expectTypeOf<RouteProps<Page>['data']['text']>().toEqualTypeOf<string>()
+  expectTypeOf<RouteProps<Inherited>['data']>().toEqualTypeOf<RouteProps<Page>['data']>()
+  expectTypeOf<RouteProps<Layout>['data']>().toEqualTypeOf<{ note: string; omitChild: boolean }>()
+})

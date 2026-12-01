@@ -9,5 +9,11 @@ import { createDocumentContext, DocumentProvider } from './presentation'
 export async function hydrateDocument(createStore: StoreFactory) {
   const model = await createFromReadableStream<FlightDocument>(rscStream)
   const context = createDocumentContext(createStore, model, reportError)
-  hydrateRoot(document, <DocumentProvider context={context}>{model.root}</DocumentProvider>)
+  const store = await context.store
+  hydrateRoot(
+    document,
+    <DocumentProvider context={context} browserStore={store}>
+      {model.root}
+    </DocumentProvider>,
+  )
 }

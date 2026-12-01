@@ -8,13 +8,14 @@ import type {
 } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
-import type { FlightDocument, FlightRecord, ServerPresentation, Slot, StoreFactory } from './model'
+import type { ClientViews, FlightDocument, FlightRecord, ServerPresentation, Slot, StoreFactory } from './model'
 
 import { createRequestHandler, originalFields } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 import { createElement, Suspense } from 'react'
 
-import { BoundaryView, Presented, RouteSlot, RouteView } from './presentation'
+import { BoundaryView, DocumentPending, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
+import { SelectionErrorBoundary } from './selection-boundary'
 
 type RenderHtml = (
   flight: ReadableStream<Uint8Array>,
@@ -56,7 +57,10 @@ class DocumentSlots implements ServerPresentation {
   private finished = false
   private readonly nodes = new Map<number, Partial<Record<Slot, RoutePart>>>()
 
-  constructor(private readonly getState: () => DocumentState) {}
+  constructor(
+    private readonly getState: () => DocumentState,
+    readonly waitForChange: () => Promise<void>,
+  ) {}
 
   /** Publish loader changes in presentation order, even if an unrelated boundary is still pending. */
   private captureState() {
@@ -126,13 +130,9 @@ class DocumentSlots implements ServerPresentation {
   }
 }
 
-function serverView(file?: string) {
-  return file !== undefined && /\.server\.[jt]sx$/.test(file)
-}
-
-function flightDocument({ routes, store, params, waitForChange }: MatchedDocument) {
+function flightDocument({ routes, store, params, waitForChange }: MatchedDocument, views: ClientViews) {
   const entries = Object.entries(params)
-  const presentation = new DocumentSlots(store.getState)
+  const presentation = new DocumentSlots(store.getState, waitForChange)
   const records = new WeakMap<object, FlightRecord>()
   function encodeRecord(raw: Record<string, unknown>, fields: () => FlightRecord['entries']) {
     let encoded = records.get(raw)
@@ -147,7 +147,7 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
 
   function failure(id: number, file: string | undefined, component: BoundModule['Error']) {
     const snapshot = store.getState()
-    if (component && !serverView(file))
+    if (component && file !== undefined && views.has(file))
       return <BoundaryView id={id} component={component} snapshot={snapshot} params={entries} failed />
 
     const view = component ? (
@@ -163,11 +163,12 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
   }
 
   const content = routes.reduceRight<ReactNode>((children, route, id) => {
+    const client = views.get(route.file)
     const view = presentation.create(id, 'view', () => {
       const outcome = route.present()
       if (outcome.status === 'pending') throw waitForChange()
       if (outcome.status === 'failed') return failure(id, route.owner.file, route.owner.component)
-      if (serverView(route.file)) {
+      if (!client) {
         return (
           <Presented id={id} slot="view" snapshot={store.getState()}>
             {createElement(route.module.default, { ...outcome.fields, params, children })}
@@ -179,6 +180,9 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
         <RouteView
           id={id}
           component={route.module.default}
+          select={client.select}
+          file={route.file}
+          Error={route.module.Error}
           data={encodeRecord(outcome.fields.data, () =>
             Reflect.ownKeys(outcome.fields.data).map((key) => [key, Reflect.get(outcome.fields.data, key)]),
           )}
@@ -194,7 +198,7 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
     const Pending = route.module.Pending
     if (!Pending) return view
     const fallback = presentation.create(id, 'pending', () =>
-      serverView(route.file) ? (
+      !client ? (
         <Presented id={id} slot="pending" snapshot={store.getState()}>
           {createElement(Pending, { params })}
         </Presented>
@@ -202,7 +206,8 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
         <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
       ),
     )
-    return <Suspense fallback={fallback}>{view}</Suspense>
+    const pending = <PendingSlot initial={fallback} component={client ? Pending : undefined} params={entries} />
+    return <Suspense fallback={pending}>{view}</Suspense>
   }, null)
   const model: FlightDocument = {
     root: (
@@ -210,7 +215,11 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
         <head>
           <meta charSet="utf-8" />
         </head>
-        <body>{content}</body>
+        <body>
+          <SelectionErrorBoundary fallback={<h1>Internal Server Error</h1>}>
+            <Suspense fallback={<DocumentPending />}>{content}</Suspense>
+          </SelectionErrorBoundary>
+        </body>
       </html>
     ),
     snapshot: presentation.snapshot.promise,
@@ -222,11 +231,12 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
 export function createFlightHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
+  views: ClientViews,
   createStore: StoreFactory,
   renderHtml: RenderHtml,
 ) {
   return createRequestHandler(routes, modules, createStore, async (document, lifetime) => {
-    const { model, presentation } = flightDocument(document)
+    const { model, presentation } = flightDocument(document, views)
     const flight = renderToReadableStream(model, {
       signal: lifetime.signal,
       // An unused loaderData field can reject without failing selection. React DOM reports

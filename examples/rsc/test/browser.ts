@@ -51,7 +51,6 @@ async function checkReady(page: Page, id: string) {
   await page.locator('#server-content').waitFor()
   assert.equal(await page.locator('#project #server-content').textContent(), `Server detail for ${id}`)
   assert.equal(await page.locator('#selected').textContent(), `Project ${id}`)
-  assert.equal(await page.locator('#store').textContent(), `Project ${id}`)
   assert.equal(await page.locator('#update-pending').isVisible(), true)
 }
 
@@ -93,19 +92,19 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
     await openPending(second, origin, 'beta')
     await Promise.all([otherDetails.started.promise, otherUpdate.started.promise])
     await first.locator('#increment:enabled').click()
-    await first.locator('#store').filter({ hasText: 'Local alpha' }).waitFor()
+    await first.locator('#selected').filter({ hasText: 'Local alpha' }).waitFor()
     assert.equal(await first.locator('#update-pending').isVisible(), true)
 
     otherDetails.succeed()
     await checkReady(second, 'beta')
     update.succeed()
     await first.locator('#deferred').filter({ hasText: 'Update for alpha' }).waitFor()
-    assert.equal(await first.locator('#store').textContent(), 'Local alpha')
+    assert.equal(await first.locator('#selected').textContent(), 'Local alpha')
     assert.equal(await second.locator('#update-pending').isVisible(), true)
 
     otherUpdate.succeed()
-    await second.locator('#store').filter({ hasText: 'Updated beta' }).waitFor()
-    assert.equal(await first.locator('#store').textContent(), 'Local alpha')
+    await second.locator('#selected').filter({ hasText: 'Updated beta' }).waitFor()
+    assert.equal(await first.locator('#selected').textContent(), 'Local alpha')
     for (const [field, read] of Object.entries({ details, update, otherDetails, otherUpdate })) {
       assert.equal(read.requests, 1, field)
     }

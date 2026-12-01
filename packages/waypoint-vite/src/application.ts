@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite'
+import type { Plugin, ResolvedConfig } from 'vite'
 
 import type { WaypointOptions } from './index'
 
@@ -6,6 +6,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizePath } from 'vite'
+
+import { clientViewSpecifier, routeModuleId } from './route-modules'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
@@ -34,25 +36,44 @@ function storeImport(root: string, file: string | undefined) {
 }
 
 /** Preserve the manifest's route-node identities and bind each distinct module filename once. */
-function rscEntry(routes: WaypointOptions['routes'], root: string, store: string) {
+function rscEntry(
+  routes: WaypointOptions['routes'],
+  config: ResolvedConfig,
+  store: string,
+  clientRoutes: ReadonlySet<string>,
+) {
   const files = [...new Set(routes.map(({ file }) => file))]
-  const imports = files.map(
-    (file, i) => `import * as route${i} from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
-  )
-  const bindings = files.map((file, i) => `[${JSON.stringify(file)}, route${i}]`)
+  const imports: string[] = []
+  const bindings: string[] = []
+  const views: string[] = []
+
+  for (const [i, file] of files.entries()) {
+    const path = routeModuleId(resolve(config.root, file), config.resolve.preserveSymlinks)
+    imports.push(`import * as route${i} from ${JSON.stringify(path)}`)
+    bindings.push(`[${JSON.stringify(file)}, route${i}]`)
+
+    if (clientRoutes.has(path)) {
+      // These are Flight client references. The ordinary route import above owns the
+      // callable server selector and loader, even when the route forwards its exports.
+      imports.push(`import * as view${i} from ${JSON.stringify(clientViewSpecifier(path))}`)
+      views.push(`[${JSON.stringify(file)}, view${i}]`)
+    }
+  }
+
   return [
     `import { createFlightHandler } from ${runtime('rsc')}`,
     store,
     ...imports,
     `const routes = ${JSON.stringify(routes)}`,
     `const modules = Object.fromEntries([${bindings.join(', ')}])`,
+    `const views = new Map([${views.join(', ')}])`,
     `const render = async (...args) => (await import.meta.viteRsc.loadModule('ssr', 'index')).renderDocument(...args)`,
-    'export default createFlightHandler(routes, modules, createStore, render)',
+    'export default createFlightHandler(routes, modules, views, createStore, render)',
   ].join('\n')
 }
 
-export function applicationEntries(options: WaypointOptions): Plugin {
-  let root: string
+export function applicationEntries(options: WaypointOptions, clientRoutes: ReadonlySet<string>): Plugin {
+  let config: ResolvedConfig
   let output: string
   return {
     name: 'waypoint:application',
@@ -92,9 +113,9 @@ export function applicationEntries(options: WaypointOptions): Plugin {
         },
       }
     },
-    configResolved(config) {
-      root = config.root
-      output = resolve(root, config.build.outDir)
+    configResolved(resolved) {
+      config = resolved
+      output = resolve(config.root, config.build.outDir)
     },
     resolveId(source) {
       // plugin-rsc's development bootstrap imports the already resolved browser entry.
@@ -103,18 +124,19 @@ export function applicationEntries(options: WaypointOptions): Plugin {
       }
     },
     load(id) {
-      if (id === '\0' + entries.rsc) return rscEntry(options.routes, root, storeImport(root, options.store))
+      if (id === '\0' + entries.rsc)
+        return rscEntry(options.routes, config, storeImport(config.root, options.store), clientRoutes)
       if (id === '\0' + entries.ssr) {
         return [
           `import { createDocumentRenderer } from ${runtime('ssr')}`,
-          storeImport(root, options.store),
+          storeImport(config.root, options.store),
           'export const renderDocument = createDocumentRenderer(createStore)',
         ].join('\n')
       }
       if (id === '\0' + entries.client) {
         return [
           `import { hydrateDocument } from ${runtime('browser')}`,
-          storeImport(root, options.store),
+          storeImport(config.root, options.store),
           'await hydrateDocument(createStore)',
         ].join('\n')
       }
