@@ -3,56 +3,33 @@
 import type { RouteSelection } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 
-import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
-type Blocked = { source: RouteSelection; status: 'failed' | 'pending' }
-type Owner = (blocked: Blocked) => void
+const ErrorOwner = createContext<((source: RouteSelection) => void) | undefined>(undefined)
 
-const Owners = createContext<{ pending?: Owner | undefined; failed?: Owner | undefined }>({})
-
-/**
- * Transfer observation to the nearest owner once React commits an unavailable selection.
- * An abandoned render never claims a boundary or leaves a store subscription behind.
- */
-export function Unavailable({ source, status }: Blocked) {
-  const owner = useContext(Owners)[status]
+/** Claim an Error presentation only for a selection that actually committed a failure. */
+export function SelectionFailure({ source }: { source: RouteSelection }) {
+  const report = useContext(ErrorOwner)
   useLayoutEffect(() => {
-    if (source.getSnapshot().status === status) owner?.({ source, status })
-  }, [owner, source, status])
+    if (source.getSnapshot().status === 'failed') report?.(source)
+  }, [report, source])
   return null
 }
 
 const noSubscription = () => () => {}
-const ready = () => 'ready' as const
+const noFailure = () => false
 
-type BoundaryProps = { pending?: ReactNode; failed?: ReactNode; children: ReactNode }
-
-/** A module can own Pending and Error independently. The document supplies the outermost pair. */
-export function SelectionBoundary({ pending, failed, children }: BoundaryProps) {
-  const parent = useContext(Owners)
-  const [blocked, setBlocked] = useState<Blocked | null>(null)
-  const owners = useMemo(
-    () => ({
-      pending: pending === undefined ? parent.pending : setBlocked,
-      failed: failed === undefined ? parent.failed : setBlocked,
-    }),
-    [pending, failed, parent],
+/** Keep a failed selection observable while its safe Error view replaces the subtree. */
+export function SelectionErrorBoundary({ fallback, children }: { fallback: ReactNode; children: ReactNode }) {
+  const [source, setSource] = useState<RouteSelection | null>(null)
+  const failed = useSyncExternalStore(
+    source?.subscribe ?? noSubscription,
+    () => source?.getSnapshot().status === 'failed',
+    noFailure,
   )
-
-  // While the owner's subtree is replaced, the owner itself follows the blocked
-  // source. A change of status re-enters the tree to locate the next applicable owner.
-  const status = useSyncExternalStore(
-    blocked?.source.subscribe ?? noSubscription,
-    () => blocked?.source.getSnapshot().status ?? 'ready',
-    ready,
-  )
-  const showFallback = blocked && status === blocked.status
   useLayoutEffect(() => {
-    if (blocked && !showFallback) {
-      setBlocked((current) => (current === blocked ? null : current))
-    }
-  }, [blocked, showFallback])
+    if (source && !failed) setSource((current) => (current === source ? null : current))
+  }, [source, failed])
 
-  const fallback = status === 'pending' ? pending : failed
-  return <Owners.Provider value={owners}>{showFallback ? fallback : children}</Owners.Provider>
+  return <ErrorOwner.Provider value={setSource}>{failed ? fallback : children}</ErrorOwner.Provider>
 }

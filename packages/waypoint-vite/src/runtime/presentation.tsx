@@ -16,15 +16,15 @@ import type {
 import type { ViewFields } from './selected-route'
 
 import { receiveDocumentUpdates } from '@reduxjs/waypoint/internal/hydration'
-import { createPromiseReader } from '@reduxjs/waypoint/internal/selection'
-import { createContext, createElement, use, useContext, useMemo, useSyncExternalStore } from 'react'
+import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
+import { createContext, createElement, use, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { Provider } from 'react-redux'
 
 import { SelectedRoute } from './selected-route'
-import { SelectionBoundary } from './selection-boundary'
+import { SelectionErrorBoundary } from './selection-boundary'
 
 type Context = {
-  reader: ReturnType<typeof createPromiseReader>
+  reader: ReturnType<typeof createDocumentReader>
   store: Promise<DocumentStore>
   record(encoded: FlightRecord): Record<string, unknown>
   presentation?: ServerPresentation | undefined
@@ -58,7 +58,7 @@ export function createDocumentContext(
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
 
   return {
-    reader: createPromiseReader(),
+    reader: createDocumentReader(),
     presentation,
     store,
     record(encoded) {
@@ -73,7 +73,19 @@ export function createDocumentContext(
   }
 }
 
-export function DocumentProvider({ context, children }: { context: Context; children: ReactNode }) {
+export function DocumentProvider({
+  context,
+  browserStore,
+  children,
+}: {
+  context: Context
+  browserStore?: DocumentStore
+  children: ReactNode
+}) {
+  useEffect(() => {
+    if (browserStore) return context.reader.observeStore(browserStore)
+  }, [browserStore, context])
+
   return <DocumentContext.Provider value={context}>{children}</DocumentContext.Provider>
 }
 
@@ -122,7 +134,6 @@ type ViewProps = {
   file: string
   select?: BrowserSelector | undefined
   component: ComponentType<ViewFields>
-  Pending?: ComponentType<PendingProps> | undefined
   Error?: ComponentType<ErrorProps> | undefined
   data: FlightRecord
   loaderData: FlightRecord
@@ -131,7 +142,7 @@ type ViewProps = {
   children: ReactNode
 }
 
-export function RouteView({ id, file, select, component, Pending, Error: ErrorView, snapshot, ...props }: ViewProps) {
+export function RouteView({ id, file, select, component, Error: ErrorView, snapshot, ...props }: ViewProps) {
   const store = usePresentationStore(id, 'view')
   const { reader, record } = useDocument()
   const params = useMemo(() => captures(props.params), [props.params])
@@ -152,13 +163,12 @@ export function RouteView({ id, file, select, component, Pending, Error: ErrorVi
 
   return (
     <Provider store={store} serverState={snapshot}>
-      {Pending || ErrorView ? (
-        <SelectionBoundary
-          pending={Pending && <Pending params={params} />}
-          failed={ErrorView && <ErrorView params={params} error={{ message: 'Unable to load this route.' }} />}
+      {ErrorView ? (
+        <SelectionErrorBoundary
+          fallback={<ErrorView params={params} error={{ message: 'Unable to load this route.' }} />}
         >
           {view}
-        </SelectionBoundary>
+        </SelectionErrorBoundary>
       ) : (
         view
       )}
@@ -175,7 +185,7 @@ export function PendingSlot({
   params,
 }: {
   initial: ReactNode
-  component: ComponentType<PendingProps>
+  component: ComponentType<PendingProps> | undefined
   params: Params
 }) {
   const document = useDocument()
@@ -186,11 +196,24 @@ export function PendingSlot({
   )
   if (hydrating) return initial
 
+  // A server-only route cannot produce a new Pending view in the browser. Its
+  // fallback suspends too, letting React continue to an enclosing live boundary.
+  if (!Pending) throw document.reader.waitFor()
+
   return (
     <Provider store={use(document.store)}>
       <Pending params={captures(params)} />
     </Provider>
   )
+}
+
+/** An unowned browser suspension has an empty fallback. During SSR the document waits
+ * for a presentable shell so an unowned loader failure can still set the HTTP status.
+ */
+export function DocumentPending() {
+  const { presentation } = useDocument()
+  if (presentation) throw presentation.waitForChange()
+  return null
 }
 
 type BoundaryProps = { id: number; params: Params; snapshot: DocumentState } & (

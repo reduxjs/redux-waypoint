@@ -1,5 +1,5 @@
 import type { RouteProps } from '@reduxjs/waypoint'
-import type { PromiseReader } from '@reduxjs/waypoint/internal/selection'
+import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType } from 'react'
 
 import type { BrowserSelector, DocumentState, DocumentStore } from './model'
@@ -7,7 +7,7 @@ import type { BrowserSelector, DocumentState, DocumentStore } from './model'
 import { createRouteSelection } from '@reduxjs/waypoint/internal/selection'
 import { createElement, useMemo, useSyncExternalStore } from 'react'
 
-import { Unavailable } from './selection-boundary'
+import { SelectionFailure } from './selection-boundary'
 
 export type ViewFields = RouteProps<{ loader: () => Record<string, unknown> }>
 
@@ -17,7 +17,7 @@ type SelectedProps = ViewFields & {
   select: BrowserSelector
   store: DocumentStore
   snapshot: DocumentState
-  reader: PromiseReader
+  reader: DocumentReader
 }
 
 export function SelectedRoute({
@@ -37,7 +37,8 @@ export function SelectedRoute({
     [file, select, params, loaderData, data, snapshot, store, reader],
   )
   const current = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getServerSnapshot)
-  if (current.status !== 'ready') return <Unavailable source={source} status={current.status} />
+  if (current.status === 'pending') throw reader.waitFor(current.dependencies)
+  if (current.status === 'failed') return <SelectionFailure source={source} />
 
   return createElement(component, { data: current.data, loaderData, params, children })
 }

@@ -1,9 +1,9 @@
 import type { ModuleSelector } from '../../src/modules/selection'
 
 import { setImmediate } from 'node:timers/promises'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
-import { createRouteSelection } from '../../src/internal/selection'
+import { createDocumentReader, createRouteSelection } from '../../src/internal/selection'
 import { createPromiseReader } from '../../src/modules/promise-reader'
 import { prepareStore } from '../../src/store'
 import { deferred } from '../helpers/async'
@@ -70,4 +70,39 @@ test('separate occurrences of a module select from their own params and raw reco
   })
   expect(first.getSnapshot()).toEqual({ status: 'ready', data: { label: 'A-one' } })
   expect(second.getSnapshot()).toEqual({ status: 'ready', data: { label: 'B-two' } })
+})
+
+test('a Suspense retry observes only required fields from the current Redux state', async () => {
+  const createStore = prepareStore({
+    reducer: { revision: (state = 0, action: { type: string }) => (action.type === 'revise' ? state + 1 : state) },
+  })
+  const store = createStore({ pathname: '/', pattern: '/' })
+  const reader = createDocumentReader()
+  const old = deferred<string>()
+  const next = deferred<string>()
+  const first = reader.track(old.promise)!
+  const second = reader.track(next.promise)!
+  const subscribe = vi.spyOn(first, 'subscribe')
+  const stop = reader.observeStore(store)
+
+  try {
+    const suspended = reader.waitFor([first])
+    expect(reader.waitFor([first])).toBe(suspended)
+    // React can abandon this render before commit. Waiting adds no presentation listener.
+    expect(subscribe).not.toHaveBeenCalled()
+    store.dispatch({ type: 'revise' })
+    await suspended
+
+    const retry = reader.waitFor([second])
+    const woke = vi.fn()
+    void retry.then(woke)
+    old.reject(new Error('Discarded'))
+    await setImmediate()
+    expect(woke).not.toHaveBeenCalled()
+    next.resolve('Ready')
+    await retry
+    expect(woke).toHaveBeenCalledOnce()
+  } finally {
+    stop()
+  }
 })

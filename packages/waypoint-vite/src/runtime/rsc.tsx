@@ -14,8 +14,8 @@ import { createRequestHandler, originalFields } from '@reduxjs/waypoint/internal
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 import { createElement, Suspense } from 'react'
 
-import { BoundaryView, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
-import { SelectionBoundary } from './selection-boundary'
+import { BoundaryView, DocumentPending, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
+import { SelectionErrorBoundary } from './selection-boundary'
 
 type RenderHtml = (
   flight: ReadableStream<Uint8Array>,
@@ -57,7 +57,10 @@ class DocumentSlots implements ServerPresentation {
   private finished = false
   private readonly nodes = new Map<number, Partial<Record<Slot, RoutePart>>>()
 
-  constructor(private readonly getState: () => DocumentState) {}
+  constructor(
+    private readonly getState: () => DocumentState,
+    readonly waitForChange: () => Promise<void>,
+  ) {}
 
   /** Publish loader changes in presentation order, even if an unrelated boundary is still pending. */
   private captureState() {
@@ -129,7 +132,7 @@ class DocumentSlots implements ServerPresentation {
 
 function flightDocument({ routes, store, params, waitForChange }: MatchedDocument, views: ClientViews) {
   const entries = Object.entries(params)
-  const presentation = new DocumentSlots(store.getState)
+  const presentation = new DocumentSlots(store.getState, waitForChange)
   const records = new WeakMap<object, FlightRecord>()
   function encodeRecord(raw: Record<string, unknown>, fields: () => FlightRecord['entries']) {
     let encoded = records.get(raw)
@@ -179,7 +182,6 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
           component={route.module.default}
           select={client.select}
           file={route.file}
-          Pending={route.module.Pending}
           Error={route.module.Error}
           data={encodeRecord(outcome.fields.data, () =>
             Reflect.ownKeys(outcome.fields.data).map((key) => [key, Reflect.get(outcome.fields.data, key)]),
@@ -204,7 +206,7 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
         <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
       ),
     )
-    const pending = client ? <PendingSlot initial={fallback} component={Pending} params={entries} /> : fallback
+    const pending = <PendingSlot initial={fallback} component={client ? Pending : undefined} params={entries} />
     return <Suspense fallback={pending}>{view}</Suspense>
   }, null)
   const model: FlightDocument = {
@@ -214,9 +216,9 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
           <meta charSet="utf-8" />
         </head>
         <body>
-          <SelectionBoundary pending={null} failed={<h1>Internal Server Error</h1>}>
-            {content}
-          </SelectionBoundary>
+          <SelectionErrorBoundary fallback={<h1>Internal Server Error</h1>}>
+            <Suspense fallback={<DocumentPending />}>{content}</Suspense>
+          </SelectionErrorBoundary>
         </body>
       </html>
     ),

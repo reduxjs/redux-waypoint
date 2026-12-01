@@ -17,7 +17,9 @@ As more routes become ready, Waypoint sends changed reducer slices to the live R
 
 A client-capable route hydrates with its server-selected `data`, then runs its own `select` against the live store and decoded `loaderData`. Redux actions and settlement of required Promises can update its props. Each mounted route subscribes independently. Waypoint compares the selected record's own fields with `Object.is`, so returning a new record with the same field values preserves the component's props.
 
-If a selection adds pending fields while still returning all its displayed values, the view keeps its last complete projection. Switching to an unavailable value shows the nearest client-capable `Pending`. A rejected required field or a thrown selector uses the nearest client-capable `Error`. While either fallback is visible, a Redux action can select different data. Explicit Server Components and routes replaced by a server loader failure keep their server presentations.
+If a selection adds pending fields while still returning all its displayed values, the view keeps its last complete projection. Switching to an unavailable value suspends the route. React shows the closest Suspense fallback, including a layout’s own `<Suspense>` around its children or a client-capable module’s named `Pending`. If the layout stops rendering the child, it can reveal immediately while the child’s work is still pending.
+
+A rejected required field or a thrown selector uses the nearest client-capable `Error`. While the error is visible, a Redux action can select different data. Explicit Server Components and routes replaced by a server loader failure keep their server presentations.
 
 Loader fields sent to client components must be public and representable by Flight. For example, copy a database `Buffer` to a `Uint8Array` when returning it as a binary field.
 

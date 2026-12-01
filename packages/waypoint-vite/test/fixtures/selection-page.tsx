@@ -12,7 +12,9 @@ type Module = typeof import('./selection-page')
 const local = deferred<string>()
 const native = deferred<string>()
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request, store }: LoaderArgs<Module>) {
+  if (new URL(request.url).searchParams.has('wait')) store.dispatch({ type: 'choose/first' })
+
   async function readField(field: string) {
     const response = await fetch(new URL('/projects/selection/' + field, process.env.PROJECT_SERVICE_ORIGIN), {
       signal: request.signal,
@@ -30,6 +32,7 @@ export function select(state: State, { loaderData, read }: SelectArgs<Module>) {
     case 'background':
       return { text: 'Cached', extra: loaderData.first }
     case 'first':
+      if ('document' in globalThis) console.info('Reading the first selection field')
       return { text: read(loaderData.first) }
     case 'second':
       return { text: loaderData.second }
@@ -54,11 +57,11 @@ export function Pending() {
   )
 }
 
-function NativeText() {
-  return <p>{use(native.promise)}</p>
+function NativeText({ work }: { work: Promise<string> }) {
+  return <p>{use(work)}</p>
 }
 
-export default function Page({ data }: RouteProps<Module>) {
+export default function Page({ data, loaderData, params }: RouteProps<Module>) {
   const [count, setCount] = useState(0)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -72,7 +75,7 @@ export default function Page({ data }: RouteProps<Module>) {
       <button disabled={!mounted} onClick={() => setCount(count + 1)}>
         Count {count}
       </button>
-      {data.text === 'Native' && <NativeText />}
+      {data.text === 'Native' && <NativeText work={params.boundary === 'native' ? loaderData.first : native.promise} />}
     </section>
   )
 }

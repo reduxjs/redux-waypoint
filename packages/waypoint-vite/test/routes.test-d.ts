@@ -20,5 +20,5 @@ test('reactive route props keep their locally inferred loader and selected field
   expectTypeOf<RouteProps<Page>['loaderData']['first']>().toEqualTypeOf<Promise<string>>()
   expectTypeOf<RouteProps<Page>['data']['text']>().toEqualTypeOf<string>()
   expectTypeOf<RouteProps<Inherited>['data']>().toEqualTypeOf<RouteProps<Page>['data']>()
-  expectTypeOf<RouteProps<Layout>['data']>().toEqualTypeOf<{ note: string }>()
+  expectTypeOf<RouteProps<Layout>['data']>().toEqualTypeOf<{ note: string; omitChild: boolean }>()
 })

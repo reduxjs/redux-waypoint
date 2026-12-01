@@ -20,6 +20,7 @@ export type Slot = 'view' | 'pending'
 
 /** SSR reports which Flight slots React reached. These callbacks stay on the server. */
 export interface ServerPresentation {
+  waitForChange(): Promise<void>
   reach(id: number, slot: Slot): void
   delivered(id: number, slot: Slot): void
   finish(): void
