@@ -5,7 +5,8 @@
     "types": [],
     "paths": {
       "@reduxjs/waypoint": ["./packages/waypoint/src/index.ts"],
-      "@reduxjs/waypoint-node": ["./packages/waypoint-node/src/index.ts"]
+      "@reduxjs/waypoint-node": ["./packages/waypoint-node/src/index.ts"],
+      "@reduxjs/waypoint-vite": ["./packages/waypoint-vite/src/index.ts"]
     },
     "module": "ESNext",
     "moduleResolution": "Bundler",
