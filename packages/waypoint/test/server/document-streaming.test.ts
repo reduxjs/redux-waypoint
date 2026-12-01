@@ -3,7 +3,7 @@ import { createElement, Suspense, use } from 'react'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
-import { createDocumentHandler } from '../../src/server/document'
+import { createDocumentHandler } from '../fixtures/document'
 import { visits } from '../fixtures/visits'
 import { createVisitsStore } from '../fixtures/visits-store'
 import { deferred, readDocument } from '../helpers/async'

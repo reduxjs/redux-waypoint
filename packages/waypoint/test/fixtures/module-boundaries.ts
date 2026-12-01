@@ -1,8 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
 
-import type { ErrorProps, PendingProps } from '../modules/module-types'
-import type { DocumentStore } from './module-binding'
-import type { RoutePresentation } from './module-runtime'
+import type { ErrorProps, PendingProps } from '../../src/modules/module-types'
+import type { DocumentStore } from '../../src/server/module-binding'
+import type { RoutePresentation } from '../../src/server/module-runtime'
 
 import { createElement, Suspense } from 'react'
 import { Provider } from 'react-redux'

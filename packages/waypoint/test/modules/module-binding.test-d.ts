@@ -1,7 +1,7 @@
 import { expectTypeOf, test } from 'vitest'
 
-import { createDocumentHandler } from '../../src/server/document'
 import { prepareStore } from '../../src/store'
+import { createDocumentHandler } from '../fixtures/document'
 import * as project from '../fixtures/module-types/project'
 import * as projectSelection from '../fixtures/module-types/project-selection'
 

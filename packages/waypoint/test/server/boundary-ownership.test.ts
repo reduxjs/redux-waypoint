@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
-import { createDocumentHandler } from '../../src/server/document'
+import { createDocumentHandler } from '../fixtures/document'
 import { deferred, readDocument } from '../helpers/async'
 
 test('a synchronously available module renders without its pending presentation', async () => {

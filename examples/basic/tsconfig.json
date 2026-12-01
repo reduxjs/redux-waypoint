@@ -2,9 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
-    "types": ["node", "react"]
+    "types": ["node", "react"],
+    "customConditions": ["react-server", "node"]
   },
-  "include": ["*.ts", "routes/*.tsx", "test/*.ts"]
+  "include": ["routes", "*.ts"]
 }

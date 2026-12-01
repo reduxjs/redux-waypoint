@@ -2,7 +2,7 @@ import type { ErrorProps, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { Suspense, use } from 'react'
 
-import { findProject } from '../projects'
+import { findProject } from '../projects.server'
 
 export function loader({ params, request }: LoaderArgs<typeof import('./project')>) {
   const demo = new URL(request.url).searchParams.get('demo')

@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
-import { createDocumentHandler } from '../../src/server/document'
+import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
 
 test('starts every matched loader before waiting and gives each module its own result', async () => {

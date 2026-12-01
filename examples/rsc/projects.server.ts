@@ -1,0 +1,40 @@
+import type { LoaderArgs } from '@reduxjs/waypoint'
+
+import type { AppStore } from './store'
+
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { rename } from './store'
+
+/** A project service can supply live details and updates. The example also runs with local sample data. */
+export async function readProjectText(id: string, field: 'detail' | 'update', request: Request) {
+  const origin = process.env.PROJECT_SERVICE_ORIGIN
+  if (origin) {
+    const resource = new URL(`/projects/${encodeURIComponent(id)}/${field}`, origin)
+    const response = await fetch(resource, { signal: request.signal })
+    if (!response.ok) throw new Error(`Project service failed to read ${field} (${response.status})`)
+    return response.text()
+  }
+
+  if (field === 'detail') return `Server detail for ${id}`
+  if (new URL(request.url).searchParams.get('demo') === 'slow')
+    await delay(2_000, undefined, { signal: request.signal })
+  return `Update for ${id}`
+}
+
+export function loadProject({ params, request, store }: LoaderArgs<unknown, AppStore>) {
+  const id = params.id
+  if (!id) throw new Error('Expected a project ID')
+
+  store.dispatch(rename(`Project ${id}`))
+  const baseRevision = store.getState().project.revision
+
+  return {
+    id,
+    update: readProjectText(id, 'update', request).then((description) => ({
+      baseRevision,
+      title: `Updated ${id}`,
+      description,
+    })),
+  }
+}

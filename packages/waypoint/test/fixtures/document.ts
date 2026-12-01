@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react'
 
-import type { RouteNode } from '../routing/route-tree'
-import type { DefaultStore, RouteState } from '../store'
-import type { DocumentModules, DocumentStore, ModuleTable } from './module-binding'
+import type { RouteNode } from '../../src/routing/route-tree'
+import type { DocumentModules, DocumentStore, ModuleTable } from '../../src/server/module-binding'
+import type { DefaultStore, RouteState } from '../../src/store'
 
 import { createElement } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { Provider } from 'react-redux'
 
-import { createDefaultStore } from '../store'
+import { createRequestHandler } from '../../src/server/request'
+import { createDefaultStore } from '../../src/store'
 import { renderRouteModules } from './module-boundaries'
-import { createRequestHandler } from './request'
 
 type StoreFactory<AppStore> = (route: RouteState) => AppStore
 type DocumentHandler = (request: Request) => Promise<Response>
