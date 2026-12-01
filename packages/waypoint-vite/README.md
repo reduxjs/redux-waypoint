@@ -1,6 +1,6 @@
 # Redux Waypoint 🧭 Vite integration
 
-Install `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. Pass your `defineRoutes` manifest to the plugin. Route filenames are relative to Vite's root and include the file extension.
+Install `@reduxjs/waypoint` in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. Pass the `defineRoutes` manifest to the Vite plugin. Each module filename is relative to the Vite root and includes the file extension.
 
 ```ts
 import { waypoint } from '@reduxjs/waypoint-vite'
@@ -8,12 +8,16 @@ import { defineConfig } from 'vite'
 
 import { routes } from './routes'
 
-export default defineConfig({
-  plugins: [waypoint({ routes })],
-})
+export default defineConfig({ plugins: [waypoint({ routes })] })
 ```
 
-Route files use ordinary ES module imports. In RSC, `loader` and `select` are callable and the view exports are client references. SSR and the browser receive the view implementation and `select`. Loaders and SSR entries can import `.server.ts` helpers. Browser modules cannot import them or Node built-ins. Render an explicit `.server.tsx` component in RSC and pass the result through a client component's props or children.
+An application with its own Redux reducers or middleware can pass `store: './store.ts'`. That shared module default-exports a factory created with Waypoint's `defineStore`. Waypoint creates the request store before running the matched loaders. The first presented route or fallback supplies the initial snapshot for SSR and hydration. Each later route gets the snapshot used for its own presentation. Browser edits use ordinary Redux actions.
+
+Loader fields sent to client components must be public and representable by Flight. For example, copy a database `Buffer` to a `Uint8Array` when returning it as a binary field.
+
+Register a client-capable route's `.tsx` file normally. Its `loader` runs in RSC. SSR and the browser receive its ordinary component, selector, and boundaries. An explicit `.server.tsx` route renders as a Server Component, so a layout can receive its result through `children`. Server helpers ending in `.server.ts` can be imported by loaders. Browser imports of server-only modules and Node built-ins produce build errors.
+
+Use `vite` for development and `vite build` for production. The build writes an ESM Fetch handler at `dist/server.mjs` and public assets under `dist/client/`. Deploy the whole `dist/` directory and run `waypoint-server` from its parent directory, or host the Fetch handler and public assets separately. With a custom CDN or asset base URL, mount the client files at that URL.
 
 The split follows references between module-level bindings. A loader-only initializer and its imports stay on the server. Shared bindings are available on both sides and must be safe to run in both environments. Unclaimed initializers and explicit side-effect imports run with the module. Keep work that needs the request inside the loader.
 

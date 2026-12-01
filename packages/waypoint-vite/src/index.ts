@@ -1,28 +1,31 @@
+import type { RouteManifest } from '@reduxjs/waypoint'
 import type { PluginOption } from 'vite'
 
 import rsc from '@vitejs/plugin-rsc'
+import { normalizePath } from 'vite'
 
+import { applicationEntries, entries } from './application'
 import { routeModules } from './route-modules'
 
 export interface WaypointOptions {
-  /** Pass the normalized routes from defineRoutes. Module filenames resolve from the Vite root. */
-  routes: readonly { readonly file: string }[]
+  /** The normalized route tree. Module filenames resolve from the Vite root. */
+  routes: RouteManifest
+  /** Optional shared module whose default export is a defineStore() factory. */
+  store?: string
 }
 
-/** Split registered route exports before the RSC plugin creates its client references and manifests. */
-export function waypoint({ routes }: WaypointOptions): PluginOption[] {
+/** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
+export function waypoint(options: WaypointOptions): PluginOption[] {
+  const clientRoutes = new Set<string>()
   return [
-    {
-      name: 'waypoint:react-redux',
-      configEnvironment(environment) {
-        if (environment === 'rsc' || environment === 'ssr') {
-          // Provider and hooks must use the renderer's copy of React, including when Vite's
-          // application root differs from the workspace directory that launched the build.
-          return { resolve: { noExternal: ['react-redux'] }, optimizeDeps: { exclude: ['react-redux'] } }
-        }
-      },
-    },
-    ...routeModules(routes),
-    rsc(),
+    applicationEntries(options),
+    ...routeModules(options.routes, clientRoutes),
+    rsc({
+      entries,
+      // A split route's client reference already owns its CSS. Its RSC facade exports
+      // data functions, which must keep their own return values. Leave ordinary RSC
+      // stylesheet handling enabled for explicit Server Components and their dependencies.
+      rscCssTransform: { filter: (file) => !clientRoutes.has(normalizePath(file)) },
+    }),
   ]
 }

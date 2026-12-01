@@ -12,6 +12,8 @@ With the package installed locally, run `pnpm exec waypoint-server`. The runner
 loads `dist/server.mjs` relative to the current working directory. Its default
 export must accept a Fetch `Request` and return a `Response` or a promise for one.
 
+The runner serves public files from `dist/client/` and passes document requests to the handler. Deploy the built `dist/` directory together. A custom host can serve the same client files at the corresponding URLs and forward document requests to the Fetch entry.
+
 The CLI listens on `127.0.0.1:3000`. Set `HOST` and `PORT` to override the
 listening address. A port of `0` requests an available port.
 

@@ -24,9 +24,7 @@ export function parseRoute(code: string, file: string) {
   return analyzeRoute(parsed.program, code, file)
 }
 
-export function routeModules(routes: readonly { readonly file: string }[]): Plugin[] {
-  const files = new Set<string>()
-
+export function routeModules(routes: readonly { readonly file: string }[], files = new Set<string>()): Plugin[] {
   return [
     {
       name: 'waypoint:module-boundaries',

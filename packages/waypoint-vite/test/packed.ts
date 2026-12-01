@@ -1,40 +1,117 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const pkg = fileURLToPath(new URL('../', import.meta.url))
+const packages = fileURLToPath(new URL('../../', import.meta.url))
 const root = await mkdtemp(join(tmpdir(), 'waypoint-vite-'))
-try {
-  const modules = join(root, 'node_modules')
-  const installed = join(modules, '@reduxjs/waypoint-vite')
-  await mkdir(installed, { recursive: true })
-  const archive = await readFile(join(pkg, '.artifacts/package.tgz'))
-  execFileSync('tar', ['--strip-components', '1', '-xzf', '-'], { cwd: installed, input: archive })
+const app = join(root, 'application')
+const modules = join(app, 'node_modules')
+const packed = ['@reduxjs/waypoint', '@reduxjs/waypoint-vite']
 
-  // Supply only the dependencies declared by the packed build plugin, from the existing pnpm install.
-  const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
-  for (const name of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
-    const link = join(modules, name)
-    await mkdir(dirname(link), { recursive: true })
-    await symlink(await realpath(join(pkg, 'node_modules', name)), link, 'junction')
+try {
+  // Install the two real npm artifacts. Supply only their declared dependencies from the
+  // existing pnpm installation; the consumer has no workspace links or TS path aliases.
+  const provided = new Set(packed)
+  for (const name of packed) {
+    const workspace = join(packages, name.slice('@reduxjs/'.length))
+    const installed = join(modules, name)
+    await mkdir(installed, { recursive: true })
+    const archive = await readFile(join(workspace, '.artifacts/package.tgz'))
+    execFileSync('tar', ['--strip-components', '1', '-xzf', '-'], { cwd: installed, input: archive })
+
+    const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
+    for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
+      if (provided.has(dependency)) continue
+      const link = join(modules, dependency)
+      await mkdir(dirname(link), { recursive: true })
+      await symlink(await realpath(join(workspace, 'node_modules', dependency)), link, 'junction')
+      provided.add(dependency)
+    }
   }
 
-  await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(root, 'consumer.mts'))
+  await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
+  for (const file of ['page.tsx', 'page.css']) {
+    await cp(new URL('./fixtures/' + file, import.meta.url), join(app, file))
+  }
   const tsc = fileURLToPath(new URL('bin/tsc', import.meta.resolve('typescript/package.json')))
   execFileSync(
     process.execPath,
-    [tsc, '--noEmit', '--strict', '--skipLibCheck', '--module', 'NodeNext', 'consumer.mts'],
-    { cwd: root, stdio: 'inherit' },
+    [
+      tsc,
+      '--declaration',
+      '--emitDeclarationOnly',
+      '--outDir',
+      'types',
+      '--strict',
+      '--skipLibCheck',
+      '--module',
+      'NodeNext',
+      'vite.config.mts',
+    ],
+    {
+      cwd: app,
+      stdio: 'inherit',
+    },
   )
-  execFileSync(process.execPath, ['consumer.mts'], { cwd: root, stdio: 'inherit' })
+  // Check the shipped hydration sources as the consumer's browser compiler sees them.
+  // Install normal consumer typings, including Node, so an accidental ambient leak is observable.
+  for (const name of ['@types/react-dom', '@types/node']) {
+    if (provided.has(name)) continue
+    const devTypes = await realpath(join(packages, 'waypoint-vite/node_modules', name))
+    await symlink(devTypes, join(modules, name), 'junction')
+  }
+  for (const file of ['packed-browser.mts', 'tsconfig.packed-browser.json']) {
+    await cp(new URL('./fixtures/' + file, import.meta.url), join(app, file))
+  }
+  execFileSync(process.execPath, [tsc, '-p', 'tsconfig.packed-browser.json'], { cwd: app, stdio: 'inherit' })
 
-  const browser = spawnSync(process.execPath, ['--conditions=browser', 'consumer.mts'], { cwd: root, encoding: 'utf8' })
+  const browser = spawnSync(process.execPath, ['--conditions=browser', 'vite.config.mts'], {
+    cwd: app,
+    encoding: 'utf8',
+  })
   if (browser.error) throw browser.error
   assert.notEqual(browser.status, 0)
   assert.match(browser.stderr, /ERR_PACKAGE_PATH_NOT_EXPORTED/)
+
+  const serve = `
+    import assert from 'node:assert/strict'
+    import { createServer } from 'vite'
+    const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+    try {
+      await server.listen()
+      const { port } = server.httpServer.address()
+      const response = await fetch('http://127.0.0.1:' + port + '/', { signal: AbortSignal.timeout(15000) })
+      assert.equal(response.status, 200)
+      assert.match(await response.text(), /<h1>Packed application<\\/h1>/)
+    } finally {
+      await server.close()
+    }
+  `
+  execFileSync(process.execPath, ['--input-type=module', '-e', serve], { cwd: app, stdio: 'inherit', timeout: 20_000 })
+  const vite = join(modules, 'vite/bin/vite.js')
+  execFileSync(process.execPath, [vite, 'build', '--logLevel', 'error'], { cwd: app, stdio: 'inherit' })
+
+  // Deploy only dist outside the npm installation. Remove the app to catch any absolute
+  // paths to its original source, module manifests, or build-time dependencies.
+  const deployment = join(root, 'deployment')
+  await rename(join(app, 'dist'), deployment)
+  await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  const render = `
+    import assert from 'node:assert/strict'
+    import { readFile } from 'node:fs/promises'
+    import handle from './server.mjs'
+    const response = await handle(new Request('https://example.test/'))
+    assert.equal(response.status, 200)
+    const html = await response.text()
+    assert.match(html, /<h1>Packed application<\\/h1>/)
+    const css = html.match(/href="([^"]+\\.css)"/)?.[1]
+    assert.ok(css, 'The document should link the route stylesheet')
+    assert.match(await readFile('./client' + css, 'utf8'), /navy|#000080/i)
+  `
+  execFileSync(process.execPath, ['--input-type=module', '-e', render], { cwd: deployment, stdio: 'inherit' })
 } finally {
   await rm(root, { recursive: true, force: true, maxRetries: 3 })
 }
