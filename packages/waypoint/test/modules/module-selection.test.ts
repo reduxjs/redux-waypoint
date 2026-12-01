@@ -3,7 +3,7 @@ import type { ModuleSelector } from '../../src/server/module-selection'
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
-import { createPromiseReader } from '../../src/modules/promise-reader'
+import { createPromiseReader, observeRecord, originalFields } from '../../src/modules/promise-reader'
 import { startModuleLoader } from '../../src/server/load-module'
 import { ModuleSelection } from '../../src/server/module-selection'
 import { prepareStore } from '../../src/store'
@@ -209,4 +209,18 @@ test('rejects async selectors and observes their rejection', async () => {
   })
   await expect(selecting).rejects.toThrow(/selector.*plain record synchronously/i)
   await setImmediate()
+})
+
+test('presenting raw fields reuses a foreign thenable observation and preserves native promise identity', async () => {
+  const native = Promise.resolve('Native')
+  const then = vi.fn((resolve: (value: string) => void) => resolve('Observed once'))
+  const foreign = { then }
+  const record = observeRecord({ native, first: foreign, second: foreign }, createPromiseReader())
+  if (!record) throw new Error('Expected an observed record')
+
+  const fields = Object.fromEntries(originalFields(record))
+  expect(fields.native).toBe(native)
+  expect(fields.first).toBe(fields.second)
+  expect(await fields.first).toBe('Observed once')
+  expect(then).toHaveBeenCalledOnce()
 })

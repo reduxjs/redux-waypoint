@@ -1,6 +1,5 @@
 import { createSlice } from '@reduxjs/toolkit'
-
-import { prepareStore } from '../../packages/waypoint/src/store'
+import { defineStore } from '@reduxjs/waypoint'
 
 const projectList = createSlice({
   name: 'projectList',
@@ -14,6 +13,8 @@ const projectList = createSlice({
 
 export const { sortByName } = projectList.actions
 
-export const createStore = prepareStore({ reducer: { projectList: projectList.reducer } })
+const createStore = defineStore({ reducer: { projectList: projectList.reducer } })
+
+export default createStore
 
 export type AppStore = ReturnType<typeof createStore>

@@ -23,6 +23,7 @@ type FetchInstance<Name extends 'Request' | 'Response'> =
  */
 export type LoaderArgs<_Module, AppStore = DefaultStore> = {
   store: AppStore
+  /** Shared by the matched loaders. Its signal follows the incoming request and cancellation of the document response. */
   request: FetchInstance<'Request'>
   params: ModuleParams
 }

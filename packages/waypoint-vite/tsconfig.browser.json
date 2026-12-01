@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "customConditions": ["browser"],
+    "skipLibCheck": true
+  },
+  "include": ["src/runtime/browser.tsx"]
+}

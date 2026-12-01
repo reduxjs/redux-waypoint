@@ -1,9 +1,10 @@
+import { once } from 'node:events'
 import { setImmediate } from 'node:timers/promises'
 import { createElement, Suspense, use } from 'react'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
-import { createDocumentHandler } from '../../src/server/document'
+import { createDocumentHandler } from '../fixtures/document'
 import { visits } from '../fixtures/visits'
 import { createVisitsStore } from '../fixtures/visits-store'
 import { deferred, readDocument } from '../helpers/async'
@@ -89,6 +90,45 @@ test('aborting a request ends its stream with late loader field rejections still
   field.reject(new Error('work settled after abort'))
   await setImmediate()
 })
+
+test.each(['response body', 'incoming request'] as const)(
+  'canceling the %s aborts outstanding loader work',
+  async (source) => {
+    const release = new EventTarget()
+    const started = deferred<{ signal: AbortSignal; work: Promise<unknown[]> }>()
+    const handle = createDocumentHandler(defineRoutes([index('page')]), {
+      page: {
+        loader({ request }) {
+          const work = once(release, 'ready', { signal: request.signal })
+          started.resolve({ signal: request.signal, work })
+          return { work }
+        },
+        Pending: () => createElement('p', null, 'Waiting'),
+        default: () => null,
+      },
+    })
+
+    const caller = new AbortController()
+    const request = new Request('https://example.com/', { signal: caller.signal })
+    try {
+      const response = await handle(request)
+      const { signal, work } = await started.promise
+      expect(signal.aborted).toBe(false)
+      const reason = new Error('Document abandoned')
+      if (source === 'response body') {
+        await response.body!.cancel(reason)
+        expect(request.signal.aborted).toBe(false)
+      } else {
+        caller.abort(reason)
+      }
+
+      expect(signal.aborted).toBe(true)
+      await expect(work).rejects.toMatchObject({ name: 'AbortError', cause: reason })
+    } finally {
+      release.dispatchEvent(new Event('ready'))
+    }
+  },
+)
 
 test('a render exception in the document shell produces a safe root failure', async () => {
   const handle = createDocumentHandler(defineRoutes([index('home')]), {

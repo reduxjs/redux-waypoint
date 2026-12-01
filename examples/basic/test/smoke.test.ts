@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict'
-import { findPackageJSON } from 'node:module'
 import { test } from 'node:test'
 
-import { withWaypointServer } from '../../../test/with-waypoint-server.ts'
+import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
 
 test('waypoint-server serves the built application handler over HTTP', async () => {
-  const manifestPath = findPackageJSON('@reduxjs/waypoint-server', import.meta.url)
-  assert.ok(manifestPath, 'The example needs @reduxjs/waypoint-server installed')
-
-  await withWaypointServer(manifestPath, new URL('../', import.meta.url), async (origin) => {
+  await withBuiltExample(new URL('../', import.meta.url), async (origin) => {
     async function getDocument(path: string, status: number): Promise<string> {
       const response = await fetch(new URL(path, origin), { signal: AbortSignal.timeout(5_000) })
       assert.equal(response.status, status, path)

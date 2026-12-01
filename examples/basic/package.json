@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsdown --config tsdown.config.ts",
+    "build": "vite build",
+    "dev": "vite",
     "start": "waypoint-server",
     "test:smoke": "node --test test/smoke.test.ts",
     "typecheck": "tsc -p tsconfig.json"
@@ -17,7 +18,10 @@
     "react-redux": "catalog:"
   },
   "devDependencies": {
+    "@reduxjs/waypoint-vite": "workspace:*",
     "@types/node": "catalog:",
-    "@types/react": "catalog:"
+    "@types/react": "catalog:",
+    "@vitejs/plugin-rsc": "catalog:",
+    "vite": "catalog:"
   }
 }

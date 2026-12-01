@@ -4,5 +4,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/server"]
+  "include": ["src/server", "src/index.ts"]
 }

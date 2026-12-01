@@ -2,7 +2,9 @@ import type { Readable } from 'node:stream'
 
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { findPackageJSON } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -19,15 +21,16 @@ export async function withWaypointServer(
   manifestPath: string,
   applicationDir: string | URL,
   run: (origin: string) => Promise<void>,
+  environment: NodeJS.ProcessEnv = {},
 ): Promise<void> {
   const { bin } = JSON.parse(await readFile(manifestPath, 'utf8'))
   const cliPath = resolve(dirname(manifestPath), bin['waypoint-server'])
 
   const server = spawn(process.execPath, [cliPath], {
     cwd: applicationDir,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0' },
+    env: { ...process.env, ...environment, HOST: '127.0.0.1', PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
-    timeout: 30_000,
+    timeout: 90_000,
   })
   await once(server, 'spawn')
   const closed = once(server, 'close')
@@ -37,5 +40,23 @@ export async function withWaypointServer(
   } finally {
     server.kill()
     await closed
+  }
+}
+
+/** Deploy just dist to a separate application directory and run it with the installed standalone CLI. */
+export async function withBuiltExample(
+  application: URL,
+  run: (origin: string) => Promise<void>,
+  environment: NodeJS.ProcessEnv = {},
+) {
+  const manifest = findPackageJSON('@reduxjs/waypoint-server', new URL('package.json', application).href)
+  if (!manifest) throw new Error('The example needs @reduxjs/waypoint-server installed')
+
+  const deployment = await mkdtemp(resolve(tmpdir(), 'waypoint-deployment-'))
+  try {
+    await cp(new URL('dist/', application), resolve(deployment, 'dist'), { recursive: true })
+    await withWaypointServer(manifest, deployment, run, environment)
+  } finally {
+    await rm(deployment, { recursive: true, force: true, maxRetries: 3 })
   }
 }

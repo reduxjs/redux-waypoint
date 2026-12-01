@@ -1,9 +1,10 @@
 import type { LoaderArgs } from '@reduxjs/waypoint'
 
+import { defineStore } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
-import { createDocumentHandler } from '../../src/server/document'
 import { prepareStore } from '../../src/store'
+import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
 
 test('the request store infers both reducer states, thunks, and middleware dispatch extensions', () => {
@@ -47,4 +48,14 @@ test('the default request store exposes framework state and ordinary thunk dispa
   expectTypeOf(pathname).toEqualTypeOf<string>()
   // @ts-expect-error Application state requires a configured reducer.
   expectTypeOf(store.getState().visits)
+})
+
+test('application store factories infer the state accepted during document restoration', () => {
+  const factory = defineStore({ reducer: { visits: visits.reducer } })
+  const route = { pathname: '/', pattern: '/' }
+  const snapshot = factory(route).getState()
+  expectTypeOf(factory(route, snapshot).getState().visits).toEqualTypeOf<number>()
+
+  // @ts-expect-error The visits reducer requires a number in the preload.
+  factory(route, { ...snapshot, visits: 'one' })
 })

@@ -1,0 +1,26 @@
+# Redux Waypoint 🧭 Vite integration
+
+Install `@reduxjs/waypoint` in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. Pass the `defineRoutes` manifest to the Vite plugin. Each module filename is relative to the Vite root and includes the file extension.
+
+```ts
+import { waypoint } from '@reduxjs/waypoint-vite'
+import { defineConfig } from 'vite'
+
+import { routes } from './routes'
+
+export default defineConfig({ plugins: [waypoint({ routes })] })
+```
+
+An application with its own Redux reducers or middleware can pass `store: './store.ts'`. That shared module default-exports a factory created with Waypoint's `defineStore`. Waypoint creates the request store before running the matched loaders. The first presented route or fallback supplies the initial snapshot for SSR and hydration. Each later route hydrates with the snapshot used to render its HTML.
+
+As more routes become ready, Waypoint sends changed reducer slices to the live Redux store. A browser action that changes a slice takes ownership of it for the rest of the initial document. Other slices continue receiving server updates until the server finishes rendering. Selected route props describe the server presentation, and React-Redux hooks read the live state after hydration.
+
+Loader fields sent to client components must be public and representable by Flight. For example, copy a database `Buffer` to a `Uint8Array` when returning it as a binary field.
+
+Register a client-capable route's `.tsx` file normally. Its `loader` runs in RSC. SSR and the browser receive its ordinary component, selector, and boundaries. An explicit `.server.tsx` route renders as a Server Component, so a layout can receive its result through `children`. Server helpers ending in `.server.ts` can be imported by loaders. Browser imports of server-only modules and Node built-ins produce build errors.
+
+Use `vite` for development and `vite build` for production. The build writes an ESM Fetch handler at `dist/server.mjs` and public assets under `dist/client/`. Deploy the whole `dist/` directory and run `waypoint-server` from its parent directory, or host the Fetch handler and public assets separately. With a custom CDN or asset base URL, mount the client files at that URL.
+
+The split follows references between module-level bindings. A loader-only initializer and its imports stay on the server. Shared bindings are available on both sides and must be safe to run in both environments. Unclaimed initializers and explicit side-effect imports run with the module. Keep work that needs the request inside the loader.
+
+Local export aliases and explicit named re-exports are supported. Declare the loader as a function, an arrow function, or a static alias. Put factory calls and conditional choices inside the function. Forward an imported loader from a `.server` module or forward the `loader` of another registered route. The plugin rejects wildcard re-exports, top-level destructuring, module-level mutations and standalone executable statements, direct `eval`, and client exports that depend on the loader itself. Browser build maps keep source positions and omit embedded source files to avoid publishing loader bodies. The dev server omits inline source maps for split routes.

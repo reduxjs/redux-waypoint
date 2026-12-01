@@ -3,11 +3,16 @@ import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
-import { createDocumentHandler } from '../../src/server/document'
+import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
 
 test('starts every matched loader before waiting and gives each module its own result', async () => {
-  const request = new Request('https://example.com/projects/a%2Fb?tab=summary')
+  const request = new Request('https://example.com/projects/a%2Fb?tab=summary', {
+    headers: { 'x-request-id': 'projects' },
+    referrer: 'https://example.com/',
+    referrerPolicy: 'origin',
+  })
+  let loaderRequest: Request | undefined
   const nested = { title: new Promise<string>(() => {}) }
   const layoutData = { title: 'Projects', deferred: nested }
   const projectData = { title: 'Project details' }
@@ -26,7 +31,12 @@ test('starts every matched loader before waiting and gives each module its own r
     {
       shell: {
         async loader({ params, request: incoming }) {
-          expect(incoming).toBe(request)
+          loaderRequest = incoming
+          expect(incoming.url).toBe(request.url)
+          expect(incoming.method).toBe(request.method)
+          expect([...incoming.headers]).toEqual([...request.headers])
+          expect(incoming.referrer).toBe(request.referrer)
+          expect(incoming.referrerPolicy).toBe(request.referrerPolicy)
           expect(params).toEqual({ id: 'a/b' })
           calls.push('shell')
           await layoutGate.promise
@@ -40,7 +50,7 @@ test('starts every matched loader before waiting and gives each module its own r
       },
       project: {
         loader({ params, request: incoming }) {
-          expect(incoming).toBe(request)
+          expect(incoming).toBe(loaderRequest)
           expect(params).toEqual({ id: 'a/b' })
           calls.push('project')
           return projectData

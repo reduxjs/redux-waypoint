@@ -1,16 +1,4 @@
-import type { LoaderArgs } from '@reduxjs/waypoint'
+import { defineStore } from '@reduxjs/waypoint'
 
-import { configureStore } from '@reduxjs/toolkit'
-
-type WaypointState = ReturnType<LoaderArgs<unknown>['store']['getState']>
-const route = { pathname: '/', pattern: '/' } satisfies WaypointState['waypoint']
-
-function reducer(state = { waypoint: route, compact: false }) {
-  return state
-}
-
-export function createStore() {
-  return configureStore({ reducer })
-}
-
+export const createStore = defineStore({ reducer: { compact: (state = false) => state } })
 export type AppStore = ReturnType<typeof createStore>

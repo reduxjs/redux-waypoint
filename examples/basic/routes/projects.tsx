@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
-import { listProjects } from '../projects'
+import { listProjects } from '../projects.server'
 import { sortByName } from '../store'
 
 type Module = typeof import('./projects')

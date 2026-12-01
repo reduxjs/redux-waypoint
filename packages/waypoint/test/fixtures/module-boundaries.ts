@@ -1,8 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
 
-import type { ErrorProps, PendingProps } from '../modules/module-types'
-import type { DocumentStore } from './module-binding'
-import type { RoutePresentation } from './module-runtime'
+import type { ErrorProps, PendingProps } from '../../src/modules/module-types'
+import type { DocumentStore } from '../../src/server/module-binding'
+import type { RoutePresentation } from '../../src/server/module-runtime'
 
 import { createElement, Suspense } from 'react'
 import { Provider } from 'react-redux'
@@ -37,14 +37,6 @@ function ModuleView({ route, params, children, store, waitForChange }: RouteView
   return createElement(Provider, { store, serverState: result.state, children: view })
 }
 
-function ErrorRegion({ route, params, children, waitForChange }: RouteViewProps) {
-  const { status } = route.owner.readiness()
-  if (status === 'failed') return failureView(route.owner.component, params)
-  if (status === 'pending') throw waitForChange()
-
-  return children
-}
-
 /** Give each managed presentation the nearest Error owner and the module's optional native Suspense fallback. */
 export function renderRouteModules(
   routes: readonly RoutePresentation[],
@@ -53,9 +45,7 @@ export function renderRouteModules(
   waitForChange: () => Promise<void>,
 ): ReactNode {
   return routes.reduceRight<ReactNode>((children, route) => {
-    let view: ReactNode = createElement(ModuleView, { route, params, children, store, waitForChange })
-
-    if (route.module.Error) view = createElement(ErrorRegion, { route, params, children: view, waitForChange })
+    const view = createElement(ModuleView, { route, params, children, store, waitForChange })
 
     if (!route.module.Pending) return view
 

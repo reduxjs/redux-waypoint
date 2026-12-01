@@ -3,8 +3,8 @@ import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
-import { createDocumentHandler } from '../../src/server/document'
 import { prepareStore } from '../../src/store'
+import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
 import { deferred } from '../helpers/async'
 
@@ -158,4 +158,20 @@ test('rejects application reducers that claim the waypoint state key', () => {
   const reducer = { waypoint: visits.reducer }
   // @ts-expect-error Untyped configuration can supply the reserved reducer key.
   expect(() => prepareStore({ reducer })({ pathname: '/', pattern: '/' })).toThrow(/waypoint/i)
+})
+
+test('document restoration seeds application reducers and middleware in a fresh store', () => {
+  const route = { pathname: '/projects/42', pattern: '/projects/:id' }
+  const server = createAppStore(route)
+  server.dispatch(visits.actions.increment())
+  const snapshot = server.getState()
+  const browser = createAppStore(route, snapshot)
+
+  expect(browser).not.toBe(server)
+  expect(browser.getState()).toEqual(snapshot)
+  expect(browser.dispatch('readVisits')).toBe(1)
+
+  browser.dispatch(visits.actions.increment())
+  expect(browser.getState().visits).toBe(2)
+  expect(server.getState()).toEqual(snapshot)
 })

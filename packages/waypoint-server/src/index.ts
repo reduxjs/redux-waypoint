@@ -6,6 +6,8 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { withClientAssets } from './client-assets'
+
 /**
  * Load an application's built Fetch handler and return an HTTP server ready for listen().
  * The caller owns the server's address and lifetime. By default the application root is the
@@ -24,5 +26,6 @@ export async function createWaypointServer(rootDirectory = process.cwd()): Promi
     throw new TypeError(`The application bundle "${filename}" must default-export a request handler.`)
   }
 
-  return createServer(createNodeHandler(entry.default))
+  const handle = await withClientAssets(resolve(rootDirectory, 'dist/client'), entry.default)
+  return createServer(createNodeHandler(handle))
 }

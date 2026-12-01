@@ -46,11 +46,18 @@ test('the packed server serves a built application outside its installation', as
       join(application, 'dist/server.mjs'),
       `export default request => new Response(new URL(request.url).pathname, { status: 201 })`,
     )
+    await mkdir(join(application, 'dist/client'))
+    await writeFile(join(application, 'dist/client/app.js'), 'export const hydrated = true')
+
     const manifest = join(installation, 'node_modules/@reduxjs/waypoint-server/package.json')
     await withWaypointServer(manifest, application, async (origin) => {
       const response = await fetch(new URL('/packed', origin), { signal: AbortSignal.timeout(5_000) })
       assert.equal(response.status, 201)
       assert.equal(await response.text(), '/packed')
+      const asset = await fetch(new URL('/app.js', origin), { signal: AbortSignal.timeout(5_000) })
+      assert.equal(asset.status, 200)
+      assert.match(asset.headers.get('Content-Type') ?? '', /javascript/)
+      assert.equal(await asset.text(), 'export const hydrated = true')
     })
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3 })

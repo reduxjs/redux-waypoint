@@ -134,7 +134,7 @@ type ProjectionContext<State> = {
   signal: AbortSignal
 }
 
-type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State }
+type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State; record: ObservedRecord }
 
 export type FailedSelection = { status: 'failed'; error: unknown }
 
@@ -183,7 +183,8 @@ export class ModuleSelection<State> {
   }
 
   private ready(fields: ModuleData): ReadySelection<State> {
-    return { status: 'ready', fields, state: this.selectedState }
+    if (this.record instanceof Promise) throw new Error('The loader record must settle before its projection.')
+    return { status: 'ready', fields, state: this.selectedState, record: this.record }
   }
 
   private settle(result: SettledSelection<State>) {
