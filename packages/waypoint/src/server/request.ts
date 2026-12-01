@@ -33,7 +33,7 @@ function statusDocument(status: number, message: 'Not Found' | 'Internal Server 
 }
 
 /** A consumer can cancel the Fetch response directly, independently of the incoming request signal. */
-function documentBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, abort: () => void) {
+function documentBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, abort: (reason: unknown) => void) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -43,7 +43,7 @@ function documentBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, a
     },
     cancel(reason) {
       const canceled = reader.cancel(reason)
-      abort()
+      abort(reason)
       return canceled
     },
   })
@@ -74,6 +74,13 @@ export function createRequestHandler(
     const rendering = new AbortController()
     const selections = new AbortController()
     const signal = AbortSignal.any([request.signal, rendering.signal])
+    // Adapters can wrap a native Request. Cloning this bodyless GET gives the
+    // constructor a Fetch request to which it can attach the document's signal.
+    const loaderRequest = new Request(request.clone(), {
+      signal,
+      referrer: request.referrer,
+      referrerPolicy: request.referrerPolicy,
+    })
     const {
       routes: presentations,
       waitForChange,
@@ -81,7 +88,7 @@ export function createRequestHandler(
     } = prepareRouteModules(
       match.chain,
       bindings,
-      { request, params: match.params, store },
+      { request: loaderRequest, params: match.params, store },
       AbortSignal.any([signal, selections.signal]),
     )
     const document = { routes: presentations, waitForChange, params: match.params, store }
@@ -100,7 +107,7 @@ export function createRequestHandler(
       const stream = await Promise.race([render(document, lifetime), rootFailure])
       request.signal.throwIfAborted()
       if (stream && !signal.aborted) {
-        const body = documentBody(stream, signal, () => rendering.abort())
+        const body = documentBody(stream, signal, (reason) => rendering.abort(reason))
         return new Response(body, { headers })
       }
     } catch (error) {
