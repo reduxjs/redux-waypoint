@@ -2,73 +2,16 @@ import type { RouteManifest } from '@reduxjs/waypoint'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
 import type { WaypointOptions } from './index'
+import type { ResolvedRouteFiles } from './route-modules'
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { normalizePath } from 'vite'
 
+import { applicationEntry, entries } from './application-entries'
 import { discoverRoutes, isRouteFile } from './discovery'
-import { clientRouteFiles, clientViewSpecifier, routeModuleId } from './route-modules'
+import { resolveRouteFiles } from './route-modules'
 import { containsPath } from './route-paths'
-
-export const entries = {
-  rsc: 'virtual:waypoint/entry-rsc',
-  ssr: 'virtual:waypoint/entry-ssr',
-  client: 'virtual:waypoint/entry-browser',
-} as const
-
-/** The runtime sources ship with the build package so Vite can apply the right React
- * conditions, client-reference transforms, and source maps to each environment.
- */
-function runtime(name: 'rsc' | 'ssr' | 'browser') {
-  const file = fileURLToPath(new URL(`../src/runtime/${name}.tsx`, import.meta.url))
-  return JSON.stringify(normalizePath(file))
-}
-
-function storeImport(root: string, file: string | undefined) {
-  if (file === undefined) return "import { defineStore } from '@reduxjs/waypoint'; const createStore = defineStore()"
-  if (typeof file !== 'string' || !file.trim())
-    throw new Error('Expected a store module filename in the Waypoint configuration.')
-
-  const message = `Waypoint store module "${file}" must default-export a store factory created with defineStore().`
-  return [
-    `import createStore from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
-    `if (typeof createStore !== 'function') throw new TypeError(${JSON.stringify(message)})`,
-  ].join('\n')
-}
-
-/** Preserve the manifest's route-node identities and bind each distinct module filename once. */
-function rscEntry(routes: RouteManifest, config: ResolvedConfig, store: string, clientRoutes: ReadonlySet<string>) {
-  const files = [...new Set(routes.map(({ file }) => file))]
-  const imports: string[] = []
-  const bindings: string[] = []
-  const views: string[] = []
-
-  for (const [i, file] of files.entries()) {
-    const path = routeModuleId(resolve(config.root, file), config.resolve.preserveSymlinks)
-    imports.push(`import * as route${i} from ${JSON.stringify(path)}`)
-    bindings.push(`[${JSON.stringify(file)}, route${i}]`)
-
-    if (clientRoutes.has(path)) {
-      // These are Flight client references. The ordinary route import above owns the
-      // callable server selector and loader, even when the route forwards its exports.
-      imports.push(`import * as view${i} from ${JSON.stringify(clientViewSpecifier(path))}`)
-      views.push(`[${JSON.stringify(file)}, view${i}]`)
-    }
-  }
-
-  return [
-    `import { createFlightHandler } from ${runtime('rsc')}`,
-    store,
-    ...imports,
-    `const routes = ${JSON.stringify(routes)}`,
-    `const modules = Object.fromEntries([${bindings.join(', ')}])`,
-    `const views = new Map([${views.join(', ')}])`,
-    `const render = async (...args) => (await import.meta.viteRsc.loadModule('ssr', 'index')).renderDocument(...args)`,
-    'export default createFlightHandler(routes, modules, views, createStore, render)',
-  ].join('\n')
-}
 
 function routesDirectory(config: ResolvedConfig, name = 'routes') {
   const directory = resolve(config.root, name)
@@ -121,6 +64,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
 export function applicationEntries(options: WaypointOptions, clientRoutes: Set<string>): Plugin {
   let config: ResolvedConfig
   let output: string
+  let files: ResolvedRouteFiles
   let routes: RouteManifest
   let directory: string | undefined
   return {
@@ -170,12 +114,10 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
       } else if (options.routesDir !== undefined) {
         throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
       }
-      const files = clientRouteFiles(resolved, manifest)
+      files = resolveRouteFiles(resolved, manifest, clientRoutes)
 
       routes = manifest
       directory = dir
-      clientRoutes.clear()
-      for (const file of files) clientRoutes.add(file)
       config = resolved
       output = resolve(config.root, config.build.outDir)
     },
@@ -189,22 +131,7 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
       }
     },
     load(id) {
-      if (id === '\0' + entries.rsc)
-        return rscEntry(routes, config, storeImport(config.root, options.store), clientRoutes)
-      if (id === '\0' + entries.ssr) {
-        return [
-          `import { createDocumentRenderer } from ${runtime('ssr')}`,
-          storeImport(config.root, options.store),
-          'export const renderDocument = createDocumentRenderer(createStore)',
-        ].join('\n')
-      }
-      if (id === '\0' + entries.client) {
-        return [
-          `import { hydrateDocument } from ${runtime('browser')}`,
-          storeImport(config.root, options.store),
-          'await hydrateDocument(createStore)',
-        ].join('\n')
-      }
+      return applicationEntry(id, config.root, options.store, routes, files)
     },
     async writeBundle(result, bundle) {
       if (this.environment.name !== 'rsc') return

@@ -10,8 +10,8 @@ import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { waypoint } from '../src'
-import { entries } from '../src/application'
-import { clientRouteFiles, clientViewSpecifier, routeModules } from '../src/route-modules'
+import { entries } from '../src/application-entries'
+import { clientViewSpecifier, resolveRouteFiles, routeModules } from '../src/route-modules'
 
 const root = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const routes = defineRoutes([
@@ -49,7 +49,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
   const graph: Plugin = {
     name: 'test-client-graph',
     configResolved(config) {
-      for (const file of clientRouteFiles(config, routeFiles)) files.add(file)
+      resolveRouteFiles(config, routeFiles, files)
     },
     enforce: 'pre',
     resolveId: (id) => (id === entry ? '\0' + entry : null),

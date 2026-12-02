@@ -1,9 +1,8 @@
 import type { Plugin } from 'vite'
 
 import MagicString from 'magic-string'
-import { fileURLToPath } from 'node:url'
-import { normalizePath } from 'vite'
 
+import { runtimeEntryFile } from './application-entries'
 import { isClientView } from './route-modules'
 
 /**
@@ -14,7 +13,7 @@ import { isClientView } from './route-modules'
  */
 export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
   const boundaries = new Set<string>()
-  const importer = normalizePath(fileURLToPath(new URL('../src/runtime/rsc.tsx', import.meta.url)))
+  const importer = runtimeEntryFile('rsc')
 
   return {
     name: 'waypoint:client-references',
