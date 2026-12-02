@@ -571,8 +571,7 @@ test(
       await link('Jump to marker').click()
       await page.waitForURL((url) => url.hash === '#marker')
       assert.ok((await scroll()) > 0)
-      await page.goBack()
-      assert.equal(page.url(), origin + '/two/new?tab=details')
+      await Promise.all([page.waitForURL(origin + '/two/new?tab=details'), page.goBack()])
       assert.equal(flights.length, beforeHash)
 
       await link('Stop propagation').click()
