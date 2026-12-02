@@ -22,3 +22,9 @@ test('reactive route props keep their locally inferred loader and selected field
   expectTypeOf<RouteProps<Inherited>['data']>().toEqualTypeOf<RouteProps<Page>['data']>()
   expectTypeOf<RouteProps<Layout>['data']>().toEqualTypeOf<{ note: string; omitChild: boolean }>()
 })
+
+test('shared navigation modules infer destination data and raw deferred fields', () => {
+  type Module = typeof import('./fixtures/navigation-route')
+  expectTypeOf<RouteProps<Module>['data']['path']>().toEqualTypeOf<string>()
+  expectTypeOf<RouteProps<Module>['loaderData']['detail']>().toEqualTypeOf<Promise<string>>()
+})
