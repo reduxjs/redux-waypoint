@@ -2,9 +2,9 @@ import type { ErrorProps, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { Suspense, use } from 'react'
 
-import { findProject } from '../projects.server'
+import { findProject } from '../../../projects.server'
 
-export function loader({ params, request }: LoaderArgs<typeof import('./project')>) {
+export function loader({ params, request }: LoaderArgs<typeof import('./index')>) {
   const demo = new URL(request.url).searchParams.get('demo')
   return { project: findProject(params.projectId, demo) }
 }
@@ -26,7 +26,7 @@ function ProjectUpdate({ update }: { update: Promise<string> }) {
   return <p>{use(update)}</p>
 }
 
-export default function Project({ data }: RouteProps<typeof import('./project')>) {
+export default function Project({ data }: RouteProps<typeof import('./index')>) {
   if (!data.project) return <h2>Unknown project</h2>
 
   return (

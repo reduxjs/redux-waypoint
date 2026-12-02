@@ -13,4 +13,4 @@ Choose **Reverse order**, then follow the links between projects. The list keeps
 
 Visit `/projects/42?demo=slow` for the route's managed pending presentation followed by a deferred update. Visit `/projects/42?demo=error` to see the local error view inside the layout.
 
-`routes.ts` declares the routes and `store.ts` supplies the reducer configuration. For development run `pnpm --filter waypoint-example-basic dev`.
+`routes/layout.tsx` wraps the home page in `routes/index.tsx` and the projects layout in `routes/projects/layout.tsx`. The project page lives in `routes/projects/[projectId]/index.tsx`. Waypoint discovers these files, and `store.ts` supplies the reducer configuration. For development run `pnpm --filter waypoint-example-basic dev`.

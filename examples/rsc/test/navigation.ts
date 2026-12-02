@@ -36,6 +36,7 @@ test('project links keep a hydrated layout and its browser-owned sort order', { 
       await page.getByRole('link', { name: 'Coffee map' }).click()
       await page.getByRole('heading', { name: 'Coffee map' }).waitFor()
       assert.equal(await reversed.isVisible(), true)
+      assert.equal(await page.getByRole('link', { name: 'Sort by name' }).getAttribute('href'), '/projects?sort=name')
       assert.equal(await page.locator('ul a').first().textContent(), 'Trail atlas')
       assert.equal(page.url(), origin + '/projects/caf%C3%A9')
 

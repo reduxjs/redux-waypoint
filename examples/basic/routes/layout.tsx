@@ -2,7 +2,7 @@ import type { RouteProps } from '@reduxjs/waypoint'
 
 import { Link, useNavigation } from '@reduxjs/waypoint'
 
-export default function RootLayout({ children }: RouteProps<typeof import('./root')>) {
+export default function RootLayout({ children }: RouteProps<typeof import('./layout')>) {
   const navigation = useNavigation()
 
   return (
