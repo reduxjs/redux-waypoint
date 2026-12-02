@@ -1,15 +1,18 @@
 import type { WaypointOptions } from '@reduxjs/waypoint-vite'
-import type { PluginOption } from 'vite'
+import type { ConfigEnv, PluginOption } from 'vite'
 
 import { defineRoutes, index, route } from '@reduxjs/waypoint'
 import { waypoint } from '@reduxjs/waypoint-vite'
 
-export const routes = defineRoutes([index('./page.tsx'), route('detail', './detail.server.tsx')])
-const config = { routes } satisfies WaypointOptions
-const plugins: PluginOption[] = waypoint(config)
-if (!plugins.length) throw new Error('Expected Waypoint build plugins')
+// Explicit configuration can register the Server Component that discovery treats as a companion.
+const routes = defineRoutes([index('./routes/index.tsx'), route('detail', './routes/detail.server.tsx')])
+
+// @ts-expect-error Choose one route source.
+void ({ routes: [], routesDir: './pages' } satisfies WaypointOptions)
 
 // @ts-expect-error Route entries come from a normalized manifest.
 void ({ routes: ['project'] } satisfies WaypointOptions)
 
-export default { plugins }
+export default function config({ mode }: ConfigEnv): { plugins: PluginOption[] } {
+  return { plugins: mode === 'explicit' ? waypoint({ routes }) : waypoint() }
+}
