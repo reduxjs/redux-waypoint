@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,6 +36,40 @@ try {
   for (const file of ['page.tsx', 'page.css']) {
     await cp(new URL('./fixtures/' + file, import.meta.url), join(app, file))
   }
+  // An installed React package still declares its own boundary. The Server Component
+  // combines that reference with Waypoint's public Link in the same Flight response.
+  const widget = join(modules, 'packed-widget')
+  await mkdir(widget)
+  await writeFile(
+    join(widget, 'package.json'),
+    JSON.stringify({
+      name: 'packed-widget',
+      type: 'module',
+      exports: './index.js',
+      peerDependencies: { react: '*' },
+    }),
+  )
+  await writeFile(
+    join(widget, 'index.js'),
+    `
+    'use client'
+    import { createElement, useState } from 'react'
+    export function Widget() {
+      const [label] = useState('Installed widget')
+      return createElement('strong', null, label)
+    }
+  `,
+  )
+  await writeFile(
+    join(app, 'detail.server.tsx'),
+    `
+    import { Link } from '@reduxjs/waypoint'
+    import { Widget } from 'packed-widget'
+    export default function Detail() {
+      return <Link to="/"><Widget /></Link>
+    }
+  `,
+  )
   const tsc = fileURLToPath(new URL('bin/tsc', import.meta.resolve('typescript/package.json')))
   execFileSync(
     process.execPath,
@@ -85,6 +119,9 @@ try {
       const { port } = server.httpServer.address()
       const response = await fetch('http://127.0.0.1:' + port + '/', { signal: AbortSignal.timeout(15000) })
       assert.equal(response.status, 200)
+      const detail = await fetch('http://127.0.0.1:' + port + '/detail', { signal: AbortSignal.timeout(15000) })
+      assert.equal(detail.status, 200)
+      assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
       assert.match(await response.text(), /<h1>Packed application<\\/h1>/)
     } finally {
       await server.close()
@@ -108,6 +145,9 @@ try {
     const html = await response.text()
     assert.match(html, /<h1>Packed application<\\/h1>/)
     assert.ok(html.includes('<a href="/">Home</a>'))
+    const detail = await handle(new Request('https://example.test/detail'))
+    assert.equal(detail.status, 200)
+    assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]
     assert.ok(css, 'The document should link the route stylesheet')
     assert.match(await readFile('./client' + css, 'utf8'), /navy|#000080/i)

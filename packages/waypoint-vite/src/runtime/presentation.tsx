@@ -1,5 +1,3 @@
-'use client'
-
 import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
 import type { ComponentType, ReactNode } from 'react'
 

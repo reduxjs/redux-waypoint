@@ -124,7 +124,6 @@ function emitProjection(
   file: string,
   retained: Set<ESTree.Node>,
   visible: Set<string>,
-  useClient: boolean,
 ) {
   const output = new MagicString(code)
   const declarations: string[] = []
@@ -174,7 +173,6 @@ function emitProjection(
       }
     }
   }
-  if (useClient) output.prepend("'use client';\n")
   if (declarations.length) output.append(`\nexport { ${declarations.join(', ')} };\n`)
   return { code: output.toString(), map: output.generateMap({ source: file, hires: true, includeContent: false }) }
 }
@@ -350,7 +348,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
 
   const loader = resolveLoader(exported.get('loader'), locals, unsupported)
 
-  function project(side: Side, useClient = false) {
+  function project(side: Side) {
     const visible = new Set(
       [...exported.keys()].filter((name) =>
         side === 'view' ? name !== 'loader' : name === 'loader' || name === 'select',
@@ -365,7 +363,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     for (const [node, entry] of units) {
       if (live.has(entry)) retained.add(node)
     }
-    return emitProjection(program, code, file, retained, visible, useClient)
+    return emitProjection(program, code, file, retained, visible)
   }
 
   return { exports: [...exported.keys()], loaderSource: loader.source, loaderImportName: loader.name, project }

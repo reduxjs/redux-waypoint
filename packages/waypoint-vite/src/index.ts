@@ -5,6 +5,7 @@ import rsc from '@vitejs/plugin-rsc'
 import { normalizePath } from 'vite'
 
 import { applicationEntries, entries } from './application'
+import { clientReferences } from './client-references'
 import { routeModules } from './route-modules'
 
 export interface WaypointOptions {
@@ -20,6 +21,7 @@ export function waypoint(options: WaypointOptions): PluginOption[] {
   return [
     applicationEntries(options, clientRoutes),
     ...routeModules(options.routes, clientRoutes),
+    clientReferences(clientRoutes),
     rsc({
       entries,
       // A split route's client reference already owns its CSS. Its RSC facade exports

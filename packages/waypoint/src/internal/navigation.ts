@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentPropsWithRef, MouseEvent, ReactElement, ReactNode } from 'react'
 
 import type { DestinationOptions, Navigate, RouteLocation } from '../navigation/destination'

@@ -16,6 +16,11 @@ export function clientViewSpecifier(file: string) {
   return `${file}?${viewQuery}`
 }
 
+export function isClientView(id: string, files: ReadonlySet<string>) {
+  const [file = '', query] = id.split('?')
+  return files.has(file) && new URLSearchParams(query).has(viewQuery)
+}
+
 export function routeModuleId(path: string, preserveSymlinks: boolean) {
   return normalizePath(preserveSymlinks ? path : realpathSync(path))
 }
@@ -80,7 +85,7 @@ export function routeModules(routes: readonly { readonly file: string }[], files
     {
       name: 'waypoint:route-exports',
       async transform(code, id) {
-        const [file = '', query] = id.split('?')
+        const [file = ''] = id.split('?')
         if (!files.has(file)) return
 
         const analysis = parseRoute(code, file)
@@ -95,10 +100,9 @@ export function routeModules(routes: readonly { readonly file: string }[], files
             )
           }
         }
-        const view = new URLSearchParams(query).has(viewQuery)
         const server = this.environment.name === 'rsc'
-        if (view) {
-          const result = analysis.project('view', server)
+        if (isClientView(id, files)) {
+          const result = analysis.project('view')
           // Vite's dev server fills missing sourcesContent from disk. A copied route must
           // not include its loader in the inline map sent with a browser module.
           if (!server && this.environment.mode === 'dev') return { code: result.code, map: { mappings: '' } }

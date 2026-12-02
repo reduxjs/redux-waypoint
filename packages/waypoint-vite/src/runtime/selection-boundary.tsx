@@ -1,5 +1,3 @@
-'use client'
-
 import type { RouteSelection } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 

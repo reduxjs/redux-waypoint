@@ -19,6 +19,7 @@ Redux Waypoint is a public-facing open source library. Write code for the people
 
 ## Architecture and implementation
 
+- Keep Waypoint source and examples free of hand-authored RSC directives, including `use client`, `use server`, and `use cache`. Classify framework boundaries in the Vite build integration.
 - Implement features incrementally while maintaining a broader understanding of the library's architecture and direction.
 - Establish clear separation of concerns, cohesive modules, and well-defined responsibilities. Consider how subsequent features will build upon the code being written.
 - Design for extensibility without speculative abstractions, unnecessary indirection, or prematurely implementing future features.

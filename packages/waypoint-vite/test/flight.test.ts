@@ -21,6 +21,14 @@ beforeAll(async () => {
     root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
     configFile: false,
     cacheDir: '.artifacts/flight-cache',
+    // Resolve the framework boundary from source on a checkout with no package builds.
+    resolve: {
+      alias: {
+        '@reduxjs/waypoint/internal/navigation': fileURLToPath(
+          new URL('../../waypoint/src/internal/navigation.ts', import.meta.url),
+        ),
+      },
+    },
     plugins: [waypoint({ routes: [] })],
     server: { middlewareMode: true, hmr: false, watch: null },
   })
