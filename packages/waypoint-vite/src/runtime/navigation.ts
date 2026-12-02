@@ -1,52 +1,29 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
 import type { ReactNode } from 'react'
 
-import type { DocumentStore, FlightDestination, FlightNavigation } from './model'
+import type { Destination } from './fetch-destination'
+import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
 import { commitNavigation, receiveStateUpdates } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
-import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 import { flushSync } from 'react-dom'
 
-import { flightType } from './model'
+import { fetchDestination } from './fetch-destination'
 import { navigationHistory } from './navigation-history'
-
-interface Destination {
-  url: URL
-  model: FlightDestination
-  updates: FlightNavigation['updates']
-}
 
 function address(url: URL) {
   return url.pathname + url.search
 }
 
-async function loadDestination(url: URL, signal: AbortSignal): Promise<Destination> {
-  const response = await fetch(url, {
-    headers: { Accept: flightType },
-    signal,
-    mode: 'same-origin',
-    cache: 'no-store',
-  })
-  const final = response.redirected ? new URL(response.url) : url
-  if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== flightType || !response.body) {
-    throw new Error('Expected a Waypoint navigation response.')
-  }
-
-  const { content, updates } = await createFromReadableStream<FlightNavigation>(response.body)
-  if (!content?.getReader || !updates?.[Symbol.asyncIterator]) throw new Error('Unexpected Waypoint streams.')
-  const model = await createFromReadableStream<FlightDestination>(content)
-  if (
-    model.route?.pathname !== final.pathname ||
-    typeof model.route.pattern !== 'string' ||
-    !model.root ||
-    !model.changes ||
-    !Array.isArray(model.modules)
-  ) {
-    throw new Error('Unexpected Waypoint destination.')
-  }
-  return { url: final, model, updates }
+/** Keep fragment handling, credentials and cross-origin destinations with the browser. */
+function needsDocument(href: string, url: URL) {
+  return (
+    href.includes('#') ||
+    url.origin !== location.origin ||
+    !/^https?:$/.test(url.protocol) ||
+    !!(url.username || url.password)
+  )
 }
 
 /** Pending requests own no visible content. The committed stream stays live until
@@ -113,7 +90,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     const start = location.href
     const request = begin(url, action)
     try {
-      const destination = await loadDestination(url, request.signal)
+      const destination = await fetchDestination(url, request.signal)
       if (location.href !== start) {
         if (pending === request) cancelPending()
         return
@@ -130,10 +107,6 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     }
   }
 
-  function native(url: URL) {
-    return url.origin !== location.origin || !/^https?:$/.test(url.protocol) || !!(url.username || url.password)
-  }
-
   const controller: NavigationController = {
     subscribe(listener) {
       listeners.add(listener)
@@ -144,7 +117,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     getSnapshot: () => state,
     navigate(href, replace) {
       const url = new URL(href, location.href)
-      if (native(url) || href.includes('#')) {
+      if (needsDocument(href, url)) {
         history.remember()
         cancelPending()
         if (replace) location.replace(url)
@@ -162,8 +135,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
       const url = new URL(link.href)
       if (
         target != null ||
-        href.includes('#') ||
-        native(url) ||
+        needsDocument(href, url) ||
         ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
         link.relList.contains('external') ||
         link.relList.contains('noreferrer')
@@ -224,7 +196,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
         focusReset: 'manual',
         async precommitHandler() {
           try {
-            prepared = await loadDestination(target.url, request.signal)
+            prepared = await fetchDestination(target.url, request.signal)
             request.signal.throwIfAborted()
           } catch (error) {
             if (request.signal.aborted) throw error
