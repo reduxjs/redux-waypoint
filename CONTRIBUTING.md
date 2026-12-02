@@ -16,6 +16,7 @@ and the root `packageManager` field and regenerate the lockfile.
 | ----------------------------------- | --------------------------------------------------------------- |
 | `pnpm check`                        | Check formatting, lint, types, and tests without editing source |
 | `pnpm test` / `pnpm test:watch`     | Run runtime and compile-time tests once or in watch mode        |
+| `pnpm test:browser`                 | Run the framework and example Chrome suites after `pnpm build`  |
 | `pnpm typecheck`                    | Check package source, tooling, and test types                   |
 | `pnpm lint`                         | Run oxlint                                                      |
 | `pnpm format` / `pnpm format:check` | Apply or check oxfmt formatting                                 |

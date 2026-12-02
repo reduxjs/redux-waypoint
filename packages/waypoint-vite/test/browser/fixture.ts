@@ -1,4 +1,5 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
+import type { Browser } from 'playwright-core'
 
 import { waypoint } from '@reduxjs/waypoint-vite'
 import assert from 'node:assert/strict'
@@ -7,9 +8,10 @@ import { findPackageJSON } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
 import { createBuilder } from 'vite'
 
-import { withWaypointServer } from '../../../test/with-waypoint-server.ts'
+import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 
 export async function withFixture(
   routes: RouteManifest,
@@ -18,7 +20,7 @@ export async function withFixture(
 ) {
   const deployment = await mkdtemp(join(tmpdir(), 'waypoint-hydration-'))
   try {
-    const root = fileURLToPath(new URL('../../../packages/waypoint-vite/test/fixtures/', import.meta.url))
+    const root = fileURLToPath(new URL('../fixtures/', import.meta.url))
     const builder = await createBuilder({
       root,
       configFile: false,
@@ -34,4 +36,19 @@ export async function withFixture(
   } finally {
     await rm(deployment, { recursive: true, force: true, maxRetries: 3 })
   }
+}
+
+export async function withBrowserFixture(
+  routes: RouteManifest,
+  environment: NodeJS.ProcessEnv,
+  run: (origin: string, browser: Browser) => Promise<void>,
+) {
+  await withFixture(routes, environment, async (origin) => {
+    const browser = await chromium.launch({ channel: 'chrome' })
+    try {
+      await run(origin, browser)
+    } finally {
+      await browser.close()
+    }
+  })
 }

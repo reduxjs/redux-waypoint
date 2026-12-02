@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core'
 
-import type { HoldRead } from './project-service.ts'
+import type { HoldRead } from '../../../test/project-service.ts'
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 import { deferred } from '../../../packages/waypoint/test/helpers/async.ts'
+import { withProjectService } from '../../../test/project-service.ts'
 import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
-import { withProjectService } from './project-service.ts'
 
 const application = new URL('../', import.meta.url)
 

@@ -1,0 +1,155 @@
+import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { withProjectService } from '../../../../test/project-service.ts'
+import { withBrowserFixture, withFixture } from './fixture.ts'
+
+test(
+  'navigation reveals a ready layout independently of hidden and reached child selections',
+  { timeout: 60_000 },
+  async () => {
+    const routes = defineRoutes([
+      index('./navigation-menu.tsx'),
+      route('waiting', './selection-page.tsx'),
+      layout('./navigation-menu.tsx', [
+        route('quiet/:id', './quiet-layout.tsx', [index('./hidden.server.tsx')]),
+        route('managed', './selection-page.tsx'),
+        route('server', './pending-layout.server.tsx', [index('./inherited-selection.tsx')]),
+        route('progress/:boundary', './selection-layout.tsx', [index('./inherited-selection.tsx')]),
+      ]),
+    ])
+    await withProjectService(async (service, hold) => {
+      await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        const page = await browser.newPage()
+        page.setDefaultTimeout(8_000)
+        const documents: string[] = []
+        const errors: string[] = []
+        page.on('request', (request) => {
+          if (request.isNavigationRequest()) documents.push(request.url())
+        })
+        page.on('pageerror', (error) => errors.push(error.message))
+        await page.goto(origin, { waitUntil: 'commit' })
+        await page.locator('nav[data-hydrated="true"]').waitFor()
+
+        const abandoned = hold('selection', 'detail')
+        hold('selection', 'update').succeed()
+        await page.getByRole('link', { name: 'Waiting root' }).click()
+        await abandoned.started.promise
+        assert.equal(page.url(), origin + '/')
+        await page.getByRole('link', { name: 'Quiet layout' }).click()
+        await abandoned.closed.promise
+        abandoned.succeed()
+        await page.getByText(/^Selected \d+, hook \d+, store \d+$/).waitFor()
+        assert.equal(page.url(), origin + '/quiet/seed')
+
+        for (const [link, fallback, path] of [
+          ['Managed child', 'Page pending', '/managed?wait'],
+          ['Native child', 'Inline pending', '/progress/native?wait'],
+          ['Server fallback', 'Server layout pending', '/server?wait'],
+        ] as const) {
+          const field = hold('selection', 'detail')
+          hold('selection', 'update').succeed()
+          await page.getByRole('link', { name: link }).click()
+          await field.started.promise
+          await page.getByText(fallback, { exact: true }).waitFor()
+          assert.equal(page.url(), origin + path)
+          assert.equal(await page.getByRole('navigation', { name: 'Destinations' }).isVisible(), true)
+          field.succeed()
+          await page.getByText('Server detail for selection', { exact: true }).waitFor()
+          assert.equal(field.requests, 1)
+        }
+        assert.deepEqual(documents, [origin + '/'])
+        assert.deepEqual(errors, [])
+      })
+    })
+  },
+)
+
+const failingChild = index('./required-child.server.tsx')
+const failureRoutes = defineRoutes([
+  index('./navigation-menu.tsx'),
+  route('waiting', './selection-page.tsx', [failingChild]),
+  route('managed', './inherited-selection.tsx', [failingChild]),
+  route('quiet/seed', './inherited-selection.tsx', [failingChild]),
+])
+
+test('an unowned child failure ends a navigation whose outer selection is pending', { timeout: 30_000 }, async () => {
+  await withProjectService(async (service, hold) => {
+    const parent = hold('selection', 'detail')
+    hold('selection', 'update').succeed()
+    const child = hold('child', 'detail')
+
+    await withFixture(failureRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin) => {
+      try {
+        const [failure] = await Promise.all([
+          fetch(origin + '/waiting?wait', {
+            headers: { Accept: 'text/x-component' },
+            signal: AbortSignal.timeout(8_000),
+          }),
+          Promise.all([parent.started.promise, child.started.promise]).then(() => child.fail()),
+        ])
+
+        assert.equal(failure.status, 500)
+        const html = await failure.text()
+        assert.match(html, /<h1>Internal Server Error<\/h1>/)
+        assert.doesNotMatch(html, /Private child loader failure/)
+        await parent.closed.promise
+      } finally {
+        parent.succeed()
+      }
+    })
+  })
+})
+
+for (const pending of [true, false]) {
+  const title = pending
+    ? 'a navigation shows an enclosing Error while its own selection is pending'
+    : 'a ready navigation layout can omit a child that later fails'
+
+  test(title, { timeout: 30_000 }, async () => {
+    await withProjectService(async (service, hold) => {
+      const parent = hold('selection', 'detail')
+      hold('selection', 'update').succeed()
+      const child = hold('child', 'detail')
+
+      await withBrowserFixture(failureRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        try {
+          const page = await browser.newPage()
+          page.setDefaultTimeout(8_000)
+          const documents: string[] = []
+          page.on('request', (request) => {
+            if (request.isNavigationRequest()) documents.push(request.url())
+          })
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+
+          if (!pending) {
+            // Deliver the completed Flight response so the child's failure is known at first render.
+            parent.succeed()
+            await page.route('**/quiet/seed', async (request) => {
+              const response = await request.fetch()
+              await request.fulfill({ response })
+            })
+          }
+
+          const statuses: number[] = []
+          page.on('response', (response) => {
+            if (response.request().headers().accept === 'text/x-component') statuses.push(response.status())
+          })
+          await page.getByRole('link', { name: pending ? 'Managed child' : 'Quiet layout' }).click()
+          await Promise.all([parent.started.promise, child.started.promise])
+          child.fail()
+
+          const expected = pending ? 'Page error: Unable to load this route.' : 'Cached'
+          await page.getByText(expected, { exact: true }).waitFor()
+          assert.deepEqual(statuses, [200])
+          assert.equal(page.url(), origin + (pending ? '/managed?wait' : '/quiet/seed'))
+          assert.deepEqual(documents, [origin + '/'])
+        } finally {
+          parent.succeed()
+        }
+      })
+    })
+  })
+}

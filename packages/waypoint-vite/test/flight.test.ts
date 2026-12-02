@@ -2,6 +2,8 @@ import type * as FlightServer from '@vitejs/plugin-rsc/rsc/server'
 import type * as FlightConsumer from '@vitejs/plugin-rsc/ssr'
 import type { ViteDevServer } from 'vite'
 
+import type { FlightRecord } from '../src/runtime/model'
+
 import { fileURLToPath } from 'node:url'
 import { createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -11,6 +13,8 @@ import { ModuleSelection } from '../../waypoint/src/server/module-selection'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { createFlightRecordDecoder, createFlightRecordEncoder } from '../src/runtime/model'
+import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
 let encode: typeof FlightServer.renderToReadableStream
@@ -21,14 +25,7 @@ beforeAll(async () => {
     root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
     configFile: false,
     cacheDir: '.artifacts/flight-cache',
-    // Resolve the framework boundary from source on a checkout with no package builds.
-    resolve: {
-      alias: {
-        '@reduxjs/waypoint/internal/navigation': fileURLToPath(
-          new URL('../../waypoint/src/internal/navigation.ts', import.meta.url),
-        ),
-      },
-    },
+    resolve: { alias: sourceAliases },
     plugins: [waypoint({ routes: [] })],
     server: { middlewareMode: true, hmr: false, watch: null },
   })
@@ -43,6 +40,24 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close()
+})
+
+test('shared Flight records retain identity within each decoded document', async () => {
+  const raw = { ['__proto__']: 'captured', missing: undefined }
+  Object.setPrototypeOf(raw, null)
+  const pack = createFlightRecordEncoder()
+  const first = pack(raw, () => Object.entries(raw))
+  const second = pack(raw, () => {
+    throw new Error('Shared loader fields were read twice')
+  })
+
+  const [a, b] = await decode<[FlightRecord, FlightRecord]>(encode([first, second]))
+  const restore = createFlightRecordDecoder()
+  const fields = restore(a)
+  expect(restore(b)).toBe(fields)
+  expect(Object.getPrototypeOf(fields)).toBeNull()
+  expect(Object.entries(fields)).toEqual(Object.entries(raw))
+  expect(createFlightRecordDecoder()(a)).not.toBe(fields)
 })
 
 test('selection can complete while a shared Flight field is still pending', async () => {

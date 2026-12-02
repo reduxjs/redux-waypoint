@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { deferred, readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { sourceAliases } from './source-aliases'
 
 let handle: (request: Request) => Promise<Response>
 let directory: string
@@ -25,30 +26,7 @@ beforeAll(async () => {
     root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
     configFile: false,
     logLevel: 'silent',
-    resolve: {
-      alias: [
-        {
-          find: '@reduxjs/waypoint/internal/selection',
-          replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
-        },
-        {
-          find: '@reduxjs/waypoint/internal/navigation',
-          replacement: fileURLToPath(new URL('../../waypoint/src/internal/navigation.ts', import.meta.url)),
-        },
-        {
-          find: '@reduxjs/waypoint/internal/hydration',
-          replacement: fileURLToPath(new URL('../../waypoint/src/internal/hydration.ts', import.meta.url)),
-        },
-        {
-          find: '@reduxjs/waypoint/internal/server',
-          replacement: fileURLToPath(new URL('../../waypoint/src/server/index.ts', import.meta.url)),
-        },
-        {
-          find: '@reduxjs/waypoint',
-          replacement: fileURLToPath(new URL('../../waypoint/src/index.ts', import.meta.url)),
-        },
-      ],
-    },
+    resolve: { alias: sourceAliases },
     plugins: [waypoint({ routes, store: './presentation-store.ts' })],
     build: { outDir: directory },
   })

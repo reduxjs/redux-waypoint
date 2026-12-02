@@ -11,6 +11,7 @@
     "lint": "oxlint --deny-warnings .",
     "pack:check": "pnpm build && pnpm -r run pack:check && node --test packages/waypoint-server/test/distribution.smoke.ts",
     "test": "vitest run",
+    "test:browser": "pnpm -r run test:browser",
     "test:watch": "vitest --watch",
     "typecheck": "pnpm -r run typecheck && tsc -p tsconfig.tools.json"
   },

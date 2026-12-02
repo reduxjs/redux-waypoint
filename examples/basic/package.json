@@ -6,6 +6,7 @@
     "build": "vite build",
     "dev": "vite",
     "start": "waypoint-server",
+    "test:browser": "node --test test/browser.ts",
     "test:smoke": "node --test test/smoke.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
@@ -22,6 +23,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@vitejs/plugin-rsc": "catalog:",
+    "playwright-core": "catalog:",
     "vite": "catalog:"
   }
 }
