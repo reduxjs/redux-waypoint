@@ -61,22 +61,24 @@ test('disconnecting a pending document aborts its loader reads', { timeout: 30_0
   })
 })
 
-test('canceling the built Fetch response closes its upstream loader reads', { timeout: 10_000 }, async (t) => {
-  await withProjectService(async (service, hold) => {
-    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
-    const detail = hold('cancel', 'detail')
-    const update = hold('cancel', 'update')
-    const entry = new URL('../dist/server.mjs', import.meta.url)
-    const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(entry.href)
+for (const accept of ['text/html', 'text/x-component']) {
+  test(`canceling the built ${accept} response closes its upstream loader reads`, { timeout: 10_000 }, async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+      const detail = hold('cancel', 'detail')
+      const update = hold('cancel', 'update')
+      const entry = new URL('../dist/server.mjs', import.meta.url)
+      const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(entry.href)
 
-    const request = new Request('https://example.test/projects/cancel', { signal: t.signal })
-    const response = await handle(request)
-    assert.equal(response.status, 200)
-    assert.ok(response.body)
-    await Promise.all([detail.started.promise, update.started.promise])
+      const request = new Request('https://example.test/projects/cancel', { headers: { accept }, signal: t.signal })
+      const response = await handle(request)
+      assert.equal(response.status, 200)
+      assert.ok(response.body)
+      await Promise.all([detail.started.promise, update.started.promise])
 
-    await response.body.cancel('Finished with the document')
-    await Promise.all([detail.closed.promise, update.closed.promise])
-    assert.equal(request.signal.aborted, false)
+      await response.body.cancel('Finished with the document')
+      await Promise.all([detail.closed.promise, update.closed.promise])
+      assert.equal(request.signal.aborted, false)
+    })
   })
-})
+}

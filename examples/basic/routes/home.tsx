@@ -1,8 +1,10 @@
+import { Link } from '@reduxjs/waypoint'
+
 export default function Home() {
   return (
     <>
       <h1>Redux Waypoint 🧭</h1>
-      <a href="/projects">Browse projects</a>
+      <Link to="/projects">Browse projects</Link>
     </>
   )
 }

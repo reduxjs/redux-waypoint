@@ -24,7 +24,7 @@ test('waypoint-server serves the built application handler over HTTP', async () 
     const project = await getDocument('/projects/42', 200)
     assert.match(project, /Trail atlas<\/a>.*Coffee map<\/a>/s)
     assert.match(project, /<h1>Projects<\/h1>/)
-    assert.match(project, /<a href="\/projects\/caf%C3%A9">Coffee map<\/a>/)
+    assert.match(project, /<a href="\/projects\/caf%C3%A9"[^>]*>Coffee map<\/a>/)
     assert.match(project, /<h2>Trail atlas<\/h2>/)
     assert.match(project, /A field guide to the local trail network\./)
 

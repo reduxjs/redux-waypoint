@@ -86,7 +86,7 @@ type RouteInputs<State extends DocumentState> = SelectionContext<State> & {
   select: ModuleSelector<State>
   loaderData: Fields
   data: Fields
-  snapshot: State
+  snapshot: State | undefined
 }
 
 /** One reached route, with fixed params and raw loader data. Hydration can replay exactly
@@ -123,7 +123,7 @@ export function createRouteSelection<State extends DocumentState>({
     }
 
     // The raw dependencies can arrive after their already-rendered projection.
-    if (sameStoreSnapshot(store.getState(), snapshot)) {
+    if (snapshot && sameStoreSnapshot(store.getState(), snapshot)) {
       lastReady = initial
       return initial
     }

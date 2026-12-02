@@ -107,6 +107,7 @@ try {
     assert.equal(response.status, 200)
     const html = await response.text()
     assert.match(html, /<h1>Packed application<\\/h1>/)
+    assert.ok(html.includes('<a href="/">Home</a>'))
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]
     assert.ok(css, 'The document should link the route stylesheet')
     assert.match(await readFile('./client' + css, 'utf8'), /navy|#000080/i)

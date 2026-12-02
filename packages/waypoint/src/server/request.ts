@@ -1,6 +1,6 @@
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
-import type { DocumentStore, ModuleTable } from './module-binding'
+import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { createRouteMatcher } from '../routing/match-routes'
@@ -10,6 +10,9 @@ import { prepareRouteModules } from './module-runtime'
 const headers = { 'Content-Type': 'text/html; charset=utf-8' }
 
 export interface MatchedDocument {
+  /** An unowned failure can still choose the HTTP status before the HTML shell is sent. */
+  rootFailure: Promise<null>
+  initialState: DocumentState
   routes: RoutePresentation[]
   params: Readonly<Record<string, string | undefined>>
   store: DocumentStore
@@ -25,7 +28,8 @@ export interface RenderLifetime {
 export type RenderDocument = (
   document: MatchedDocument,
   lifetime: RenderLifetime,
-) => Promise<ReadableStream<Uint8Array>>
+  request: Request,
+) => Promise<Response | null>
 
 function statusDocument(status: number, message: 'Not Found' | 'Internal Server Error') {
   const body = `<!DOCTYPE html><html><head><meta charSet="utf-8"/></head><body><h1>${message}</h1></body></html>`
@@ -71,6 +75,7 @@ export function createRequestHandler(
 
     request.signal.throwIfAborted()
     const store = createStore({ pathname, pattern: match.chain.at(-1)!.pattern })
+    const initialState = store.getState()
     const rendering = new AbortController()
     const selections = new AbortController()
     const signal = AbortSignal.any([request.signal, rendering.signal])
@@ -91,7 +96,7 @@ export function createRequestHandler(
       { request: loaderRequest, params: match.params, store },
       AbortSignal.any([signal, selections.signal]),
     )
-    const document = { routes: presentations, waitForChange, params: match.params, store }
+    const document = { rootFailure, initialState, routes: presentations, waitForChange, params: match.params, store }
     const lifetime = {
       signal,
       finish: () => selections.abort(),
@@ -104,11 +109,15 @@ export function createRequestHandler(
     }
 
     try {
-      const stream = await Promise.race([render(document, lifetime), rootFailure])
+      const response = await render(document, lifetime, loaderRequest)
       request.signal.throwIfAborted()
-      if (stream && !signal.aborted) {
-        const body = documentBody(stream, signal, (reason) => rendering.abort(reason))
-        return new Response(body, { headers })
+      if (response && !signal.aborted) {
+        if (!response.body) {
+          rendering.abort()
+          return response
+        }
+        const body = documentBody(response.body, signal, (reason) => rendering.abort(reason))
+        return new Response(body, response)
       }
     } catch (error) {
       if (request.signal.aborted) throw error

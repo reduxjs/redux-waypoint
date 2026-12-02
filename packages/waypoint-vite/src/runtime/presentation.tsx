@@ -15,9 +15,18 @@ import type {
 } from './model'
 import type { ViewFields } from './selected-route'
 
-import { receiveDocumentUpdates } from '@reduxjs/waypoint/internal/hydration'
+import { receiveStateUpdates } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
-import { createContext, createElement, use, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
+import {
+  createContext,
+  createElement,
+  Suspense,
+  use,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+} from 'react'
 import { Provider } from 'react-redux'
 
 import { SelectedRoute } from './selected-route'
@@ -51,7 +60,7 @@ export function createDocumentContext(
   // Initial Redux dispatches belong to the document, outside React's render phase.
   const store = Promise.resolve(snapshot).then((initial) => {
     const restored = createStore(initial.waypoint, initial)
-    void receiveDocumentUpdates(restored, updates).catch(onError)
+    void receiveStateUpdates(restored, updates).catch(onError)
     return restored
   })
   void store.catch(onError)
@@ -86,14 +95,32 @@ export function DocumentProvider({
     if (browserStore) return context.reader.observeStore(browserStore)
   }, [browserStore, context])
 
-  return <DocumentContext.Provider value={context}>{children}</DocumentContext.Provider>
+  return (
+    <DocumentContext.Provider value={context}>
+      <Suspense fallback={null}>
+        <html>
+          <head>
+            <meta charSet="utf-8" />
+          </head>
+          <body>
+            <SelectionErrorBoundary delivery={children} fallback={<h1>Internal Server Error</h1>}>
+              {children}
+            </SelectionErrorBoundary>
+          </body>
+        </html>
+      </Suspense>
+    </DocumentContext.Provider>
+  )
 }
 
-/** SSR tells the request which route was reached. Hydration replays the result of that presentation. */
-export function RouteSlot({ id, slot, result }: { id: number; slot: Slot; result: Promise<ReactNode> }) {
+type SlotProps = { id: number; slot: Slot } & ({ result: Promise<ReactNode> } | { children: ReactNode })
+
+/** Keep the same React position when a hydrated SSR slot receives a ready navigation view. */
+export function RouteSlot(props: SlotProps) {
   const { presentation } = useDocument()
-  presentation?.reach(id, slot)
-  return use(result)
+  if ('children' in props) return props.children
+  presentation?.reach(props.id, props.slot)
+  return use(props.result)
 }
 
 function captures(entries: Params): Record<string, string | undefined> {
@@ -115,16 +142,18 @@ export function Presented({
   slot,
   snapshot,
   children,
+  ownsErrors,
 }: {
   id: number
   slot: Slot
-  snapshot: DocumentState
+  snapshot: DocumentState | undefined
+  ownsErrors?: boolean
   children: ReactNode
 }) {
   const store = usePresentationStore(id, slot)
   return (
-    <Provider store={store} serverState={snapshot}>
-      {children}
+    <Provider store={store} serverState={snapshot ?? store.getState()}>
+      {ownsErrors ? <SelectionErrorBoundary delivery={children}>{children}</SelectionErrorBoundary> : children}
     </Provider>
   )
 }
@@ -138,7 +167,7 @@ type ViewProps = {
   data: FlightRecord
   loaderData: FlightRecord
   params: Params
-  snapshot: DocumentState
+  snapshot: DocumentState | undefined
   children: ReactNode
 }
 
@@ -162,9 +191,10 @@ export function RouteView({ id, file, select, component, Error: ErrorView, snaps
   )
 
   return (
-    <Provider store={store} serverState={snapshot}>
+    <Provider store={store} serverState={snapshot ?? store.getState()}>
       {ErrorView ? (
         <SelectionErrorBoundary
+          delivery={props.loaderData}
           fallback={<ErrorView params={params} error={{ message: 'Unable to load this route.' }} />}
         >
           {view}
@@ -207,16 +237,7 @@ export function PendingSlot({
   )
 }
 
-/** An unowned browser suspension has an empty fallback. During SSR the document waits
- * for a presentable shell so an unowned loader failure can still set the HTTP status.
- */
-export function DocumentPending() {
-  const { presentation } = useDocument()
-  if (presentation) throw presentation.waitForChange()
-  return null
-}
-
-type BoundaryProps = { id: number; params: Params; snapshot: DocumentState } & (
+type BoundaryProps = { id: number; params: Params; snapshot: DocumentState | undefined } & (
   | { failed: true; component: ComponentType<ErrorProps> }
   | { failed: false; component: ComponentType<PendingProps> }
 )
@@ -228,7 +249,7 @@ export function BoundaryView(props: BoundaryProps) {
     ? createElement(props.component, { params, error: { message: 'Unable to load this route.' } })
     : createElement(props.component, { params })
   return (
-    <Provider store={store} serverState={props.snapshot}>
+    <Provider store={store} serverState={props.snapshot ?? store.getState()}>
       {view}
     </Provider>
   )

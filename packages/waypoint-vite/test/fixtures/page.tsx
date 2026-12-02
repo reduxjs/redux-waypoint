@@ -1,5 +1,7 @@
 import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
+import { Link } from '@reduxjs/waypoint'
+
 import './page.css'
 
 type Module = typeof import('./page')
@@ -13,5 +15,10 @@ export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>
 }
 
 export default function Page({ data }: RouteProps<Module>) {
-  return <h1>{data.title}</h1>
+  return (
+    <main>
+      <h1>{data.title}</h1>
+      <Link to="/">Home</Link>
+    </main>
+  )
 }

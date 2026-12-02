@@ -11,3 +11,5 @@ export { defineRoutes } from './routing/route-tree'
 export { index, layout, route } from './routing/routes'
 
 export { prepareStore as defineStore } from './store'
+
+export { Link, useNavigate, useNavigation } from '@reduxjs/waypoint/internal/navigation'

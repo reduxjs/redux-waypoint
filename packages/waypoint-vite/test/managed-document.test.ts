@@ -32,6 +32,10 @@ beforeAll(async () => {
           replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
         },
         {
+          find: '@reduxjs/waypoint/internal/navigation',
+          replacement: fileURLToPath(new URL('../../waypoint/src/internal/navigation.ts', import.meta.url)),
+        },
+        {
           find: '@reduxjs/waypoint/internal/hydration',
           replacement: fileURLToPath(new URL('../../waypoint/src/internal/hydration.ts', import.meta.url)),
         },
@@ -118,4 +122,47 @@ test('HEAD only matches the route and a pre-shell loader failure returns a safe 
   const html = await response.text()
   expect(html).toContain('<h1>Internal Server Error</h1>')
   expect(html).not.toContain('private root loader failure')
+})
+
+test('a navigation returns a complete Flight representation without an HTML renderer or a client acknowledgment', async () => {
+  const response = await handle(new Request('http://localhost/ready', { headers: { Accept: 'text/x-component' } }))
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Content-Type')).toBe('text/x-component')
+  expect(response.headers.get('Vary')).toContain('Accept')
+  const body = await response.text()
+  expect(body.length).toBeGreaterThan(0)
+  expect(body).not.toContain('<!DOCTYPE html>')
+
+  const html = await handle(new Request('http://localhost/ready'))
+  expect(html.headers.get('Vary')).toContain('Accept')
+  expect(html.headers.get('Content-Type')).toContain('text/html')
+  await html.text()
+})
+
+test('an unowned loader failure before the first presentation still chooses the HTTP status', async () => {
+  const started = deferred<void>()
+  const release = deferred<void>()
+  const upstream = createServer(async (_request, response) => {
+    started.resolve()
+    await release.promise
+    response.end()
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  try {
+    const address = upstream.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
+    const pending = handle(new Request(`http://127.0.0.1:${address.port}/quiet/failure?wait`))
+    await started.promise
+    release.resolve()
+    const response = await pending
+    expect(response.status).toBe(500)
+    expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+  } finally {
+    release.resolve()
+    const closed = once(upstream, 'close')
+    upstream.close()
+    upstream.closeAllConnections()
+    await closed
+  }
 })

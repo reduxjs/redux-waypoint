@@ -34,7 +34,18 @@ export function createDocumentRenderer(createStore: StoreFactory) {
         bootstrapScriptContent: `import(${JSON.stringify(getClientEntryUrl())})`,
       })
       void stream.allReady.then(finish, finish)
-      return stream.pipeThrough(injectRSCPayload(browser))
+
+      // React can announce an empty root fallback before it has a document preamble.
+      // Commit the HTTP status only when the first HTML bytes are available.
+      const [start, html] = stream.tee()
+      const reader = start.getReader()
+      try {
+        await reader.read()
+      } finally {
+        void reader.cancel().catch(lifetime.onError)
+      }
+
+      return html.pipeThrough(injectRSCPayload(browser))
     } catch (error) {
       finish()
       throw error

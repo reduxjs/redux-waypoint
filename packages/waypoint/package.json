@@ -43,10 +43,16 @@
         "types": "./dist/internal/hydration.d.mts",
         "default": "./dist/internal/hydration.mjs"
       }
+    },
+    "./internal/navigation": {
+      "import": {
+        "types": "./dist/internal/navigation.d.mts",
+        "default": "./dist/internal/navigation.mjs"
+      }
     }
   },
   "scripts": {
-    "build": "tsdown --config ../../tsdown.config.ts --tsconfig tsconfig.server.json src/index.ts src/server/index.ts src/internal/hydration.ts src/internal/selection.ts",
+    "build": "tsdown --config ../../tsdown.config.ts --tsconfig tsconfig.server.json src/index.ts src/server/index.ts src/internal/hydration.ts src/internal/selection.ts src/internal/navigation.ts",
     "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
@@ -64,6 +70,7 @@
   },
   "peerDependencies": {
     "@types/react": "^19.0.0",
+    "react": "^19.3.1",
     "react-redux": "^9.3.1"
   }
 }

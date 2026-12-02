@@ -9,16 +9,20 @@ import { useDispatch, useSelector } from 'react-redux'
 type Module = typeof import('./delayed-layout')
 
 export function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
+  // Simulate work that can still dispatch after the browser leaves this destination.
+  const detached = params.mode === 'detached'
   const read = (path: string) =>
-    fetch(new URL(path, process.env.LAYOUT_FIXTURE_ORIGIN ?? request.url), { signal: request.signal }).then(
-      (response) => response.text(),
-    )
+    fetch(
+      new URL(path, process.env.LAYOUT_FIXTURE_ORIGIN ?? request.url),
+      detached ? {} : { signal: request.signal },
+    ).then((response) => response.text())
 
   const later =
     params.mode === 'ready'
       ? null
-      : read('/release').then(() => {
+      : read(detached ? '/detached' : '/release').then(() => {
           store.dispatch({ type: 'revised' })
+          if (detached) return read('/dispatched')
         })
   const remaining = params.mode === 'hydrating' ? read('/finish') : null
 

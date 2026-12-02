@@ -51,8 +51,12 @@ export function createDocumentHandler(
     const { routes, params, store, waitForChange } = document
     const content = renderRouteModules(routes, params, store, waitForChange)
     const root = documentElement(createElement(Provider, { store, children: content }))
-    const stream = await renderToReadableStream(root, { signal: lifetime.signal, onError: lifetime.onError })
+    const stream = await Promise.race([
+      renderToReadableStream(root, { signal: lifetime.signal, onError: lifetime.onError }),
+      document.rootFailure,
+    ])
+    if (!stream) return null
     void stream.allReady.then(lifetime.finish, lifetime.finish)
-    return stream
+    return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   })
 }
