@@ -8,14 +8,27 @@ import type {
 } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
-import type { ClientViews, FlightDocument, FlightRecord, ServerPresentation, Slot, StoreFactory } from './model'
+import type {
+  ClientViews,
+  FlightDocument,
+  FlightDestination,
+  FlightNavigation,
+  FlightRecord,
+  ServerPresentation,
+  Slot,
+  StoreFactory,
+} from './model'
 
+import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
+import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { createRequestHandler, originalFields } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 import { createElement, Suspense } from 'react'
 
-import { BoundaryView, DocumentPending, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
-import { SelectionErrorBoundary } from './selection-boundary'
+import { flightType } from './model'
+import { BoundaryView, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
+import { NavigationFailure } from './selection-boundary'
+import { StateUpdates } from './state-updates'
 
 type RenderHtml = (
   flight: ReadableStream<Uint8Array>,
@@ -44,36 +57,18 @@ type RoutePart = {
  */
 class DocumentSlots implements ServerPresentation {
   readonly snapshot = deferred<DocumentState>()
-  private previousState?: Record<string, unknown>
-  private controller!: ReadableStreamDefaultController<Record<string, unknown>>
-
-  // SSR closes the stream at the last presentation, including when Flight abandons the iterator.
-  readonly updates = new ReadableStream<Record<string, unknown>>({
-    start: (controller) => {
-      this.controller = controller
-    },
-  }).values({ preventCancel: true })
+  readonly updates = new StateUpdates()
 
   private finished = false
   private readonly nodes = new Map<number, Partial<Record<Slot, RoutePart>>>()
 
-  constructor(
-    private readonly getState: () => DocumentState,
-    readonly waitForChange: () => Promise<void>,
-  ) {}
+  constructor(private readonly getState: () => DocumentState) {}
 
   /** Publish loader changes in presentation order, even if an unrelated boundary is still pending. */
   private captureState() {
     const state = this.getState()
-    const previous = this.previousState
-    this.previousState = state
-
-    if (!previous) {
-      this.snapshot.resolve(state)
-    } else if (previous !== state) {
-      const changes = Object.entries(state).filter(([key, value]) => !Object.is(previous[key], value))
-      if (changes.length) this.controller.enqueue(Object.fromEntries(changes))
-    }
+    this.snapshot.resolve(state)
+    this.updates.capture(state)
   }
 
   create(id: number, kind: Slot, render: () => ReactNode) {
@@ -116,7 +111,7 @@ class DocumentSlots implements ServerPresentation {
     if (this.finished) return
     this.finished = true
     this.captureState()
-    this.controller.close()
+    this.updates.close()
 
     // A layout or Error view can omit descendants. Settle even unvisited slots so
     // Flight can close and the request can release their pending selections.
@@ -130,9 +125,19 @@ class DocumentSlots implements ServerPresentation {
   }
 }
 
-function flightDocument({ routes, store, params, waitForChange }: MatchedDocument, views: ClientViews) {
+/** Flight can suspend this server component independently inside a client layout's children.
+ * Only React in the browser knows whether that layout will actually render the slot.
+ */
+function NavigationView({ render }: { render: () => ReactNode }) {
+  return render()
+}
+
+function routeTree(
+  { routes, store, params, waitForChange }: MatchedDocument,
+  views: ClientViews,
+  presentation?: DocumentSlots,
+) {
   const entries = Object.entries(params)
-  const presentation = new DocumentSlots(store.getState, waitForChange)
   const records = new WeakMap<object, FlightRecord>()
   function encodeRecord(raw: Record<string, unknown>, fields: () => FlightRecord['entries']) {
     let encoded = records.get(raw)
@@ -146,7 +151,7 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
   }
 
   function failure(id: number, file: string | undefined, component: BoundModule['Error']) {
-    const snapshot = store.getState()
+    const snapshot = presentation ? store.getState() : undefined
     if (component && file !== undefined && views.has(file))
       return <BoundaryView id={id} component={component} snapshot={snapshot} params={entries} failed />
 
@@ -162,20 +167,28 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
     )
   }
 
-  const content = routes.reduceRight<ReactNode>((children, route, id) => {
+  return routes.reduceRight<ReactNode>((children, route, id) => {
     const client = views.get(route.file)
-    const view = presentation.create(id, 'view', () => {
-      const outcome = route.present()
+    const renderView = () => {
+      const outcome = route.present(presentation ? 'region' : 'module')
       if (outcome.status === 'pending') throw waitForChange()
-      if (outcome.status === 'failed') return failure(id, route.owner.file, route.owner.component)
+      if (outcome.status === 'failed') {
+        const fallback = failure(id, route.owner.file, route.owner.component)
+        return presentation || route.module.Error ? fallback : <NavigationFailure fallback={fallback} />
+      }
       if (!client) {
         return (
-          <Presented id={id} slot="view" snapshot={store.getState()}>
+          <Presented
+            id={id}
+            slot="view"
+            snapshot={presentation ? store.getState() : undefined}
+            ownsErrors={!!route.module.Error}
+          >
             {createElement(route.module.default, { ...outcome.fields, params, children })}
           </Presented>
         )
       }
-      const snapshot = route.module.select ? outcome.state : store.getState()
+      const snapshot = presentation ? (route.module.select ? outcome.state : store.getState()) : undefined
       return (
         <RouteView
           id={id}
@@ -193,39 +206,107 @@ function flightDocument({ routes, store, params, waitForChange }: MatchedDocumen
           {children}
         </RouteView>
       )
-    })
+    }
+    let content = presentation ? (
+      presentation.create(id, 'view', renderView)
+    ) : (
+      <RouteSlot id={id} slot="view">
+        <NavigationView render={renderView} />
+      </RouteSlot>
+    )
 
     const Pending = route.module.Pending
-    if (!Pending) return view
-    const fallback = presentation.create(id, 'pending', () =>
-      !client ? (
-        <Presented id={id} slot="pending" snapshot={store.getState()}>
-          {createElement(Pending, { params })}
-        </Presented>
-      ) : (
-        <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
-      ),
+    if (Pending) {
+      const renderPending = () =>
+        client ? (
+          <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
+        ) : (
+          <Presented id={id} slot="pending" snapshot={presentation ? store.getState() : undefined}>
+            {createElement(Pending, { params })}
+          </Presented>
+        )
+
+      // A navigation can carry an explicit Server Component's rendered fallback.
+      // Client-capable fallbacks can run locally, including after the stream closes.
+      const fallback =
+        !presentation && !client ? (
+          <NavigationView render={renderPending} />
+        ) : (
+          <PendingSlot
+            initial={presentation?.create(id, 'pending', renderPending)}
+            component={client ? Pending : undefined}
+            params={entries}
+          />
+        )
+      content = <Suspense fallback={fallback}>{content}</Suspense>
+    }
+
+    return (
+      <RouteLocationProvider key={route.key} location={route.location}>
+        {content}
+      </RouteLocationProvider>
     )
-    const pending = <PendingSlot initial={fallback} component={client ? Pending : undefined} params={entries} />
-    return <Suspense fallback={pending}>{view}</Suspense>
   }, null)
-  const model: FlightDocument = {
-    root: (
-      <html>
-        <head>
-          <meta charSet="utf-8" />
-        </head>
-        <body>
-          <SelectionErrorBoundary fallback={<h1>Internal Server Error</h1>}>
-            <Suspense fallback={<DocumentPending />}>{content}</Suspense>
-          </SelectionErrorBoundary>
-        </body>
-      </html>
-    ),
-    snapshot: presentation.snapshot.promise,
-    updates: presentation.updates,
+}
+
+function encodeFlight(model: unknown, signal: AbortSignal) {
+  return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
+}
+
+/** Wait only for the outer route. Descendants suspend where React reaches them. */
+async function navigationResponse(
+  document: MatchedDocument,
+  views: ClientViews,
+  lifetime: RenderLifetime,
+): Promise<Response | null> {
+  const first = document.routes[0]!
+  let shell = first.present('module')
+  while (shell.status === 'pending') {
+    await document.waitForChange()
+    shell = first.present('module')
   }
-  return { model, presentation }
+  lifetime.signal.throwIfAborted()
+  if (shell.status === 'failed' && !first.owner.component) return null
+
+  const { store } = document
+  const state = store.getState()
+  const client = views.get(first.file)
+  const model: FlightDestination = {
+    root: routeTree(document, views),
+    route: state.waypoint,
+    changes: changedSlices(document.initialState, state),
+    modules: client ? [first.module.default, client.select, first.module.Error].filter(Boolean) : [],
+  }
+
+  const updates = new StateUpdates(state)
+  let finished = false
+  const unsubscribe = store.subscribe(() => {
+    if (!finished) updates.capture(store.getState())
+  })
+  function finish() {
+    if (finished) return
+    finished = true
+    lifetime.signal.removeEventListener('abort', finish)
+    unsubscribe()
+    updates.close()
+    lifetime.finish()
+  }
+
+  // Flight alone knows when all serialized content has settled, including nested
+  // Promises. Carry that byte stream beside the state updates. The content can
+  // finish independently and close the updates without waiting on its own subscriber.
+  lifetime.signal.addEventListener('abort', finish, { once: true })
+  try {
+    const content = new TransformStream<Uint8Array, Uint8Array>()
+    void encodeFlight(model, lifetime.signal).pipeTo(content.writable, { signal: lifetime.signal }).then(finish, finish)
+    const streams: FlightNavigation = { content: content.readable, updates: updates.values }
+    return new Response(encodeFlight(streams, lifetime.signal), {
+      headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' },
+    })
+  } catch (error) {
+    finish()
+    throw error
+  }
 }
 
 export function createFlightHandler(
@@ -235,19 +316,31 @@ export function createFlightHandler(
   createStore: StoreFactory,
   renderHtml: RenderHtml,
 ) {
-  return createRequestHandler(routes, modules, createStore, async (document, lifetime) => {
-    const { model, presentation } = flightDocument(document, views)
-    const flight = renderToReadableStream(model, {
-      signal: lifetime.signal,
-      // An unused loaderData field can reject without failing selection. React DOM reports
-      // consumed render failures; every rejection crossing the wire gets a public digest.
-      onError: () => 'waypoint-document',
-    })
+  const handle = createRequestHandler(routes, modules, createStore, async (document, lifetime, request) => {
+    if (request.headers.get('Accept') === flightType) return navigationResponse(document, views, lifetime)
+
+    const presentation = new DocumentSlots(document.store.getState)
+    const model: FlightDocument = {
+      root: routeTree(document, views, presentation),
+      snapshot: presentation.snapshot.promise,
+      updates: presentation.updates.values,
+    }
     try {
-      return await renderHtml(flight, presentation, lifetime)
+      const body = await Promise.race([
+        renderHtml(encodeFlight(model, lifetime.signal), presentation, lifetime),
+        document.rootFailure,
+      ])
+      if (!body) return null
+      return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
     } catch (error) {
       presentation.finish()
       throw error
     }
   })
+
+  return async (request: Request) => {
+    const response = await handle(request)
+    response.headers.append('Vary', 'Accept')
+    return response
+  }
 }

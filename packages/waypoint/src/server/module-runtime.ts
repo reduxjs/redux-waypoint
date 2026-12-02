@@ -1,11 +1,13 @@
 import type { Store } from '@reduxjs/toolkit'
 
 import type { LoaderArgs } from '../modules/module-types'
+import type { RouteLocation } from '../navigation/destination'
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 
 import { createPromiseReader } from '../modules/promise-reader'
+import { parsePath } from '../routing/path'
 import { startModuleLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
 
@@ -74,6 +76,8 @@ export class RoutePresentation {
 
   constructor(
     readonly file: string,
+    readonly key: string,
+    readonly location: RouteLocation,
     readonly module: BoundModule,
     readonly owner: ErrorOwner,
     private readonly selection: ModuleSelection<DocumentState>,
@@ -85,7 +89,8 @@ export class RoutePresentation {
     return this.presented ?? this.selection.current()
   }
 
-  present(): SettledSelection<DocumentState> | { status: 'pending' } {
+  /** SSR must know the failures an Error region would replace before revealing it. */
+  private regionReadiness(): SettledSelection<DocumentState> | { status: 'pending' } {
     if (this.presented) return this.presented
 
     if (this.module.Error) {
@@ -103,7 +108,13 @@ export class RoutePresentation {
       return group.status === 'failed' ? group : result
     }
 
-    this.presented = result
+    return result
+  }
+
+  /** Once delivered, a node keeps the outcome that was used to render it. */
+  present(scope: 'region' | 'module' = 'region') {
+    const result = scope === 'region' ? this.regionReadiness() : this.current()
+    if (result.status !== 'pending') this.presented = result
     return result
   }
 }
@@ -140,9 +151,12 @@ export function prepareRouteModules(
   }
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
+  const { pathname, search } = new URL(args.request.url)
+  const parts = pathname.slice(1).split('/')
+  let bases: string[] = []
   let owner = root
 
-  const routes = chain.map(({ file }) => {
+  const routes = chain.map(({ id, file, pattern, kind }) => {
     const module = bindings.get(file)!
     let selection = selections.get(file)
 
@@ -154,7 +168,33 @@ export function prepareRouteModules(
     }
 
     if (module.Error) owner = new ErrorOwner(module.Error, file)
-    return new RoutePresentation(file, module, owner, selection)
+
+    // Ancestors only own bindings introduced by their composed pattern. A raw splat
+    // pathname also distinguishes an encoded slash from a segment separator.
+    const segments = parsePath(pattern)
+    const values = segments.flatMap((segment) => {
+      if (segment.kind === 'param') return [args.params[segment.name]]
+      if (segment.kind === 'splat') return [pathname]
+      return []
+    })
+    if (kind === 'route') {
+      // Keep encoded separators intact. A trailing slash in the parent pattern also
+      // belongs to its base when a nested route occupies the following segment.
+      const length = segments.length - (pattern.endsWith('/') ? 1 : 0)
+      const base =
+        segments.at(-1)?.kind === 'splat'
+          ? pathname
+          : '/' + parts.slice(0, length).join('/') + (pattern.endsWith('/') ? '/' : '')
+      bases = [...bases, base]
+    }
+    return new RoutePresentation(
+      file,
+      JSON.stringify([id, ...values]),
+      { pathname, search, bases },
+      module,
+      owner,
+      selection,
+    )
   })
 
   // Establish Error ownership before a selection can report a failure, including

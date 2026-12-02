@@ -16,7 +16,7 @@ type SelectedProps = ViewFields & {
   file: string
   select: BrowserSelector
   store: DocumentStore
-  snapshot: DocumentState
+  snapshot: DocumentState | undefined
   reader: DocumentReader
 }
 
