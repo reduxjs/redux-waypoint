@@ -1,17 +1,17 @@
 import type { Plugin } from 'vite'
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build, createBuilder, createServer, isRunnableDevEnvironment, normalizePath } from 'vite'
-import { expect, test } from 'vitest'
+import { build, createBuilder, createServer, isRunnableDevEnvironment, normalizePath, resolveConfig } from 'vite'
+import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { waypoint } from '../src'
 import { entries } from '../src/application'
-import { clientViewSpecifier, routeModules } from '../src/route-modules'
+import { clientRouteFiles, clientViewSpecifier, routeModules } from '../src/route-modules'
 
 const root = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const routes = defineRoutes([
@@ -45,8 +45,12 @@ const alias = [
 async function buildClient(source: string, routeFiles: readonly { file: string }[] = routes) {
   const entry = 'virtual:test-entry'
   const loaded = new Set<string>()
+  const files = new Set<string>()
   const graph: Plugin = {
     name: 'test-client-graph',
+    configResolved(config) {
+      for (const file of clientRouteFiles(config, routeFiles)) files.add(file)
+    },
     enforce: 'pre',
     resolveId: (id) => (id === entry ? '\0' + entry : null),
     load(id) {
@@ -58,7 +62,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
     root,
     configFile: false,
     logLevel: 'silent',
-    plugins: [graph, ...routeModules(routeFiles)],
+    plugins: [graph, ...routeModules(files)],
     build: {
       write: false,
       sourcemap: true,
@@ -259,4 +263,86 @@ test('the production Flight manifest resolves a view forwarded by another route'
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 3 })
   }
+})
+
+test('development rediscovers routes at the configured root after edits, additions, renames and removals', async () => {
+  const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+  const app = await mkdtemp(join(artifacts, 'file-routes-'))
+  const pages = join(app, 'app', 'pages')
+  await mkdir(pages, { recursive: true })
+  await writeFile(join(pages, 'index.tsx'), 'export default function Home() { return <h1>Home</h1> }')
+
+  const server = await createServer({
+    root: app,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias },
+    plugins: [waypoint({ routesDir: './app/pages' })],
+    server: { host: '127.0.0.1', port: 0 },
+  })
+
+  try {
+    await server.listen()
+    async function documentAt(path: string) {
+      const origin = server.resolvedUrls?.local[0]
+      if (!origin) throw new Error('Expected a listening Vite server')
+      const response = await fetch(new URL(path, origin), { signal: AbortSignal.timeout(3000) })
+      return { status: response.status, heading: (await response.text()).match(/<h1>([^<]+)<\/h1>/)?.[1] }
+    }
+    const document = (path: string) => expect.poll(() => documentAt(path), { timeout: 10_000, interval: 100 })
+
+    await document('/').toEqual({ status: 200, heading: 'Home' })
+    const detail = join(pages, '[id]')
+    await mkdir(detail)
+    const page = join(detail, 'index.tsx')
+    const companion = join(detail, 'title.server.tsx')
+    await writeFile(companion, "import os from 'node:os'; export const title = os.platform() && 'Server title'")
+    await writeFile(
+      page,
+      `
+      import { title } from './title.server'
+      export function loader({ params }) { return { title: title + ' ' + params.id } }
+      export default function Page({ data }) { return <h1>{data.title}</h1> }
+    `,
+    )
+    await document('/example').toEqual({ status: 200, heading: 'Server title example' })
+    const graph = server.environments.client
+    const view = await graph.transformRequest(clientViewSpecifier('/app/pages/[id]/index.tsx'))
+    expect(view?.code).toContain('Page')
+    expect(view?.code).not.toMatch(/title\.server|function loader/)
+
+    const source = await readFile(page, 'utf8')
+    await writeFile(page, source.replace('data.title}', 'data.title.toUpperCase()}'))
+    await document('/example').toEqual({ status: 200, heading: 'SERVER TITLE EXAMPLE' })
+    await writeFile(page, source)
+    await writeFile(companion, "export const title = 'Edited title'")
+    await document('/example').toEqual({ status: 200, heading: 'Edited title example' })
+    expect(server.environments.client).toBe(graph)
+
+    // Keep watching after an invalid addition so correcting its name repairs the running app.
+    const report = vi.spyOn(server.config.logger, 'error')
+    const duplicate = join(detail, 'index.jsx')
+    await writeFile(duplicate, 'export default function Other() { return <h1>Other</h1> }')
+    await expect.poll(() => report.mock.calls.flat().join(' '), { timeout: 10_000 }).toContain('Duplicate index')
+    await rename(duplicate, join(detail, 'other.jsx'))
+    await document('/example/other').toEqual({ status: 200, heading: 'Other' })
+
+    const renamed = join(detail, 'edit.tsx')
+    await rename(page, renamed)
+    await document('/example/edit').toEqual({ status: 200, heading: 'Edited title example' })
+    await document('/example').toEqual({ status: 404, heading: 'Not Found' })
+    await rm(renamed)
+    await document('/example/edit').toEqual({ status: 404, heading: 'Not Found' })
+    await document('/').toEqual({ status: 200, heading: 'Home' })
+  } finally {
+    await server.close()
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+}, 45_000)
+
+test.each(['../pages', root, '', 'public/pages'])('diagnoses an invalid route directory %j', async (routesDir) => {
+  await expect(resolveConfig({ root, configFile: false, plugins: [waypoint({ routesDir })] }, 'build')).rejects.toThrow(
+    /routesDir/,
+  )
 })

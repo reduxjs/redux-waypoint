@@ -8,19 +8,28 @@ import { applicationEntries, entries } from './application'
 import { clientReferences } from './client-references'
 import { routeModules } from './route-modules'
 
-export interface WaypointOptions {
-  /** The normalized route tree. Module filenames resolve from the Vite root. */
-  routes: RouteManifest
+export type WaypointOptions = {
   /** Optional shared module whose default export is a defineStore() factory. */
   store?: string
-}
+} & (
+  | {
+      /** Use this normalized route tree. Module filenames resolve from the Vite root. */
+      routes: RouteManifest
+      routesDir?: never
+    }
+  | {
+      routes?: never
+      /** Discover modules in this Vite-root-relative directory. Defaults to routes/. */
+      routesDir?: string
+    }
+)
 
 /** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
-export function waypoint(options: WaypointOptions): PluginOption[] {
+export function waypoint(options: WaypointOptions = {}): PluginOption[] {
   const clientRoutes = new Set<string>()
   return [
     applicationEntries(options, clientRoutes),
-    ...routeModules(options.routes, clientRoutes),
+    ...routeModules(clientRoutes),
     clientReferences(clientRoutes),
     rsc({
       entries,

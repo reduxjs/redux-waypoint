@@ -1,14 +1,14 @@
 import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import type { AppStore } from '../store'
+import type { AppStore } from '../../store'
 
 import { Link } from '@reduxjs/waypoint'
 import { useEffect, useState } from 'react'
 
-import { listProjects } from '../projects.server'
-import { sortByName } from '../store'
+import { listProjects } from '../../projects.server'
+import { sortByName } from '../../store'
 
-type Module = typeof import('./projects')
+type Module = typeof import('./layout')
 type RootState = ReturnType<AppStore['getState']>
 
 export function loader({ store, request }: LoaderArgs<Module, AppStore>) {
@@ -35,7 +35,9 @@ export default function ProjectsLayout({ data, children }: RouteProps<Module>) {
   return (
     <>
       <h1>Projects</h1>
-      <Link to="/projects?sort=name">Sort by name</Link>
+      <Link to="./" search={{ sort: 'name' }}>
+        Sort by name
+      </Link>
       <button disabled={!interactive} aria-pressed={reversed} onClick={() => setReversed(!reversed)}>
         Reverse order
       </button>

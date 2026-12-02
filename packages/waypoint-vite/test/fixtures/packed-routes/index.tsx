@@ -2,12 +2,13 @@ import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import { Link } from '@reduxjs/waypoint'
 
+import { readTitle } from './title.server'
 import './page.css'
 
-type Module = typeof import('./page')
+type Module = typeof import('./index')
 
 export function loader() {
-  return { name: Promise.resolve('Packed application') }
+  return { name: Promise.resolve(readTitle()) }
 }
 
 export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>) {

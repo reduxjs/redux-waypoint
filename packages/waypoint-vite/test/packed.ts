@@ -33,9 +33,8 @@ try {
   }
 
   await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
-  for (const file of ['page.tsx', 'page.css']) {
-    await cp(new URL('./fixtures/' + file, import.meta.url), join(app, file))
-  }
+  await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'routes'), { recursive: true })
+
   // An installed React package still declares its own boundary. The Server Component
   // combines that reference with Waypoint's public Link in the same Flight response.
   const widget = join(modules, 'packed-widget')
@@ -61,7 +60,7 @@ try {
   `,
   )
   await writeFile(
-    join(app, 'detail.server.tsx'),
+    join(app, 'routes', 'detail.server.tsx'),
     `
     import { Link } from '@reduxjs/waypoint'
     import { Widget } from 'packed-widget'
@@ -113,32 +112,41 @@ try {
   const serve = `
     import assert from 'node:assert/strict'
     import { createServer } from 'vite'
-    const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+    const mode = process.argv[1]
+    const server = await createServer({ mode, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
     try {
       await server.listen()
       const { port } = server.httpServer.address()
       const response = await fetch('http://127.0.0.1:' + port + '/', { signal: AbortSignal.timeout(15000) })
       assert.equal(response.status, 200)
       const detail = await fetch('http://127.0.0.1:' + port + '/detail', { signal: AbortSignal.timeout(15000) })
-      assert.equal(detail.status, 200)
-      assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
+      assert.equal(detail.status, mode === 'explicit' ? 200 : 404)
+      if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
       assert.match(await response.text(), /<h1>Packed application<\\/h1>/)
     } finally {
       await server.close()
     }
   `
-  execFileSync(process.execPath, ['--input-type=module', '-e', serve], { cwd: app, stdio: 'inherit', timeout: 20_000 })
+  const modes = ['discovered', 'explicit']
   const vite = join(modules, 'vite/bin/vite.js')
-  execFileSync(process.execPath, [vite, 'build', '--logLevel', 'error'], { cwd: app, stdio: 'inherit' })
+  for (const mode of modes) {
+    execFileSync(process.execPath, ['--input-type=module', '-e', serve, mode], {
+      cwd: app,
+      stdio: 'inherit',
+      timeout: 20_000,
+    })
+    execFileSync(process.execPath, [vite, 'build', '--mode', mode, '--logLevel', 'error'], {
+      cwd: app,
+      stdio: 'inherit',
+    })
+    await rename(join(app, 'dist'), join(root, mode))
+  }
 
-  // Deploy only dist outside the npm installation. Remove the app to catch any absolute
-  // paths to its original source, module manifests, or build-time dependencies.
-  const deployment = join(root, 'deployment')
-  await rename(join(app, 'dist'), deployment)
+  // Serve only the built artifacts after removing the sources and npm installation.
   await rm(app, { recursive: true, force: true, maxRetries: 3 })
   const render = `
     import assert from 'node:assert/strict'
-    import { readFile } from 'node:fs/promises'
+    import { readdir, readFile } from 'node:fs/promises'
     import handle from './server.mjs'
     const response = await handle(new Request('https://example.test/'))
     assert.equal(response.status, 200)
@@ -146,13 +154,24 @@ try {
     assert.match(html, /<h1>Packed application<\\/h1>/)
     assert.ok(html.includes('<a href="/">Home</a>'))
     const detail = await handle(new Request('https://example.test/detail'))
-    assert.equal(detail.status, 200)
-    assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
+    const explicit = process.argv[1] === 'explicit'
+    assert.equal(detail.status, explicit ? 200 : 404)
+    if (explicit) assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
+    for (const asset of await readdir('client', { recursive: true })) {
+      if (asset.endsWith('.js')) {
+        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|__vite-browser-external/)
+      }
+    }
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]
     assert.ok(css, 'The document should link the route stylesheet')
     assert.match(await readFile('./client' + css, 'utf8'), /navy|#000080/i)
   `
-  execFileSync(process.execPath, ['--input-type=module', '-e', render], { cwd: deployment, stdio: 'inherit' })
+  for (const mode of modes) {
+    execFileSync(process.execPath, ['--input-type=module', '-e', render, mode], {
+      cwd: join(root, mode),
+      stdio: 'inherit',
+    })
+  }
 } finally {
   await rm(root, { recursive: true, force: true, maxRetries: 3 })
 }
