@@ -3,11 +3,9 @@ import type { ComponentType } from 'react'
 
 import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
-import type { RouteState } from '../store'
+import type { DocumentStore } from '../store'
 
-export type DocumentState = { waypoint: RouteState }
-
-export type DocumentStore = Store<DocumentState>
+export type { DocumentState, DocumentStore } from '../store'
 
 type RawLoader = { loader: () => Record<string, unknown> }
 type LocalLoader<Result> = unknown extends Result ? RawLoader : { loader: () => Result }
@@ -47,8 +45,8 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
     const module = Object.hasOwn(modules, file) ? modules[file] : undefined
     if (!module?.default) throw new Error(`Missing default component for route module "${file}".`)
 
-    // The handler overloads checked each file before this lookup. Keep its exports
-    // together so the runtime only hands that file's data back to its component.
+    // The generated table contains modules with different props. Keep each component
+    // paired with its own loader and selector when erasing the file-specific types.
     bindings.set(file, module as BoundModule)
   }
 

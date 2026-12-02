@@ -17,9 +17,8 @@ export const entries = {
 /** The runtime sources ship with the build package so Vite can apply the right React
  * conditions, client-reference transforms, and source maps to each environment.
  */
-export function runtimeEntryFile(name: 'rsc' | 'ssr' | 'browser') {
-  const file = fileURLToPath(new URL(`../src/runtime/${name}.tsx`, import.meta.url))
-  return normalizePath(file)
+export function runtimeModulePath(file: string) {
+  return normalizePath(fileURLToPath(new URL(`../src/runtime/${file}`, import.meta.url)))
 }
 
 function storeImport(root: string, file: string | undefined) {
@@ -54,7 +53,7 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, store: strin
   }
 
   return [
-    `import { createFlightHandler } from ${JSON.stringify(runtimeEntryFile('rsc'))}`,
+    `import { createFlightHandler } from ${JSON.stringify(runtimeModulePath('rsc.tsx'))}`,
     store,
     ...imports,
     `const routes = ${JSON.stringify(routes)}`,
@@ -76,14 +75,14 @@ export function applicationEntry(
   if (id === '\0' + entries.rsc) return rscEntry(routes, files, storeImport(root, store))
   if (id === '\0' + entries.ssr) {
     return [
-      `import { createDocumentRenderer } from ${JSON.stringify(runtimeEntryFile('ssr'))}`,
+      `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
       storeImport(root, store),
       'export const renderDocument = createDocumentRenderer(createStore)',
     ].join('\n')
   }
   if (id === '\0' + entries.client) {
     return [
-      `import { hydrateDocument } from ${JSON.stringify(runtimeEntryFile('browser'))}`,
+      `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,
       storeImport(root, store),
       'await hydrateDocument(createStore)',
     ].join('\n')

@@ -1,8 +1,10 @@
-import type { Reducer, Store } from '@reduxjs/toolkit'
+import type { Reducer } from '@reduxjs/toolkit'
 
-import type { RouteState } from '../store'
+import type { DocumentStore, RouteState } from '../store'
 
 import { createAction } from '@reduxjs/toolkit'
+
+export type { DocumentState, DocumentStore } from '../store'
 
 type Slices = Record<string, unknown>
 
@@ -73,7 +75,7 @@ export function withDocumentHydration<State extends Slices>(reducer: Reducer<Sta
  * identity into the reducer so a queued frame cannot cross a commit inside middleware.
  */
 export async function receiveStateUpdates(
-  store: Store<{ waypoint: RouteState }>,
+  store: DocumentStore,
   updates: AsyncIterable<Slices>,
   navigation?: { route: RouteState; signal: { readonly aborted: boolean } },
 ) {

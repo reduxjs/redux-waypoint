@@ -8,8 +8,9 @@ import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { rscStream } from 'rsc-html-stream/client'
 
+import { createDocumentContext } from './document-context'
 import { createNavigationController } from './navigation'
-import { createDocumentContext, DocumentProvider } from './presentation'
+import { DocumentProvider } from './presentation'
 
 export async function hydrateDocument(createStore: StoreFactory) {
   const model = await createFromReadableStream<FlightDocument>(rscStream)

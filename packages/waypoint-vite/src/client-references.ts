@@ -2,7 +2,7 @@ import type { Plugin } from 'vite'
 
 import MagicString from 'magic-string'
 
-import { runtimeEntryFile } from './application-entries'
+import { runtimeModulePath } from './application-entries'
 import { isClientView } from './route-modules'
 
 /**
@@ -13,7 +13,7 @@ import { isClientView } from './route-modules'
  */
 export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
   const boundaries = new Set<string>()
-  const importer = runtimeEntryFile('rsc')
+  const importer = runtimeModulePath('route-content.tsx')
 
   return {
     name: 'waypoint:client-references',
