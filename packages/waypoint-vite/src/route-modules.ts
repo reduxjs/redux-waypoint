@@ -5,6 +5,7 @@ import { isBuiltin } from 'node:module'
 import { basename, resolve } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
+import { containsPath, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
 
 // The private view module has one identity in the RSC manifest, SSR, and the browser.
@@ -40,6 +41,7 @@ export function parseRoute(code: string, file: string) {
 /** Resolve the manifest's client-capable files before any environment transforms a route. */
 export function clientRouteFiles(config: ResolvedConfig, routes: readonly { readonly file: string }[]) {
   const files = new Set<string>()
+  const publicDirectory = config.publicDir && physicalPath(config.publicDir)
   for (const { file } of routes) {
     if (!/\.[jt]sx?$/.test(file) || /[?#]/.test(file) || /\.server\.[jt]s$/.test(file)) {
       throw new Error(`Expected a route component filename in the Waypoint manifest, received "${file}".`)
@@ -47,8 +49,12 @@ export function clientRouteFiles(config: ResolvedConfig, routes: readonly { read
 
     const path = resolve(config.root, file)
     const id = routeModuleId(path, config.resolve.preserveSymlinks)
-    if (config.publicDir && normalizePath(path).startsWith(normalizePath(config.publicDir) + '/')) {
-      throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
+    if (publicDirectory) {
+      // preserveSymlinks controls module identity. Public-asset checks always use the target.
+      const target = realpathSync.native(path)
+      if (containsPath(config.publicDir, path) || containsPath(publicDirectory, target)) {
+        throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
+      }
     }
     // Explicit Server Components are bound in RSC and passed to their parents as children.
     if (!serverFile.test(id)) files.add(id)

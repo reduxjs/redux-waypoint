@@ -10,6 +10,7 @@ import { normalizePath } from 'vite'
 
 import { discoverRoutes, isRouteFile } from './discovery'
 import { clientRouteFiles, clientViewSpecifier, routeModuleId } from './route-modules'
+import { containsPath } from './route-paths'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
@@ -69,18 +70,10 @@ function rscEntry(routes: RouteManifest, config: ResolvedConfig, store: string, 
   ].join('\n')
 }
 
-function inside(parent: string, path: string) {
-  const part = relative(parent, path)
-  return part !== '..' && !part.startsWith('..' + sep) && !isAbsolute(part)
-}
-
 function routesDirectory(config: ResolvedConfig, name = 'routes') {
   const directory = resolve(config.root, name)
-  if (!name.trim() || isAbsolute(name) || !inside(config.root, directory) || !relative(config.root, directory)) {
+  if (!name.trim() || isAbsolute(name) || !containsPath(config.root, directory) || !relative(config.root, directory)) {
     throw new Error(`Expected routesDir to name a directory beneath the Vite root, received "${name}".`)
-  }
-  if (config.publicDir && (inside(config.publicDir, directory) || inside(directory, config.publicDir))) {
-    throw new Error(`Waypoint routesDir "${name}" overlaps Vite's public directory, which copies files verbatim.`)
   }
   return directory
 }
@@ -94,7 +87,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
 
   function refresh() {
     try {
-      const next = discoverRoutes(root, directory)
+      const next = discoverRoutes(root, directory, server.config.publicDir)
       if (!invalid && next.length === routes.length && next.every((node, i) => node.file === routes[i]?.file)) return
     } catch (error) {
       invalid = true
@@ -107,8 +100,11 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
   }
 
   server.watcher.on('all', (event, path) => {
+    if (event === 'addDir' || event === 'unlinkDir') {
+      if (containsPath(path, directory)) return refresh()
+    }
     if (event !== 'add' && event !== 'unlink' && event !== 'unlinkDir') return
-    if (!inside(directory, path)) return
+    if (!containsPath(directory, path)) return
     if (
       relative(directory, path)
         .split(sep)
@@ -170,7 +166,7 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
       let manifest = options.routes
       if (manifest === undefined) {
         dir = routesDirectory(resolved, options.routesDir)
-        manifest = discoverRoutes(resolved.root, dir)
+        manifest = discoverRoutes(resolved.root, dir, resolved.publicDir)
       } else if (options.routesDir !== undefined) {
         throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
       }

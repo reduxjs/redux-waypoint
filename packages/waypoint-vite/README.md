@@ -13,7 +13,7 @@ A root `layout.tsx` wraps the application. A nested `projects/layout.tsx` owns `
 
 Discovery recognizes `.tsx` and `.jsx` modules. Use ordinary filenames for static segments and a whole `[name]` directory for a named parameter. Use one parameter directory per parent so its children agree on the parameter name. Dots, groups, splats, optional segments, and URL escape syntax are outside the filename grammar. Files with a `.server.`, `.client.`, or `.schema.` marker are companions. Discovery skips them along with hidden entries, symbolic links inside the tree, and `node_modules`.
 
-Use `waypoint({ routesDir: './app/pages' })` for a different directory beneath the Vite root. An empty or missing route directory matches no destinations. Vite handles module edits normally and restarts its rendering environments when route files are added, removed, or renamed. Production requests use the manifest and imports written at build time.
+Use `waypoint({ routesDir: './app/pages' })` for a different directory beneath the Vite root. The resolved directory must stay beneath the Vite root and separate from Vite's public directory, including when either path contains symbolic links. An empty or missing route directory matches no destinations. Vite handles module edits normally and restarts its rendering environments when route files are added, removed, or renamed. Production requests use the manifest and imports written at build time.
 
 For an explicit route tree, pass `waypoint({ routes })` with a `defineRoutes(...)` manifest. Module filenames resolve from the Vite root in either mode. Explicit configuration can register a `.server.tsx` route directly.
 
