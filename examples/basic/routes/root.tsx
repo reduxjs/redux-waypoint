@@ -1,12 +1,17 @@
 import type { RouteProps } from '@reduxjs/waypoint'
 
+import { Link, useNavigation } from '@reduxjs/waypoint'
+
 export default function RootLayout({ children }: RouteProps<typeof import('./root')>) {
+  const navigation = useNavigation()
+
   return (
     <>
       <title>Redux Waypoint 🧭</title>
       <nav aria-label="Main">
-        <a href="/">Home</a> · <a href="/projects">Projects</a>
+        <Link to="/">Home</Link> · <Link to="/projects">Projects</Link>
       </nav>
+      {navigation.state === 'loading' && <p role="status">Opening {navigation.destination}…</p>}
       <main>{children}</main>
     </>
   )

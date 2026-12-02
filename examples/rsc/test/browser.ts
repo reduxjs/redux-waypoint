@@ -85,6 +85,10 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
       details.succeed()
       await checkReady(first, 'alpha')
       assert.equal(await first.locator('#increment').isDisabled(), true)
+      assert.equal(
+        await first.getByRole('link', { name: 'View related project' }).getAttribute('href'),
+        '/projects/gamma',
+      )
     } finally {
       scripts.resolve()
     }
@@ -117,6 +121,14 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
     assert.equal(await second.locator('#project-error').textContent(), 'Project unavailable')
     assert.equal(await second.locator('main > h1').textContent(), 'Projects')
     hidden.succeed()
+
+    const [navigation] = await Promise.all([
+      second.waitForResponse((response) => response.request().headers().accept === 'text/x-component'),
+      second.getByRole('link', { name: 'Beta', exact: true }).click(),
+    ])
+    assert.equal(navigation.headers()['content-type'], 'text/x-component')
+    await second.locator('#server-content').filter({ hasText: 'Server detail for beta' }).waitFor()
+    assert.equal(second.url(), origin + '/projects/beta')
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()

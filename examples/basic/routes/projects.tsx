@@ -2,6 +2,9 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
+import { Link } from '@reduxjs/waypoint'
+import { useEffect, useState } from 'react'
+
 import { listProjects } from '../projects.server'
 import { sortByName } from '../store'
 
@@ -20,18 +23,28 @@ export function select(state: RootState, { loaderData, read }: SelectArgs<Module
   const projects = read(loaderData.projects)
   const ordered = state.projectList.alphabetical ? [...projects].sort((a, b) => a.name.localeCompare(b.name)) : projects
 
-  return { links: ordered.map(({ id, name }) => ({ href: `/projects/${encodeURIComponent(id)}`, label: name })) }
+  return { links: ordered.map(({ id, name }) => ({ id, label: name })) }
 }
 
 export default function ProjectsLayout({ data, children }: RouteProps<Module>) {
+  const [reversed, setReversed] = useState(false)
+  const [interactive, setInteractive] = useState(false)
+  useEffect(() => setInteractive(true), [])
+  const links = reversed ? [...data.links].reverse() : data.links
+
   return (
     <>
       <h1>Projects</h1>
-      <a href="/projects?sort=name">Sort by name</a>
+      <Link to="/projects?sort=name">Sort by name</Link>
+      <button disabled={!interactive} aria-pressed={reversed} onClick={() => setReversed(!reversed)}>
+        Reverse order
+      </button>
       <ul>
-        {data.links.map(({ href, label }) => (
-          <li key={href}>
-            <a href={href}>{label}</a>
+        {links.map(({ id, label }) => (
+          <li key={id}>
+            <Link to="/projects/:projectId" params={{ projectId: id }}>
+              {label}
+            </Link>
           </li>
         ))}
       </ul>

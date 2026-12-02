@@ -9,6 +9,8 @@ pnpm --filter waypoint-example-basic start
 
 Open [the home page](http://127.0.0.1:3000) and follow the links to `/projects/42` or `/projects/caf%C3%A9`. The projects layout loads the list and the nested route reads the project ID. On `/projects?sort=name`, the layout's loader dispatches a Redux action and its selector uses the preference to sort the links.
 
+Choose **Reverse order**, then follow the links between projects. The list keeps its order because the projects layout stays mounted.
+
 Visit `/projects/42?demo=slow` for the route's managed pending presentation followed by a deferred update. Visit `/projects/42?demo=error` to see the local error view inside the layout.
 
 `routes.ts` declares the routes and `store.ts` supplies the reducer configuration. For development run `pnpm --filter waypoint-example-basic dev`.
