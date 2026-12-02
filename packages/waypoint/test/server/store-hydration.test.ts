@@ -4,7 +4,7 @@ import { isAction } from '@reduxjs/toolkit'
 import { expect, test, vi } from 'vitest'
 
 import { defineStore } from '../../src/index'
-import { receiveDocumentUpdates } from '../../src/internal/hydration'
+import { changedSlices, commitNavigation, receiveStateUpdates } from '../../src/internal/hydration'
 import { readVisits, visits } from '../fixtures/visits'
 import { deferred } from '../helpers/async'
 
@@ -38,7 +38,7 @@ test('later document snapshots update untouched slices and preserve a local edit
     yield { visits: 2, draft: 'Server draft', waypoint: { pathname: '/other', pattern: '/other' }, extra: true }
   }
 
-  const receiving = receiveDocumentUpdates(browser, updates())
+  const receiving = receiveStateUpdates(browser, updates())
   try {
     await firstApplied.promise
     expect(browser.dispatch('readVisits')).toBe(1)
@@ -76,7 +76,7 @@ test('a local edit dispatched by middleware during a server update wins for its 
     yield update
   }
 
-  await receiveDocumentUpdates(browser, updates())
+  await receiveStateUpdates(browser, updates())
   expect(browser.getState().visits).toBe(1)
 })
 
@@ -94,11 +94,93 @@ test.each(['complete', 'fail'] as const)('late document actions are inert after 
     if (end === 'fail') throw failure
   }
 
-  const receiving = receiveDocumentUpdates(browser, updates())
+  const receiving = receiveStateUpdates(browser, updates())
   if (end === 'fail') await expect(receiving).rejects.toBe(failure)
   else await receiving
 
   expect(browser.getState().visits).toBe(2)
   replayFirst()
   expect(browser.getState().visits).toBe(2)
+})
+
+test('navigation commits only destination loader changes and retires late document frames', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const destination = { pathname: '/projects/7', pattern: '/projects/:id' }
+  const server = createStore(destination)
+  const beforeLoaders = server.getState()
+  const late = deferred<void>()
+  async function* updates() {
+    await late.promise
+    yield { visits: 99, draft: 'Obsolete document' }
+  }
+  const dispatch = vi.spyOn<Store, 'dispatch'>(browser, 'dispatch')
+  const receiving = receiveStateUpdates(browser, updates())
+
+  try {
+    // During the destination request, the user edits one unrelated slice and one
+    // slice also written by a loader. Only the second edit conflicts.
+    browser.dispatch({ type: 'edit' })
+    browser.dispatch(visits.actions.increment())
+    browser.dispatch(visits.actions.increment())
+    server.dispatch(visits.actions.increment())
+
+    const changes = changedSlices(beforeLoaders, server.getState())
+    expect(changes).toStrictEqual({ visits: 1 })
+    const subscriber = vi.fn(() => browser.getState())
+    const stop = browser.subscribe(subscriber)
+    try {
+      browser.dispatch(commitNavigation({ route: destination, changes }))
+      dispatch.mockClear()
+      expect(subscriber).toHaveBeenCalledOnce()
+      expect(browser.getState()).toEqual({ waypoint: destination, visits: 1, draft: 'Edited locally' })
+    } finally {
+      stop()
+    }
+  } finally {
+    late.resolve()
+    await receiving
+  }
+  expect(dispatch).not.toHaveBeenCalled()
+  expect(browser.getState()).toEqual({ waypoint: destination, visits: 1, draft: 'Edited locally' })
+})
+
+test('queued changes and cleanup from one navigation cannot claim another visit to the same URL', async () => {
+  const store = createStore(route, createStore(route).getState())
+  const dispatch = vi.spyOn<Store, 'dispatch'>(store, 'dispatch')
+  const owner = { ...route }
+  store.dispatch(commitNavigation({ route: owner, changes: {} }))
+
+  async function* first() {
+    yield { visits: 1 }
+  }
+  await receiveStateUpdates(store, first(), { route: owner, signal: new AbortController().signal })
+  const [oldUpdate] = dispatch.mock.calls.at(-2)!
+  const [oldFinish] = dispatch.mock.calls.at(-1)!
+
+  const next = { ...route }
+  store.dispatch(commitNavigation({ route: next, changes: { visits: 2 } }))
+  // Layout effects can dispatch before the new updates iterator starts.
+  store.dispatch({ type: 'edit' })
+  store.dispatch(oldUpdate)
+  store.dispatch(oldFinish)
+  expect(store.getState().visits).toBe(2)
+
+  async function* second() {
+    yield { visits: 3, draft: 'Late server edit' }
+  }
+  await receiveStateUpdates(store, second(), { route: next, signal: new AbortController().signal })
+  expect(store.getState()).toEqual({ waypoint: next, visits: 3, draft: 'Edited locally' })
+
+  // Even delayed startup of the old consumer must use the identity captured at commit.
+  dispatch.mockClear()
+  await receiveStateUpdates(store, first(), { route: owner, signal: new AbortController().signal })
+  expect(dispatch).not.toHaveBeenCalled()
+})
+
+test('assigning an initial value conveys no slice ownership at commit', () => {
+  const server = createStore(route)
+  const initial = server.getState()
+  server.dispatch({ type: 'edit' })
+  server.dispatch({ type: 'undo' })
+  expect(changedSlices(initial, server.getState())).toEqual({})
 })

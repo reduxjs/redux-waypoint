@@ -15,7 +15,7 @@ import type {
 } from './model'
 import type { ViewFields } from './selected-route'
 
-import { receiveDocumentUpdates } from '@reduxjs/waypoint/internal/hydration'
+import { receiveStateUpdates } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 import { createContext, createElement, use, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { Provider } from 'react-redux'
@@ -51,7 +51,7 @@ export function createDocumentContext(
   // Initial Redux dispatches belong to the document, outside React's render phase.
   const store = Promise.resolve(snapshot).then((initial) => {
     const restored = createStore(initial.waypoint, initial)
-    void receiveDocumentUpdates(restored, updates).catch(onError)
+    void receiveStateUpdates(restored, updates).catch(onError)
     return restored
   })
   void store.catch(onError)
