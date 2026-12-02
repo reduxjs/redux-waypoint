@@ -89,31 +89,20 @@ export class RoutePresentation {
     return this.presented ?? this.selection.current()
   }
 
-  /** SSR must know the failures an Error region would replace before revealing it. */
-  private regionReadiness(): SettledSelection<DocumentState> | { status: 'pending' } {
+  /** Once delivered, a node keeps the outcome that was used to render it. */
+  present(scope: 'region' | 'module' = 'region'): SettledSelection<DocumentState> | { status: 'pending' } {
     if (this.presented) return this.presented
 
-    if (this.module.Error) {
+    let result = this.selection.current()
+
+    // A suspended node can show a failure owned by its region even if its own loader never settles.
+    // Only SSR waits for the whole region before revealing an otherwise ready Error owner.
+    if (result.status === 'pending' || (scope === 'region' && this.module.Error)) {
       const group = this.owner.readiness()
-      if (group.status === 'failed') return group
       if (group.status === 'pending') return { status: 'pending' }
+      if (group.status === 'failed') result = group
     }
 
-    const result = this.current()
-
-    // After a shell has streamed, a suspended ancestor may be the only position
-    // still able to present the owner's failure. A hidden child can wake it.
-    if (result.status === 'pending') {
-      const group = this.owner.readiness()
-      return group.status === 'failed' ? group : result
-    }
-
-    return result
-  }
-
-  /** Once delivered, a node keeps the outcome that was used to render it. */
-  present(scope: 'region' | 'module' = 'region') {
-    const result = scope === 'region' ? this.regionReadiness() : this.current()
     if (result.status !== 'pending') this.presented = result
     return result
   }

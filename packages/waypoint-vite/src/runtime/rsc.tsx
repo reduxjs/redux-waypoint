@@ -253,7 +253,7 @@ function encodeFlight(model: unknown, signal: AbortSignal) {
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
 }
 
-/** Wait only for the outer route. Descendants suspend where React reaches them. */
+/** Wait for the outer route or a failure it can present. Descendants suspend where React reaches them. */
 async function navigationResponse(
   document: MatchedDocument,
   views: ClientViews,

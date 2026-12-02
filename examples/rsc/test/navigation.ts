@@ -370,6 +370,96 @@ test(
   },
 )
 
+const failingChild = index('./required-child.server.tsx')
+const failureRoutes = defineRoutes([
+  index('./navigation-menu.tsx'),
+  route('waiting', './selection-page.tsx', [failingChild]),
+  route('managed', './inherited-selection.tsx', [failingChild]),
+  route('quiet/seed', './inherited-selection.tsx', [failingChild]),
+])
+
+test('an unowned child failure ends a navigation whose outer selection is pending', { timeout: 30_000 }, async () => {
+  await withProjectService(async (service, hold) => {
+    const parent = hold('selection', 'detail')
+    hold('selection', 'update').succeed()
+    const child = hold('child', 'detail')
+
+    await withFixture(failureRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin) => {
+      try {
+        const [failure] = await Promise.all([
+          fetch(origin + '/waiting?wait', {
+            headers: { Accept: 'text/x-component' },
+            signal: AbortSignal.timeout(8_000),
+          }),
+          Promise.all([parent.started.promise, child.started.promise]).then(() => child.fail()),
+        ])
+
+        assert.equal(failure.status, 500)
+        const html = await failure.text()
+        assert.match(html, /<h1>Internal Server Error<\/h1>/)
+        assert.doesNotMatch(html, /Private child loader failure/)
+        await parent.closed.promise
+      } finally {
+        parent.succeed()
+      }
+    })
+  })
+})
+
+for (const pending of [true, false]) {
+  const title = pending
+    ? 'a navigation shows an enclosing Error while its own selection is pending'
+    : 'a ready navigation layout can omit a child that later fails'
+
+  test(title, { timeout: 30_000 }, async () => {
+    await withProjectService(async (service, hold) => {
+      const parent = hold('selection', 'detail')
+      hold('selection', 'update').succeed()
+      const child = hold('child', 'detail')
+
+      await withFixture(failureRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin) => {
+        const browser = await chromium.launch({ channel: 'chrome' })
+        try {
+          const page = await browser.newPage()
+          page.setDefaultTimeout(8_000)
+          const documents: string[] = []
+          page.on('request', (request) => {
+            if (request.isNavigationRequest()) documents.push(request.url())
+          })
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+
+          if (!pending) {
+            // Deliver the completed Flight response so the child's failure is known at first render.
+            parent.succeed()
+            await page.route('**/quiet/seed', async (request) => {
+              const response = await request.fetch()
+              await request.fulfill({ response })
+            })
+          }
+
+          const statuses: number[] = []
+          page.on('response', (response) => {
+            if (response.request().headers().accept === 'text/x-component') statuses.push(response.status())
+          })
+          await page.getByRole('link', { name: pending ? 'Managed child' : 'Quiet layout' }).click()
+          await Promise.all([parent.started.promise, child.started.promise])
+          child.fail()
+
+          const expected = pending ? 'Page error: Unable to load this route.' : 'Cached'
+          await page.getByText(expected, { exact: true }).waitFor()
+          assert.deepEqual(statuses, [200])
+          assert.equal(page.url(), origin + (pending ? '/managed?wait' : '/quiet/seed'))
+          assert.deepEqual(documents, [origin + '/'])
+        } finally {
+          parent.succeed()
+          await browser.close()
+        }
+      })
+    })
+  })
+}
+
 test(
   'hooks and links share pending state, route-relative URLs and entry-scoped history',
   { timeout: 60_000 },
