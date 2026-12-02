@@ -1,13 +1,15 @@
-import type { Plugin, ResolvedConfig } from 'vite'
+import type { RouteManifest } from '@reduxjs/waypoint'
+import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
 import type { WaypointOptions } from './index'
 
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizePath } from 'vite'
 
-import { clientViewSpecifier, routeModuleId } from './route-modules'
+import { discoverRoutes, isRouteFile } from './discovery'
+import { clientRouteFiles, clientViewSpecifier, routeModuleId } from './route-modules'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
@@ -36,12 +38,7 @@ function storeImport(root: string, file: string | undefined) {
 }
 
 /** Preserve the manifest's route-node identities and bind each distinct module filename once. */
-function rscEntry(
-  routes: WaypointOptions['routes'],
-  config: ResolvedConfig,
-  store: string,
-  clientRoutes: ReadonlySet<string>,
-) {
+function rscEntry(routes: RouteManifest, config: ResolvedConfig, store: string, clientRoutes: ReadonlySet<string>) {
   const files = [...new Set(routes.map(({ file }) => file))]
   const imports: string[] = []
   const bindings: string[] = []
@@ -72,9 +69,64 @@ function rscEntry(
   ].join('\n')
 }
 
-export function applicationEntries(options: WaypointOptions, clientRoutes: ReadonlySet<string>): Plugin {
+function inside(parent: string, path: string) {
+  const part = relative(parent, path)
+  return part !== '..' && !part.startsWith('..' + sep) && !isAbsolute(part)
+}
+
+function routesDirectory(config: ResolvedConfig, name = 'routes') {
+  const directory = resolve(config.root, name)
+  if (!name.trim() || isAbsolute(name) || !inside(config.root, directory) || !relative(config.root, directory)) {
+    throw new Error(`Expected routesDir to name a directory beneath the Vite root, received "${name}".`)
+  }
+  if (config.publicDir && (inside(config.publicDir, directory) || inside(directory, config.publicDir))) {
+    throw new Error(`Waypoint routesDir "${name}" overlaps Vite's public directory, which copies files verbatim.`)
+  }
+  return directory
+}
+
+/** Rebuild the three environment graphs together when the set of route modules changes.
+ * Ordinary edits (including edits to companions) stay with Vite's module HMR.
+ */
+function watchRoutes(server: ViteDevServer, directory: string, routes: RouteManifest) {
+  const { root, logger } = server.config
+  let invalid = false
+
+  function refresh() {
+    try {
+      const next = discoverRoutes(root, directory)
+      if (!invalid && next.length === routes.length && next.every((node, i) => node.file === routes[i]?.file)) return
+    } catch (error) {
+      invalid = true
+      const message = error instanceof Error ? error.message : String(error)
+      logger.error(message)
+      server.environments.client.hot.send({ type: 'error', err: { message, stack: '' } })
+      return
+    }
+    void server.restart().catch((error: Error) => logger.error(error.message))
+  }
+
+  server.watcher.on('all', (event, path) => {
+    if (event !== 'add' && event !== 'unlink' && event !== 'unlinkDir') return
+    if (!inside(directory, path)) return
+    if (
+      relative(directory, path)
+        .split(sep)
+        .some((part) => part.startsWith('.') || part === 'node_modules')
+    )
+      return
+    if (event === 'unlinkDir' || isRouteFile(basename(path))) refresh()
+  })
+  // Include files created between config resolution and the watcher's initial scan.
+  server.watcher.once('ready', refresh)
+  refresh()
+}
+
+export function applicationEntries(options: WaypointOptions, clientRoutes: Set<string>): Plugin {
   let config: ResolvedConfig
   let output: string
+  let routes: RouteManifest
+  let directory: string | undefined
   return {
     name: 'waypoint:application',
     config(config, { command }) {
@@ -114,8 +166,25 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Reado
       }
     },
     configResolved(resolved) {
+      let dir: string | undefined
+      let manifest = options.routes
+      if (manifest === undefined) {
+        dir = routesDirectory(resolved, options.routesDir)
+        manifest = discoverRoutes(resolved.root, dir)
+      } else if (options.routesDir !== undefined) {
+        throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
+      }
+      const files = clientRouteFiles(resolved, manifest)
+
+      routes = manifest
+      directory = dir
+      clientRoutes.clear()
+      for (const file of files) clientRoutes.add(file)
       config = resolved
       output = resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      if (directory && server.config.server.watch !== null) watchRoutes(server, directory, routes)
     },
     resolveId(source) {
       // plugin-rsc's development bootstrap imports the already resolved browser entry.
@@ -125,7 +194,7 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Reado
     },
     load(id) {
       if (id === '\0' + entries.rsc)
-        return rscEntry(options.routes, config, storeImport(config.root, options.store), clientRoutes)
+        return rscEntry(routes, config, storeImport(config.root, options.store), clientRoutes)
       if (id === '\0' + entries.ssr) {
         return [
           `import { createDocumentRenderer } from ${runtime('ssr')}`,

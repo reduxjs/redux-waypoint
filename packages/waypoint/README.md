@@ -3,7 +3,7 @@
 Redux Waypoint is a Redux-backed routing framework for React in early
 development.
 
-Use `defineRoutes` to describe the route tree and pass it to `@reduxjs/waypoint-vite` in the application's Vite config. Applications with their own Redux reducers or middleware can configure them with `defineStore`. The production build runs with `@reduxjs/waypoint-server`.
+Add `waypoint()` from `@reduxjs/waypoint-vite` to the application's Vite plugins to discover pages and layouts in `routes/`. To declare routes explicitly, pass a `defineRoutes(...)` manifest to `waypoint({ routes })`. Applications with their own Redux reducers or middleware can configure them with `defineStore`. The production build runs with `@reduxjs/waypoint-server`.
 
 Use `Link` for anchors and `useNavigate()` for programmatic navigation. Both accept concrete URLs or absolute path templates with inferred parameters.
 

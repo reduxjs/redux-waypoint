@@ -1,15 +1,21 @@
 # Redux Waypoint 🧭 Vite integration
 
-Install `@reduxjs/waypoint` in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. Pass the `defineRoutes` manifest to the Vite plugin. Each module filename is relative to the Vite root and includes the file extension.
+Install `@reduxjs/waypoint` in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. The plugin discovers routes in the application's `routes/` directory.
 
 ```ts
 import { waypoint } from '@reduxjs/waypoint-vite'
 import { defineConfig } from 'vite'
 
-import { routes } from './routes'
-
-export default defineConfig({ plugins: [waypoint({ routes })] })
+export default defineConfig({ plugins: [waypoint()] })
 ```
+
+A root `layout.tsx` wraps the application. A nested `projects/layout.tsx` owns `/projects` and stays mounted for its children. An `index.tsx` renders at its directory's URL. For example, `projects/[projectId]/index.tsx` matches `/projects/42`, and `projects/[projectId]/edit.tsx` matches `/projects/42/edit`. If the parameter directory has no layout, those two pages are siblings under the projects layout. Relative navigation follows the resulting route tree.
+
+Discovery recognizes `.tsx` and `.jsx` modules. Use ordinary filenames for static segments and a whole `[name]` directory for a named parameter. Use one parameter directory per parent so its children agree on the parameter name. Dots, groups, splats, optional segments, and URL escape syntax are outside the filename grammar. Files with a `.server.`, `.client.`, or `.schema.` marker are companions. Discovery skips them along with hidden entries, symbolic links inside the tree, and `node_modules`.
+
+Use `waypoint({ routesDir: './app/pages' })` for a different directory beneath the Vite root. An empty or missing route directory matches no destinations. Vite handles module edits normally and restarts its rendering environments when route files are added, removed, or renamed. Production requests use the manifest and imports written at build time.
+
+For an explicit route tree, pass `waypoint({ routes })` with a `defineRoutes(...)` manifest. Module filenames resolve from the Vite root in either mode. Explicit configuration can register a `.server.tsx` route directly.
 
 An application with its own Redux reducers or middleware can pass `store: './store.ts'`. That shared module default-exports a factory created with Waypoint's `defineStore`. Waypoint creates the request store before running the matched loaders. The first presented route or fallback supplies the initial snapshot for SSR and hydration. Each later route hydrates with the snapshot used to render its HTML.
 

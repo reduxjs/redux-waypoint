@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite'
+import type { Plugin, ResolvedConfig } from 'vite'
 
 import { realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
@@ -37,27 +37,30 @@ export function parseRoute(code: string, file: string) {
   return analyzeRoute(parsed.program, code, file)
 }
 
-export function routeModules(routes: readonly { readonly file: string }[], files = new Set<string>()): Plugin[] {
+/** Resolve the manifest's client-capable files before any environment transforms a route. */
+export function clientRouteFiles(config: ResolvedConfig, routes: readonly { readonly file: string }[]) {
+  const files = new Set<string>()
+  for (const { file } of routes) {
+    if (!/\.[jt]sx?$/.test(file) || /[?#]/.test(file) || /\.server\.[jt]s$/.test(file)) {
+      throw new Error(`Expected a route component filename in the Waypoint manifest, received "${file}".`)
+    }
+
+    const path = resolve(config.root, file)
+    const id = routeModuleId(path, config.resolve.preserveSymlinks)
+    if (config.publicDir && normalizePath(path).startsWith(normalizePath(config.publicDir) + '/')) {
+      throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
+    }
+    // Explicit Server Components are bound in RSC and passed to their parents as children.
+    if (!serverFile.test(id)) files.add(id)
+  }
+  return files
+}
+
+export function routeModules(files: ReadonlySet<string>): Plugin[] {
   return [
     {
       name: 'waypoint:module-boundaries',
       enforce: 'pre',
-      configResolved(config) {
-        files.clear()
-        for (const { file } of routes) {
-          if (!/\.[jt]sx?$/.test(file) || /[?#]/.test(file) || /\.server\.[jt]s$/.test(file)) {
-            throw new Error(`Expected a route component filename in the Waypoint manifest, received "${file}".`)
-          }
-
-          const path = resolve(config.root, file)
-          const id = routeModuleId(path, config.resolve.preserveSymlinks)
-          if (config.publicDir && normalizePath(path).startsWith(normalizePath(config.publicDir) + '/')) {
-            throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
-          }
-          // Explicit Server Components are bound in RSC and passed to their parents as children.
-          if (!serverFile.test(id)) files.add(id)
-        }
-      },
       resolveId(source, importer) {
         if (this.environment.name === 'client' && isBuiltin(source)) {
           this.error(`Node built-in "${source}" imported in the client environment by "${importer}".`)
