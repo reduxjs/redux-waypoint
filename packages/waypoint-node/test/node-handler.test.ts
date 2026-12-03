@@ -11,6 +11,7 @@ async function listen(handle: Parameters<typeof createNodeHandler>[0], host = '1
   await once(server, 'listening')
   onTestFinished(async () => {
     const closed = once(server, 'close')
+
     server.close()
     server.closeAllConnections()
     await closed
@@ -18,7 +19,9 @@ async function listen(handle: Parameters<typeof createNodeHandler>[0], host = '1
 
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Expected a TCP listener.')
+
   const hostname = address.family === 'IPv6' ? `[${address.address}]` : address.address
+
   return `http://${hostname}:${address.port}`
 }
 
@@ -45,6 +48,7 @@ test('adapts the URL, method, headers, binary body, status and individual cookie
     headers: { 'x-example': 'waypoint', 'x-forwarded-host': 'proxy.example', 'x-forwarded-proto': 'https' },
     body: bytes,
   })
+
   expect(response.status).toBe(201)
   expect(response.statusText).toBe('Stored')
   expect(response.headers.get('x-result')).toBe('ok')
@@ -64,12 +68,14 @@ test('delivers an initial body chunk while the response stream is still open', a
         })
       },
     })
+
     return new Response(body)
   })
 
   const response = await fetch(origin, { signal: AbortSignal.timeout(5000) })
   const reader = response.body!.getReader()
   expect(await reader.read()).toEqual({ done: false, value: new Uint8Array([1]) })
+
   events.emit('continue')
   expect(await reader.read()).toEqual({ done: false, value: new Uint8Array([2]) })
   expect((await reader.read()).done).toBe(true)
@@ -93,9 +99,11 @@ test('cancels the unused body for HEAD while preserving response metadata', asyn
   )
 
   const response = await fetch(origin, { method: 'HEAD' })
+
   expect(response.status).toBe(200)
   expect(response.headers.get('content-length')).toBe('42')
   expect(await response.text()).toBe('')
+
   await canceled
 })
 
@@ -115,9 +123,11 @@ test('aborts the Fetch request when the client disconnects', async () => {
   const aborted = once(events, 'aborted')
   const origin = await listen(async (request) => {
     const disconnected = once(request.signal, 'abort')
+
     events.emit('started')
     await disconnected
     events.emit('aborted')
+
     return new Response(null)
   })
 
@@ -125,6 +135,7 @@ test('aborts the Fetch request when the client disconnects', async () => {
   const response = fetch(origin, { signal: controller.signal })
   await started
   controller.abort()
+
   await expect(response).rejects.toThrow()
   await aborted
 })
@@ -136,6 +147,7 @@ test.each(['127.0.0.1', '::1'])('uses the %s listener for HTTP/1.0 requests with
   client.setEncoding('utf8')
   let response = ''
   for await (const chunk of client) response += chunk
+
   expect(response).toContain('200 OK')
   expect(response).toContain(origin + '/origin?q=1')
 })
@@ -147,11 +159,13 @@ test('uses the authority provided by an absolute-form HTTP target', async () => 
   client.setEncoding('utf8')
   let response = ''
   for await (const chunk of client) response += chunk
+
   expect(response).toContain('https://example.com/path?q=1')
 })
 
 test('represents a request without body framing or with zero content length as bodyless', async () => {
   const origin = await listen((request) => new Response(request.body === null ? 'absent' : 'present'))
+
   for (const method of ['DELETE', 'POST']) {
     const response = await fetch(origin, { method })
     expect(await response.text()).toBe('absent')

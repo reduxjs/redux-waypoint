@@ -21,6 +21,7 @@ async function applicationRoot(source?: string): Promise<string> {
 test('loads the application bundle and leaves the caller in control of the server', async () => {
   const root = await applicationRoot('export default request => new Response(new URL(request.url).pathname)')
   const server = await createWaypointServer(root)
+
   expect(server.listening).toBe(false)
 
   server.listen(0, '127.0.0.1')
@@ -29,6 +30,7 @@ test('loads the application bundle and leaves the caller in control of the serve
   try {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Expected a TCP address')
+
     const response = await fetch(`http://127.0.0.1:${address.port}/projects/42`)
 
     expect(response.status).toBe(200)
@@ -38,6 +40,7 @@ test('loads the application bundle and leaves the caller in control of the serve
     server.close()
     await closed
   }
+
   expect(server.listening).toBe(false)
 })
 
@@ -62,12 +65,14 @@ test('preserves the underlying error from an unresolved bundle dependency', asyn
 test('serves built client files before document routes and keeps server bundles private', async () => {
   const root = await applicationRoot("export default () => new Response('application route', { status: 404 })")
   const client = join(root, 'dist/client')
+
   await mkdir(join(client, 'assets'), { recursive: true })
   await mkdir(join(client, '.vite'))
   const script = 'export const title = "Waypoint"'
   await writeFile(join(client, 'assets/café.js'), script)
   await writeFile(join(client, 'app.css'), 'html { color: navy }')
   await writeFile(join(client, '.vite/manifest.json'), '{}')
+
   const server = await createWaypointServer(root)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -75,24 +80,29 @@ test('serves built client files before document routes and keeps server bundles 
   try {
     const address = server.address()
     if (typeof address !== 'object' || !address) throw new Error('Expected a listening TCP server')
+
     const origin = `http://127.0.0.1:${address.port}`
     const asset = origin + '/assets/caf%C3%A9.js?version=1'
     const response = await fetch(asset)
+
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toContain('javascript')
     expect(await response.text()).toBe(script)
+
     const css = await fetch(origin + '/app.css', { method: 'HEAD' })
     expect(css.headers.get('content-type')).toContain('text/css')
     expect(await css.text()).toBe('')
     expect(Number(css.headers.get('content-length'))).toBeGreaterThan(0)
 
     const cached = await fetch(asset, { headers: { 'If-None-Match': response.headers.get('etag')! } })
+
     expect(cached.status).toBe(304)
     expect(await cached.text()).toBe('')
     expect((await fetch(asset, { method: 'POST' })).status).toBe(405)
 
     for (const path of ['/server.mjs', '/.vite/manifest.json', '/assets%2Fcaf%C3%A9.js', '/projects/missing']) {
       const page = await fetch(origin + path)
+
       expect(page.status).toBe(404)
       expect(await page.text()).toBe('application route')
     }

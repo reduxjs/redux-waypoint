@@ -20,8 +20,10 @@ export function loader({ request, store }: LoaderArgs<Module>) {
       signal: request.signal,
     })
     if (!response.ok) throw new Error('Private upstream failure')
+
     return response.text()
   }
+
   return { first: readField('detail'), second: readField('update') }
 }
 
@@ -64,10 +66,12 @@ function NativeText({ work }: { work: Promise<string> }) {
 export default function Page({ data, loaderData, params }: RouteProps<Module>) {
   const [count, setCount] = useState(0)
   const [mounted, setMounted] = useState(false)
+
   useEffect(() => setMounted(true), [])
   useLayoutEffect(() => {
     console.info('Page committed')
   })
+
   return (
     <section>
       <p id="value">{data.text}</p>

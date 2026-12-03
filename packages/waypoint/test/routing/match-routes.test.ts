@@ -24,6 +24,7 @@ describe('matching a route tree', () => {
 
     const edit = match('/projects/42/edit')
     const expectedChain = [tree[0], tree[2], tree[3], tree[5], tree[6]]
+
     expect(edit?.chain).toHaveLength(expectedChain.length)
     expectedChain.forEach((node, depth) => expect(edit?.chain[depth]).toBe(node))
     expect(edit?.params).toEqual({ projectId: '42' })
@@ -165,6 +166,7 @@ describe('ranking destinations', () => {
       route('posts/:postId', 'parent', [layout('shell', [index('post-index')])]),
       layout('other-shell', [route('posts/:id', 'other-post')]),
     ]
+
     for (const siblings of [declarations, [...declarations].reverse()]) {
       const tree = defineRoutes(siblings)
       const match = createRouteMatcher(tree)

@@ -26,6 +26,7 @@ describe('interpolatePath', () => {
 
   test('accepts dotted names and decodes escaped dots only once', () => {
     const pattern = '/v1.0/report..txt/.hidden/.../%2Etxt/%252E'
+
     expect(interpolatePath(pattern, {})).toBe('/v1.0/report..txt/.hidden/.../.txt/%252E')
   })
 
@@ -62,13 +63,16 @@ describe('interpolatePath', () => {
     ['', /absolute path/i],
     ['projects/:id', /absolute path/i],
     ['https://example.com/:id', /absolute path/i],
+
     ['//example.com', /empty segment/i],
     ['/projects//:id', /empty segment/i],
+
     ['/projects?sort=name', /unsupported character/i],
     ['/projects#top', /unsupported character/i],
     ['/docs\\edit', /unsupported character/i],
     ['/docs\tand\nexamples', /unsupported character/i],
     ['/users/:id?', /unsupported character/i],
+
     ['/users/:', /invalid segment/i],
     ['/users/:1id', /invalid segment/i],
     ['/users/:bad-name', /invalid segment/i],
@@ -95,6 +99,7 @@ describe('interpolatePath', () => {
     expect(() => interpolatePath('/:toString', {})).toThrow(/toString/)
 
     const inherited = Object.create({ userId: '7' })
+
     expect(() => interpolatePath('/:userId', inherited)).toThrow(/userId/)
   })
 
@@ -150,6 +155,7 @@ describe('matchPath', () => {
 
   test('compares decoded static values exactly within their original boundaries', () => {
     expect(matchPath('/caf%C3%A9/a%2Fb', '/café/%61%2fb')).toEqual({})
+
     expect(matchPath('/a%2Fb', '/a/b')).toBeNull()
     expect(matchPath('/%252F', '/%2F')).toBeNull()
     expect(matchPath('/a', '/%41')).toBeNull()
@@ -159,7 +165,9 @@ describe('matchPath', () => {
 
   test('extracts multiple parameters in order and requires every segment', () => {
     const pattern = '/users/:userId/posts/:postId'
+
     expect(matchPath(pattern, '/users/7/posts/42')).toEqual({ userId: '7', postId: '42' })
+
     expect(matchPath(pattern, '/users/7/comments/42')).toBeNull()
     expect(matchPath(pattern, '/users/7/posts')).toBeNull()
     expect(matchPath(pattern, '/users/7/posts/')).toBeNull()
@@ -186,6 +194,7 @@ describe('matchPath', () => {
   ])('round-trips %j through one parameter segment', (name, encoded) => {
     const pattern = '/files/:name/edit/'
     const pathname = interpolatePath(pattern, { name })
+
     expect(pathname).toBe(`/files/${encoded}/edit/`)
     expect(matchPath(pattern, pathname)).toEqual({ name })
   })
@@ -197,8 +206,10 @@ describe('matchPath', () => {
   test('compares repeated names by their decoded values', () => {
     const pattern = '/:_id2/copy/:_id2'
     const params = { _id2: 'a/b' }
+
     expect(matchPath(pattern, interpolatePath(pattern, params))).toEqual(params)
     expect(matchPath(pattern, '/a%2fb/copy/%61%2Fb')).toEqual(params)
+
     expect(matchPath(pattern, '/a%2Fb/copy/A%2Fb')).toBeNull()
     expect(matchPath(pattern, '/a%2Fb/copy/a/b')).toBeNull()
   })
@@ -211,6 +222,7 @@ describe('matchPath', () => {
 
     expect(match).toStrictEqual(params)
     expect(Object.keys(match ?? {})).toContain('__proto__')
+
     expect(matchPath(pattern, '/a/b/c/d')).toBeNull()
   })
 
@@ -226,11 +238,13 @@ describe('matchPath', () => {
     '/a\tb',
     '/a\rb',
     '/a\nb',
+
     '/.',
     '/..',
     '/%2e',
     '/.%2E',
     '/%2E%2e',
+
     '/%',
     '/%2',
     '/%GG',
@@ -282,6 +296,7 @@ describe('terminal splats', () => {
 
   test('requires the complete prefix and all its named parameters', () => {
     const pattern = '/projects/:id/files/*'
+
     expect(matchPath(pattern, '/projects')).toBeNull()
     expect(matchPath(pattern, '/projects//files/a')).toBeNull()
     expect(matchPath(pattern, '/projects/42/filesystem/a')).toBeNull()
@@ -307,6 +322,7 @@ describe('terminal splats', () => {
   test('decodes encoded separators once and interpolates their canonical spelling', () => {
     const pattern = '/files/*'
     const match = matchPath(pattern, '/files/a%2Fb/%252F/dir%2f')
+
     expect(match).toEqual({ '*': 'a/b/%2F/dir/' })
     expect(interpolatePath(pattern, match!)).toBe('/files/a/b/%252F/dir/')
   })

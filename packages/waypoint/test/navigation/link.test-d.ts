@@ -5,6 +5,7 @@ import { expectTypeOf, test } from 'vitest'
 
 test('Link requires a literal destination and accepts anchor props', () => {
   type Props = ComponentProps<typeof Link>
+
   expectTypeOf<Props['to']>().toEqualTypeOf<string>()
   expectTypeOf<{ to: string; target: '_blank'; download: string; children: string }>().toExtend<Props>()
   expectTypeOf<'href'>().not.toExtend<keyof Props>()
@@ -12,6 +13,7 @@ test('Link requires a literal destination and accepts anchor props', () => {
 
 test('Link and useNavigate infer required parameters from the destination pathname', () => {
   type Props = ComponentProps<typeof Link<'/projects/:id?sort=name#title'>>
+
   expectTypeOf<Props['params']>().toEqualTypeOf<{ id: string }>()
   expectTypeOf<ComponentProps<typeof Link<'/files/*'>>['params']>().toEqualTypeOf<{ '*': string }>()
   expectTypeOf<ComponentProps<typeof Link<'../'>>['params']>().toEqualTypeOf<undefined>()
@@ -30,6 +32,7 @@ test('Link and useNavigate infer required parameters from the destination pathna
     // @ts-expect-error A plain destination takes no parameters.
     navigate('/projects', { params: { id: '42' } })
   }
+
   expectTypeOf(check).toBeFunction()
   expectTypeOf<ReturnType<typeof useNavigation>['state']>().toEqualTypeOf<'idle' | 'loading'>()
 })

@@ -55,8 +55,10 @@ export function createDocumentHandler(
       renderToReadableStream(root, { signal: lifetime.signal, onError: lifetime.onError }),
       document.rootFailure,
     ])
+
     if (!stream) return null
     void stream.allReady.then(lifetime.finish, lifetime.finish)
+
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   })
 }

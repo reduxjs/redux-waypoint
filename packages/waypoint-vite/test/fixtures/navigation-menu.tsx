@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react'
 
 export default function Menu({ children }: RouteProps<typeof import('./navigation-menu')>) {
   const [hydrated, setHydrated] = useState(false)
+
   useEffect(() => setHydrated(true), [])
+
   return (
     <main>
       <link rel="icon" href="data:," />

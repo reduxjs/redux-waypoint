@@ -37,6 +37,7 @@ describe('document requests', () => {
     expect(response.headers.get('content-type')).toMatch(/^text\/html\b/i)
 
     const html = await response.text()
+
     expect(html).toMatch(/^<!doctype html>\s*<html\b/i)
     expect(html).toMatch(/<body\b[^>]*>.*<main><h1>Home<\/h1><\/main>.*<\/body>\s*<\/html>\s*$/s)
   })
@@ -47,12 +48,14 @@ describe('document requests', () => {
         default: ({ data, loaderData }) => {
           expect(data).toStrictEqual({})
           expect(loaderData).toStrictEqual({})
+
           return createElement('h1', null, 'Home')
         },
       },
     })
 
     const response = await document(new Request('https://example.com/'))
+
     expect(await response.text()).toContain('<h1>Home</h1>')
   })
 
@@ -76,6 +79,7 @@ describe('document requests', () => {
 
   test.each(['/missing', '/projects', '/projects/42/', '/projects/%FF'])('returns 404 for %s', async (path) => {
     const response = await handle(new Request(new URL(path, 'https://example.com')))
+
     expect(response.status).toBe(404)
     expect(response.headers.get('content-type')).toContain('text/html')
     expect(await response.text()).toContain('<h1>Not Found</h1>')
@@ -86,6 +90,7 @@ describe('document requests', () => {
     ['/missing', 404],
   ] as const)('returns headers alone for HEAD %s', async (path, status) => {
     const response = await handle(new Request(new URL(path, 'https://example.com'), { method: 'HEAD' }))
+
     expect(response.status).toBe(status)
     expect(response.headers.get('content-type')).toContain('text/html')
     expect(response.body).toBeNull()
@@ -93,6 +98,7 @@ describe('document requests', () => {
 
   test('identifies the supported methods for a non-document request', async () => {
     const response = await handle(new Request('https://example.com/', { method: 'POST' }))
+
     expect(response.status).toBe(405)
     expect(response.headers.get('allow')).toBe('GET, HEAD')
   })

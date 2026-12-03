@@ -8,6 +8,7 @@ test('a successful match carries normalized nodes and decoded string parameters'
   const match = createRouteMatcher(nodes)('/projects/42/docs')
 
   expectTypeOf(match).toBeNullable()
+
   if (match !== null) {
     expectTypeOf(match.chain).items.toEqualTypeOf<(typeof nodes)[number]>()
     expectTypeOf(match.params).toEqualTypeOf<Record<string, string>>()

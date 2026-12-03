@@ -8,9 +8,11 @@ import { createRouteMatcher } from '../../waypoint/src/routing/match-routes'
 import { discoverRoutes } from '../src/discovery'
 
 let root: string
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'waypoint-routes-'))
 })
+
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
@@ -42,6 +44,7 @@ test('discovery produces the explicit manifest, including indexes below layoutle
     '.scratch/broken.tsx',
     '[unused]/info.server.tsx',
   ]
+
   const expected = defineRoutes([
     layout('./pages/layout.tsx', [
       index('./pages/index.tsx'),
@@ -56,10 +59,12 @@ test('discovery produces the explicit manifest, including indexes below layoutle
     ]),
   ])
   const directory = join(root, 'pages')
+
   for (const order of [names, [...names].reverse()]) {
     await write('pages', order)
     const manifest = discoverRoutes(root, directory)
     expect(manifest).toStrictEqual(expected)
+
     const match = createRouteMatcher(manifest)('/projects/a%2Fb/edit')
     expect(match?.chain.map(({ file }) => file)).toEqual([
       './pages/layout.tsx',
@@ -67,6 +72,7 @@ test('discovery produces the explicit manifest, including indexes below layoutle
       './pages/projects/[projectId]/edit.tsx',
     ])
     expect(match?.params.projectId).toBe('a/b')
+
     await rm(directory, { recursive: true })
   }
 })
@@ -74,8 +80,10 @@ test('discovery produces the explicit manifest, including indexes below layoutle
 test('only real destinations and layouts introduce nodes', async () => {
   const directory = join(root, 'routes')
   expect(discoverRoutes(root, directory)).toEqual([])
+
   await write('routes', ['docs.tsx', 'docs/topic.jsx', 'a/b/layout.tsx', 'a/b/c/index.tsx', 'loose/[id]/show.tsx'])
   const manifest = discoverRoutes(root, directory)
+
   expect(manifest).toStrictEqual(
     defineRoutes([
       route('docs', './routes/docs.tsx'),
@@ -90,6 +98,7 @@ test('only real destinations and layouts introduce nodes', async () => {
 test('a reserved file and an ordinary directory of the same name have distinct URLs', async () => {
   await write('routes', ['layout.tsx', 'index.tsx', 'index/index.tsx', 'layout/index.tsx'])
   const manifest = discoverRoutes(root, join(root, 'routes'))
+
   expect(manifest.map(({ pattern }) => pattern)).toEqual(['/', '/', '/index', '/layout'])
 })
 
@@ -106,5 +115,6 @@ test.each([
   [['projects.edit.tsx'], /Invalid route name.*projects\.edit\.tsx/],
 ] as const)('diagnoses invalid routes %j', async (names, message) => {
   await write('pages', [...names])
+
   expect(() => discoverRoutes(root, join(root, 'pages'))).toThrow(message)
 })

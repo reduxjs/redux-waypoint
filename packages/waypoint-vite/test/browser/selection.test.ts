@@ -23,16 +23,20 @@ test(
     await withProjectService(async (service, hold) => {
       const first = hold('selection', 'detail')
       const second = hold('selection', 'update')
+
       await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
         const page = await browser.newPage()
         page.setDefaultTimeout(10_000)
+
         const errors: string[] = []
         const commits: string[] = []
+
         page.on('pageerror', (error) => errors.push(error.message))
         page.on('console', (message) => {
           if (message.type() === 'error') errors.push(message.text())
           if (message.type() === 'info') commits.push(message.text())
         })
+
         const button = (name: string) => page.getByRole('button', { name, exact: true })
         const text = (value: string) => page.getByText(value, { exact: true })
 
@@ -45,28 +49,36 @@ test(
 
         // Editing the parent leaves the child's selected props and local count alone, and vice versa.
         const pageCommits = commits.filter((value) => value === 'Page committed').length
+
         await button('Edit note').click()
         await text('my note').waitFor()
         assert.equal(commits.filter((value) => value === 'Page committed').length, pageCommits)
+
         const layoutCommits = commits.filter((value) => value === 'Layout committed').length
         await button('renamed').click()
         await text('Renamed').waitFor()
+
         assert.equal(await button('Count 1').isVisible(), true)
         assert.equal(commits.filter((value) => value === 'Layout committed').length, layoutCommits)
 
         await button('cached').click()
         await text('Cached').waitFor()
+
         await button('background').click()
         await page.getByRole('button', { name: 'background', pressed: true }).waitFor()
+
         assert.equal(await text('Cached').isVisible(), true)
         assert.equal(await button('Count 1').isVisible(), true)
 
         await button('first').click()
         await text('Page pending').waitFor()
+
         assert.equal(await text('Cached').isVisible(), false)
+
         await button('second').click()
         first.fail()
         await first.closed.promise
+
         second.succeed()
         await text('Update for selection').waitFor()
         await page.waitForLoadState('load')
@@ -75,27 +87,34 @@ test(
         // can still show Pending, and the nearest Error can recover when the user chooses other data.
         await button('native').click()
         await text('Page pending').waitFor()
+
         await button('Release native').click()
         await text('Native result').waitFor()
 
         await button('local').click()
         await text('Page pending').waitFor()
+
         await button('Toggle child').click()
         await text('Page pending').waitFor({ state: 'detached' })
+
         // This mount suspends before its own subscription can commit.
         await button('Toggle child').click()
         await text('Page pending').waitFor()
         await button('renamed').click()
         await text('Renamed').waitFor()
+
         await button('local').click()
         await button('Release selection').click()
         await text('Local result').waitFor()
 
         await button('first').click()
         await text('Layout error: Unable to load this route.').waitFor()
+
         assert.equal(await page.locator('#note').count(), 0)
+
         await button('cached').click()
         await text('Cached').waitFor()
+
         assert.equal(first.requests, 1)
         assert.equal(second.requests, 1)
         assert.deepEqual(requests, [])
@@ -105,12 +124,16 @@ test(
         await button('Count 0').click()
         await button('local').click()
         await text('Layout pending').waitFor()
+
         assert.equal(await button('Toggle child').isVisible(), false)
+
         await button('throw').click()
         await text('Page error: Unable to load this route.').waitFor()
         assert.equal(await page.locator('#note').count(), 1)
+
         await button('cached').click()
         await text('Cached').waitFor()
+
         assert.deepEqual(errors, [])
       })
     })
@@ -129,6 +152,7 @@ async function withPendingChild(run: (origin: string, browser: Browser, first: R
   await withProjectService(async (service, hold) => {
     const first = hold('selection', 'detail')
     hold('selection', 'update').succeed()
+
     await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
       await run(origin, browser, first)
     })
@@ -143,6 +167,7 @@ test(
       const ssr = await browser.newPage({ javaScriptEnabled: false })
       await ssr.goto(origin + '/native?wait', { waitUntil: 'commit' })
       await ssr.getByText('Inline pending', { exact: true }).waitFor()
+
       assert.equal(await ssr.getByRole('button', { name: 'Toggle child' }).isVisible(), true)
 
       const page = await browser.newPage()
@@ -150,6 +175,7 @@ test(
       await page.getByRole('button', { name: 'Count 0' }).click()
       await page.getByRole('button', { name: 'first', exact: true }).click()
       await page.getByText('Inline pending', { exact: true }).waitFor()
+
       assert.equal(await page.getByRole('button', { name: 'Toggle child' }).isVisible(), true)
       assert.equal(await page.getByText('Layout pending').isVisible(), false)
 
@@ -162,10 +188,12 @@ test(
       await nested.getByText('Inline pending', { exact: true }).waitFor()
 
       first.succeed()
+
       for (const document of [page, nested]) {
         await document.getByText('Server detail for selection', { exact: true }).waitFor()
         assert.equal(await document.getByRole('button', { name: 'Count 1' }).isVisible(), true)
       }
+
       assert.equal(first.requests, 3)
     })
   },
@@ -176,8 +204,10 @@ test('an inherited Pending releases a child that its layout now omits', { timeou
     const page = await browser.newPage()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const text = (value: string) => page.getByText(value, { exact: true })
+
     let reads = 0
     let upstreamClosed = false
+
     void first.closed.promise.then(() => {
       upstreamClosed = true
     })
@@ -187,15 +217,19 @@ test('an inherited Pending releases a child that its layout now omits', { timeou
 
     await page.goto(origin + '/inherited', { waitUntil: 'commit' })
     await button('Count 0').click()
+
     await button('first').click()
     await text('Layout pending').waitFor()
+
     await button('Omit child').click()
     await text('Child omitted').waitFor()
+
     assert.equal(await text('Layout pending').isVisible(), false)
     assert.equal(upstreamClosed, false)
 
     const readsAfterOmission = reads
     assert.ok(readsAfterOmission > 0)
+
     await button('Edit note').click()
     await text('my note').waitFor()
     assert.equal(reads, readsAfterOmission)
@@ -204,6 +238,7 @@ test('an inherited Pending releases a child that its layout now omits', { timeou
     // should stay detached even as Flight finishes delivering the document.
     first.fail()
     await page.waitForLoadState('load')
+
     assert.equal(await text('Child omitted').isVisible(), true)
     assert.equal(reads, readsAfterOmission)
     assert.equal(first.requests, 1)

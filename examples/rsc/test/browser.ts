@@ -24,6 +24,7 @@ async function withDevServer(run: (origin: string) => Promise<void>, environment
     stdio: ['ignore', 'pipe', 'inherit'],
     timeout: 90_000,
   })
+
   await once(server, 'spawn')
   const closed = once(server, 'close')
 
@@ -32,6 +33,7 @@ async function withDevServer(run: (origin: string) => Promise<void>, environment
       const origin = line.match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1]
       if (origin) return await run(origin)
     }
+
     throw new Error('Vite exited before listening')
   } finally {
     server.kill()
@@ -42,6 +44,7 @@ async function withDevServer(run: (origin: string) => Promise<void>, environment
 async function openPending(page: Page, origin: string, id: string) {
   const response = await page.goto(`${origin}/projects/${id}`, { waitUntil: 'commit' })
   assert.equal(response?.status(), 200)
+
   await page.locator('#project-pending').waitFor()
   assert.equal(await page.locator('main > h1').textContent(), 'Projects')
   assert.equal(await page.locator('#project').count(), 0)
@@ -49,6 +52,7 @@ async function openPending(page: Page, origin: string, id: string) {
 
 async function checkReady(page: Page, id: string) {
   await page.locator('#server-content').waitFor()
+
   assert.equal(await page.locator('#project #server-content').textContent(), `Server detail for ${id}`)
   assert.equal(await page.locator('#selected').textContent(), `Project ${id}`)
   assert.equal(await page.locator('#update-pending').isVisible(), true)
@@ -61,10 +65,12 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
   const otherUpdate = hold('beta', 'update')
 
   const browser = await chromium.launch({ channel: 'chrome' })
+
   try {
     const first = await browser.newPage()
     const second = await browser.newPage()
     const errors: string[] = []
+
     for (const page of [first, second]) {
       page.setDefaultTimeout(15_000)
       page.on('pageerror', (error) => errors.push(error.message))
@@ -75,15 +81,19 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
 
     // Withhold application JS so the first route's Pending and resolved Server Component must arrive from SSR.
     const scripts = deferred<void>()
+
     await first.route('**/*', async (route) => {
       if (route.request().resourceType() === 'script') await scripts.promise
       await route.continue()
     })
+
     try {
       await openPending(first, origin, 'alpha')
       await Promise.all([details.started.promise, update.started.promise])
+
       details.succeed()
       await checkReady(first, 'alpha')
+
       assert.equal(await first.locator('#increment').isDisabled(), true)
       assert.equal(
         await first.getByRole('link', { name: 'View related project' }).getAttribute('href'),
@@ -95,37 +105,46 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
 
     await openPending(second, origin, 'beta')
     await Promise.all([otherDetails.started.promise, otherUpdate.started.promise])
+
     await first.locator('#increment:enabled').click()
     await first.locator('#selected').filter({ hasText: 'Local alpha' }).waitFor()
+
     assert.equal(await first.locator('#update-pending').isVisible(), true)
 
     otherDetails.succeed()
     await checkReady(second, 'beta')
+
     update.succeed()
     await first.locator('#deferred').filter({ hasText: 'Update for alpha' }).waitFor()
+
     assert.equal(await first.locator('#selected').textContent(), 'Local alpha')
     assert.equal(await second.locator('#update-pending').isVisible(), true)
 
     otherUpdate.succeed()
     await second.locator('#selected').filter({ hasText: 'Updated beta' }).waitFor()
     assert.equal(await first.locator('#selected').textContent(), 'Local alpha')
+
     for (const [field, read] of Object.entries({ details, update, otherDetails, otherUpdate })) {
       assert.equal(read.requests, 1, field)
     }
 
     const unavailable = hold('archived', 'detail')
     const hidden = hold('archived', 'update')
+
     await openPending(second, origin, 'archived')
     unavailable.fail()
     await second.locator('#project-error').waitFor()
+
     assert.equal(await second.locator('#project-error').textContent(), 'Project unavailable')
     assert.equal(await second.locator('main > h1').textContent(), 'Projects')
+
     hidden.succeed()
 
     const [navigation] = await Promise.all([
       second.waitForResponse((response) => response.request().headers().accept === 'text/x-component'),
       second.getByRole('link', { name: 'Beta', exact: true }).click(),
     ])
+
     assert.equal(navigation.headers()['content-type'], 'text/x-component')
     await second.locator('#server-content').filter({ hasText: 'Server detail for beta' }).waitFor()
     assert.equal(second.url(), origin + '/projects/beta')
@@ -143,6 +162,7 @@ for (const mode of ['production', 'development'] as const) {
       await withProjectService((service, hold) => {
         const environment = { PROJECT_SERVICE_ORIGIN: service }
         const check = (origin: string) => checkProjectDocument(origin, hold)
+
         return mode === 'production'
           ? withBuiltExample(application, check, environment)
           : withDevServer(check, environment)

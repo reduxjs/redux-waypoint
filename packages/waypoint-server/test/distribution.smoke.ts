@@ -9,9 +9,11 @@ import { withWaypointServer } from '../../../test/with-waypoint-server.ts'
 
 test('the packed server serves a built application outside its installation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'waypoint-distribution-'))
+
   try {
     const installation = join(root, 'runner')
     const application = join(root, 'application')
+
     await mkdir(installation)
     await mkdir(join(application, 'dist'), { recursive: true })
 
@@ -22,6 +24,7 @@ test('the packed server serves a built application outside its installation', as
         join(installation, `${name}.tgz`),
       )
     }
+
     await writeFile(
       join(installation, 'package.json'),
       JSON.stringify({
@@ -36,6 +39,7 @@ test('the packed server serves a built application outside its installation', as
 
     const pnpm = process.env.npm_execpath
     assert.ok(pnpm, 'Run this test through pnpm pack:check')
+
     execFileSync(pnpm, ['install', '--offline', '--no-frozen-lockfile', '--store-dir', join(root, 'store')], {
       cwd: installation,
       stdio: 'pipe',
@@ -50,10 +54,12 @@ test('the packed server serves a built application outside its installation', as
     await writeFile(join(application, 'dist/client/app.js'), 'export const hydrated = true')
 
     const manifest = join(installation, 'node_modules/@reduxjs/waypoint-server/package.json')
+
     await withWaypointServer(manifest, application, async (origin) => {
       const response = await fetch(new URL('/packed', origin), { signal: AbortSignal.timeout(5_000) })
       assert.equal(response.status, 201)
       assert.equal(await response.text(), '/packed')
+
       const asset = await fetch(new URL('/app.js', origin), { signal: AbortSignal.timeout(5_000) })
       assert.equal(asset.status, 200)
       assert.match(asset.headers.get('Content-Type') ?? '', /javascript/)

@@ -14,19 +14,24 @@ test(
     await withProjectService(async (service, hold) => {
       const detail = hold('archived', 'detail')
       const update = hold('archived', 'update')
+
       await withBuiltExample(
         application,
         async (origin) => {
           const response = await fetch(new URL('/projects/archived', origin), { signal: AbortSignal.timeout(15_000) })
           assert.equal(response.status, 200)
+
           const read = readDocument(response)
           const shell = await read('Loading project details')
+
           assert.match(shell, /<h1>Projects<\/h1>/)
           assert.doesNotMatch(shell, /<article id="project">/)
+
           await Promise.all([detail.started.promise, update.started.promise])
 
           detail.fail()
           const html = await read()
+
           assert.match(html, /<p id="project-error">Project unavailable<\/p>/)
           assert.doesNotMatch(shell + html, /Project service failed|Internal service failure/)
         },
@@ -40,16 +45,19 @@ test('disconnecting a pending document aborts its loader reads', { timeout: 30_0
   await withProjectService(async (service, hold) => {
     const detail = hold('cancel', 'detail')
     const update = hold('cancel', 'update')
+
     await withBuiltExample(
       application,
       async (origin) => {
         const controller = new AbortController()
+
         try {
           const response = await fetch(new URL('/projects/cancel', origin), { signal: controller.signal })
           const read = readDocument(response)
           await read('Loading project details')
           await Promise.all([detail.started.promise, update.started.promise])
           controller.abort()
+
           await assert.rejects(read())
           await Promise.all([detail.closed.promise, update.closed.promise])
         } finally {
@@ -72,12 +80,15 @@ for (const accept of ['text/html', 'text/x-component']) {
 
       const request = new Request('https://example.test/projects/cancel', { headers: { accept }, signal: t.signal })
       const response = await handle(request)
+
       assert.equal(response.status, 200)
       assert.ok(response.body)
+
       await Promise.all([detail.started.promise, update.started.promise])
 
       await response.body.cancel('Finished with the document')
       await Promise.all([detail.closed.promise, update.closed.promise])
+
       assert.equal(request.signal.aborted, false)
     })
   })

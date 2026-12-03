@@ -26,9 +26,11 @@ function prepare(
 ) {
   const record = startModuleLoader('project', loader, args, reader)
   const context = { file: 'project', reader, params: args.params, store: args.store, signal }
+
   return (select?: ModuleSelector<ReturnType<typeof args.store.getState>>) => {
     const selection = new ModuleSelection(record, select, context, () => {})
     const result = selection.current()
+
     if (result.status === 'pending') return result.work
     if (result.status === 'failed') throw result.error
     return result.fields
@@ -42,10 +44,13 @@ test('a request shares observation of an immutable thenable across its modules',
       return readThen()
     },
   })
+
   const args = requestArgs()
   const tracker = createPromiseReader()
+
   const project = () => {
     const render = prepare(() => ({ thenable }), args, tracker)
+
     return render((_, { loaderData, read }) => ({ status: read(loaderData.thenable) }))
   }
 
@@ -65,6 +70,7 @@ test('an unused rejected field stays in loaderData without blocking a synchronou
 
   expect(result).not.toBeInstanceOf(Promise)
   expect(result).toEqual({ data: { ready: 7 }, loaderData: record })
+
   await setImmediate()
 })
 
@@ -74,21 +80,27 @@ test('a pending read switches dependencies on dispatch and ignores superseded re
   const args = requestArgs()
   const selectState = vi.fn()
   const render = prepare(undefined, args)
+
   const selecting = render((state, { read }) => {
     selectState(state.revision)
+
     return { name: read(state.revision === 0 ? first.promise : second.promise) }
   })
 
   args.store.dispatch({ type: 'unrelated' })
   expect(selectState.mock.calls).toEqual([[0]])
+
   args.store.dispatch({ type: 'refresh' })
   expect(selectState.mock.calls).toEqual([[0], [1]])
+
   first.reject(new Error('Superseded'))
   await setImmediate()
+
   expect(selectState.mock.calls).toEqual([[0], [1]])
 
   second.resolve('selected')
   expect((await selecting).data).toEqual({ name: 'selected' })
+
   args.store.dispatch({ type: 'refresh' })
   expect(selectState.mock.calls).toEqual([[0], [1], [1]])
 })
@@ -100,11 +112,13 @@ test('settling a field returned directly by select reevaluates the selector with
   const render = prepare(undefined, args)
   const selecting = render((state) => {
     selectState(state.revision)
+
     return { title: title.promise, revision: state.revision }
   })
 
   args.store.dispatch({ type: 'refresh' })
   title.resolve('ready')
+
   expect((await selecting).data).toEqual({ title: 'ready', revision: 1 })
   expect(selectState.mock.calls).toEqual([[0], [1], [1]])
 })
@@ -120,15 +134,18 @@ test('a pending selection retains its identity and remembers the state of its fi
   )
 
   const pending = selection.current()
+
   if (pending.status !== 'pending') throw new Error('Expected the original selection to suspend')
 
   store.dispatch({ type: 'refresh' })
   expect(selection.current()).toBe(pending)
+
   // Revision 1 finished the selection. Revision 2 arrives before its promise callback.
   store.dispatch({ type: 'refresh' })
   expect((await pending.work).data).toEqual({ revision: 1 })
 
   const current = selection.current()
+
   expect(current).toMatchObject({ status: 'ready', fields: { data: { revision: 2 } }, state: store.getState() })
   expect(selection.current()).toBe(current)
 })
@@ -139,17 +156,21 @@ test('aborting a pending selection detaches its store subscription and promise l
   const args = requestArgs()
   const subscribe = args.store.subscribe
   const unsubscribed = vi.fn()
+
   vi.spyOn(args.store, 'subscribe').mockImplementation((listener) => {
     const remove = subscribe(listener)
+
     return () => {
       remove()
       unsubscribed()
     }
   })
+
   const select = vi.fn(() => ({ name: name.promise }))
   const render = prepare(undefined, args, createPromiseReader(), controller.signal)
   const selecting = render(select)
   const reason = new Error('Render abandoned')
+
   controller.abort(reason)
   await expect(selecting).rejects.toBe(reason)
   expect(unsubscribed).toHaveBeenCalledOnce()
@@ -157,6 +178,7 @@ test('aborting a pending selection detaches its store subscription and promise l
   args.store.dispatch({ type: 'refresh' })
   name.resolve('late')
   await setImmediate()
+
   expect(select).toHaveBeenCalledOnce()
 })
 
@@ -166,9 +188,12 @@ test('observes fields from a late outer loader after cancellation without starti
   const select = vi.fn(() => ({}))
   const render = prepare(() => gate.promise, requestArgs(), createPromiseReader(), controller.signal)
   const selecting = render(select)
+
   controller.abort(new Error('Canceled'))
   gate.resolve({ late: Promise.reject(new Error('Late field failure')) })
+
   await expect(selecting).rejects.toThrow('Canceled')
+
   await setImmediate()
   expect(select).not.toHaveBeenCalled()
 })
@@ -184,6 +209,7 @@ test('reports a throwing selector result getter while observing a rejected sibli
   }))
 
   await expect(work).rejects.toBe(failure)
+
   await setImmediate()
 })
 
@@ -194,11 +220,14 @@ test('a rejected selected field fails promptly even when another selected field 
   const render = prepare()
   const select = vi.fn(() => ({ name: blocked.promise, count: rejection.promise }))
   const selecting = render(select)
+
   rejection.reject(error)
   await expect(selecting).rejects.toBe(error)
+
   const calls = select.mock.calls.length
   blocked.resolve('late')
   await setImmediate()
+
   expect(select).toHaveBeenCalledTimes(calls)
 })
 
@@ -207,7 +236,9 @@ test('rejects async selectors and observes their rejection', async () => {
   const selecting = render(async () => {
     throw new Error('Invalid async selector')
   })
+
   await expect(selecting).rejects.toThrow(/selector.*plain record synchronously/i)
+
   await setImmediate()
 })
 
@@ -219,6 +250,7 @@ test('presenting raw fields reuses a foreign thenable observation and preserves 
   if (!record) throw new Error('Expected an observed record')
 
   const fields = Object.fromEntries(originalFields(record))
+
   expect(fields.native).toBe(native)
   expect(fields.first).toBe(fields.second)
   expect(await fields.first).toBe('Observed once')

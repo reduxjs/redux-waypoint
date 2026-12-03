@@ -17,6 +17,7 @@ test('a reused module shares its loader while each matched node presents the cur
   const reveal = deferred<string>()
   const store = createVisitsStore()
   const loader = vi.fn(() => ({ label: 'Visits' }))
+
   const handle = createDocumentHandler(
     defineRoutes([layout('shared', [layout('middle', [index('shared')])])]),
     {
@@ -25,8 +26,10 @@ test('a reused module shares its loader while each matched node presents the cur
         select(state: ReturnType<typeof store.getState>, { loaderData }) {
           return { label: `${loaderData.label}: ${state.visits}` }
         },
+
         default: ({ data, children }) => createElement('section', null, createElement('p', null, data.label), children),
       },
+
       middle: {
         loader: () => ({ title: reveal.promise }),
         Pending: () => createElement('p', null, 'Waiting for middle layout'),
@@ -52,11 +55,14 @@ test('overlapping streams keep the loader store through Pending, Error and defau
   const second = deferred<string>()
   const stores = new Map<string, unknown>()
   const renderedStores = new Set<unknown>()
+
   function useRequestPath() {
     const store = useStore()
     const path = useSelector((state: { waypoint: { pathname: string } }) => state.waypoint.pathname)
+
     expect(store).toBe(stores.get(path))
     renderedStores.add(store)
+
     return path
   }
 
@@ -64,8 +70,10 @@ test('overlapping streams keep the loader store through Pending, Error and defau
     page: {
       loader({ request, params, store }) {
         stores.set(new URL(request.url).pathname, store)
+
         return { label: params.name === 'first' ? first.promise : second.promise }
       },
+
       Pending: () => createElement('p', null, `Pending ${useRequestPath()}`),
       Error: () => createElement('p', null, `Failed ${useRequestPath()}`),
       default: ({ data }) => createElement('p', null, `${data.label} ${useRequestPath()}`),
@@ -74,11 +82,13 @@ test('overlapping streams keep the loader store through Pending, Error and defau
 
   const readFirst = readDocument(await handle(new Request('https://example.com/first')))
   await readFirst('Pending /first')
+
   const readSecond = readDocument(await handle(new Request('https://example.com/second')))
   await readSecond('Pending /second')
 
   second.reject(new Error('second failed'))
   expect(await readSecond()).toContain('<p>Failed /second</p>')
+
   first.resolve('Ready')
   expect(await readFirst()).toContain('<p>Ready /first</p>')
   expect(renderedStores.size).toBe(2)
@@ -90,17 +100,20 @@ test.each(['read', 'return'] as const)(
     const title = deferred<string>()
     const ignored = deferred<string>()
     const raw = { title: title.promise, unused: deferred<string>().promise, failed: ignored.promise }
+
     const handle = createDocumentHandler(defineRoutes([route(':id', 'page')]), {
       page: {
         loader: () => raw,
         select(_state: unknown, { loaderData, read, params }: SelectArgs<{ loader: () => typeof raw }>) {
           return { id: params.id, label: mode === 'read' ? read(loaderData.title) : loaderData.title }
         },
+
         Pending: () => createElement('p', null, 'Preparing selection'),
         Error: () => createElement('p', null, 'Selection failed'),
         default({ data, loaderData }) {
           expect(loaderData).toBe(raw)
           expect(loaderData.title).toBe(title.promise)
+
           return createElement('h1', null, `${data.id}: ${data.label}`)
         },
       },
@@ -108,8 +121,10 @@ test.each(['read', 'return'] as const)(
 
     const read = readDocument(await handle(new Request('https://example.com/a%2Fb')))
     await read('<p>Preparing selection</p>')
+
     ignored.reject(new Error('Unused private failure'))
     await setImmediate()
+
     title.resolve('Ready')
     const later = await read()
 
@@ -122,6 +137,7 @@ test.each(['read', 'return'] as const)(
 test('reselects current Redux state while suspended and ignores a superseded dependency failure', async () => {
   const oldTitle = deferred<string>()
   const store = createVisitsStore()
+
   const handle = createDocumentHandler(
     defineRoutes([index('home')]),
     {
@@ -139,11 +155,14 @@ test('reselects current Redux state while suspended and ignores a superseded dep
 
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Waiting for title')
+
   store.dispatch(visits.actions.increment())
   oldTitle.reject(new Error('Stale private failure'))
   const later = await read()
+
   expect(later).toContain('<h1>Visits: 1</h1>')
   expect(later).not.toContain('Title failed')
+
   await setImmediate()
 })
 
@@ -158,16 +177,21 @@ test('a delayed first render gets the same Redux snapshot through selected data 
       shell: {
         async loader({ store }) {
           const title = await parent.promise
+
           store.dispatch(visits.actions.increment())
+
           return { title }
         },
+
         Pending: () => createElement('p', null, 'Preparing shell'),
         default: ({ children }) => createElement('main', null, children),
       },
+
       page: {
         select: (state: State) => ({ count: state.visits }),
         default: ({ data }) => {
           const count = useSelector((state: State) => state.visits)
+
           return createElement('p', null, `Selected ${data.count}, hook ${count}`)
         },
       },
@@ -177,6 +201,7 @@ test('a delayed first render gets the same Redux snapshot through selected data 
 
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Preparing shell')
+
   parent.resolve('Ready')
 
   expect(await read()).toContain('<p>Selected 1, hook 1</p>')
@@ -205,9 +230,11 @@ test('a default component retrying native use keeps selected props and hooks on 
           )
         },
       },
+
       page: {
         default() {
           const count = useSelector((state: State) => state.visits)
+
           return createElement('p', null, `First child render: ${count}`)
         },
       },
@@ -217,10 +244,12 @@ test('a default component retrying native use keeps selected props and hooks on 
 
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Waiting for shell')
+
   store.dispatch(visits.actions.increment())
   reveal.resolve('Ready')
 
   const html = await read()
+
   expect(html).toContain('<p>Selected 0, hook 0</p>')
   expect(html).toContain('<p>First child render: 1</p>')
 })
@@ -238,6 +267,7 @@ test('an initially ready child can suspend at its own Pending before its first r
         Pending: () => createElement('p', null, 'Preparing shell'),
         default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell'), children),
       },
+
       page: {
         select: (state: ReturnType<typeof store.getState>) => ({ title: state.visits ? updated.promise : 'Original' }),
         Pending: () => createElement('p', null, 'Preparing updated title'),
@@ -250,13 +280,16 @@ test('an initially ready child can suspend at its own Pending before its first r
 
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Preparing shell')
+
   store.dispatch(visits.actions.increment())
   parent.resolve('Ready')
+
   const shell = await read('Preparing updated title')
   expect(shell).toContain('<h1>Shell</h1>')
   expect(shell).not.toContain('Original')
 
   updated.resolve('Updated title')
+
   expect(await read()).toContain('<h2>Updated title</h2>')
 })
 
@@ -274,6 +307,7 @@ test('a newly rejected child selection reaches its inherited Error before the ow
         Error: () => createElement('p', null, 'Shell unavailable'),
         default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell ready'), children),
       },
+
       page: {
         loader: () => ({ updated: failure.promise }),
         select(
@@ -282,6 +316,7 @@ test('a newly rejected child selection reaches its inherited Error before the ow
         ) {
           return { title: state.visits ? read(loaderData.updated) : 'Original' }
         },
+
         default: ({ data }) => createElement('h2', null, data.title),
       },
     },
@@ -290,10 +325,13 @@ test('a newly rejected child selection reaches its inherited Error before the ow
 
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Preparing shell')
+
   failure.reject(new Error('private title failure'))
   await setImmediate()
   store.dispatch(visits.actions.increment())
+
   const later = await read()
+
   parent.resolve('Ready')
 
   expect(later).toContain('<p>Shell unavailable</p>')
@@ -305,8 +343,10 @@ test('a newly rejected child selection reaches its inherited Error before the ow
 test('a child first reached behind native Suspense uses its inherited Error inside the streamed layout', async () => {
   const reveal = deferred<string>()
   const store = createVisitsStore()
+
   function DelayedChildren({ children }: { children: ReactNode }) {
     use(reveal.promise)
+
     return children
   }
 
@@ -323,21 +363,26 @@ test('a child first reached behind native Suspense uses its inherited Error insi
           ),
         Error: () => createElement('p', null, 'Section unavailable'),
       },
+
       page: {
         select(state: ReturnType<typeof store.getState>) {
           if (state.visits) throw new Error('private failure at presentation')
           return { label: 'Original' }
         },
+
         default: ({ data }) => createElement('p', null, data.label),
       },
     },
     () => store,
   )
+
   const read = readDocument(await handle(new Request('https://example.com/')))
   expect(await read('Waiting for section')).toContain('<h1>Projects</h1>')
+
   store.dispatch(visits.actions.increment())
   reveal.resolve('Ready')
   const later = await read()
+
   expect(later).toContain('<p>Section unavailable</p>')
   expect(later).not.toContain('Original')
   expect(later).not.toContain('private failure')

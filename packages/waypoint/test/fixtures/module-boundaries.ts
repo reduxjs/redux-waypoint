@@ -22,10 +22,12 @@ function failureView(ErrorView: ComponentType<ErrorProps> | undefined, params: P
 
 function ModuleView({ route, params, children, store, waitForChange }: RouteViewProps & { store: DocumentStore }) {
   const result = route.present()
+
   if (result.status === 'failed') return failureView(route.owner.component, params)
   if (result.status === 'pending') throw waitForChange()
 
   const component = route.module.default
+
   if (!route.module.select) return createElement(component, { ...result.fields, params, children })
 
   // React can retry the default component with the same props after a native use()

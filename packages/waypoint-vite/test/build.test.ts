@@ -26,18 +26,24 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
   const entry = 'virtual:test-entry'
   const loaded = new Set<string>()
   const files = new Set<string>()
+
   const graph: Plugin = {
     name: 'test-client-graph',
+
     configResolved(config) {
       resolveRouteFiles(config, routeFiles, files)
     },
+
     enforce: 'pre',
+
     resolveId: (id) => (id === entry ? '\0' + entry : null),
+
     load(id) {
       loaded.add(normalizePath(id))
       if (id === '\0' + entry) return source
     },
   }
+
   const result = await build({
     root,
     configFile: false,
@@ -50,7 +56,9 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
       rolldownOptions: { input: entry, preserveEntrySignatures: 'strict', treeshake: false },
     },
   })
+
   if (Array.isArray(result) || !('output' in result)) throw new Error('Expected a client build')
+
   const chunks = result.output.filter((chunk) => chunk.type === 'chunk')
   const main = chunks.find((chunk) => chunk.isEntry)
   if (!main) throw new Error('Missing client entry')
@@ -65,6 +73,7 @@ test('client builds keep route views and selectors without loading the server de
     export { default as Index, select as selectIndex } from '/index.tsx'
     export { default as Forwarded } from '/forwarded.tsx'
   `)
+
   expect([...main.exports].sort()).toEqual([
     'Error',
     'Forwarded',
@@ -74,11 +83,13 @@ test('client builds keep route views and selectors without loading the server de
     'select',
     'selectIndex',
   ])
+
   expect(loaded.some((id) => id.endsWith('/shared.ts'))).toBe(true)
   expect(loaded.filter((id) => /\/(connection|database\.server)\.ts(?:\?|$)|node:path/.test(id))).toEqual([])
 
   const mapped = chunks.filter((chunk) => chunk.map?.sources.some((file) => file.includes('project.tsx')))
   expect(mapped.some((chunk) => chunk.map?.mappings)).toBe(true)
+
   for (const chunk of chunks) {
     expect(chunk.code).not.toMatch(/waypoint-loader-only|__vite-browser-external/)
     for (const source of chunk.map?.sourcesContent ?? []) expect(source).not.toContain('waypoint-loader-only')
@@ -135,41 +146,50 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const client = server.environments.client
     const browserRoute = await client.transformRequest('/project.tsx')
     if (!browserRoute) throw new Error('Missing client response')
+
     expect(browserRoute.code).not.toContain('waypoint-loader-only')
     expect(JSON.stringify(browserRoute.map ?? null)).not.toContain('waypoint-loader-only')
 
     const facade = await client.moduleGraph.getModuleByUrl('/project.tsx')
     if (!facade) throw new Error('Missing client route')
+
     for (const imported of facade.importedModules) {
       const module = await client.transformRequest(imported.url)
       if (!module) throw new Error(`Missing client module ${imported.url}`)
+
       expect(module.code).not.toContain('waypoint-loader-only')
       expect(JSON.stringify(module.map ?? null)).not.toContain('waypoint-loader-only')
     }
 
     type Project = typeof import('./fixtures/project')
     type Index = typeof import('./fixtures/index')
+
     const route = await rsc.runner.import<Project>('/project.tsx')
     const index = await rsc.runner.import<Index>('/index.tsx')
     const forwarded = await rsc.runner.import<typeof import('./fixtures/forwarded')>('/forwarded.tsx')
+
     const store = createDefaultStore({ pattern: '/:id', pathname: '/42' })
     const params = { id: '42' }
     const args = { params, request: new Request('https://example.test/42'), store }
     const loaderData = route.loader(args)
+
     expect(loaderData).toEqual({ project: { name: '42' }, label: 'Project loaded' })
 
     const context = { params, loaderData, read: createPromiseReader().read }
     const data = route.select(store.getState(), context)
+
     expect(data).toEqual({ heading: 'Project 42' })
     expect(index.loader()).toEqual({ name: 'index' })
     expect(index.select()).toEqual({ heading: 'Project index' })
     expect(forwarded.loader(args)).toEqual(loaderData)
     expect(forwarded.select(store.getState(), context)).toEqual(data)
+
     for (const file of ['/project.tsx', '/forwarded.tsx']) {
       const view = await rsc.runner.import<Omit<Project, 'loader'>>(clientViewSpecifier(file))
       expect(view.select).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
       expect(view).not.toHaveProperty('loader')
     }
+
     expect(forwarded.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
     for (const view of [route.default, route.Pending, route.Error]) {
       expect(view).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
@@ -177,10 +197,12 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(index.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
 
     const database = await ssr.runner.import<typeof import('./fixtures/database.server')>('/database.server.ts')
+
     expect(database.loadIndex()).toEqual({ name: 'index' })
     await expect(ssr.runner.import('/detail.server.tsx')).rejects.toThrow(/detail\.server\.tsx/)
 
     const ssrProject = await ssr.runner.import<Omit<Project, 'loader'>>('/project.tsx')
+
     expect(ssrProject).not.toHaveProperty('loader')
     expect(ssrProject.default({ params, data, loaderData, children: null })).toBe('Project 42')
     expect(ssrProject.Pending()).toBe('Project pending')
@@ -188,6 +210,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(ssrProject.select(store.getState(), context)).toEqual(data)
 
     const ssrIndex = await ssr.runner.import<Omit<Index, 'loader'>>('/index.tsx')
+
     expect(ssrIndex.default()).toBe('Project index')
     expect(ssrIndex).not.toHaveProperty('loader')
   } finally {
@@ -208,6 +231,7 @@ test('a store module must default-export a factory', async () => {
   try {
     const rsc = server.environments.rsc
     if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+
     await expect(rsc.runner.import(entries.rsc)).rejects.toThrow(
       /store module.*package.json.*default-export a store factory/,
     )
@@ -232,12 +256,14 @@ test('the production Flight manifest resolves a view forwarded by another route'
       plugins: [waypoint({ routes })],
       build: { outDir: directory },
     })
+
     await builder.buildApp()
 
     const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(
       pathToFileURL(join(directory, 'server.mjs')).href
     )
     const response = await handle(new Request('https://example.test/forwarded/42'))
+
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('Project 42')
   } finally {
@@ -264,17 +290,23 @@ test('development rediscovers routes at the configured root after edits, additio
 
   try {
     await server.listen()
+
     async function documentAt(path: string) {
       const origin = server.resolvedUrls?.local[0]
       if (!origin) throw new Error('Expected a listening Vite server')
+
       const response = await fetch(new URL(path, origin), { signal: AbortSignal.timeout(3000) })
+
       return { status: response.status, heading: (await response.text()).match(/<h1>([^<]+)<\/h1>/)?.[1] }
     }
+
     const document = (path: string) => expect.poll(() => documentAt(path), { timeout: 10_000, interval: 100 })
 
     await document('/').toEqual({ status: 200, heading: 'Home' })
+
     const detail = join(pages, '[id]')
     await mkdir(detail)
+
     const page = join(detail, 'index.tsx')
     const companion = join(detail, 'title.server.tsx')
     await writeFile(companion, "import os from 'node:os'; export const title = os.platform() && 'Server title'")
@@ -287,24 +319,30 @@ test('development rediscovers routes at the configured root after edits, additio
     `,
     )
     await document('/example').toEqual({ status: 200, heading: 'Server title example' })
+
     const graph = server.environments.client
     const view = await graph.transformRequest(clientViewSpecifier('/app/pages/[id]/index.tsx'))
+
     expect(view?.code).toContain('Page')
     expect(view?.code).not.toMatch(/title\.server|function loader/)
 
     const source = await readFile(page, 'utf8')
     await writeFile(page, source.replace('data.title}', 'data.title.toUpperCase()}'))
     await document('/example').toEqual({ status: 200, heading: 'SERVER TITLE EXAMPLE' })
+
     await writeFile(page, source)
     await writeFile(companion, "export const title = 'Edited title'")
     await document('/example').toEqual({ status: 200, heading: 'Edited title example' })
+
     expect(server.environments.client).toBe(graph)
 
     // Keep watching after an invalid addition so correcting its name repairs the running app.
     const report = vi.spyOn(server.config.logger, 'error')
     const duplicate = join(detail, 'index.jsx')
     await writeFile(duplicate, 'export default function Other() { return <h1>Other</h1> }')
+
     await expect.poll(() => report.mock.calls.flat().join(' '), { timeout: 10_000 }).toContain('Duplicate index')
+
     await rename(duplicate, join(detail, 'other.jsx'))
     await document('/example/other').toEqual({ status: 200, heading: 'Other' })
 
@@ -312,6 +350,7 @@ test('development rediscovers routes at the configured root after edits, additio
     await rename(page, renamed)
     await document('/example/edit').toEqual({ status: 200, heading: 'Edited title example' })
     await document('/example').toEqual({ status: 404, heading: 'Not Found' })
+
     await rm(renamed)
     await document('/example/edit').toEqual({ status: 404, heading: 'Not Found' })
     await document('/').toEqual({ status: 200, heading: 'Home' })

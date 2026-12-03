@@ -22,6 +22,7 @@ export function loader({ params, request, store }: LoaderArgs<Module, AppStore>)
       ? null
       : read(detached ? '/detached' : '/release').then(() => {
           store.dispatch({ type: 'revised' })
+
           if (detached) return read('/dispatched')
         })
   const remaining = params.mode === 'hydrating' ? read('/finish') : null
@@ -39,6 +40,7 @@ export function Error() {
 
 function Delayed({ later, children }: { later: Promise<unknown> | null; children: ReactNode }) {
   if (later) use(later)
+
   return children
 }
 
@@ -46,6 +48,7 @@ export default function Layout({ data, children }: RouteProps<Module>) {
   const dispatch = useDispatch()
   const revision = useSelector((state: State) => state.revision)
   const [hydrated, setHydrated] = useState(false)
+
   useEffect(() => setHydrated(true), [])
 
   return (

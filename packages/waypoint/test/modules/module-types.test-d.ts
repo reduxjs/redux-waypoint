@@ -12,9 +12,11 @@ test('a layout with no loader receives children, decoded params, and empty data'
 
   expectTypeOf<Props['children']>().toEqualTypeOf<ReactNode>()
   expectTypeOf<Props['params']>().toEqualTypeOf<Readonly<Record<string, string | undefined>>>()
+
   expectTypeOf<Props>().toExtend<{ data: object; loaderData: object }>()
   expectTypeOf<{}>().toExtend<Props['data']>()
   expectTypeOf<{}>().toExtend<Props['loaderData']>()
+
   // @ts-expect-error This module has no loader declaring a project.
   expectTypeOf<Props['data']['project']>()
   // @ts-expect-error The raw loader view has no project either.
@@ -28,6 +30,7 @@ test('a self-referencing module infers interface fields from a synchronous loade
   expectTypeOf<Project['loader']>().parameter(0).toEqualTypeOf<LoaderArgs<Project>>()
   expectTypeOf<LoaderArgs<Project>['request']>().toEqualTypeOf<Request>()
   expectTypeOf<LoaderArgs<Project>['params']>().toEqualTypeOf<Props['params']>()
+
   expectTypeOf<Props['data']>().toEqualTypeOf<{ project: ProjectData; showArchived: boolean }>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ project: Promise<ProjectData>; showArchived: boolean }>()
 })
@@ -43,11 +46,13 @@ test('an async loader returning an interface resolves only its top-level promise
 test('awaits custom thenables and keeps promises inside objects and arrays', () => {
   type Project = { title: string; activity: Promise<string[]> }
   type ProjectThenable = { then(resolve: (project: Project) => void): void }
+
   type Fields = {
     project: ProjectThenable
     related: readonly Promise<Project>[]
     __proto__: Promise<string>
   }
+
   type Props = RouteProps<{ loader: () => Promise<Fields> }>
 
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<Fields>()
@@ -71,6 +76,7 @@ test('preserves each branch of a union of valid records', () => {
     kind: 'available'
     titles: Promise<string[]>
   }
+
   type Missing = { kind: 'missing'; reason: string }
   type Props = RouteProps<{ loader: () => Promise<Available | Missing> }>
 
@@ -86,6 +92,7 @@ test('invalid loader results provide no usable data or loaderData', () => {
   expectTypeOf<LoaderViews<() => string>>().toBeNever()
   expectTypeOf<LoaderViews<void>>().toBeNever()
   expectTypeOf<LoaderViews<Promise<Response>>>().toBeNever()
+
   expectTypeOf<RouteProps<{ loader: string }>>().toBeNever()
 })
 
@@ -120,8 +127,10 @@ test('a self-referencing selector reads raw loader fields and defines the projec
 
   expectTypeOf<Context['loaderData']>().toEqualTypeOf<Raw>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<Raw>()
+
   expectTypeOf<Context['params']>().toEqualTypeOf<LoaderArgs<Module>['params']>()
   expectTypeOf<Context['read']>().toEqualTypeOf<<T>(value: T) => Awaited<T>>()
+
   expectTypeOf<Props['data']>().toEqualTypeOf<{
     heading: string
     activity: string[]
@@ -136,6 +145,7 @@ test('a module with only a selector projects state with empty raw loader data', 
   expectTypeOf<Props['data']>().toEqualTypeOf<{ total: number; heading: string }>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<SelectArgs<Module>['loaderData']>()
   expectTypeOf<{}>().toExtend<Props['loaderData']>()
+
   // @ts-expect-error Project count comes from the selector, not from a loader.
   expectTypeOf<Props['loaderData']['total']>()
 })
@@ -145,6 +155,7 @@ test('invalid selector returns invalidate the projection and preserve the loader
   type Props<Result> = RouteProps<{ loader: () => Raw; select: () => Result }>
 
   expectTypeOf<Props<Promise<Raw>>['loaderData']>().toEqualTypeOf<Raw>()
+
   expectTypeOf<Props<Promise<Raw>>['data']>().toBeNever()
   expectTypeOf<Props<Raw | PromiseLike<Raw>>['data']>().toBeNever()
   expectTypeOf<Props<Raw | null>['data']>().toBeNever()

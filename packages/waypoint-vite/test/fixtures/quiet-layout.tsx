@@ -8,18 +8,22 @@ type Module = typeof import('./quiet-layout')
 
 export async function loader({ store, params, request }: LoaderArgs<Module, AppStore>) {
   await Promise.resolve()
+
   if (params.id === 'failure') {
     if (new URL(request.url).searchParams.has('wait'))
       await fetch(new URL('/release', request.url), { signal: request.signal })
     throw new Error('private root loader failure')
   }
+
   store.dispatch({ type: 'revised' })
+
   const raw = {
     ignored: Promise.reject(new Error('private unused field')),
     ['__proto__']: 'captured',
     empty: undefined,
   }
   if (params.id === 'record') Object.setPrototypeOf(raw, null)
+
   return raw
 }
 
@@ -30,11 +34,13 @@ export function select(state: State, _args: SelectArgs<Module>) {
 export default function Quiet({ data, loaderData, params }: RouteProps<Module>) {
   const store = useStore.withTypes<AppStore>()()
   const selected = useSelector((state: State) => state.revision)
+
   if (params.id === 'record') {
     return (
       <p>{`Null prototype ${Object.getPrototypeOf(loaderData) === null}, own ${loaderData.__proto__}, empty ${Object.hasOwn(loaderData, 'empty')}`}</p>
     )
   }
+
   // This layout deliberately omits the matched child.
   return <p>{`Selected ${data.revision}, hook ${selected}, store ${store.getState().revision}`}</p>
 }

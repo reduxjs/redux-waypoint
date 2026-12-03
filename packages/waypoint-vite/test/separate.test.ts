@@ -16,7 +16,9 @@ test('computed keys, parameter defaults and shorthand properties retain their mo
     `,
     'project.tsx',
   )
+
   const view = route.project('view').code
+
   expect(view).not.toContain('private initializer')
   expect((await evaluate(view)).default({})).toEqual({ database: 'café 🧭' })
   expect((await evaluate(view)).default({ name: 'Project' })).toEqual({ database: 'Project' })
@@ -36,12 +38,14 @@ test('cyclic declarations and aliased exports work when projected from the same 
     'project.tsx',
   )
   const view = await evaluate(route.project('view').code)
+
   expect(view.default).toBe(view.select)
   expect(view.even(6)).toBe(true)
   expect(view.odd(6)).toBe(false)
   expect(view.loader).toBeUndefined()
 
   const data = await evaluate(route.project('data').code)
+
   expect(Object.keys(data).sort()).toEqual(['loader', 'select'])
   expect(data.select(1)).toBe(false)
 })
@@ -52,6 +56,7 @@ test('a loader-only import can contain unused specifiers and a route can import 
     'project.tsx',
   )
   const view = route.project('view').code
+
   expect(view).toContain("import './app.css'")
   expect(view).not.toContain('database.server')
   expect(view).not.toContain('connect')
@@ -63,6 +68,7 @@ test('diagnoses a client export of the loader through local aliases', () => {
     'function implementation() {} const alias = implementation; export const loader = alias; export default implementation',
     'project.tsx',
   )
+
   expect(() => route.project('view')).toThrow(/client export.*references the server loader/)
 })
 
@@ -71,6 +77,7 @@ test('reports the imported name behind a static namespace forwarding expression'
     "import * as route from './other'; const run = route['loader']; export { run as loader }",
     'project.tsx',
   )
+
   expect(route.loaderSource).toBe('./other')
   expect(route.loaderImportName).toBe('loader')
 })
@@ -82,6 +89,7 @@ test('an initializer cannot change a shared binding as a side effect of construc
     export const loader = () => serverData.get()
     export default () => title
   `
+
   expect(() => parseRoute(code, 'project.tsx')).toThrow(/project.tsx.*top-level mutation/)
 })
 
@@ -92,6 +100,7 @@ test('reports opaque loader definitions whose implementation could also be a cli
     export const select = publicValue
     export const loader = Math.random() > 0.5 ? publicValue : privateValue
   `
+
   expect(() => parseRoute(code, 'project.tsx')).toThrow(/loader.*function or a static alias/)
 })
 
@@ -101,5 +110,6 @@ test('a body var cannot hide a parameter initializer dependency during the split
     export function loader() { return name }
     export default function Page(label = name) { var name = 'inner'; return label }
   `
+
   expect(() => parseRoute(code, 'project.tsx')).toThrow(/parameter initializer "name".*function-body var/)
 })

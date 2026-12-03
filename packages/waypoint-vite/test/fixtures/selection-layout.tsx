@@ -10,6 +10,7 @@ type Module = typeof import('./selection-layout')
 function Controls() {
   const dispatch = useDispatch()
   const selected = useSelector((state: State) => state.field)
+
   return (
     <nav>
       {['cached', 'renamed', 'background', 'first', 'second', 'local', 'native', 'throw'].map((field) => (
@@ -47,9 +48,11 @@ export function Error({ error }: ErrorProps) {
 
 export default function Layout({ data, params, children }: RouteProps<Module>) {
   const [shown, setShown] = useState(true)
+
   useLayoutEffect(() => {
     console.info('Layout committed')
   })
+
   const content =
     params.boundary === 'native' ? <Suspense fallback={<p>Inline pending</p>}>{children}</Suspense> : children
 

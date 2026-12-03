@@ -32,24 +32,31 @@ export async function withProjectService(run: (origin: string, hold: HoldRead) =
       response.writeHead(404).end()
       return
     }
+
     read.requests++
     response.once('close', () => read.closed.resolve())
     read.started.resolve()
+
     const { status, text } = await read.result.promise
     if (!response.destroyed) response.writeHead(status, { 'Content-Type': 'text/plain' }).end(text)
   })
+
   server.listen(0, '127.0.0.1')
+
   try {
     await once(server, 'listening')
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Expected a local port')
+
     await run(`http://127.0.0.1:${address.port}`, (id, field) => {
       const read = projectRead(id, field)
       reads.set(`/projects/${encodeURIComponent(id)}/${field}`, read)
+
       return read
     })
   } finally {
     for (const read of reads.values()) read.succeed()
+
     const closed = once(server, 'close')
     server.close()
     server.closeAllConnections()

@@ -10,11 +10,13 @@ import { discoverRoutes } from '../src/discovery'
 
 let directory: string
 let app: string
+
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'waypoint-containment-'))
   app = join(directory, 'app')
   await mkdir(app)
 })
+
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true, maxRetries: 3 })
 })
@@ -26,9 +28,12 @@ function configure(routesDir: string, publicDir = 'public') {
 test('a configured route directory must resolve beneath the application root', async () => {
   const outside = join(directory, 'outside')
   await mkdir(outside)
+
   const alias = join(app, 'alias')
   expect(discoverRoutes(app, alias)).toEqual([])
+
   await symlink(outside, alias, 'junction')
+
   expect(() => discoverRoutes(app, alias)).toThrow(/routesDir.*beneath the Vite root/)
   await expect(configure('alias')).rejects.toThrow(/routesDir.*beneath the Vite root/)
   await expect(configure('alias/missing/pages')).rejects.toThrow(/routesDir.*beneath the Vite root/)
@@ -41,6 +46,7 @@ test('discovering through an intermediate link into public assets fails during b
   const assets = join(app, 'assets')
   await mkdir(join(assets, 'pages'), { recursive: true })
   await writeFile(join(assets, 'pages/index.tsx'), 'export default function Page() { return null }')
+
   await symlink(assets, join(app, 'alias'), 'junction')
   await symlink(assets, join(app, 'public'), 'junction')
 
@@ -64,6 +70,7 @@ test.each([true, false])(
     await symlink(assets, join(app, 'public'), 'junction')
     await symlink(assets, join(app, 'alias'), 'junction')
     const routes = defineRoutes([index('./alias/page.tsx')])
+
     await expect(
       resolveConfig(
         {
@@ -82,6 +89,7 @@ test('an in-root directory alias supports missing pages and ignores links inside
   const content = join(app, 'content')
   await mkdir(content)
   await symlink(content, join(app, 'alias'), 'junction')
+
   await expect(configure('alias/pages')).resolves.toBeDefined()
 
   const pages = join(content, 'pages')
@@ -89,8 +97,10 @@ test('an in-root directory alias supports missing pages and ignores links inside
   await writeFile(join(pages, 'index.tsx'), 'export default function Page() { return null }')
   await symlink(app, join(pages, 'ignored'), 'junction')
   await expect(configure('alias/pages')).resolves.toBeDefined()
+
   const linkedRoot = join(directory, 'linked-app')
   await symlink(app, linkedRoot, 'junction')
+
   expect(discoverRoutes(linkedRoot, join(linkedRoot, 'alias/pages'), join(linkedRoot, 'public'))).toEqual(
     defineRoutes([index('./alias/pages/index.tsx')]),
   )

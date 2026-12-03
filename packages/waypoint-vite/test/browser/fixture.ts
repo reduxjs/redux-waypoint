@@ -19,6 +19,7 @@ export async function withFixture(
   run: (origin: string) => Promise<void>,
 ) {
   const deployment = await mkdtemp(join(tmpdir(), 'waypoint-hydration-'))
+
   try {
     const root = fileURLToPath(new URL('../fixtures/', import.meta.url))
     const builder = await createBuilder({
@@ -28,10 +29,12 @@ export async function withFixture(
       plugins: [waypoint({ routes, store: './presentation-store.ts' })],
       build: { outDir: join(deployment, 'dist') },
     })
+
     await builder.buildApp()
 
     const runner = findPackageJSON('@reduxjs/waypoint-server', import.meta.url)
     assert.ok(runner)
+
     await withWaypointServer(runner, deployment, run, environment)
   } finally {
     await rm(deployment, { recursive: true, force: true, maxRetries: 3 })
@@ -45,6 +48,7 @@ export async function withBrowserFixture(
 ) {
   await withFixture(routes, environment, async (origin) => {
     const browser = await chromium.launch({ channel: 'chrome' })
+
     try {
       await run(origin, browser)
     } finally {

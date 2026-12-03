@@ -18,10 +18,12 @@ beforeAll(async () => {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
   directory = await mkdtemp(join(artifacts, 'presentation-'))
+
   const routes = defineRoutes([
     route(':mode', './delayed-layout.tsx', [index('./delayed-index.tsx')]),
     route('quiet/:id', './quiet-layout.tsx', [index('./hidden.server.tsx')]),
   ])
+
   const builder = await createBuilder({
     root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
     configFile: false,
@@ -30,7 +32,9 @@ beforeAll(async () => {
     plugins: [waypoint({ routes, store: './presentation-store.ts' })],
     build: { outDir: directory },
   })
+
   await builder.buildApp()
+
   const entry = await import(pathToFileURL(join(directory, 'server.mjs')).href)
   handle = entry.default
 }, 30_000)
@@ -42,6 +46,7 @@ afterAll(async () => {
 test('a ready Flight layout renders its children without showing its Pending view', async () => {
   const html = await (await handle(new Request('http://localhost/ready'))).text()
   const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+
   expect(markup).toContain('<p>Selected 0, hook 0</p>')
   expect(markup).not.toContain('Waiting for layout data')
 })
@@ -55,17 +60,21 @@ test.each([
     await release.promise
     response.end('continue')
   })
+
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
 
   try {
     const address = upstream.address()
     if (typeof address !== 'object' || !address) throw new Error('Expected a TCP listener')
+
     const read = readDocument(await handle(new Request(`http://127.0.0.1:${address.port}/${mode}`)))
     const shell = await read('<p>Waiting for the child</p>')
     expect(shell).toContain('<h1>Ready layout</h1>')
+
     release.resolve()
     const tail = await read()
+
     expect(tail).toContain(expected)
     expect(tail).not.toContain('private selection details')
   } finally {
@@ -79,6 +88,7 @@ test.each([
 
 test('an ignored rejected field and an unreachable pending RSC child let the document finish', async () => {
   const html = await (await handle(new Request('http://localhost/quiet/seed'))).text()
+
   expect(html).toContain('<p>Selected 1, hook 1, store 1</p>')
   expect(html).not.toContain('private unused field')
   expect(html).not.toContain('An unreachable Server Component')
@@ -86,17 +96,20 @@ test('an ignored rejected field and an unreachable pending RSC child let the doc
 
 test('Flight preserves top-level raw record keys and null-prototype dictionaries', async () => {
   const html = await (await handle(new Request('http://localhost/quiet/record'))).text()
+
   expect(html).toContain('<p>Null prototype true, own captured, empty true</p>')
 })
 
 test('HEAD only matches the route and a pre-shell loader failure returns a safe 500 document', async () => {
   const url = 'http://localhost/quiet/failure'
   const head = await handle(new Request(url, { method: 'HEAD' }))
+
   expect(head.status).toBe(200)
   expect(head.body).toBeNull()
 
   const response = await handle(new Request(url))
   expect(response.status).toBe(500)
+
   const html = await response.text()
   expect(html).toContain('<h1>Internal Server Error</h1>')
   expect(html).not.toContain('private root loader failure')
@@ -104,16 +117,20 @@ test('HEAD only matches the route and a pre-shell loader failure returns a safe 
 
 test('a navigation returns a complete Flight representation without an HTML renderer or a client acknowledgment', async () => {
   const response = await handle(new Request('http://localhost/ready', { headers: { Accept: 'text/x-component' } }))
+
   expect(response.status).toBe(200)
   expect(response.headers.get('Content-Type')).toBe('text/x-component')
   expect(response.headers.get('Vary')).toContain('Accept')
+
   const body = await response.text()
   expect(body.length).toBeGreaterThan(0)
   expect(body).not.toContain('<!DOCTYPE html>')
 
   const html = await handle(new Request('http://localhost/ready'))
+
   expect(html.headers.get('Vary')).toContain('Accept')
   expect(html.headers.get('Content-Type')).toContain('text/html')
+
   await html.text()
 })
 
@@ -125,15 +142,20 @@ test('an unowned loader failure before the first presentation still chooses the 
     await release.promise
     response.end()
   })
+
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
+
   try {
     const address = upstream.address()
     if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
+
     const pending = handle(new Request(`http://127.0.0.1:${address.port}/quiet/failure?wait`))
     await started.promise
     release.resolve()
+
     const response = await pending
+
     expect(response.status).toBe(500)
     expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
   } finally {

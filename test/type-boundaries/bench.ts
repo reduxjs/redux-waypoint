@@ -16,6 +16,7 @@ function median(times: number[]) {
 function summarize(samples: Sample[]) {
   const ms = median(samples.map((sample) => sample.ms))
   const instantiations = median(samples.map((sample) => sample.instantiations))
+
   return `${ms} ms (${instantiations} type instantiations)`
 }
 
@@ -64,6 +65,7 @@ function writeProjects(consumer: string, directory: string, count: number, mode:
       include: ['*.ts', '*.tsx'],
       references: side === 'browser' ? [{ path: '../server' }] : [],
     }
+
     writeFileSync(join(directory, side, 'tsconfig.json'), JSON.stringify(config))
   }
 
@@ -84,9 +86,11 @@ function measureBuild(directory: string, edited: boolean): Sample {
     encoding: 'utf8',
   })
   const ms = performance.now() - start
+
   if (build.error) throw build.error
 
   const output = build.stdout + build.stderr
+
   if (edited) {
     assert.ok(build.status, 'Editing the loader should invalidate the dependent component')
     assert.match(output, /browser[/\\]route-0\.tsx\(\d+,\d+\): error TS2339: Property 'title'/)
@@ -97,6 +101,7 @@ function measureBuild(directory: string, edited: boolean): Sample {
 
   const count = output.match(/^Aggregate Instantiations:\s+(\d+)/m)
   assert.ok(count, output)
+
   return { ms, instantiations: Number(count[1]) }
 }
 
@@ -118,12 +123,14 @@ function benchmark(consumer: string) {
       // Alternate which projection runs first. Discard the first pair to warm the machine.
       for (const { directory, mode, cold, edit } of run % 2 === 0 ? projects : [...projects].reverse()) {
         const loader = join(directory, 'server/route-0.ts')
+
         rmSync(join(directory, 'dist'), { recursive: true, force: true })
         writeFileSync(loader, loaderSource(0, mode))
         const initial = measureBuild(directory, false)
 
         writeFileSync(loader, loaderSource(0, mode, 'editedTitle'))
         const incremental = measureBuild(directory, true)
+
         if (run > 0) {
           cold.push(initial)
           edit.push(incremental)

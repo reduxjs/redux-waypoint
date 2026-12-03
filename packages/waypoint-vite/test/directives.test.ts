@@ -6,18 +6,22 @@ import { expect, test } from 'vitest'
 
 function authoredDirectives(file: string, source: string) {
   const found: string[] = []
+
   const visitor = new Visitor({
     ExpressionStatement(node) {
       // Erasing an import type can turn a later standalone string into the first JS statement.
       const { expression } = node
       if (expression.type !== 'Literal' || typeof expression.value !== 'string') return
+
       if (/^use (?:client|server|cache(?::.*)?)$/.test(expression.value)) {
         const line = source.slice(0, node.start).split('\n').length
         found.push(`${file}:${line} (${expression.value})`)
       }
     },
   })
+
   visitor.visit(parseSync(file, source).program)
+
   return found
 }
 
@@ -31,6 +35,7 @@ test('detects module and function RSC prologues and allows ordinary string data'
     'import type { Store } from "./store";',
     '"use client";',
   ].join('\n')
+
   expect(authoredDirectives('test.ts', source)).toEqual([
     'test.ts:1 (use client)',
     'test.ts:2 (use server)',
@@ -46,6 +51,8 @@ test('Waypoint packages and examples use build-owned RSC boundaries', () => {
     exclude: ['**/node_modules/**', '**/dist/**', '**/.artifacts/**', '**/coverage/**'],
   })
   expect(files.length).toBeGreaterThan(0)
+
   const violations = files.flatMap((file) => authoredDirectives(file, readFileSync(join(root, file), 'utf8')))
+
   expect(violations).toEqual([])
 })

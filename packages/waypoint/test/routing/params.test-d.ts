@@ -27,6 +27,7 @@ test('root and static paths take an empty object', () => {
 
 test('each pattern in a union has its own parameter object', () => {
   type Paths = '/projects/:projectId' | '/users/:userId'
+
   expectTypeOf<Params<Paths>>().toEqualTypeOf<{ projectId: string } | { userId: string }>()
 })
 
@@ -38,6 +39,7 @@ test('uses a string dictionary for a dynamic path or name', () => {
 
 test('retains known keys alongside a dynamic segment', () => {
   type ProjectPath = `/projects/:projectId/${string}`
+
   expectTypeOf<Params<ProjectPath>>().toExtend<{ projectId: string }>()
   expectTypeOf<{ tag: string }>().not.toExtend<Params<ProjectPath>>()
 })

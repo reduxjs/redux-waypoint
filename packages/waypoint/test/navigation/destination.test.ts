@@ -10,6 +10,7 @@ test('a persistent layout and its leaf resolve paths from their own matched rout
   expect(destinationHref('edit', {}, layout)).toBe('/teams/a%2Fb/edit')
   expect(destinationHref('../', {}, project)).toBe('/teams/a%2Fb')
   expect(destinationHref('../../about', {}, project)).toBe('/about')
+
   expect(destinationHref('?tab=activity', {}, layout)).toBe('/teams/a%2Fb/projects/42?tab=activity')
   expect(destinationHref('#settings', {}, layout)).toBe('/teams/a%2Fb/projects/42?page=2#settings')
 })
@@ -19,8 +20,10 @@ test('typed paths use ordinary Waypoint interpolation and preserve distinct URL 
     destinationHref('/café/:id/*#title', { params: { id: 'a/b', '*': 'a b/c' }, search: { 'sort by': '日' } }),
   ).toBe('/caf%C3%A9/a%2Fb/a%20b/c?sort%20by=%E6%97%A5#title')
   expect(destinationHref('/static%2Fpart/?x=1#title', {})).toBe('/static%2Fpart/?x=1#title')
+
   expect(destinationHref('mailto:hello@example.org', {})).toBe('mailto:hello@example.org')
   expect(destinationHref('//example.org/path', {})).toBe('//example.org/path')
+
   expect(() => destinationHref('/people/:id', {})).toThrow(/Missing parameter/)
   expect(() => destinationHref('javascript:void(0)', {})).toThrow(/Unsupported/)
 })

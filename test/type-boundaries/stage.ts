@@ -12,21 +12,25 @@ const waypoint = fileURLToPath(new URL('../../packages/waypoint/', import.meta.u
  */
 export async function withConsumer(run: (directory: string) => void | Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), 'waypoint-types-'))
+
   try {
     await cp(new URL('./consumer/', import.meta.url), directory, {
       recursive: true,
       filter: (path) => !['dist', 'node_modules'].includes(basename(path)) && !path.endsWith('.tsbuildinfo'),
     })
+
     const modules = join(directory, 'node_modules')
     const packed = join(modules, '@reduxjs/waypoint')
     await mkdir(packed, { recursive: true })
 
     const archive = await readFile(join(waypoint, '.artifacts/package.tgz'))
+
     execFileSync('tar', ['--strip-components', '1', '-xzf', '-'], { cwd: packed, input: archive })
     await rename(join(directory, 'database'), join(modules, 'waypoint-probe-db'))
 
     for (const name of ['@types/node', '@types/react', '@reduxjs/toolkit', 'react', 'react-dom', 'react-redux']) {
       const link = join(modules, name)
+
       await mkdir(dirname(link), { recursive: true })
       await symlink(await realpath(join(waypoint, 'node_modules', name)), link, 'junction')
     }

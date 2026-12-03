@@ -11,6 +11,7 @@ test('helpers retain literal fragments, filenames, kinds and child declarations'
   expectTypeOf(project.path).toEqualTypeOf<':projectId'>()
   expectTypeOf(shell.children[0].file).toEqualTypeOf<'./project.tsx'>()
   expectTypeOf(shell.children[0].children?.[0].file).toEqualTypeOf<'./index.tsx' | undefined>()
+
   const nodes = defineRoutes([shell])
   expectTypeOf(nodes).items.toExtend<{
     pattern: `/${string}`
@@ -22,9 +23,11 @@ test('helpers retain literal fragments, filenames, kinds and child declarations'
 test('accepts dynamic relative fragments and readonly declaration data', () => {
   const config = [{ kind: 'index', file: './root.tsx' }] as const
   defineRoutes(config)
+
   function declare(path: string) {
     return route(path, './dynamic.tsx')
   }
+
   expectTypeOf(declare).returns.toExtend<{ path: string }>()
 })
 

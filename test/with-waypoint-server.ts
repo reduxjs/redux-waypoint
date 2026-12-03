@@ -13,6 +13,7 @@ async function listeningUrl(stdout: Readable): Promise<string> {
     const url = /^Listening at (http:\/\/127\.0\.0\.1:\d+)$/.exec(line)?.[1]
     if (url) return url
   }
+
   throw new Error('The server exited before reporting its listening address.')
 }
 
@@ -32,6 +33,7 @@ export async function withWaypointServer(
     stdio: ['ignore', 'pipe', 'inherit'],
     timeout: 90_000,
   })
+
   await once(server, 'spawn')
   const closed = once(server, 'close')
 
@@ -53,6 +55,7 @@ export async function withBuiltExample(
   if (!manifest) throw new Error('The example needs @reduxjs/waypoint-server installed')
 
   const deployment = await mkdtemp(resolve(tmpdir(), 'waypoint-deployment-'))
+
   try {
     await cp(new URL('dist/', application), resolve(deployment, 'dist'), { recursive: true })
     await withWaypointServer(manifest, deployment, run, environment)

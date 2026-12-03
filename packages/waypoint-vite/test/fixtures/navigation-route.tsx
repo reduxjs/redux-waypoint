@@ -13,13 +13,16 @@ const icon = <link rel="icon" href="data:," />
 export function loader({ request, params, store }: LoaderArgs<Module, AppStore>) {
   const url = new URL(request.url)
   if (url.searchParams.has('write')) store.dispatch({ type: 'revised' })
+
   async function detail() {
     const response = await fetch(new URL('/projects/' + params.id + '/update', process.env.PROJECT_SERVICE_ORIGIN), {
       signal: request.signal,
     })
     if (!response.ok) throw new globalThis.Error('Detail unavailable')
+
     return response.text()
   }
+
   return { path: url.pathname, detail: detail() }
 }
 
@@ -59,12 +62,14 @@ export default function Route({ data, children }: RouteProps<Module>) {
   const [count, setCount] = useState(0)
   const [mounted, setMounted] = useState(false)
   const dispatch = useDispatch()
+
   useEffect(() => setMounted(true), [])
   useLayoutEffect(() => {
     if (route.pathname !== data.path || store.getState().waypoint.pathname !== data.path) {
       console.error('Route state disagrees with the rendered destination')
     }
   })
+
   if (!children)
     return (
       <section>
@@ -76,6 +81,7 @@ export default function Route({ data, children }: RouteProps<Module>) {
         </button>
       </section>
     )
+
   return (
     <main>
       {icon}

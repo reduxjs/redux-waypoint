@@ -45,11 +45,13 @@ describe('defineRoutes', () => {
 
   test('retains pattern spelling and joins children at a single slash', () => {
     const nodes = defineRoutes([route('caf%C3%A9/', 'parent', [index('default'), route('photos/%2F/:id/', 'photos')])])
+
     expect(nodes.map(({ pattern }) => pattern)).toEqual(['/caf%C3%A9/', '/caf%C3%A9/', '/caf%C3%A9/photos/%2F/:id/'])
   })
 
   test('allows a layout and an index to inherit a terminal splat', () => {
     const nodes = defineRoutes([route('*', 'files', [layout('shell', [index('default')])])])
+
     expect(nodes.map(({ pattern }) => pattern)).toEqual(['/*', '/*', '/*'])
   })
 
@@ -99,6 +101,7 @@ describe('defineRoutes', () => {
     const children: ReturnType<typeof layout>[] = []
     const shell = layout('shell.tsx', children)
     children.push(shell)
+
     expect(() => defineRoutes(children)).toThrow(/circular.*shell\.tsx/i)
   })
 })

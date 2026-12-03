@@ -5,6 +5,7 @@ import { interpolatePath, matchPath } from '../../src/routing/path'
 test('the literal pattern determines the required parameter object', () => {
   const pattern = '/users/:userId/posts/:postId'
   const path = interpolatePath(pattern, { userId: '7', postId: '42' })
+
   expectTypeOf(path).toEqualTypeOf<string>()
 
   // @ts-expect-error Both parameter values are required.
@@ -27,11 +28,13 @@ test('a dynamic pattern accepts a dictionary of string values', () => {
   function buildPath(pattern: string, params: Record<string, string>) {
     return interpolatePath(pattern, params)
   }
+
   expectTypeOf(buildPath).returns.toEqualTypeOf<string>()
 })
 
 test('a successful match infers the required keys from the pattern alone', () => {
   const match = matchPath('/users/:userId/posts/:postId', '/users/7/posts/42')
+
   expectTypeOf(match).toEqualTypeOf<{ userId: string; postId: string } | null>()
 
   if (match !== null) {
@@ -62,6 +65,7 @@ test('matching preserves unions and falls back to a dictionary for runtime patte
 test('requires a splat string for interpolation and infers it on a match', () => {
   const pattern = '/projects/:projectId/*'
   const match = matchPath(pattern, '/projects/42')
+
   expectTypeOf(match).toEqualTypeOf<{ projectId: string; '*': string } | null>()
 
   interpolatePath(pattern, { projectId: '42', '*': '' })

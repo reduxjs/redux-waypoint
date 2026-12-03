@@ -17,11 +17,15 @@ test('the request store infers both reducer states, thunks, and middleware dispa
   expectTypeOf(store.getState().visits).toEqualTypeOf<number>()
   expectTypeOf(store.getState().waypoint.pathname).toEqualTypeOf<string>()
   expectTypeOf(store.dispatch('readVisits')).toEqualTypeOf<number>()
+
   const count = store.dispatch((dispatch, getState) => {
     dispatch(visits.actions.increment())
+
     return getState().visits
   })
+
   expectTypeOf(count).toEqualTypeOf<number>()
+
   type AppStore = ReturnType<typeof createStore>
   const modules = {
     home: {
@@ -29,12 +33,14 @@ test('the request store infers both reducer states, thunks, and middleware dispa
       default: () => null,
     },
   }
+
   createDocumentHandler([], modules, createStore)
   // @ts-expect-error A loader that needs app middleware cannot use the default store.
   createDocumentHandler([], modules)
 
   const select = (state: ReturnType<AppStore['getState']>) => ({ count: state.visits })
   const selected = { home: { select, default: () => null } }
+
   createDocumentHandler([], selected, createStore)
   // @ts-expect-error This selector requires the application's visits reducer.
   createDocumentHandler([], selected)
@@ -54,6 +60,7 @@ test('application store factories infer the state accepted during document resto
   const factory = defineStore({ reducer: { visits: visits.reducer } })
   const route = { pathname: '/', pattern: '/' }
   const snapshot = factory(route).getState()
+
   expectTypeOf(factory(route, snapshot).getState().visits).toEqualTypeOf<number>()
 
   // @ts-expect-error The visits reducer requires a number in the preload.

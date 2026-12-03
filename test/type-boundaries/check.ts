@@ -13,6 +13,7 @@ function compile(directory: string, args: string[], expectedError?: RegExp) {
     encoding: 'utf8',
     timeout: 60_000,
   })
+
   if (result.error) throw result.error
   const output = (result.stdout + result.stderr).replaceAll('\\', '/')
 
@@ -31,9 +32,11 @@ async function checkCompiler(directory: string) {
   compile(directory, ['-b'])
 
   const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
+
   assert.match(browser, /node_modules\/@reduxjs\/waypoint\/dist\/index\.d\.mts/)
   assert.match(browser, /dist\/server\/project\.d\.ts/)
   assert.doesNotMatch(browser, /node_modules\/(?:@types\/node|waypoint-probe-db)\//)
+
   const view = await readFile(join(directory, 'dist/browser/project.js'), 'utf8')
   assert.match(view, /react\/jsx-runtime/)
   assert.doesNotMatch(view, /\.\.\/server\/|waypoint-probe-db|node:/)
@@ -43,8 +46,10 @@ async function checkCompiler(directory: string) {
   const leaking = compile(directory, ['-p', 'controls/tsconfig.raw.json', '--listFilesOnly'])
   assert.match(leaking, /node_modules\/waypoint-probe-db\//)
   assert.match(leaking, /node_modules\/@types\/node\//)
+
   const raw = await readFile(join(directory, 'dist/server/raw.d.ts'), 'utf8')
   const projected = await readFile(join(directory, 'dist/server/projected.d.ts'), 'utf8')
+
   assert.match(raw, /waypoint-probe-db/)
   assert.match(raw, /\bBuffer\b/)
   assert.doesNotMatch(projected, /waypoint-probe-db|\bBuffer\b|\bany\b/)
@@ -57,9 +62,11 @@ async function checkCompiler(directory: string) {
   // A tsconfig assigns one environment to a whole file, including all of its exports.
   compile(directory, ['-p', 'server', '--emitDeclarationOnly', 'false', '--outDir', 'dist/ssr-js'])
   const colocated = await readFile(join(directory, 'dist/ssr-js/project.js'), 'utf8')
+
   assert.match(colocated, /export function loader\(/)
   assert.match(colocated, /export default function Project\(/)
   assert.match(colocated, /from ['"]waypoint-probe-db['"]/)
+
   execFileSync(process.execPath, ['dist/ssr-js/run.js'], { cwd: directory, stdio: 'inherit' })
   compile(
     directory,
@@ -78,8 +85,10 @@ async function checkCompiler(directory: string) {
   const route = join(directory, 'server/project.tsx')
   const source = await readFile(route, 'utf8')
   assert.ok(source.includes('revision: 1'))
+
   await writeFile(route, source.replace('revision: 1', 'version: 1'))
   const changed = compile(directory, ['-b'], /browser\/project\.tsx\(.*error TS2339: Property 'revision'/)
+
   assert.equal(changed.match(/error TS\d+:/g)?.length, 1, changed)
 }
 
@@ -89,12 +98,14 @@ function checkReactConditions(directory: string) {
     cwd: directory,
     encoding: 'utf8',
   })
+
   assert.equal(ssr.trim(), 'function')
 
   const rsc = spawnSync(process.execPath, ['--conditions=react-server', '--input-type=module', '-e', inspect], {
     cwd: directory,
     encoding: 'utf8',
   })
+
   if (rsc.error) throw rsc.error
   assert.notEqual(rsc.status, 0)
   assert.match(rsc.stderr, /react-dom\/server is not supported in React Server Components/i)

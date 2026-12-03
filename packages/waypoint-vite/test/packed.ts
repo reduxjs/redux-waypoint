@@ -15,16 +15,20 @@ try {
   // Install the two real npm artifacts. Supply only their declared dependencies from the
   // existing pnpm installation; the consumer has no workspace links or TS path aliases.
   const provided = new Set(packed)
+
   for (const name of packed) {
     const workspace = join(packages, name.slice('@reduxjs/'.length))
     const installed = join(modules, name)
     await mkdir(installed, { recursive: true })
+
     const archive = await readFile(join(workspace, '.artifacts/package.tgz'))
     execFileSync('tar', ['--strip-components', '1', '-xzf', '-'], { cwd: installed, input: archive })
 
     const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
+
     for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
       if (provided.has(dependency)) continue
+
       const link = join(modules, dependency)
       await mkdir(dirname(link), { recursive: true })
       await symlink(await realpath(join(workspace, 'node_modules', dependency)), link, 'junction')
@@ -69,6 +73,7 @@ try {
     }
   `,
   )
+
   const tsc = fileURLToPath(new URL('bin/tsc', import.meta.resolve('typescript/package.json')))
   execFileSync(
     process.execPath,
@@ -89,22 +94,26 @@ try {
       stdio: 'inherit',
     },
   )
+
   // Check the shipped hydration sources as the consumer's browser compiler sees them.
   // Install normal consumer typings, including Node, so an accidental ambient leak is observable.
   for (const name of ['@types/react-dom', '@types/node']) {
     if (provided.has(name)) continue
+
     const devTypes = await realpath(join(packages, 'waypoint-vite/node_modules', name))
     await symlink(devTypes, join(modules, name), 'junction')
   }
   for (const file of ['packed-browser.mts', 'tsconfig.packed-browser.json']) {
     await cp(new URL('./fixtures/' + file, import.meta.url), join(app, file))
   }
+
   execFileSync(process.execPath, [tsc, '-p', 'tsconfig.packed-browser.json'], { cwd: app, stdio: 'inherit' })
 
   const browser = spawnSync(process.execPath, ['--conditions=browser', 'vite.config.mts'], {
     cwd: app,
     encoding: 'utf8',
   })
+
   if (browser.error) throw browser.error
   assert.notEqual(browser.status, 0)
   assert.match(browser.stderr, /ERR_PACKAGE_PATH_NOT_EXPORTED/)
@@ -129,6 +138,7 @@ try {
   `
   const modes = ['discovered', 'explicit']
   const vite = join(modules, 'vite/bin/vite.js')
+
   for (const mode of modes) {
     execFileSync(process.execPath, ['--input-type=module', '-e', serve, mode], {
       cwd: app,
@@ -166,6 +176,7 @@ try {
     assert.ok(css, 'The document should link the route stylesheet')
     assert.match(await readFile('./client' + css, 'utf8'), /navy|#000080/i)
   `
+
   for (const mode of modes) {
     execFileSync(process.execPath, ['--input-type=module', '-e', render, mode], {
       cwd: join(root, mode),

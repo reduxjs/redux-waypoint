@@ -15,6 +15,7 @@ const createStore = prepareStore({
 
 function context() {
   const store = createStore({ pathname: '/42', pattern: '/:id' })
+
   return { file: 'project', reader: createPromiseReader(), params: { id: '42' }, store }
 }
 
@@ -23,24 +24,30 @@ test('only a change to a selected field publishes a new snapshot', () => {
   const key = Symbol('selected')
   const stable = { nested: Promise.resolve('untouched') }
   const record = observeRecord({ stable }, inputs.reader)!
+
   const observer = new SelectionObserver(
     (state, { loaderData, params }) => ({ [key]: state.field, stable: loaderData.stable, id: params.id }),
     record,
     inputs,
   )
+
   const initial = observer.getSnapshot()
   const notify = vi.fn()
   const stop = observer.subscribe(notify)
+
   try {
     inputs.store.dispatch({ type: 'increment' })
     expect(notify).not.toHaveBeenCalled()
     expect(observer.getSnapshot()).toBe(initial)
 
     inputs.store.dispatch({ type: 'choose' })
+
     expect(notify).toHaveBeenCalledOnce()
+
     const current = observer.getSnapshot()
     expect(current).toMatchObject({ status: 'ready', value: { data: { [key]: 'subtitle', id: '42' } } })
     if (current.status !== 'ready') throw new Error('Expected a ready selection')
+
     expect(current.value.data.stable).toBe(stable)
     expect(current.value.loaderData).toBe(record.raw)
   } finally {
@@ -60,15 +67,18 @@ test.each(['resolve', 'reject'] as const)('detaches superseded dependencies befo
 
   inputs.store.dispatch({ type: 'choose' })
   expect(observer.getSnapshot().status).toBe('pending')
+
   const calls = select.mock.calls.length
   title[settle]('superseded')
   await setImmediate()
+
   expect(select).toHaveBeenCalledTimes(calls)
 
   stop()
   inputs.store.dispatch({ type: 'increment' })
   subtitle.resolve('current')
   await setImmediate()
+
   expect(select).toHaveBeenCalledTimes(calls)
 
   // A fresh subscriber can read work that settled while the view was unmounted.
@@ -81,8 +91,10 @@ test('unmount during a Redux notification releases the pending field listener', 
   const tracked = inputs.reader.track(field.promise)!
   const subscribe = tracked.subscribe.bind(tracked)
   const detach = vi.fn()
+
   vi.spyOn(tracked, 'subscribe').mockImplementation((notify) => {
     const remove = subscribe(notify)
+
     return () => {
       remove()
       detach()
@@ -96,10 +108,12 @@ test('unmount during a Redux notification releases the pending field listener', 
   const record = observeRecord({ field: field.promise }, inputs.reader)!
   const select = vi.fn(() => record.raw)
   const observer = new SelectionObserver(select, record, inputs)
+
   unmount = observer.subscribe(() => {})
 
   try {
     inputs.store.dispatch({ type: 'increment' })
+
     expect(detach).toHaveBeenCalledOnce()
     expect(select).toHaveBeenCalledOnce()
     expect(tracked.subscribe).toHaveBeenCalledOnce()
