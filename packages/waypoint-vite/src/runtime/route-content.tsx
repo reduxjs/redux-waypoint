@@ -36,6 +36,7 @@ export function renderRouteChain(
 
   function failure(id: number, file: string | undefined, component: BoundModule['Error']) {
     const snapshot = presentation ? store.getState() : undefined
+
     if (component && file !== undefined && views.has(file))
       return <BoundaryView id={id} component={component} snapshot={snapshot} params={entries} failed />
 
@@ -44,6 +45,7 @@ export function renderRouteChain(
     ) : (
       <h1>Internal Server Error</h1>
     )
+
     return (
       <Presented id={id} slot="view" snapshot={snapshot}>
         {view}
@@ -53,13 +55,16 @@ export function renderRouteChain(
 
   return routes.reduceRight<ReactNode>((children, route, id) => {
     const client = views.get(route.file)
+
     const renderView = () => {
       const outcome = route.present(presentation ? 'region' : 'module')
+
       if (outcome.status === 'pending') throw waitForChange()
       if (outcome.status === 'failed') {
         const fallback = failure(id, route.owner.file, route.owner.component)
         return presentation || route.module.Error ? fallback : <NavigationFailure fallback={fallback} />
       }
+
       if (!client) {
         return (
           <Presented
@@ -72,7 +77,9 @@ export function renderRouteChain(
           </Presented>
         )
       }
+
       const snapshot = presentation && (route.module.select ? outcome.state : store.getState())
+
       return (
         <RouteView
           id={id}
@@ -91,6 +98,7 @@ export function renderRouteChain(
         </RouteView>
       )
     }
+
     let content = documentSlot(id, 'view', renderView) ?? (
       <RouteSlot id={id} slot="view">
         <NavigationView render={renderView} />
@@ -98,6 +106,7 @@ export function renderRouteChain(
     )
 
     const Pending = route.module.Pending
+
     if (Pending) {
       const renderPending = () =>
         client ? (

@@ -41,6 +41,7 @@ async function indexDirectory(directory: string, prefix: string, files: Map<stri
 
     const file = join(directory, entry.name)
     const url = prefix + '/' + encodeURIComponent(entry.name)
+
     if (entry.isDirectory()) await indexDirectory(file, url, files)
     else if (entry.isFile()) files.set(url, file)
   }
@@ -71,6 +72,7 @@ export async function withClientAssets(directory: string, handle: Handler): Prom
   return async (request) => {
     const url = assetPath(request)
     const file = url && files.get(url)
+
     if (!file) return handle(request)
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
@@ -78,6 +80,7 @@ export async function withClientAssets(directory: string, handle: Handler): Prom
 
     const descriptor = await open(file)
     let streaming = false
+
     try {
       const { size, mtimeMs } = await descriptor.stat()
       const etag = `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`
@@ -86,15 +89,19 @@ export async function withClientAssets(directory: string, handle: Handler): Prom
         .get('If-None-Match')
         ?.split(',')
         .map((tag) => tag.trim().replace(/^W\//, ''))
+
       if (matches?.some((tag) => tag === '*' || tag === etag.slice(2)))
         return new Response(null, { status: 304, headers })
 
       headers.set('Content-Length', String(size))
       headers.set('Content-Type', mimeTypes[extname(file).toLowerCase()] ?? 'application/octet-stream')
+
       if (request.method === 'HEAD') return new Response(null, { headers })
 
       const response = new Response(descriptor.readableWebStream({ autoClose: true }), { headers })
+
       streaming = true
+
       return response
     } finally {
       if (!streaming) await descriptor.close()

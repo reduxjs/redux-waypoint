@@ -16,10 +16,13 @@ export function createDocumentRenderer(createStore: StoreFactory) {
     const [server, browser] = flight.tee()
     let payload: Promise<FlightDocument> | undefined
     let context: DocumentContextValue | undefined
+
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
       const model = use((payload ??= createFromReadableStream<FlightDocument>(server)))
+
       context ??= createDocumentContext(createStore, model, lifetime.onError, presentation)
+
       return <DocumentProvider context={context}>{model.root}</DocumentProvider>
     }
 
@@ -28,19 +31,23 @@ export function createDocumentRenderer(createStore: StoreFactory) {
       lifetime.finish()
       lifetime.signal.removeEventListener('abort', finish)
     }
+
     lifetime.signal.addEventListener('abort', finish, { once: true })
+
     try {
       const stream = await renderToReadableStream(<Document />, {
         signal: lifetime.signal,
         onError: lifetime.onError,
         bootstrapScriptContent: `import(${JSON.stringify(getClientEntryUrl())})`,
       })
+
       void stream.allReady.then(finish, finish)
 
       // React can announce an empty root fallback before it has a document preamble.
       // Commit the HTTP status only when the first HTML bytes are available.
       const [start, html] = stream.tee()
       const reader = start.getReader()
+
       try {
         await reader.read()
       } finally {

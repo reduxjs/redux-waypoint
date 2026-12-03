@@ -36,17 +36,20 @@ async function navigationResponse(
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
   const first = document.routes[0]!
+
   let shell = first.present('module')
   while (shell.status === 'pending') {
     await document.waitForChange()
     shell = first.present('module')
   }
+
   lifetime.signal.throwIfAborted()
   if (shell.status === 'failed' && !first.owner.component) return null
 
   const { store } = document
   const state = store.getState()
   const client = views.get(first.file)
+
   const model: FlightDestination = {
     root: renderRouteChain(document, views),
     route: state.waypoint,
@@ -56,12 +59,15 @@ async function navigationResponse(
 
   const updates = new StateUpdates(state)
   let finished = false
+
   const unsubscribe = store.subscribe(() => {
     if (!finished) updates.capture(store.getState())
   })
+
   function finish() {
     if (finished) return
     finished = true
+
     lifetime.signal.removeEventListener('abort', finish)
     unsubscribe()
     updates.close()
@@ -72,10 +78,12 @@ async function navigationResponse(
   // Promises. Carry that byte stream beside the state updates. The content can
   // finish independently and close the updates without waiting on its own subscriber.
   lifetime.signal.addEventListener('abort', finish, { once: true })
+
   try {
     const content = new TransformStream<Uint8Array, Uint8Array>()
     void encodeFlight(model, lifetime.signal).pipeTo(content.writable, { signal: lifetime.signal }).then(finish, finish)
     const streams: FlightNavigation = { content: content.readable, updates: updates.values }
+
     return new Response(encodeFlight(streams, lifetime.signal), {
       headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' },
     })
@@ -92,17 +100,21 @@ async function documentResponse(
   renderHtml: RenderHtml,
 ) {
   const presentation = new DocumentSlots(document.store.getState)
+
   const model: FlightDocument = {
     root: renderRouteChain(document, views, presentation),
     snapshot: presentation.snapshot.promise,
     updates: presentation.updates.values,
   }
+
   try {
     const body = await Promise.race([
       renderHtml(encodeFlight(model, lifetime.signal), presentation, lifetime),
       document.rootFailure,
     ])
+
     if (!body) return null
+
     return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   } catch (error) {
     presentation.finish()
@@ -125,7 +137,9 @@ export function createFlightHandler(
 
   return async (request: Request) => {
     const response = await handle(request)
+
     response.headers.append('Vary', 'Accept')
+
     return response
   }
 }

@@ -43,16 +43,20 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
 
   function cancelPending() {
     if (!pending) return
+
     pending.abort()
     pending = undefined
+
     publish(idleNavigation)
   }
 
   function begin(url: URL, action: NavigationAction) {
     pending?.abort()
+
     const request = new AbortController()
     pending = request
     publish({ state: 'loading', destination: address(url) + url.hash, action })
+
     return request
   }
 
@@ -63,6 +67,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     target?: HistoryEntry,
   ) {
     if (pending !== request || request.signal.aborted) return
+
     history.remember()
     const previous = active
     active = request
@@ -71,16 +76,22 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     flushSync(() => {
       history.commit(url, action, target)
       store.dispatch(commitNavigation({ route: model.route, changes: model.changes }))
+
       const route = store.getState().waypoint
+
       if (route.pathname !== model.route.pathname || route.pattern !== model.route.pattern) {
         throw new Error('The application store did not accept the destination.')
       }
+
       publish(idleNavigation)
       show(model.root)
     })
+
     const route = store.getState().waypoint
+
     previous?.abort()
     history.scroll(action)
+
     void receiveStateUpdates(store, updates, { route, signal: request.signal }).catch((error: unknown) => {
       if (!request.signal.aborted) reportError(error)
     })
@@ -89,18 +100,23 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
   async function visit(url: URL, action: NavigationAction, target?: HistoryEntry) {
     const start = location.href
     const request = begin(url, action)
+
     try {
       const destination = await fetchDestination(url, request.signal)
+
       if (location.href !== start) {
         if (pending === request) cancelPending()
         return
       }
+
       commit(request, destination, action, target)
     } catch {
       if (request.signal.aborted) return
+
       const stillHere = location.href === start || active === request
       cancelPending()
       if (!stillHere) return
+
       // Traversal already selected its entry. A fallback document should occupy that entry.
       if (action === 'push' && active !== request) location.assign(url)
       else location.replace(url)
@@ -114,25 +130,35 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
         listeners.delete(listener)
       }
     },
+
     getSnapshot: () => state,
+
     navigate(href, replace) {
       const url = new URL(href, location.href)
+
       if (needsDocument(href, url)) {
         history.remember()
         cancelPending()
+
         if (replace) location.replace(url)
         else location.assign(url)
+
         return
       }
       void visit(url, replace ? 'replace' : 'push')
     },
+
     follow(event, href, replace) {
       if (!event.cancelable || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
         return
+
       const link = event.currentTarget
       const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
+
       if (link.hasAttribute('download') || (target && target.toLowerCase() !== '_self')) return
+
       const url = new URL(link.href)
+
       if (
         target != null ||
         needsDocument(href, url) ||
@@ -144,7 +170,9 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
         cancelPending()
         return
       }
+
       event.preventDefault()
+
       void visit(url, replace ? 'replace' : 'push')
     },
   }
@@ -156,6 +184,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     function popstate() {
       const target = history.traversal()
       const url = new URL(location.href)
+
       if (intercepted || (url.href === history.current.url.href && target?.key === history.current.key)) return
 
       if (address(url) === address(history.current.url) && url.hash !== history.current.url.hash) {
@@ -186,11 +215,14 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
 
       const request = begin(target.url, 'traverse')
       let prepared: Destination | undefined
+
       const abort = () => {
         if (intercepted === target) intercepted = undefined
         if (pending === request) cancelPending()
       }
+
       event.signal.addEventListener('abort', abort, { once: true })
+
       event.intercept({
         scroll: 'manual',
         focusReset: 'manual',
@@ -227,17 +259,22 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
       cancelPending()
       active?.abort()
     }
+
     window.navigation?.addEventListener('navigate', beforeTraversal)
+
     window.addEventListener('popstate', popstate)
     window.addEventListener('scroll', history.recordScroll, { passive: true })
     window.addEventListener('hashchange', history.fragment)
     window.addEventListener('pagehide', leave)
+
     return () => {
       window.navigation?.removeEventListener('navigate', beforeTraversal)
+
       window.removeEventListener('popstate', popstate)
       window.removeEventListener('scroll', history.recordScroll)
       window.removeEventListener('hashchange', history.fragment)
       window.removeEventListener('pagehide', leave)
+
       restore()
       leave()
     }

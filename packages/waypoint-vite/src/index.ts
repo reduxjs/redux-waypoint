@@ -28,6 +28,7 @@ export type WaypointOptions = {
 /** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
 export function waypoint(options: WaypointOptions = {}): PluginOption[] {
   const clientRoutes = new Set<string>()
+
   return [
     applicationEntries(options, clientRoutes),
     ...routeModules(clientRoutes),

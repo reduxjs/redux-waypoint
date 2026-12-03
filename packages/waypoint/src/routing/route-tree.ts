@@ -50,12 +50,15 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
       }
 
       const { kind, file } = declaration
+
       if (kind !== 'route' && kind !== 'layout' && kind !== 'index') {
         throw new Error(`Unknown route declaration kind under "${parentPattern}".`)
       }
+
       if (typeof file !== 'string' || !file.trim()) {
         throw new TypeError(`Expected a module filename for ${kind} under "${parentPattern}".`)
       }
+
       if (kind !== 'route' && 'path' in declaration) {
         throw new Error(`A ${kind} cannot declare a path ("${file}").`)
       }

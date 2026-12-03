@@ -39,6 +39,7 @@ function statusDocument(status: number, message: 'Not Found' | 'Internal Server 
 /** A consumer can cancel the Fetch response directly, independently of the incoming request signal. */
 function documentBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, abort: (reason: unknown) => void) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
+
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       const chunk = await reader.read()
@@ -70,6 +71,7 @@ export function createRequestHandler(
 
     const { pathname } = new URL(request.url)
     const match = matchRoutes(pathname)
+
     if (request.method === 'HEAD') return new Response(null, { status: match ? 200 : 404, headers })
     if (!match) return statusDocument(404, 'Not Found')
 
@@ -86,6 +88,7 @@ export function createRequestHandler(
       referrer: request.referrer,
       referrerPolicy: request.referrerPolicy,
     })
+
     const {
       routes: presentations,
       waitForChange,
@@ -96,6 +99,7 @@ export function createRequestHandler(
       { request: loaderRequest, params: match.params, store },
       AbortSignal.any([signal, selections.signal]),
     )
+
     const document = { rootFailure, initialState, routes: presentations, waitForChange, params: match.params, store }
     const lifetime = {
       signal,
@@ -110,12 +114,15 @@ export function createRequestHandler(
 
     try {
       const response = await render(document, lifetime, loaderRequest)
+
       request.signal.throwIfAborted()
+
       if (response && !signal.aborted) {
         if (!response.body) {
           rendering.abort()
           return response
         }
+
         const body = documentBody(response.body, signal, (reason) => rendering.abort(reason))
         return new Response(body, response)
       }

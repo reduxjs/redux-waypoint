@@ -15,9 +15,11 @@ import { containsPath } from './route-paths'
 
 function routesDirectory(config: ResolvedConfig, name = 'routes') {
   const directory = resolve(config.root, name)
+
   if (!name.trim() || isAbsolute(name) || !containsPath(config.root, directory) || !relative(config.root, directory)) {
     throw new Error(`Expected routesDir to name a directory beneath the Vite root, received "${name}".`)
   }
+
   return directory
 }
 
@@ -31,14 +33,18 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
   function refresh() {
     try {
       const next = discoverRoutes(root, directory, server.config.publicDir)
+
       if (!invalid && next.length === routes.length && next.every((node, i) => node.file === routes[i]?.file)) return
     } catch (error) {
       invalid = true
       const message = error instanceof Error ? error.message : String(error)
+
       logger.error(message)
       server.environments.client.hot.send({ type: 'error', err: { message, stack: '' } })
+
       return
     }
+
     void server.restart().catch((error: Error) => logger.error(error.message))
   }
 
@@ -46,6 +52,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
     if (event === 'addDir' || event === 'unlinkDir') {
       if (containsPath(path, directory)) return refresh()
     }
+
     if (event !== 'add' && event !== 'unlink' && event !== 'unlinkDir') return
     if (!containsPath(directory, path)) return
     if (
@@ -54,6 +61,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
         .some((part) => part.startsWith('.') || part === 'node_modules')
     )
       return
+
     if (event === 'unlinkDir' || isRouteFile(basename(path))) refresh()
   })
   // Include files created between config resolution and the watcher's initial scan.
@@ -67,16 +75,20 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
   let files: ResolvedRouteFiles
   let routes: RouteManifest
   let directory: string | undefined
+
   return {
     name: 'waypoint:application',
+
     config(config, { command }) {
       const dir = config.build?.outDir ?? 'dist'
+
       // plugin-rsc loads the other server entry by its .js filename. Vite would
       // otherwise choose .mjs when the application has no type: module manifest.
       const server = (name: 'rsc' | 'ssr') => ({
         build: { outDir: join(dir, name), rolldownOptions: { output: { entryFileNames: '[name].js' } } },
         resolve: { noExternal: true as const },
       })
+
       return {
         // A deployed document must use React's production encoder and JSX runtime even
         // when started without NODE_ENV. Other server environment variables stay live.
@@ -105,15 +117,18 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
         },
       }
     },
+
     configResolved(resolved) {
       let dir: string | undefined
       let manifest = options.routes
+
       if (manifest === undefined) {
         dir = routesDirectory(resolved, options.routesDir)
         manifest = discoverRoutes(resolved.root, dir, resolved.publicDir)
       } else if (options.routesDir !== undefined) {
         throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
       }
+
       files = resolveRouteFiles(resolved, manifest, clientRoutes)
 
       routes = manifest
@@ -121,26 +136,32 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
       config = resolved
       output = resolve(config.root, config.build.outDir)
     },
+
     configureServer(server) {
       if (directory && server.config.server.watch !== null) watchRoutes(server, directory, routes)
     },
+
     resolveId(source) {
       // plugin-rsc's development bootstrap imports the already resolved browser entry.
       for (const entry of Object.values(entries)) {
         if (source === entry || source === '\0' + entry) return '\0' + entry
       }
     },
+
     load(id) {
       return applicationEntry(id, config.root, options.store, routes, files)
     },
+
     async writeBundle(result, bundle) {
       if (this.environment.name !== 'rsc') return
+
       const entry = Object.values(bundle).find((item) => item.type === 'chunk' && item.isEntry && item.name === 'index')
       if (!entry || !result.dir) this.error('Could not locate the built Waypoint request handler.')
 
       // The standalone server opens this portable Fetch entry. plugin-rsc owns the
       // layout and relative imports of the actual environment bundles underneath it.
       const target = normalizePath(relative(output, join(result.dir, entry.fileName)))
+
       await mkdir(output, { recursive: true })
       await Promise.all([
         writeFile(join(output, 'server.mjs'), `export { default } from ${JSON.stringify('./' + target)}\n`),

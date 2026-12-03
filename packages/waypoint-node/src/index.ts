@@ -12,12 +12,14 @@ function requestUrl(incoming: IncomingMessage): string {
   const socket = incoming.socket
   const scheme = socket instanceof TLSSocket ? 'https' : 'http'
   let host = incoming.headers.host
+
   if (host === undefined) {
     // HTTP/1.0 clients can omit Host. Use the local listener, bracketing IPv6 before appending its port.
     const address = socket.localAddress ?? 'localhost'
     host = socket.localFamily === 'IPv6' ? `[${address}]` : address
     if (socket.localPort !== undefined) host += `:${socket.localPort}`
   }
+
   if (!host || /[/\\@?#]/.test(host)) throw new TypeError('Invalid Host header.')
 
   return `${scheme}://${host}${target}`
@@ -25,6 +27,7 @@ function requestUrl(incoming: IncomingMessage): string {
 
 function toRequest(incoming: IncomingMessage): Request {
   const headers = new Headers()
+
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (Array.isArray(value)) {
       for (const item of value) headers.append(name, item)
@@ -35,6 +38,7 @@ function toRequest(incoming: IncomingMessage): Request {
 
   const method = incoming.method ?? 'GET'
   const hasBody = incoming.headers['transfer-encoding'] !== undefined || Number(incoming.headers['content-length']) > 0
+
   return new Request(requestUrl(incoming), {
     method,
     headers,
@@ -69,6 +73,7 @@ async function writeResponse(request: Request, response: Response, outgoing: Ser
 export function createNodeHandler(handle: (request: Request) => Response | Promise<Response>): RequestListener {
   return async (incoming, outgoing) => {
     let request: Request
+
     try {
       request = toRequest(incoming)
     } catch {
@@ -81,6 +86,7 @@ export function createNodeHandler(handle: (request: Request) => Response | Promi
     } catch (error) {
       if (outgoing.destroyed) return
       console.error(error)
+
       if (outgoing.headersSent) outgoing.destroy()
       else outgoing.writeHead(500).end('Internal Server Error')
     }

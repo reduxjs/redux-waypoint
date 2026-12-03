@@ -27,7 +27,9 @@ const DocumentContext = createContext<DocumentContextValue | undefined>(undefine
 
 function useDocument() {
   const context = useContext(DocumentContext)
+
   if (!context) throw new Error('Missing Waypoint document store.')
+
   return context
 }
 
@@ -67,22 +69,28 @@ type SlotProps = { id: number; slot: Slot } & ({ result: Promise<ReactNode> } | 
 /** Keep the same React position when a hydrated SSR slot receives a ready navigation view. */
 export function RouteSlot(props: SlotProps) {
   const { presentation } = useDocument()
+
   if ('children' in props) return props.children
   presentation?.reach(props.id, props.slot)
+
   return use(props.result)
 }
 
 function captures(entries: Params): Record<string, string | undefined> {
   // Even an explicitly captured __proto__ must survive Flight and remain an own property.
   const params = Object.fromEntries(entries)
+
   Object.setPrototypeOf(params, null)
+
   return params
 }
 
 function usePresentationStore(id: number, slot: Slot) {
   const context = useDocument()
   const store = use(context.store)
+
   context.presentation?.delivered(id, slot)
+
   return store
 }
 
@@ -100,6 +108,7 @@ export function Presented({
   children: ReactNode
 }) {
   const store = usePresentationStore(id, slot)
+
   return (
     <Provider store={store} serverState={snapshot ?? store.getState()}>
       {ownsErrors ? <SelectionErrorBoundary delivery={children}>{children}</SelectionErrorBoundary> : children}
@@ -124,12 +133,14 @@ export function RouteView({ id, file, select, component, Error: ErrorView, snaps
   const store = usePresentationStore(id, 'view')
   const { reader, decodeRecord } = useDocument()
   const params = useMemo(() => captures(props.params), [props.params])
+
   const fields = {
     data: decodeRecord(props.data),
     loaderData: decodeRecord(props.loaderData),
     children: props.children,
     params,
   }
+
   const view = select ? (
     <SelectedRoute
       {...fields}
@@ -178,6 +189,7 @@ export function PendingSlot({
     () => false,
     () => true,
   )
+
   if (hydrating) return initial
 
   // A server-only route cannot produce a new Pending view in the browser. Its
@@ -202,6 +214,7 @@ export function BoundaryView(props: BoundaryProps) {
   const view = props.failed
     ? createElement(props.component, { params, error: publicRouteError() })
     : createElement(props.component, { params })
+
   return (
     <Provider store={store} serverState={props.snapshot ?? store.getState()}>
       {view}

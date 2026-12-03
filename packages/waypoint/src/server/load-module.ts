@@ -16,7 +16,9 @@ export function startModuleLoader<AppStore>(
 ): ObservedRecord | Promise<ObservedRecord> {
   function snapshot(value: unknown) {
     const record = observeRecord(value, reader)
+
     if (!record) throw new TypeError(`Loader for "${file}" must return a plain record.`)
+
     return record
   }
 

@@ -3,5 +3,4 @@ export type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './m
 export type { MatchedDocument, RenderDocument, RenderLifetime } from './request'
 
 export { createRequestHandler } from './request'
-
 export { originalFields } from '../modules/promise-reader'

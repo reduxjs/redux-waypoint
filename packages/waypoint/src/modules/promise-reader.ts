@@ -44,7 +44,9 @@ export class TrackedPromise {
 
   private settle(outcome: SettledPromise) {
     this.outcome = outcome
+
     for (const retry of this.listeners) retry()
+
     this.listeners.clear()
     this.onSettle?.(this)
   }
@@ -66,6 +68,7 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
     if (typeof then !== 'function') return
 
     const promise = Promise.resolve({ then: (...callbacks: unknown[]) => Reflect.apply(then, value, callbacks) })
+
     // A foreign thenable may initiate work in then(). Reuse its one observation when
     // passing the raw field onward. Native promises can retain their original identity.
     const source = value instanceof Promise && then === Promise.prototype.then ? value : promise
@@ -95,7 +98,9 @@ export type ObservedRecord = { raw: PlainRecord; fields: RecordField[] }
 
 function isPlainRecord(value: unknown): value is PlainRecord {
   if (value === null || typeof value !== 'object') return false
+
   const prototype = Object.getPrototypeOf(value)
+
   return prototype === null || prototype === Object.prototype
 }
 

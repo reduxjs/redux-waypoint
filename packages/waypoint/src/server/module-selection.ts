@@ -19,11 +19,9 @@ function defaultProjection({ raw, fields }: ObservedRecord): ModuleData | Promis
 }
 
 type ProjectionContext<State> = SelectionContext<State> & { signal: AbortSignal }
-
 type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State; record: ObservedRecord }
 
 export type FailedSelection = { status: 'failed'; error: unknown }
-
 export type SettledSelection<State> = ReadySelection<State> | FailedSelection
 
 /** Repeated reads of a pending projection share its promise. */
@@ -121,6 +119,7 @@ export class ModuleSelection<State> {
       function finish(result: Exclude<SelectionResult, { status: 'pending' }>) {
         stop()
         signal.removeEventListener('abort', abort)
+
         if (result.status === 'ready') resolve(result.value)
         else reject(result.error)
       }

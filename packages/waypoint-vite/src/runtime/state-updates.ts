@@ -17,8 +17,10 @@ export class StateUpdates {
 
   capture(state: DocumentState) {
     const previous = this.previous
+
     this.previous = state
     if (!previous || previous === state) return
+
     const changes = changedSlices(previous, state)
     if (Object.keys(changes).length) this.controller.enqueue(changes)
   }

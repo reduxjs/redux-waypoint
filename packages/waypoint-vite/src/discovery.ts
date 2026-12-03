@@ -32,6 +32,7 @@ interface Directory {
 function readDirectory(root: string, path: string): Directory {
   const modules = new Map<string, string>()
   const directories: Directory[] = []
+
   const entries = readdirSync(path, { withFileTypes: true })
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
@@ -39,13 +40,16 @@ function readDirectory(root: string, path: string): Directory {
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
 
     const absolute = join(path, entry.name)
+
     if (entry.isDirectory()) {
       const child = readDirectory(root, absolute)
+
       if (child.modules.size || child.directories.length) directories.push(child)
     } else if (entry.isFile() && isRouteFile(entry.name)) {
       const name = entry.name.slice(0, -4)
       const file = './' + relative(root, absolute).split(sep).join('/')
       const previous = modules.get(name)
+
       if (previous) throw new Error(`Duplicate ${name} route modules "${previous}" and "${file}". Choose one module.`)
       modules.set(name, file)
     }
@@ -62,6 +66,7 @@ function declarations(directory: Directory, prefix: string): Declaration[] {
   const indexFile = directory.modules.get('index')
   const base = layoutFile ? '' : prefix
   const children: Declaration[] = []
+
   if (indexFile) children.push(base ? route(base, indexFile) : index(indexFile))
 
   function childPath(part: string) {
@@ -73,25 +78,30 @@ function declarations(directory: Directory, prefix: string): Declaration[] {
   }
 
   let paramDirectory: string | undefined
+
   for (const child of directory.directories) {
     const name = relative(directory.path, child.path)
     const part = segment(name, child.path, true)
+
     if (part.startsWith(':')) {
       if (paramDirectory) {
         throw new Error(
           `Ambiguous parameter directories "${paramDirectory}" and "${child.path}". Use one parameter name.`,
         )
       }
+
       paramDirectory = child.path
     }
 
     const page = name === 'index' || name === 'layout' ? undefined : directory.modules.get(name)
     const destination = child.modules.get('layout') ?? child.modules.get('index')
+
     if (page && destination) {
       throw new Error(
         `Conflicting routes "${page}" and "${destination}" both declare the same URL. Choose one destination.`,
       )
     }
+
     children.push(...declarations(child, childPath(part)))
   }
 
@@ -102,7 +112,9 @@ function declarations(directory: Directory, prefix: string): Declaration[] {
 /** Discover a tree at build time and use the same normalization as explicit configuration. */
 export function discoverRoutes(root: string, directory: string, publicDir?: string): RouteManifest {
   validateRouteDirectory(root, directory, publicDir)
+
   const info = statSync(directory, { throwIfNoEntry: false })
+
   if (!info) return []
   if (!info.isDirectory()) throw new Error(`Expected a route directory at "${directory}", found a file.`)
 

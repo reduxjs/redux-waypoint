@@ -29,6 +29,7 @@ export function createDocumentContext(
     void receiveStateUpdates(restored, updates).catch(onError)
     return restored
   })
+
   void store.catch(onError)
 
   return {

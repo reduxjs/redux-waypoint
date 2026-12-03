@@ -17,9 +17,11 @@ function compareSpecificity(left: Destination, right: Destination): number {
   for (const [index, segment] of left.segments.entries()) {
     const other = right.segments[index]
     if (!other) break
+
     const difference = segmentRank[other.kind] - segmentRank[segment.kind]
     if (difference !== 0) return difference
   }
+
   return left.segments.length - right.segments.length
 }
 
@@ -29,15 +31,19 @@ function compareSpecificity(left: Destination, right: Destination): number {
  */
 function prepareDestinations(nodes: readonly RouteNode[]): Destination[] {
   const indexedRoutes = new Set<number>()
+
   for (const node of nodes) {
     if (node.kind !== 'index') continue
+
     let parentId = node.parentId
     while (parentId !== null) {
       const parent = nodes[parentId]!
+
       if (parent.kind === 'route') {
         indexedRoutes.add(parent.id)
         break
       }
+
       parentId = parent.parentId
     }
   }

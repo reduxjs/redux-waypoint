@@ -19,14 +19,19 @@ export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
     name: 'waypoint:client-references',
     applyToEnvironment: (environment) => environment.name === 'rsc',
     perEnvironmentStartEndDuringDev: true,
+
     async buildStart() {
       boundaries.clear()
+
       for (const source of ['./presentation', './selection-boundary', '@reduxjs/waypoint/internal/navigation']) {
         const resolved = await this.resolve(source, importer)
+
         if (!resolved || resolved.external) this.error(`Could not resolve the Waypoint client boundary "${source}".`)
+
         boundaries.add(resolved.id)
       }
     },
+
     transform(code, id) {
       if (!boundaries.has(id) && !isClientView(id, clientRoutes)) return
 

@@ -60,6 +60,7 @@ class ErrorOwner {
 
   readiness(): { status: 'ready' | 'pending' } | FailedSelection {
     let status: 'ready' | 'pending' = 'ready'
+
     for (const member of this.members) {
       const readiness = member.current()
       if (readiness.status === 'failed') return readiness
@@ -99,6 +100,7 @@ export class RoutePresentation {
     // Only SSR waits for the whole region before revealing an otherwise ready Error owner.
     if (result.status === 'pending' || (scope === 'region' && this.module.Error)) {
       const group = this.owner.readiness()
+
       if (group.status === 'pending') return { status: 'pending' }
       if (group.status === 'failed') result = group
     }
@@ -152,6 +154,7 @@ export function prepareRouteModules(
     if (!selection) {
       const record = startModuleLoader(file, module.loader, args, reader)
       const context = { file, reader, store: args.store, params: args.params, signal }
+
       selection = new ModuleSelection(record, module.select, context, (result) => onSettle(file, result))
       selections.set(file, selection)
     }

@@ -12,10 +12,12 @@ if (!/^\d+$/.test(configuredPort) || port > 65535) {
 }
 
 const server = await createWaypointServer()
+
 server.listen(port, host)
 await once(server, 'listening')
 
 const address = server.address()
+
 if (address && typeof address !== 'string') {
   const hostname = address.family === 'IPv6' ? `[${address.address}]` : address.address
   console.log(`Listening at http://${hostname}:${address.port}`)

@@ -29,6 +29,7 @@ const trackLocalEdits = createAction('@@waypoint/document/tracking', (tracking: 
   payload: tracking,
   meta: route,
 }))
+
 const restoreSlices = createAction('@@waypoint/document/restore', (slices: Slices, route: RouteState) => ({
   payload: slices,
   meta: route,
@@ -81,9 +82,12 @@ export async function receiveStateUpdates(
 ) {
   const route = navigation?.route ?? store.getState().waypoint
   const ownsUpdates = () => !navigation?.signal.aborted && store.getState().waypoint === route
+
   if (!ownsUpdates()) return
+
   try {
     if (!navigation) store.dispatch(trackLocalEdits(true, route))
+
     for await (const slices of updates) {
       if (!ownsUpdates()) break
       store.dispatch(restoreSlices(slices, route))

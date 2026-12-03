@@ -21,6 +21,7 @@ export async function hydrateDocument(createStore: StoreFactory) {
 
   function Application({ content }: { content: ReactNode }) {
     useEffect(navigation.mount, [])
+
     return (
       <NavigationProvider controller={navigation.controller}>
         <DocumentProvider context={context} browserStore={store}>

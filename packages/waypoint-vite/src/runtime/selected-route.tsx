@@ -37,6 +37,7 @@ export function SelectedRoute({
     [file, select, params, loaderData, data, snapshot, store, reader],
   )
   const current = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getServerSnapshot)
+
   if (current.status === 'pending') throw reader.waitFor(current.dependencies)
   if (current.status === 'failed') return <SelectionFailure source={source} />
 

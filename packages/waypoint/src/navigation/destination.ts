@@ -53,14 +53,17 @@ export function destinationHref(
   if (to !== to.trim() || /[\\\p{Cc}]/u.test(to) || /^(?:javascript|vbscript|data):/i.test(to)) {
     throw new TypeError('Unsupported navigation URL.')
   }
+
   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(to)) return to
 
   const hashAt = to.indexOf('#')
   const hash = hashAt < 0 ? '' : to.slice(hashAt)
   const beforeHash = hashAt < 0 ? to : to.slice(0, hashAt)
+
   const queryAt = beforeHash.indexOf('?')
   let path = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt)
   let search = queryAt < 0 ? '' : beforeHash.slice(queryAt)
+
   if (!path) {
     path = location.pathname
     if (queryAt < 0) search = location.search
@@ -68,13 +71,17 @@ export function destinationHref(
     if (options.params || /\/(?:\*|:)/.test(path)) path = interpolatePath(path, options.params ?? {})
   } else {
     if (path.includes('//')) throw new TypeError('A relative destination cannot contain empty path segments.')
+
     let level = location.bases.length
     const parts = path.split('/')
+
     while (parts[0] === '.' || parts[0] === '..') {
       if (parts.shift() === '..') level = Math.max(0, level - 1)
     }
+
     const base = location.bases[level - 1] ?? '/'
     const suffix = parts.join('/')
+
     path = suffix ? `${base.replace(/\/$/, '')}/${suffix}` : base
   }
 
@@ -82,7 +89,9 @@ export function destinationHref(
     const fields = Object.entries(options.search).map(
       ([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
     )
+
     search = fields.length ? `?${fields.join('&')}` : ''
   }
+
   return path + search + hash
 }

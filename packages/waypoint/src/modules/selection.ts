@@ -32,6 +32,7 @@ function evaluateSelection(
   loader: ObservedRecord,
 ): SelectionResult {
   let selected: unknown
+
   try {
     selected = select()
   } catch (error) {
@@ -40,12 +41,14 @@ function evaluateSelection(
   }
 
   const record = selected === loader.raw ? loader : observeRecord(selected, reader)
+
   if (reader.track(selected) || !record) {
     throw new TypeError(`Selector for "${file}" must return a plain record synchronously.`)
   }
 
   const pending = new Set<TrackedPromise>()
   const ready: RecordField[] = []
+
   for (const [key, field] of record.fields) {
     try {
       ready.push([key, field instanceof TrackedPromise ? field.read() : field])
@@ -56,13 +59,16 @@ function evaluateSelection(
   }
 
   if (pending.size) return { status: 'pending', dependencies: pending, available: Object.fromEntries(ready) }
+
   return { status: 'ready', value: { data: Object.fromEntries(ready), loaderData: loader.raw } }
 }
 
 /** Selectors return new records freely. Only changes to their own fields change the projection. */
 export function equalFields(left: Record<PropertyKey, unknown>, right: Record<PropertyKey, unknown>) {
   if (left === right) return true
+
   const keys = Reflect.ownKeys(left)
+
   return (
     keys.length === Reflect.ownKeys(right).length &&
     keys.every((key) => Object.hasOwn(right, key) && Object.is(left[key], right[key]))
@@ -91,6 +97,7 @@ export class SelectionObserver<State> {
     const { file, store, reader } = this.context
     const state = store.getState()
     const previous = this.snapshot
+
     if (previous && Object.is(this.state, state)) {
       if (previous.status !== 'pending' || [...previous.dependencies].every((dependency) => dependency.pending)) {
         return previous
@@ -98,8 +105,10 @@ export class SelectionObserver<State> {
     }
 
     this.state = state
+
     try {
       const next = evaluateSelection(file, () => this.select(state, this.args), reader, this.record)
+
       if (
         previous?.status === 'ready' &&
         next.status === 'ready' &&
@@ -107,10 +116,12 @@ export class SelectionObserver<State> {
       ) {
         return previous
       }
+
       this.snapshot = next
     } catch (error) {
       this.snapshot = { status: 'failed', error }
     }
+
     return this.snapshot
   }
 

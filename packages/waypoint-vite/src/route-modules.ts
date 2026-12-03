@@ -19,18 +19,22 @@ export function clientViewSpecifier(file: string) {
 
 export function isClientView(id: string, files: ReadonlySet<string>) {
   const [file = '', query] = id.split('?')
+
   return files.has(file) && new URLSearchParams(query).has(viewQuery)
 }
 
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
+
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
 }
 
 /** Vite invokes this transform after lowering TypeScript and JSX. The binding analysis only needs the JavaScript AST. */
 export function parseRoute(code: string, file: string) {
   const parsed = parseSync(file, code, { lang: 'js', sourceType: 'module', preserveParens: false })
+
   if (parsed.errors.length) throw new Error(`Cannot separate route "${file}": ${parsed.errors[0]!.message}`)
+
   return analyzeRoute(parsed.program, code, file)
 }
 
@@ -49,6 +53,7 @@ export function resolveRouteFiles(
 ): ResolvedRouteFiles {
   const byFilename = new Map<string, string>()
   const publicDirectory = config.publicDir && physicalPath(config.publicDir)
+
   for (const { file } of routes) {
     if (byFilename.has(file)) continue
     if (!/\.[jt]sx?$/.test(file) || /[?#]/.test(file) || /\.server\.[jt]s$/.test(file)) {
@@ -57,13 +62,16 @@ export function resolveRouteFiles(
 
     const path = resolve(config.root, file)
     const id = normalizePath(config.resolve.preserveSymlinks ? path : realpathSync(path))
+
     if (publicDirectory) {
       // preserveSymlinks controls module identity. Public-asset checks always use the target.
       const target = realpathSync.native(path)
+
       if (containsPath(config.publicDir, path) || containsPath(publicDirectory, target)) {
         throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
       }
     }
+
     byFilename.set(file, id)
   }
 
@@ -72,6 +80,7 @@ export function resolveRouteFiles(
   for (const id of byFilename.values()) {
     if (!serverFile.test(id)) clientIds.add(id)
   }
+
   return { byFilename, clientIds }
 }
 
@@ -80,15 +89,18 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
     {
       name: 'waypoint:module-boundaries',
       enforce: 'pre',
+
       resolveId(source, importer) {
         if (this.environment.name === 'client' && isBuiltin(source)) {
           this.error(`Node built-in "${source}" imported in the client environment by "${importer}".`)
         }
       },
+
       load(id) {
         const [file = '', query] = id.split('?')
         const environment = this.environment.name
         const serverHelper = environment === 'ssr' && /\.server\.[cm]?[jt]s$/.test(file)
+
         if (environment !== 'rsc' && !serverHelper && serverFile.test(file)) {
           this.error(`Server-only module imported in the ${environment} environment: ${file}`)
         }
@@ -98,6 +110,7 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
           this.error(`Cannot import Waypoint route "${file}" as an asset.`)
         }
       },
+
       outputOptions(output) {
         // A route sourcemap can contain its entire .tsx file, including the removed loader.
         // Keep the browser's filename/position mappings without embedding original source text.
@@ -116,6 +129,7 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
           // through a different export, alias or barrel. Only forward across a known boundary.
           const resolved = await this.resolve(analysis.loaderSource, file)
           const target = resolved?.id.split('?', 1)[0]
+
           if (!target || !(serverFile.test(target) || (files.has(target) && analysis.loaderImportName === 'loader'))) {
             this.error(
               `Forwarded loader in "${file}" must come from a .server module or the loader of another registered route. Received "${analysis.loaderSource}".`,
@@ -123,8 +137,10 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
           }
         }
         const server = this.environment.name === 'rsc'
+
         if (isClientView(id, files)) {
           const result = analysis.project('view')
+
           // Vite's dev server fills missing sourcesContent from disk. A copied route must
           // not include its loader in the inline map sent with a browser module.
           if (!server && this.environment.mode === 'dev') return { code: result.code, map: { mappings: '' } }
@@ -139,6 +155,7 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
         }
 
         const data = analysis.project('data')
+
         return { code: data.code + '\n' + exportView(analysis.referenceExports, file), map: data.map }
       },
     },

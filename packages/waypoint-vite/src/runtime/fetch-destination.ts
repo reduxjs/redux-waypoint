@@ -19,13 +19,17 @@ export async function fetchDestination(url: URL, signal: AbortSignal): Promise<D
     cache: 'no-store',
   })
   const final = response.redirected ? new URL(response.url) : url
+
   if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== flightType || !response.body) {
     throw new Error('Expected a Waypoint navigation response.')
   }
 
   const { content, updates } = await createFromReadableStream<FlightNavigation>(response.body)
+
   if (!content?.getReader || !updates?.[Symbol.asyncIterator]) throw new Error('Unexpected Waypoint streams.')
+
   const model = await createFromReadableStream<FlightDestination>(content)
+
   if (
     model.route?.pathname !== final.pathname ||
     typeof model.route.pattern !== 'string' ||

@@ -27,6 +27,7 @@ function storeImport(root: string, file: string | undefined) {
     throw new Error('Expected a store module filename in the Waypoint configuration.')
 
   const message = `Waypoint store module "${file}" must default-export a store factory created with defineStore().`
+
   return [
     `import createStore from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
     `if (typeof createStore !== 'function') throw new TypeError(${JSON.stringify(message)})`,
@@ -41,6 +42,7 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, store: strin
 
   for (const [file, path] of files.byFilename) {
     const i = bindings.length
+
     imports.push(`import * as route${i} from ${JSON.stringify(path)}`)
     bindings.push(`[${JSON.stringify(file)}, route${i}]`)
 
@@ -73,6 +75,7 @@ export function applicationEntry(
   files: ResolvedRouteFiles,
 ) {
   if (id === '\0' + entries.rsc) return rscEntry(routes, files, storeImport(root, store))
+
   if (id === '\0' + entries.ssr) {
     return [
       `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
@@ -80,6 +83,7 @@ export function applicationEntry(
       'export const renderDocument = createDocumentRenderer(createStore)',
     ].join('\n')
   }
+
   if (id === '\0' + entries.client) {
     return [
       `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,

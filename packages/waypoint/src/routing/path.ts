@@ -46,14 +46,17 @@ export function parsePath(pattern: string): PathSegment[] {
       if (segment !== '*' || index !== segments.length - 1) {
         throw new Error(`A splat must occupy the entire final segment in path "${pattern}".`)
       }
+
       return { kind: 'splat' }
     }
 
     if (!segment.includes(':')) {
       const decoded = decodeSegment(segment)
+
       if (decoded === null) {
         throw new Error(`Invalid encoding in static segment "${segment}" in path "${pattern}".`)
       }
+
       // Browsers resolve whole dot segments even when either dot is written as %2E.
       if (isDotSegment(decoded)) {
         throw new Error(`Invalid dot segment "${segment}" in path "${pattern}".`)
@@ -92,11 +95,13 @@ function encodeParam(pattern: string, name: string, params: Record<string, unkno
 
   if (name === '*') {
     const parts = value.split('/')
+
     if (!validSplatParts(parts)) {
       throw new Error(
         `Invalid splat for path "${pattern}": only a final segment may be empty and dot segments are invalid.`,
       )
     }
+
     return parts.map((part) => encodeSegment(pattern, name, part)).join('/')
   }
 
@@ -160,7 +165,9 @@ export function parsePathname(pathname: string): string[] | null {
   const parts: string[] = []
   for (const part of pathname.slice(1).split('/')) {
     const value = decodeSegment(part)
+
     if (value === null || isDotSegment(value)) return null
+
     parts.push(value)
   }
   return parts
@@ -183,6 +190,7 @@ export function matchPathSegments(
       const capture = parts.slice(index).join('/')
       if (!validSplatParts(capture.split('/'))) return null
       captures['*'] = capture
+
       break
     }
 

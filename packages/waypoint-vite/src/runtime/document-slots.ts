@@ -14,6 +14,7 @@ function deferred<Value>(): Deferred<Value> {
   const promise = new Promise<Value>((yes) => {
     resolve = yes
   })
+
   return { promise, resolve }
 }
 
@@ -40,6 +41,7 @@ export class DocumentSlots implements ServerPresentation {
   /** Publish loader changes in presentation order, even if an unrelated boundary is still pending. */
   private captureState() {
     const state = this.getState()
+
     this.snapshot.resolve(state)
     this.updates.capture(state)
   }
@@ -47,8 +49,10 @@ export class DocumentSlots implements ServerPresentation {
   register(id: number, kind: Slot, render: () => ReactNode) {
     const node = this.nodes.get(id) ?? {}
     const result = deferred<ReactNode>()
+
     node[kind] = { render, result }
     this.nodes.set(id, node)
+
     return result.promise
   }
 
@@ -67,6 +71,7 @@ export class DocumentSlots implements ServerPresentation {
     }
 
     const content = part.render()
+
     this.captureState()
     part.delivery = deferred<void>()
     part.result.resolve(content)
@@ -75,7 +80,9 @@ export class DocumentSlots implements ServerPresentation {
   delivered(id: number, kind: Slot) {
     const node = this.nodes.get(id)
     if (!node) return
+
     node[kind]?.delivery?.resolve()
+
     delete node[kind]
     if (!node.view && !node.pending) this.nodes.delete(id)
   }

@@ -50,25 +50,30 @@ export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
   return function encodeRecord(raw: Record<string, unknown>, fields: () => FlightRecord['entries']) {
     let encoded = records.get(raw)
+
     if (!encoded) {
       // Flight drops own __proto__ and undefined properties and rejects null prototypes.
       // Encode only the top-level keys explicitly. Values and their identity belong to Flight.
       encoded = { entries: fields(), nullPrototype: Object.getPrototypeOf(raw) === null }
       records.set(raw, encoded)
     }
+
     return encoded
   }
 }
 
 export function createFlightRecordDecoder() {
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
+
   return (encoded: FlightRecord) => {
     let fields = records.get(encoded)
+
     if (!fields) {
       fields = Object.fromEntries(encoded.entries)
       if (encoded.nullPrototype) Object.setPrototypeOf(fields, null)
       records.set(encoded, fields)
     }
+
     return fields
   }
 }
