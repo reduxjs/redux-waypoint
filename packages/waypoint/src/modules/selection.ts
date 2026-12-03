@@ -125,7 +125,7 @@ export class SelectionObserver<State> {
     return this.snapshot
   }
 
-  subscribe = (notify: () => void) => {
+  subscribe = (notify: (snapshot: SelectionResult) => void) => {
     const read = this.getSnapshot
     let active = true
     let current = read()
@@ -148,7 +148,7 @@ export class SelectionObserver<State> {
       for (const remove of detach) remove()
       current = next
       detach = watch(next)
-      notify()
+      notify(next)
     }
 
     return () => {

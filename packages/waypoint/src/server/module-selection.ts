@@ -100,19 +100,15 @@ export class ModuleSelection<State> {
     if (select === undefined) return defaultProjection(record)
 
     const observer = new SelectionObserver(select, record, this.context)
-    const read = () => {
-      // Capture the state at selection time. A dispatch can follow before the promise callback.
-      this.selectedState = store.getState()
-      return observer.getSnapshot()
-    }
-
-    const initial = read()
+    this.selectedState = store.getState()
+    const initial = observer.getSnapshot()
     if (initial.status === 'ready') return initial.value
     if (initial.status === 'failed') throw initial.error
 
     return new Promise<ModuleData>((resolve, reject) => {
-      const stop = observer.subscribe(() => {
-        const result = read()
+      const stop = observer.subscribe((result) => {
+        // A dispatch can follow settlement before the Promise callback runs.
+        this.selectedState = store.getState()
         if (result.status !== 'pending') finish(result)
       })
 
