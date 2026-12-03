@@ -21,7 +21,7 @@ test.each(['complete', 'error'] as const)('releases loader work when the respons
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
   const handle = createRequestHandler(routes, modules, createDefaultStore, (_document, lifetime) => {
-    lifetime.finish()
+    lifetime.finishSelections()
     return Promise.resolve(new Response(readable))
   })
   const incoming = new Request('https://example.org/')

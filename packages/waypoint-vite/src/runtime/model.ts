@@ -39,8 +39,13 @@ export type DocumentSlot = { id: number; slot: Slot; result: Promise<ReactNode> 
 export interface ServerSlots {
   request(id: number, slot: Slot): void
   acknowledge(id: number, slot: Slot): void
-  finish(): void
 }
+
+/** The SSR entry consumes Flight and reports when React has finished choosing views. */
+export type RenderHtml = (
+  flight: ReadableStream<Uint8Array>,
+  options: { slots: ServerSlots; signal: AbortSignal; onError(error: unknown): void; onAllReady(): void },
+) => Promise<ReadableStream<Uint8Array>>
 
 export type FlightRecord = { entries: (readonly [PropertyKey, unknown])[]; nullPrototype: boolean }
 

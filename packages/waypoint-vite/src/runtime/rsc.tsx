@@ -5,7 +5,7 @@ import type {
   FlightDestination,
   FlightDocument,
   FlightNavigation,
-  ServerSlots,
+  RenderHtml,
   StoreFactory,
 } from './model'
 
@@ -17,12 +17,6 @@ import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
-
-type RenderHtml = (
-  flight: ReadableStream<Uint8Array>,
-  slots: ServerSlots,
-  lifetime: RenderLifetime,
-) => Promise<ReadableStream<Uint8Array>>
 
 function encodeFlight(model: FlightDocument | FlightDestination | FlightNavigation, signal: AbortSignal) {
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
@@ -64,7 +58,7 @@ async function navigationResponse(
     lifetime.signal.removeEventListener('abort', finish)
     unsubscribe()
     updates.close()
-    lifetime.finish()
+    lifetime.finishSelections()
   }
 
   // Flight alone knows when all serialized content has settled, including nested
@@ -92,21 +86,27 @@ async function documentResponse(
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
 ) {
+  const { signal, onError } = lifetime
   const slots = new DocumentSlots(document.store.getState)
-
   const model = slots.flightDocument(renderRouteChain(document, views, slots))
 
-  try {
-    const body = await Promise.race([
-      renderHtml(encodeFlight(model, lifetime.signal), slots, lifetime),
-      document.rootFailure,
-    ])
+  function finishSlots() {
+    signal.removeEventListener('abort', finishSlots)
+    slots.finish()
+    lifetime.finishSelections()
+  }
 
+  signal.addEventListener('abort', finishSlots, { once: true })
+
+  try {
+    const flight = encodeFlight(model, signal)
+    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
+    const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
 
     return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   } catch (error) {
-    slots.finish()
+    finishSlots()
     throw error
   }
 }

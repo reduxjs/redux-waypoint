@@ -22,7 +22,7 @@ export interface MatchedDocument {
 export interface RenderLifetime {
   signal: AbortSignal
   onError(error: unknown): void
-  finish(): void
+  finishSelections(): void
 }
 
 export type RenderDocument = (
@@ -39,12 +39,12 @@ function statusDocument(status: number, message: 'Not Found' | 'Internal Server 
 /** The outgoing body owns loader work through its last byte, including deferred Flight data
  * sent after the HTML renderer is ready. End that work on EOF, stream failure or cancellation.
  */
-function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, end: (reason?: unknown) => void) {
+function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, responseWork: AbortController) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
   function finish(reason?: unknown) {
     reader.releaseLock()
-    end(reason)
+    responseWork.abort(reason)
   }
 
   return new ReadableStream<Uint8Array>({
@@ -72,6 +72,51 @@ function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, e
   })
 }
 
+/** Loaders can produce bytes after React has finished selecting views. Ending selection
+ * leaves the response live. Ending the response or disconnecting ends both scopes.
+ */
+function startDocumentRequest(incoming: Request) {
+  const responseWork = new AbortController()
+  const selectionWork = new AbortController()
+  const signal = AbortSignal.any([incoming.signal, responseWork.signal])
+  const selectionSignal = AbortSignal.any([signal, selectionWork.signal])
+
+  // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the loader signal.
+  const loaderRequest = new Request(incoming.clone(), {
+    signal,
+    referrer: incoming.referrer,
+    referrerPolicy: incoming.referrerPolicy,
+  })
+
+  const rendering: RenderLifetime = {
+    signal,
+    finishSelections: () => selectionWork.abort(),
+    onError(error) {
+      if (signal.aborted) return
+      console.error(error)
+      responseWork.abort(new Error('Document rendering failed.'))
+    },
+  }
+
+  function deliver(response: Response | null) {
+    if (signal.aborted) {
+      // Rendering can return a body after the caller disconnects or React reports a fatal error.
+      void response?.body?.cancel(signal.reason).catch(() => {})
+      incoming.signal.throwIfAborted()
+      return statusDocument(500, 'Internal Server Error')
+    }
+
+    if (!response?.body) {
+      responseWork.abort()
+      return response ?? statusDocument(500, 'Internal Server Error')
+    }
+
+    return new Response(responseBody(response.body, signal, responseWork), response)
+  }
+
+  return { loaderRequest, selectionSignal, rendering, deliver }
+}
+
 /** Match before allocating a store. Renderers share module execution, failure ownership and request cleanup. */
 export function createRequestHandler(
   routes: readonly RouteNode[],
@@ -96,62 +141,19 @@ export function createRequestHandler(
     request.signal.throwIfAborted()
     const store = createStore({ pathname, pattern: match.chain.at(-1)!.pattern })
     const initialState = store.getState()
-    const rendering = new AbortController()
-    const selections = new AbortController()
-    const signal = AbortSignal.any([request.signal, rendering.signal])
-    // Adapters can wrap a native Request. Cloning this bodyless GET gives the
-    // constructor a Fetch request to which it can attach the document's signal.
-    const loaderRequest = new Request(request.clone(), {
-      signal,
-      referrer: request.referrer,
-      referrerPolicy: request.referrerPolicy,
-    })
 
-    const {
-      routes: presentations,
-      waitForChange,
-      rootFailure,
-    } = prepareRouteModules(
-      match.chain,
-      bindings,
-      { request: loaderRequest, params: match.params, store },
-      AbortSignal.any([signal, selections.signal]),
-    )
-
-    const document = { rootFailure, initialState, routes: presentations, waitForChange, params: match.params, store }
-    const lifetime = {
-      signal,
-      finish: () => selections.abort(),
-      onError(error: unknown) {
-        if (signal.aborted) return
-        console.error(error)
-        // Stop React before a development diagnostic for an unexpected render failure reaches the response.
-        rendering.abort(new Error('Document rendering failed.'))
-      },
-    }
+    const { loaderRequest, selectionSignal, rendering, deliver } = startDocumentRequest(request)
+    const args = { request: loaderRequest, params: match.params, store }
+    const presentations = prepareRouteModules(match.chain, bindings, args, selectionSignal)
+    const document = { ...presentations, initialState, params: match.params, store }
 
     try {
-      const response = await render(document, lifetime, loaderRequest)
-
-      if (signal.aborted) {
-        // A slow renderer can deliver a body after the request has already disconnected.
-        void response?.body?.cancel(signal.reason).catch(() => {})
-        request.signal.throwIfAborted()
-      } else if (response) {
-        if (!response.body) {
-          rendering.abort()
-          return response
-        }
-
-        const body = responseBody(response.body, signal, (reason) => rendering.abort(reason))
-        return new Response(body, response)
-      }
+      const response = await render(document, rendering, loaderRequest)
+      return deliver(response)
     } catch (error) {
       if (request.signal.aborted) throw error
-      lifetime.onError(error)
+      rendering.onError(error)
+      return statusDocument(500, 'Internal Server Error')
     }
-
-    rendering.abort()
-    return statusDocument(500, 'Internal Server Error')
   }
 }

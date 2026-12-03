@@ -1,7 +1,5 @@
-import type { RenderLifetime } from '@reduxjs/waypoint/internal/server'
-
 import type { DocumentContextValue } from './document-context'
-import type { FlightDocument, ServerSlots, StoreFactory } from './model'
+import type { FlightDocument, RenderHtml, StoreFactory } from './model'
 
 import { createFromReadableStream, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
 import { use } from 'react'
@@ -26,8 +24,8 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
   }
 }
 
-export function createDocumentRenderer(createStore: StoreFactory) {
-  return async (flight: ReadableStream<Uint8Array>, slots: ServerSlots, lifetime: RenderLifetime) => {
+export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
+  return async (flight, { slots, signal, onError, onAllReady }) => {
     const [server, browser] = flight.tee()
     let payload: Promise<FlightDocument> | undefined
     let context: DocumentContextValue | undefined
@@ -36,33 +34,19 @@ export function createDocumentRenderer(createStore: StoreFactory) {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
       const model = use((payload ??= createFromReadableStream<FlightDocument>(server)))
 
-      context ??= createDocumentContext(createStore, model, lifetime.onError, lifetime.signal, slots)
+      context ??= createDocumentContext(createStore, model, onError, signal, slots)
 
       return <DocumentProvider context={context}>{model.root}</DocumentProvider>
     }
 
-    function finish() {
-      slots.finish()
-      lifetime.finish()
-      lifetime.signal.removeEventListener('abort', finish)
-    }
+    const stream = await renderToReadableStream(<Document />, {
+      signal,
+      onError,
+      bootstrapScriptContent: `import(${JSON.stringify(getClientEntryUrl())})`,
+    })
+    void stream.allReady.then(onAllReady, onAllReady)
 
-    lifetime.signal.addEventListener('abort', finish, { once: true })
-
-    try {
-      const stream = await renderToReadableStream(<Document />, {
-        signal: lifetime.signal,
-        onError: lifetime.onError,
-        bootstrapScriptContent: `import(${JSON.stringify(getClientEntryUrl())})`,
-      })
-
-      void stream.allReady.then(finish, finish)
-
-      const html = await waitForPreamble(stream, lifetime.onError)
-      return html.pipeThrough(injectRSCPayload(browser))
-    } catch (error) {
-      finish()
-      throw error
-    }
+    const html = await waitForPreamble(stream, onError)
+    return html.pipeThrough(injectRSCPayload(browser))
   }
 }
