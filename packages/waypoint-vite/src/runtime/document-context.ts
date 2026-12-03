@@ -1,6 +1,6 @@
 import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
-import type { DocumentStore, FlightDocument, FlightRecord, ServerPresentation, StoreFactory } from './model'
+import type { DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
 
 import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
@@ -12,7 +12,7 @@ export interface DocumentContextValue {
   reader: DocumentReader
   store: Promise<DocumentStore>
   decodeRecord(encoded: FlightRecord): Record<string, unknown>
-  presentation?: ServerPresentation | undefined
+  slots?: ServerSlots | undefined
 }
 
 export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: AbortSignal) {
@@ -35,7 +35,7 @@ export function createDocumentContext(
   { snapshot, updates }: FlightDocument,
   onError: (error: unknown) => void,
   signal: AbortSignal,
-  presentation?: ServerPresentation,
+  slots?: ServerSlots,
 ): DocumentContextValue {
   // Initial Redux dispatches belong to the document, outside React's render phase.
   const store = Promise.resolve(snapshot).then((initial) => {
@@ -54,7 +54,7 @@ export function createDocumentContext(
 
   return {
     reader: createDocumentReader(),
-    presentation,
+    slots,
     store,
     decodeRecord: createFlightRecordDecoder(),
   }

@@ -2,7 +2,7 @@ import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
 import type { ComponentType, ReactNode } from 'react'
 
 import type { DocumentContextValue } from './document-context'
-import type { BrowserSelector, DocumentState, DocumentStore, FlightRecord, Slot } from './model'
+import type { BrowserSelector, DocumentSlot, DocumentState, DocumentStore, FlightRecord, Slot } from './model'
 import type { ViewFields } from './selected-route'
 
 import {
@@ -64,14 +64,12 @@ export function DocumentProvider({
   )
 }
 
-type SlotProps = { id: number; slot: Slot } & ({ result: Promise<ReactNode> } | { children: ReactNode })
-
 /** Keep the same React position when a hydrated SSR slot receives a ready navigation view. */
-export function RouteSlot(props: SlotProps) {
-  const { presentation } = useDocument()
+export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
+  const { slots } = useDocument()
 
   if ('children' in props) return props.children
-  presentation?.reach(props.id, props.slot)
+  slots?.request(props.id, props.slot)
 
   return use(props.result)
 }
@@ -85,11 +83,11 @@ function captures(entries: Params): Record<string, string | undefined> {
   return params
 }
 
-function usePresentationStore(id: number, slot: Slot) {
+function useReceivedSlotStore(id: number, slot: Slot) {
   const context = useDocument()
   const store = use(context.store)
 
-  context.presentation?.delivered(id, slot)
+  context.slots?.acknowledge(id, slot)
 
   return store
 }
@@ -107,7 +105,7 @@ export function Presented({
   ownsErrors?: boolean
   children: ReactNode
 }) {
-  const store = usePresentationStore(id, slot)
+  const store = useReceivedSlotStore(id, slot)
 
   return (
     <Provider store={store} serverState={snapshot ?? store.getState()}>
@@ -130,7 +128,7 @@ type ViewProps = {
 }
 
 export function RouteView({ id, file, select, component, Error: ErrorView, snapshot, ...props }: ViewProps) {
-  const store = usePresentationStore(id, 'view')
+  const store = useReceivedSlotStore(id, 'view')
   const { reader, decodeRecord } = useDocument()
   const params = useMemo(() => captures(props.params), [props.params])
 
@@ -209,7 +207,7 @@ type BoundaryProps = { id: number; params: Params; snapshot: DocumentState | und
 )
 
 export function BoundaryView(props: BoundaryProps) {
-  const store = usePresentationStore(props.id, props.failed ? 'view' : 'pending')
+  const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
   const params = captures(props.params)
   const view = props.failed
     ? createElement(props.component, { params, error: publicRouteError() })

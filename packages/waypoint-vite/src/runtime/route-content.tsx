@@ -2,7 +2,7 @@ import type { MatchedDocument } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
 import type { DocumentSlots } from './document-slots'
-import type { ClientViews, Slot } from './model'
+import type { ClientViews } from './model'
 
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { originalFields } from '@reduxjs/waypoint/internal/server'
@@ -27,18 +27,14 @@ function NavigationView({ render }: { render: () => ReactNode }) {
 export function renderRouteChain(
   { routes, store, params, waitForChange }: MatchedDocument,
   views: ClientViews,
-  presentation?: DocumentSlots,
+  slots?: DocumentSlots,
 ) {
   const entries = Object.entries(params)
   const encodeRecord = createFlightRecordEncoder()
 
-  function documentSlot(id: number, slot: Slot, render: () => ReactNode) {
-    if (presentation) return <RouteSlot id={id} slot={slot} result={presentation.register(id, slot, render)} />
-  }
-
   function failure(id: number, route: MatchedRoute) {
     const { file, component } = route.owner
-    const snapshot = presentation ? store.getState() : undefined
+    const snapshot = slots ? store.getState() : undefined
 
     if (component && file !== undefined && views.has(file))
       return <BoundaryView id={id} component={component} snapshot={snapshot} params={entries} failed />
@@ -58,12 +54,12 @@ export function renderRouteChain(
 
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {
     const client = views.get(route.file)
-    const outcome = route.present(presentation ? 'region' : 'module')
+    const outcome = route.present(slots ? 'region' : 'module')
 
     if (outcome.status === 'pending') throw waitForChange()
     if (outcome.status === 'failed') {
       const fallback = failure(id, route)
-      return presentation || route.module.Error ? fallback : <NavigationFailure fallback={fallback} />
+      return slots || route.module.Error ? fallback : <NavigationFailure fallback={fallback} />
     }
 
     if (!client) {
@@ -71,7 +67,7 @@ export function renderRouteChain(
         <Presented
           id={id}
           slot="view"
-          snapshot={presentation ? store.getState() : undefined}
+          snapshot={slots ? store.getState() : undefined}
           ownsErrors={!!route.module.Error}
         >
           {createElement(route.module.default, { ...outcome.fields, params, children })}
@@ -79,7 +75,7 @@ export function renderRouteChain(
       )
     }
 
-    const snapshot = presentation && (route.module.select ? outcome.state : store.getState())
+    const snapshot = slots && (route.module.select ? outcome.state : store.getState())
 
     return (
       <RouteView
@@ -109,7 +105,7 @@ export function renderRouteChain(
       client ? (
         <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
       ) : (
-        <Presented id={id} slot="pending" snapshot={presentation ? store.getState() : undefined}>
+        <Presented id={id} slot="pending" snapshot={slots ? store.getState() : undefined}>
           {createElement(Pending, { params })}
         </Presented>
       )
@@ -117,11 +113,11 @@ export function renderRouteChain(
     // A navigation can carry an explicit Server Component's rendered fallback.
     // Client-capable fallbacks can run locally, including after the stream closes.
     const fallback =
-      !presentation && !client ? (
+      !slots && !client ? (
         <NavigationView render={renderPending} />
       ) : (
         <PendingSlot
-          initial={documentSlot(id, 'pending', renderPending)}
+          initial={slots && <RouteSlot {...slots.register(id, 'pending', renderPending)} />}
           component={client ? Pending : undefined}
           params={entries}
         />
@@ -132,8 +128,10 @@ export function renderRouteChain(
 
   return routes.reduceRight<ReactNode>((children, route, id) => {
     const renderView = () => renderModule(id, route, children)
-    const content = documentSlot(id, 'view', renderView) ?? (
-      <RouteSlot id={id} slot="view">
+    const content = slots ? (
+      <RouteSlot {...slots.register(id, 'view', renderView)} />
+    ) : (
+      <RouteSlot>
         <NavigationView render={renderView} />
       </RouteSlot>
     )

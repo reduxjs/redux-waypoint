@@ -33,11 +33,12 @@ export type FlightNavigation = {
 }
 
 export type Slot = 'view' | 'pending'
+export type DocumentSlot = { id: number; slot: Slot; result: Promise<ReactNode> }
 
 /** SSR reports which Flight slots React reached. These callbacks stay on the server. */
-export interface ServerPresentation {
-  reach(id: number, slot: Slot): void
-  delivered(id: number, slot: Slot): void
+export interface ServerSlots {
+  request(id: number, slot: Slot): void
+  acknowledge(id: number, slot: Slot): void
   finish(): void
 }
 

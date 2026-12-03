@@ -5,7 +5,7 @@ import type {
   FlightDestination,
   FlightDocument,
   FlightNavigation,
-  ServerPresentation,
+  ServerSlots,
   StoreFactory,
 } from './model'
 
@@ -20,7 +20,7 @@ import { StateUpdates } from './state-updates'
 
 type RenderHtml = (
   flight: ReadableStream<Uint8Array>,
-  presentation: ServerPresentation,
+  slots: ServerSlots,
   lifetime: RenderLifetime,
 ) => Promise<ReadableStream<Uint8Array>>
 
@@ -92,17 +92,13 @@ async function documentResponse(
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
 ) {
-  const presentation = new DocumentSlots(document.store.getState)
+  const slots = new DocumentSlots(document.store.getState)
 
-  const model: FlightDocument = {
-    root: renderRouteChain(document, views, presentation),
-    snapshot: presentation.snapshot.promise,
-    updates: presentation.updates.stream,
-  }
+  const model = slots.flightDocument(renderRouteChain(document, views, slots))
 
   try {
     const body = await Promise.race([
-      renderHtml(encodeFlight(model, lifetime.signal), presentation, lifetime),
+      renderHtml(encodeFlight(model, lifetime.signal), slots, lifetime),
       document.rootFailure,
     ])
 
@@ -110,7 +106,7 @@ async function documentResponse(
 
     return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   } catch (error) {
-    presentation.finish()
+    slots.finish()
     throw error
   }
 }
