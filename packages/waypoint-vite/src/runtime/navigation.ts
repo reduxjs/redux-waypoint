@@ -5,7 +5,7 @@ import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
-import { commitNavigation, receiveStateUpdates } from '@reduxjs/waypoint/internal/hydration'
+import { receiveStateUpdates, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
@@ -73,13 +73,14 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
     active = request
     pending = undefined
 
+    const delivery = startDelivery(model.route, model.changes)
     flushSync(() => {
       history.commit(url, action, target)
-      store.dispatch(commitNavigation({ route: model.route, changes: model.changes }))
+      store.dispatch(delivery)
 
       const route = store.getState().waypoint
 
-      if (route.pathname !== model.route.pathname || route.pattern !== model.route.pattern) {
+      if (route.delivery?.id !== delivery.meta) {
         throw new Error('The application store did not accept the destination.')
       }
 
@@ -87,12 +88,10 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
       show(model.root)
     })
 
-    const route = store.getState().waypoint
-
     previous?.abort()
     history.scroll(action)
 
-    void receiveStateUpdates(store, updates, { route, signal: request.signal }).catch((error: unknown) => {
+    void receiveStateUpdates(store, updates, delivery.meta, request.signal).catch((error: unknown) => {
       if (!request.signal.aborted) reportError(error)
     })
   }

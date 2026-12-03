@@ -2,7 +2,7 @@ import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import type { DocumentStore, FlightDocument, FlightRecord, ServerPresentation, StoreFactory } from './model'
 
-import { receiveStateUpdates } from '@reduxjs/waypoint/internal/hydration'
+import { receiveStateUpdates, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import { createFlightRecordDecoder } from './model'
@@ -26,7 +26,10 @@ export function createDocumentContext(
   // Initial Redux dispatches belong to the document, outside React's render phase.
   const store = Promise.resolve(snapshot).then((initial) => {
     const restored = createStore(initial.waypoint, initial)
-    void receiveStateUpdates(restored, updates).catch(onError)
+    // A store has a single initial document. SSR and hydration must agree on its state.
+    const delivery = startDelivery(initial.waypoint, {}, 'document')
+    restored.dispatch(delivery)
+    void receiveStateUpdates(restored, updates, delivery.meta).catch(onError)
     return restored
   })
 
