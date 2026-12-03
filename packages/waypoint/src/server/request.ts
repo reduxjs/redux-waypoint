@@ -1,3 +1,4 @@
+import type { ParsedInputs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
@@ -6,6 +7,8 @@ import type { RoutePresentation } from './module-runtime'
 import { createRouteMatcher } from '../routing/match-routes'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
+import { waitForRequestWork } from './request-work'
+import { InvalidRouteInput, resolveRouteInputs } from './route-inputs'
 
 const headers = { 'Content-Type': 'text/html; charset=utf-8' }
 
@@ -14,7 +17,6 @@ export interface MatchedDocument {
   rootFailure: Promise<null>
   initialState: DocumentState
   routes: RoutePresentation[]
-  params: Readonly<Record<string, string | undefined>>
   store: DocumentStore
   waitForChange(): Promise<void>
 }
@@ -31,7 +33,9 @@ export type RenderDocument = (
   request: Request,
 ) => Promise<Response | null>
 
-function statusDocument(status: number, message: 'Not Found' | 'Internal Server Error') {
+function statusDocument(status: 400 | 404 | 500, head = false) {
+  if (head) return new Response(null, { status, headers })
+  const message = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Server Error' }[status]
   const body = `<!DOCTYPE html><html><head><meta charSet="utf-8"/></head><body><h1>${message}</h1></body></html>`
   return new Response(body, { status, headers })
 }
@@ -103,12 +107,12 @@ function startDocumentRequest(incoming: Request) {
       // Rendering can return a body after the caller disconnects or React reports a fatal error.
       void response?.body?.cancel(signal.reason).catch(() => {})
       incoming.signal.throwIfAborted()
-      return statusDocument(500, 'Internal Server Error')
+      return statusDocument(500)
     }
 
     if (!response?.body) {
       responseWork.abort()
-      return response ?? statusDocument(500, 'Internal Server Error')
+      return response ?? statusDocument(500)
     }
 
     return new Response(responseBody(response.body, signal, responseWork), response)
@@ -132,20 +136,32 @@ export function createRequestHandler(
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
     }
 
-    const { pathname } = new URL(request.url)
+    const { pathname, search } = new URL(request.url)
     const match = matchRoutes(pathname)
-
-    if (request.method === 'HEAD') return new Response(null, { status: match ? 200 : 404, headers })
-    if (!match) return statusDocument(404, 'Not Found')
+    const head = request.method === 'HEAD'
+    if (!match) return statusDocument(404, head)
 
     request.signal.throwIfAborted()
+    let inputs: Map<string, ParsedInputs>
+    try {
+      const validation = resolveRouteInputs(match.chain, bindings, match.params, search)
+      inputs = validation instanceof Promise ? await waitForRequestWork(validation, request.signal) : validation
+      request.signal.throwIfAborted()
+    } catch (error) {
+      request.signal.throwIfAborted()
+      if (error instanceof InvalidRouteInput) return statusDocument(400, head)
+      console.error(error)
+      return statusDocument(500, head)
+    }
+    if (head) return new Response(null, { status: 200, headers })
+
     const store = createStore({ pathname, pattern: match.chain.at(-1)!.pattern })
     const initialState = store.getState()
 
     const { loaderRequest, selectionSignal, rendering, deliver } = startDocumentRequest(request)
     const args = { request: loaderRequest, params: match.params, store }
-    const presentations = prepareRouteModules(match.chain, bindings, args, selectionSignal)
-    const document = { ...presentations, initialState, params: match.params, store }
+    const presentations = prepareRouteModules(match.chain, bindings, inputs, args, selectionSignal)
+    const document = { ...presentations, initialState, store }
 
     try {
       const response = await render(document, rendering, loaderRequest)
@@ -153,7 +169,7 @@ export function createRequestHandler(
     } catch (error) {
       if (request.signal.aborted) throw error
       rendering.onError(error)
-      return statusDocument(500, 'Internal Server Error')
+      return statusDocument(500)
     }
   }
 }

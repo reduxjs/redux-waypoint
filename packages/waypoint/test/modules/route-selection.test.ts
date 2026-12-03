@@ -32,7 +32,7 @@ test('keeps an initial projection only for the inputs that produced it', async (
     reader: createPromiseReader(),
     store,
     snapshot,
-    params: { id: '42' },
+    inputs: { params: { id: '42' }, search: {} },
     loaderData,
     data,
   })
@@ -59,14 +59,17 @@ test('keeps an initial projection only for the inputs that produced it', async (
 test('separate occurrences of a module select from their own params and raw record', () => {
   const store = prepareStore()({ pathname: '/', pattern: '/' })
   const common = { reader: createPromiseReader(), store, snapshot: store.getState(), file: 'shared' }
-  const select: ModuleSelector<ReturnType<typeof store.getState>> = (_state, { loaderData, params }) => ({
+  const select: ModuleSelector<ReturnType<typeof store.getState>, { params: { id: string }; search: unknown }> = (
+    _state,
+    { loaderData, params },
+  ) => ({
     label: params.id + '-' + loaderData.name,
   })
 
   const first = createRouteSelection({
     ...common,
     select,
-    params: { id: 'A' },
+    inputs: { params: { id: 'A' }, search: {} },
     loaderData: { name: 'one' },
     data: { label: 'A-one' },
   })
@@ -74,7 +77,7 @@ test('separate occurrences of a module select from their own params and raw reco
   const second = createRouteSelection({
     ...common,
     select,
-    params: { id: 'B' },
+    inputs: { params: { id: 'B' }, search: {} },
     loaderData: { name: 'two' },
     data: { label: 'B-two' },
   })

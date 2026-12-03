@@ -84,7 +84,11 @@ test('client builds keep route views and selectors without loading the server de
   ])
 
   expect(loaded.some((id) => id.endsWith('/shared.ts'))).toBe(true)
-  expect(loaded.filter((id) => /\/(connection|database\.server)\.ts(?:\?|$)|node:path/.test(id))).toEqual([])
+  expect(loaded.filter((id) => /\/(connection|database\.server|index\.schema)\.ts(?:\?|$)|node:path/.test(id))).toEqual(
+    [],
+  )
+
+  expect(loaded.some((id) => id.includes('/valibot/'))).toBe(false)
 
   const mapped = chunks.filter((chunk) => chunk.map?.sources.some((file) => file.includes('project.tsx')))
   expect(mapped.some((chunk) => chunk.map?.mappings)).toBe(true)
@@ -175,13 +179,13 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const location = { pattern: '/:id', pathname: '/42' }
     expect(api.defineRoutes([api.route(':id', './project.tsx')])[0]?.pattern).toBe(location.pattern)
     const store = api.defineStore()(location)
-    const params = { id: '42' }
-    const args = { params, request: new Request('https://example.test/42'), store }
+    const inputs = { params: { id: '42' }, search: {} }
+    const args = { ...inputs, request: new Request('https://example.test/42'), store }
     const loaderData = route.loader(args)
 
     expect(loaderData).toEqual({ project: { name: '42' }, label: 'Project loaded' })
 
-    const context = { params, loaderData, read: createPromiseReader().read }
+    const context = { ...inputs, loaderData, read: createPromiseReader().read }
     const data = route.select(store.getState(), context)
 
     expect(data).toEqual({ heading: 'Project 42' })
@@ -210,7 +214,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const ssrProject = await ssr.runner.import<Omit<Project, 'loader'>>('/project.tsx')
 
     expect(ssrProject).not.toHaveProperty('loader')
-    expect(ssrProject.default({ params, data, loaderData, children: null })).toBe('Project 42')
+    expect(ssrProject.default({ ...inputs, data, loaderData, children: null })).toBe('Project 42')
     expect(ssrProject.Pending()).toBe('Project pending')
     expect(ssrProject.Error()).toBe('Project unavailable')
     expect(ssrProject.select(store.getState(), context)).toEqual(data)

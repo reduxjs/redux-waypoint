@@ -38,7 +38,7 @@ async function navigationResponse(
   }
 
   lifetime.signal.throwIfAborted()
-  if (shell.status === 'failed' && !first.owner.component) return null
+  if (shell.status === 'failed' && !first.owner.boundary) return null
 
   const { store } = document
   const state = store.getState()

@@ -1,19 +1,23 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { SelectArgs } from './module-types'
+import type { ParsedInputs, SelectArgs } from './module-types'
 import type { ObservedRecord, PromiseReader, RecordField } from './promise-reader'
 
 import { observeRecord, TrackedPromise } from './promise-reader'
 
 export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
-type SelectorContext = SelectArgs<{ loader: () => Record<string, unknown> }>
-export type ModuleSelector<State> = (state: State, context: SelectorContext) => unknown
-export type SelectionContext<State> = {
+type SelectorContext<Inputs> = Inputs &
+  Pick<SelectArgs<{ loader: () => Record<string, unknown> }>, 'loaderData' | 'read'>
+export type ModuleSelector<State, Inputs extends ParsedInputs = ParsedInputs> = (
+  state: State,
+  context: SelectorContext<Inputs>,
+) => unknown
+export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> = {
   file: string
   store: ReadableStore<State>
   reader: PromiseReader
-  params: SelectorContext['params']
+  inputs: Inputs
 }
 
 /** When the selector returns a record, available holds the fields already fulfilled.
@@ -80,17 +84,17 @@ export function equalFields(left: Record<PropertyKey, unknown>, right: Record<Pr
  * Each subscriber follows Redux and just the promises required by its current selection.
  * The server can stop at readiness, while a mounted view can keep following later changes.
  */
-export class SelectionObserver<State> {
+export class SelectionObserver<State, Inputs extends ParsedInputs> {
   private snapshot?: SelectionResult
   private state?: State
-  private readonly args: SelectorContext
+  private readonly args: SelectorContext<Inputs>
 
   constructor(
-    private readonly select: ModuleSelector<State>,
+    private readonly select: ModuleSelector<State, Inputs>,
     private readonly record: ObservedRecord,
-    private readonly context: SelectionContext<State>,
+    private readonly context: SelectionContext<State, Inputs>,
   ) {
-    this.args = { params: context.params, loaderData: record.raw, read: context.reader.read }
+    this.args = { ...context.inputs, loaderData: record.raw, read: context.reader.read }
   }
 
   getSnapshot = (): SelectionResult => {

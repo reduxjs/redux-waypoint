@@ -3,27 +3,13 @@ import type { ModuleData, ModuleSelector, SelectionContext, SelectionResult } fr
 
 import { TrackedPromise } from '../modules/promise-reader'
 import { SelectionObserver } from '../modules/selection'
-
-/** The loader can outlive rendering. Settle the request's wait without retaining its
- * projection on an application-owned promise that may never settle.
- */
-function waitForLoaderWork<Value>(work: Promise<Value>, signal: AbortSignal) {
-  let abort: () => void
-  const waiting = new Promise<Value>((resolve, reject) => {
-    abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    void work.then(resolve, reject)
-    if (signal.aborted) abort()
-  })
-
-  return waiting.finally(() => signal.removeEventListener('abort', abort))
-}
+import { waitForRequestWork } from './request-work'
 
 /** Without a selector the required fields never change, so they can resolve together once. */
 function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal): ModuleData | Promise<ModuleData> {
   const entries = fields.map(([key, value]) =>
     value instanceof TrackedPromise
-      ? waitForLoaderWork(value.promise, signal).then((resolved) => [key, resolved] as const)
+      ? waitForRequestWork(value.promise, signal).then((resolved) => [key, resolved] as const)
       : ([key, value] as const),
   )
   const finish = (values: readonly RecordField[]) => ({ data: Object.fromEntries(values), loaderData: raw })
@@ -94,7 +80,7 @@ export class ModuleSelection<State> {
   private project(): ModuleData | Promise<ModuleData> {
     try {
       if (this.record instanceof Promise) {
-        return waitForLoaderWork(this.record, this.context.signal).then((record) => {
+        return waitForRequestWork(this.record, this.context.signal).then((record) => {
           // Keep the observed raw fields available synchronously for future selections.
           this.record = record
           return this.projectRecord(record)

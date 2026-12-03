@@ -1,5 +1,6 @@
 import type { Store } from '@reduxjs/toolkit'
 
+import type { ParsedInputs } from '../modules/module-types'
 import type { TrackedPromise } from '../modules/promise-reader'
 import type { ModuleSelector, SelectionContext } from '../modules/selection'
 import type { DocumentState } from '../store'
@@ -7,6 +8,7 @@ import type { DocumentState } from '../store'
 import { createPromiseReader, observeRecord } from '../modules/promise-reader'
 import { equalFields, SelectionObserver } from '../modules/selection'
 
+export type { InputSchemas, ParsedInputs } from '../modules/module-types'
 export type { ModuleSelector } from '../modules/selection'
 
 type Fields = Record<string, unknown>
@@ -81,8 +83,8 @@ function sameStoreSnapshot(current: DocumentState, server: DocumentState) {
 
 export type RouteSelection = ReturnType<typeof createRouteSelection>
 
-type RouteInputs<State extends DocumentState> = SelectionContext<State> & {
-  select: ModuleSelector<State>
+type RouteInputs<State extends DocumentState, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {
+  select: ModuleSelector<State, Inputs>
   loaderData: Fields
   data: Fields
   snapshot: State | undefined
@@ -91,19 +93,19 @@ type RouteInputs<State extends DocumentState> = SelectionContext<State> & {
 /** One reached route, with fixed params and raw loader data. Hydration can replay exactly
  * what SSR rendered, even when a previously hydrated ancestor has changed the live store.
  */
-export function createRouteSelection<State extends DocumentState>({
+export function createRouteSelection<State extends DocumentState, Inputs extends ParsedInputs>({
   file,
   select,
-  params,
+  inputs,
   loaderData,
   data,
   snapshot,
   store,
   reader,
-}: RouteInputs<State>) {
+}: RouteInputs<State, Inputs>) {
   const record = observeRecord(loaderData, reader)
   if (!record) throw new Error('Expected a decoded loader record.')
-  const source = new SelectionObserver(select, record, { file, store, reader, params })
+  const source = new SelectionObserver(select, record, { file, store, reader, inputs })
   const initial: Ready = { status: 'ready', data }
   let lastReady: Ready | undefined
 

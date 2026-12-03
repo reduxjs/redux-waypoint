@@ -1,9 +1,9 @@
-import type { LoaderArgs } from '../modules/module-types'
+import type { InputSchemas, LoaderArgs } from '../modules/module-types'
 import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
 
 import { observeRecord } from '../modules/promise-reader'
 
-type Loader<AppStore> = (args: LoaderArgs<unknown, AppStore>) => unknown
+type Loader<AppStore> = (args: LoaderArgs<InputSchemas, AppStore>) => unknown
 
 /** Invoke the loader immediately. Inspect its record even if the route never renders
  * or the request ends before the outer promise settles.
@@ -11,7 +11,7 @@ type Loader<AppStore> = (args: LoaderArgs<unknown, AppStore>) => unknown
 export function startModuleLoader<AppStore>(
   file: string,
   loader: Loader<AppStore> | undefined,
-  args: LoaderArgs<unknown, AppStore>,
+  args: LoaderArgs<InputSchemas, AppStore>,
   reader: PromiseReader,
 ): ObservedRecord | Promise<ObservedRecord> {
   function snapshot(value: unknown) {

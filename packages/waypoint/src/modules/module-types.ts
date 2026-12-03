@@ -1,31 +1,49 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { ReactNode } from 'react'
 
 import type { DefaultStore } from '../store'
 
-/** Local module exports do not identify a URL pattern. A given parameter may be absent. */
-type ModuleParams = Readonly<Record<string, string | undefined>>
+export type RawParams = Readonly<Record<string, string | undefined>>
+export type RawSearch = Readonly<Record<string, string | readonly string[] | undefined>>
 
-/** Route context available while a module's required fields are pending. */
-export type PendingProps = { params: ModuleParams }
+/** Read only the named schema export. Inferring inputs never depends on a loader or selector return type. */
+type SchemaOutput<Schema, Raw> = Schema extends StandardSchemaV1
+  ? StandardSchemaV1.InferOutput<Schema>
+  : Schema extends undefined
+    ? Raw
+    : never
 
-/** Route context and a public message for a failed module or one of its descendants. */
-export type ErrorProps = { params: ModuleParams; error: { readonly message: string } }
+type InputOf<Module, Key extends PropertyKey, Raw> =
+  Module extends Record<Key, infer Schema> ? SchemaOutput<Schema, Raw> : Raw
+
+type ModuleInputs<Module> = {
+  params: InputOf<Module, 'params', RawParams>
+  search: InputOf<Module, 'search', RawSearch>
+}
+
+/** Used at the runtime binding boundary, where each file can declare different schemas. */
+export type InputSchemas = { params: StandardSchemaV1; search: StandardSchemaV1 }
+export type ParsedInputs = ModuleInputs<InputSchemas>
+
+/** Validated inputs are available before a module starts loading. */
+export type PendingProps<Module = unknown> = ModuleInputs<Module>
+
+/** An inherited Error receives the inputs of the module that exports it. */
+export type ErrorProps<Module = unknown> = ModuleInputs<Module> & { error: { readonly message: string } }
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
 type FetchInstance<Name extends 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
 /**
- * Inputs for a route's server loader. The module parameter is reserved for local schema
- * inference. Keeping it independent of the loader lets its return type be inferred even
+ * Inputs for a route's server loader. Inferring inputs from schema exports alone lets its return type be inferred even
  * when the argument is typed with LoaderArgs<typeof import('./project')>. Pass the
  * application's inferred store type to access its reducers and dispatch extensions.
  */
-export type LoaderArgs<_Module, AppStore = DefaultStore> = {
+export type LoaderArgs<Module, AppStore = DefaultStore> = ModuleInputs<Module> & {
   store: AppStore
   /** Shared by the matched loaders. Its signal follows the incoming request and cancellation of the document response. */
   request: FetchInstance<'Request'>
-  params: ModuleParams
 }
 
 type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'> | { then: CallableFunction }
@@ -60,10 +78,10 @@ type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer
  * current Redux state. Keep promise identities stable across calls. loaderData retains
  * the loader's raw fields.
  */
-export type SelectArgs<Module> = LoaderFields<Module> & {
-  params: ModuleParams
-  read<Value>(value: Value): Awaited<Value>
-}
+export type SelectArgs<Module> = ModuleInputs<Module> &
+  LoaderFields<Module> & {
+    read<Value>(value: Value): Awaited<Value>
+  }
 
 /** A selector must return its record synchronously. Only the record's top-level fields are awaited. */
 type ProjectedData<Module, Raw> = [Raw] extends [never]
@@ -81,9 +99,9 @@ type ProjectedData<Module, Raw> = [Raw] extends [never]
  * For a union of modules, keep each loader's record paired with that same module's projection.
  */
 export type RouteProps<Module> = Module extends unknown
-  ? LoaderFields<Module> & {
-      params: ModuleParams
-      children: ReactNode
-      data: ProjectedData<Module, LoaderFields<Module>['loaderData']>
-    }
+  ? ModuleInputs<Module> &
+      LoaderFields<Module> & {
+        children: ReactNode
+        data: ProjectedData<Module, LoaderFields<Module>['loaderData']>
+      }
   : never

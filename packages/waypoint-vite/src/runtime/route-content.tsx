@@ -8,7 +8,7 @@ import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { originalFields } from '@reduxjs/waypoint/internal/server'
 import { createElement, Suspense } from 'react'
 
-import { createFlightRecordEncoder, publicRouteError } from './model'
+import { createFlightRecordEncoder, encodeRouteInputs, publicRouteError } from './model'
 import { BoundaryView, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
 import { NavigationFailure } from './selection-boundary'
 
@@ -25,22 +25,30 @@ function NavigationView({ render }: { render: () => ReactNode }) {
  * and its path bindings across visits. Both document and navigation views use the same positions.
  */
 export function renderRouteChain(
-  { routes, store, params, waitForChange }: MatchedDocument,
+  { routes, store, waitForChange }: MatchedDocument,
   views: ClientViews,
   slots?: DocumentSlots,
 ) {
-  const entries = Object.entries(params)
   const encodeRecord = createFlightRecordEncoder()
 
   function failure(id: number, route: MatchedRoute) {
-    const { file, component } = route.owner
+    const { boundary } = route.owner
     const snapshot = slots ? store.getState() : undefined
 
-    if (component && file !== undefined && views.has(file))
-      return <BoundaryView id={id} component={component} snapshot={snapshot} params={entries} failed />
+    if (boundary && views.has(boundary.file)) {
+      return (
+        <BoundaryView
+          id={id}
+          component={boundary.component}
+          snapshot={snapshot}
+          inputs={encodeRouteInputs(boundary.inputs, encodeRecord)}
+          failed
+        />
+      )
+    }
 
-    const view = component ? (
-      createElement(component, { params, error: publicRouteError() })
+    const view = boundary ? (
+      createElement(boundary.component, { ...boundary.inputs, error: publicRouteError() })
     ) : (
       <h1>Internal Server Error</h1>
     )
@@ -70,7 +78,7 @@ export function renderRouteChain(
           snapshot={slots ? store.getState() : undefined}
           ownsErrors={!!route.module.Error}
         >
-          {createElement(route.module.default, { ...outcome.fields, params, children })}
+          {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
         </Presented>
       )
     }
@@ -88,7 +96,7 @@ export function renderRouteChain(
           Reflect.ownKeys(outcome.fields.data).map((key) => [key, Reflect.get(outcome.fields.data, key)]),
         )}
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
-        params={entries}
+        inputs={encodeRouteInputs(route.inputs, encodeRecord)}
         snapshot={snapshot}
       >
         {children}
@@ -103,10 +111,16 @@ export function renderRouteChain(
     const client = views.has(route.file)
     const renderPending = () =>
       client ? (
-        <BoundaryView id={id} component={Pending} snapshot={store.getState()} params={entries} failed={false} />
+        <BoundaryView
+          id={id}
+          component={Pending}
+          snapshot={store.getState()}
+          inputs={encodeRouteInputs(route.inputs, encodeRecord)}
+          failed={false}
+        />
       ) : (
         <Presented id={id} slot="pending" snapshot={slots ? store.getState() : undefined}>
-          {createElement(Pending, { params })}
+          {createElement(Pending, route.inputs)}
         </Presented>
       )
 
@@ -119,7 +133,7 @@ export function renderRouteChain(
         <PendingSlot
           initial={slots && <RouteSlot {...slots.register(id, 'pending', renderPending)} />}
           component={client ? Pending : undefined}
-          params={entries}
+          inputs={encodeRouteInputs(route.inputs, encodeRecord)}
         />
       )
 

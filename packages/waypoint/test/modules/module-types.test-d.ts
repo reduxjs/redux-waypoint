@@ -115,8 +115,8 @@ test('a self-referencing module retains the supplied application store and loade
 })
 
 test('pending and error presentations expose only their available route context', () => {
-  expectTypeOf<PendingProps>().toEqualTypeOf<{ params: LoaderArgs<{}>['params'] }>()
-  expectTypeOf<ErrorProps>().toEqualTypeOf<{ params: PendingProps['params']; error: { readonly message: string } }>()
+  expectTypeOf<PendingProps>().toEqualTypeOf<Pick<LoaderArgs<{}>, 'params' | 'search'>>()
+  expectTypeOf<ErrorProps>().toEqualTypeOf<PendingProps & { error: { readonly message: string } }>()
 })
 
 test('a self-referencing selector reads raw loader fields and defines the projected data', () => {
@@ -170,4 +170,19 @@ test('each module in a union keeps its own loader record and presentation data',
   type PossibleModules = Project | Selected
 
   expectTypeOf<RouteProps<PossibleModules>>().toEqualTypeOf<RouteProps<Project> | RouteProps<Selected>>()
+})
+
+test('local schema outputs reach every authoring helper in the shipped declarations', () => {
+  type Module = typeof import('../fixtures/module-types/filtered')
+  type Inputs = { params: { id: number }; search: { tags: string[] } }
+  expectTypeOf<LoaderArgs<Module>>().toExtend<Inputs>()
+  expectTypeOf<SelectArgs<Module>>().toExtend<Inputs>()
+  expectTypeOf<RouteProps<Module>>().toExtend<Inputs>()
+  expectTypeOf<PendingProps<Module>>().toEqualTypeOf<Inputs>()
+  expectTypeOf<ErrorProps<Module>>().toExtend<Inputs>()
+  expectTypeOf<RouteProps<Module>['loaderData']>().toEqualTypeOf<{ id: number; count: number }>()
+  expectTypeOf<RouteProps<Module>['data']>().toEqualTypeOf<{ label: string }>()
+  expectTypeOf<LoaderArgs<{}>['search']>().toEqualTypeOf<
+    Readonly<Record<string, string | readonly string[] | undefined>>
+  >()
 })

@@ -16,7 +16,7 @@ const createStore = prepareStore({
 function context() {
   const store = createStore({ pathname: '/42', pattern: '/:id' })
 
-  return { file: 'project', reader: createPromiseReader(), params: { id: '42' }, store }
+  return { file: 'project', reader: createPromiseReader(), inputs: { params: { id: '42' }, search: {} }, store }
 }
 
 test('only a change to a selected field publishes a new snapshot', () => {

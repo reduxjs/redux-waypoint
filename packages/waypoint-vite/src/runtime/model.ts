@@ -1,6 +1,6 @@
 import type { ErrorProps } from '@reduxjs/waypoint'
 import type { DocumentState, DocumentStore } from '@reduxjs/waypoint/internal/hydration'
-import type { ModuleSelector } from '@reduxjs/waypoint/internal/selection'
+import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 
 export type { DocumentState, DocumentStore } from '@reduxjs/waypoint/internal/hydration'
@@ -54,7 +54,7 @@ export type FlightRecord = { entries: (readonly [PropertyKey, unknown])[]; nullP
  */
 export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
-  return function encodeRecord(raw: Record<string, unknown>, fields: () => FlightRecord['entries']) {
+  return function encodeRecord(raw: object, fields: () => FlightRecord['entries']) {
     let encoded = records.get(raw)
 
     if (!encoded) {
@@ -82,6 +82,38 @@ export function createFlightRecordDecoder() {
 
     return fields
   }
+}
+
+type FlightInput = { record: FlightRecord } | { value: unknown }
+export type FlightInputs = { params: FlightInput; search: FlightInput }
+
+/** Raw URL dictionaries have no prototype. Use the same record encoding for plain schema
+ * outputs, including own undefined fields. Other transformed values travel through native Flight.
+ */
+export function encodeRouteInputs(
+  inputs: ParsedInputs,
+  encodeRecord: ReturnType<typeof createFlightRecordEncoder>,
+): FlightInputs {
+  function encode(value: unknown): FlightInput {
+    if (value !== null && typeof value === 'object') {
+      const proto = Object.getPrototypeOf(value)
+      if (proto === null || proto === Object.prototype) {
+        return {
+          record: encodeRecord(value, () => Reflect.ownKeys(value).map((key) => [key, Reflect.get(value, key)])),
+        }
+      }
+    }
+    return { value }
+  }
+  return { params: encode(inputs.params), search: encode(inputs.search) }
+}
+
+export function decodeRouteInputs(
+  inputs: FlightInputs,
+  decodeRecord: ReturnType<typeof createFlightRecordDecoder>,
+): ParsedInputs {
+  const decode = (input: FlightInput) => ('record' in input ? decodeRecord(input.record) : input.value)
+  return { params: decode(inputs.params), search: decode(inputs.search) }
 }
 
 /** This is the error payload visible to route components in both rendering environments. */

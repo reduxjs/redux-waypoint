@@ -28,7 +28,16 @@ export async function withConsumer(run: (directory: string) => void | Promise<vo
     execFileSync('tar', ['--strip-components', '1', '-xzf', '-'], { cwd: packed, input: archive })
     await rename(join(directory, 'database'), join(modules, 'waypoint-probe-db'))
 
-    for (const name of ['@types/node', '@types/react', '@reduxjs/toolkit', 'react', 'react-dom', 'react-redux']) {
+    for (const name of [
+      '@standard-schema/spec',
+      '@types/node',
+      '@types/react',
+      '@reduxjs/toolkit',
+      'react',
+      'react-dom',
+      'react-redux',
+      'zod',
+    ]) {
       const link = join(modules, name)
 
       await mkdir(dirname(link), { recursive: true })
