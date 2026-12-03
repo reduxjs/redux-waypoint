@@ -404,8 +404,9 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const loader = resolveLoader(exported.get('loader'), locals, unsupported)
 
   const names = [...exported.keys()]
-  const viewExports = names.filter((name) => name !== 'loader')
-  const dataExports = new Set<string>(names.filter((name) => name === 'loader' || name === 'select'))
+  const serverExports = new Set(['loader', 'params', 'search'])
+  const viewExports = names.filter((name) => !serverExports.has(name))
+  const dataExports = new Set(names.filter((name) => serverExports.has(name) || name === 'select'))
   // The RSC facade uses its callable selector. Other view exports come from the client reference.
   const referenceExports = viewExports.filter((name) => !dataExports.has(name))
 
@@ -415,6 +416,12 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
 
     if (side === 'view' && [...live].some((entry) => loader.bindings.has(entry))) {
       unsupported('a client export or module initializer references the server loader.')
+    }
+
+    for (const name of ['params', 'search']) {
+      const schema = exported.get(name)
+      if (side === 'view' && schema && live.has(schema))
+        unsupported(`a client export or initializer references the ${name} schema. Use the parsed module inputs.`)
     }
 
     const retained = new Set<ESTree.Node>()

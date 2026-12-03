@@ -113,3 +113,22 @@ test('a body var cannot hide a parameter initializer dependency during the split
 
   expect(() => parseRoute(code, 'project.tsx')).toThrow(/parameter initializer "name".*function-body var/)
 })
+
+test('route input schemas and their imports stay with the callable server exports', () => {
+  const route = parseRoute(
+    `
+    import { makeSchema } from './validation.server'
+    export { search } from './filters.schema'
+    export const params = makeSchema()
+    export const select = (_, { params }) => ({ id: params.id })
+    export default () => null
+  `,
+    'project.tsx',
+  )
+
+  expect(route.viewExports).toEqual(['select', 'default'])
+  expect(route.referenceExports).toEqual(['default'])
+  expect(route.project('view').code).not.toMatch(/makeSchema|validation.server|filters.schema/)
+  expect(route.project('data').code).toContain('makeSchema()')
+  expect(route.project('data').code).toContain('./filters.schema')
+})
