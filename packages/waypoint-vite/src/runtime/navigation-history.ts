@@ -41,6 +41,25 @@ export function navigationHistory() {
     positions.set(current.key, { left: scrollX, top: scrollY })
   }
 
+  function recordScroll() {
+    if (location.href === current.url.href) remember()
+  }
+
+  function recordFragment() {
+    const url = new URL(location.href)
+    if (url.href === current.url.href || url.pathname !== current.url.pathname || url.search !== current.url.search)
+      return
+
+    const known = window.navigation?.currentEntry?.key
+    const key = (known && nativeKeys.get(known)) || currentKey() || newKey()
+    current = entry(key === current.key ? newKey() : key, url)
+
+    tag(current.key, current.url)
+
+    const point = positions.get(current.key)
+    if (point) window.scrollTo({ ...point, behavior: 'instant' })
+  }
+
   let current = entry(currentKey() ?? newKey(), new URL(location.href))
 
   return {
@@ -48,20 +67,23 @@ export function navigationHistory() {
       return current
     },
 
-    mount() {
+    mount(signal: AbortSignal) {
       tag(current.key, current.url)
 
       const previous = history.scrollRestoration
       history.scrollRestoration = 'manual'
-      return () => {
-        history.scrollRestoration = previous
-      }
+      window.addEventListener('scroll', recordScroll, { passive: true, signal })
+      window.addEventListener('hashchange', recordFragment, { signal })
+      signal.addEventListener(
+        'abort',
+        () => {
+          history.scrollRestoration = previous
+        },
+        { once: true },
+      )
     },
 
     remember,
-    recordScroll() {
-      if (location.href === current.url.href) remember()
-    },
 
     traversal(): HistoryEntry | undefined {
       const key = currentKey()
@@ -69,7 +91,18 @@ export function navigationHistory() {
       if (key) return { key, url: new URL(location.href) }
     },
 
-    beforeTraversal(destination: NavigationDestination): HistoryEntry | undefined {
+    interceptableTraversal(event: NavigateEvent): HistoryEntry | undefined {
+      if (
+        event.navigationType !== 'traverse' ||
+        event.hashChange ||
+        !event.canIntercept ||
+        !event.cancelable ||
+        !event.destination.sameDocument ||
+        !('NavigationPrecommitController' in window)
+      )
+        return
+
+      const { destination } = event
       const key = nativeKeys.get(destination.key)
 
       if (key && destination.url) return { key, url: new URL(destination.url) }
@@ -88,21 +121,6 @@ export function navigationHistory() {
       const point = action === 'traverse' ? positions.get(current.key) : undefined
 
       window.scrollTo({ ...(point ?? { left: 0, top: 0 }), behavior: 'instant' })
-    },
-
-    fragment() {
-      const url = new URL(location.href)
-      if (url.href === current.url.href || url.pathname !== current.url.pathname || url.search !== current.url.search)
-        return
-
-      const known = window.navigation?.currentEntry?.key
-      const key = (known && nativeKeys.get(known)) || currentKey() || newKey()
-      current = entry(key === current.key ? newKey() : key, url)
-
-      tag(current.key, current.url)
-
-      const point = positions.get(current.key)
-      if (point) window.scrollTo({ ...point, behavior: 'instant' })
     },
   }
 }
