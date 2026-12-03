@@ -2,14 +2,13 @@ import type { Store } from '@reduxjs/toolkit'
 
 import type { TrackedPromise } from '../modules/promise-reader'
 import type { ModuleSelector, SelectionContext } from '../modules/selection'
-import type { RouteState } from '../store'
+import type { DocumentState } from '../store'
 
 import { createPromiseReader, observeRecord } from '../modules/promise-reader'
 import { equalFields, SelectionObserver } from '../modules/selection'
 
 export type { ModuleSelector } from '../modules/selection'
 
-type DocumentState = { waypoint: RouteState }
 type Fields = Record<string, unknown>
 type Ready = { status: 'ready'; data: Fields }
 type Pending = { status: 'pending'; dependencies: ReadonlySet<TrackedPromise> }

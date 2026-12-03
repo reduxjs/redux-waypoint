@@ -56,5 +56,5 @@ jobs:
       # Check Flight loader fields, cancellation, and the built RSC document handler.
       - run: pnpm --filter waypoint-example-rsc test:flight
 
-      # Exercise streamed SSR and hydration in Chrome using both Vite development and production.
-      - run: pnpm --filter waypoint-example-rsc test:browser
+      # Exercise the framework fixtures and both examples in Chrome.
+      - run: pnpm test:browser

@@ -22,10 +22,6 @@ export function isClientView(id: string, files: ReadonlySet<string>) {
   return files.has(file) && new URLSearchParams(query).has(viewQuery)
 }
 
-export function routeModuleId(path: string, preserveSymlinks: boolean) {
-  return normalizePath(preserveSymlinks ? path : realpathSync(path))
-}
-
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
@@ -38,17 +34,29 @@ export function parseRoute(code: string, file: string) {
   return analyzeRoute(parsed.program, code, file)
 }
 
-/** Resolve the manifest's client-capable files before any environment transforms a route. */
-export function clientRouteFiles(config: ResolvedConfig, routes: readonly { readonly file: string }[]) {
-  const files = new Set<string>()
+export interface ResolvedRouteFiles {
+  byFilename: ReadonlyMap<string, string>
+  clientIds: ReadonlySet<string>
+}
+
+/** A filename identifies a loader execution, while its resolved Vite ID identifies the module to transform.
+ * Several route nodes may share a filename, and two filenames may resolve to the same module.
+ */
+export function resolveRouteFiles(
+  config: ResolvedConfig,
+  routes: readonly { readonly file: string }[],
+  clientIds: Set<string>,
+): ResolvedRouteFiles {
+  const byFilename = new Map<string, string>()
   const publicDirectory = config.publicDir && physicalPath(config.publicDir)
   for (const { file } of routes) {
+    if (byFilename.has(file)) continue
     if (!/\.[jt]sx?$/.test(file) || /[?#]/.test(file) || /\.server\.[jt]s$/.test(file)) {
       throw new Error(`Expected a route component filename in the Waypoint manifest, received "${file}".`)
     }
 
     const path = resolve(config.root, file)
-    const id = routeModuleId(path, config.resolve.preserveSymlinks)
+    const id = normalizePath(config.resolve.preserveSymlinks ? path : realpathSync(path))
     if (publicDirectory) {
       // preserveSymlinks controls module identity. Public-asset checks always use the target.
       const target = realpathSync.native(path)
@@ -56,10 +64,15 @@ export function clientRouteFiles(config: ResolvedConfig, routes: readonly { read
         throw new Error(`Waypoint route "${file}" is inside Vite's public directory, which copies files verbatim.`)
       }
     }
-    // Explicit Server Components are bound in RSC and passed to their parents as children.
-    if (!serverFile.test(id)) files.add(id)
+    byFilename.set(file, id)
   }
-  return files
+
+  // The transforms and entry generator share this set. Replace it only after validating the whole manifest.
+  clientIds.clear()
+  for (const id of byFilename.values()) {
+    if (!serverFile.test(id)) clientIds.add(id)
+  }
+  return { byFilename, clientIds }
 }
 
 export function routeModules(files: ReadonlySet<string>): Plugin[] {
@@ -120,17 +133,13 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
 
         if (!server) {
           return {
-            code: exportView(
-              analysis.exports.filter((name) => name !== 'loader'),
-              file,
-            ),
+            code: exportView(analysis.viewExports, file),
             map: { mappings: '' },
           }
         }
 
         const data = analysis.project('data')
-        const views = analysis.exports.filter((name) => name !== 'loader' && name !== 'select')
-        return { code: data.code + '\n' + exportView(views, file), map: data.map }
+        return { code: data.code + '\n' + exportView(analysis.referenceExports, file), map: data.map }
       },
     },
   ]

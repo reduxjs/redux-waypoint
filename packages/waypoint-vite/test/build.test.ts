@@ -10,8 +10,9 @@ import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { waypoint } from '../src'
-import { entries } from '../src/application'
-import { clientRouteFiles, clientViewSpecifier, routeModules } from '../src/route-modules'
+import { entries } from '../src/application-entries'
+import { clientViewSpecifier, resolveRouteFiles, routeModules } from '../src/route-modules'
+import { sourceAliases } from './source-aliases'
 
 const root = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const routes = defineRoutes([
@@ -19,27 +20,6 @@ const routes = defineRoutes([
   route('projects/:id', './project.tsx'),
   route('forwarded/:id', './forwarded.tsx'),
 ])
-
-// Workspace tests run before package builds. The packed-consumer test resolves the same imports via npm exports.
-const alias = [
-  {
-    find: '@reduxjs/waypoint/internal/selection',
-    replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
-  },
-  {
-    find: '@reduxjs/waypoint/internal/navigation',
-    replacement: fileURLToPath(new URL('../../waypoint/src/internal/navigation.ts', import.meta.url)),
-  },
-  {
-    find: '@reduxjs/waypoint/internal/hydration',
-    replacement: fileURLToPath(new URL('../../waypoint/src/internal/hydration.ts', import.meta.url)),
-  },
-  {
-    find: '@reduxjs/waypoint/internal/server',
-    replacement: fileURLToPath(new URL('../../waypoint/src/server/index.ts', import.meta.url)),
-  },
-  { find: '@reduxjs/waypoint', replacement: fileURLToPath(new URL('../../waypoint/src/index.ts', import.meta.url)) },
-]
 
 /** Record the client graph before the bundler can discard an accidentally imported server module. */
 async function buildClient(source: string, routeFiles: readonly { file: string }[] = routes) {
@@ -49,7 +29,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
   const graph: Plugin = {
     name: 'test-client-graph',
     configResolved(config) {
-      for (const file of clientRouteFiles(config, routeFiles)) files.add(file)
+      resolveRouteFiles(config, routeFiles, files)
     },
     enforce: 'pre',
     resolveId: (id) => (id === entry ? '\0' + entry : null),
@@ -141,7 +121,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     root,
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias },
+    resolve: { alias: sourceAliases },
     plugins: [waypoint({ routes })],
     server: { middlewareMode: true, hmr: false, watch: null },
   })
@@ -220,7 +200,7 @@ test('a store module must default-export a factory', async () => {
     root,
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias },
+    resolve: { alias: sourceAliases },
     plugins: [waypoint({ routes, store: '../../package.json' })],
     server: { middlewareMode: true, hmr: false, watch: null },
   })
@@ -248,7 +228,7 @@ test('the production Flight manifest resolves a view forwarded by another route'
       root,
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias },
+      resolve: { alias: sourceAliases },
       plugins: [waypoint({ routes })],
       build: { outDir: directory },
     })
@@ -277,7 +257,7 @@ test('development rediscovers routes at the configured root after edits, additio
     root: app,
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias },
+    resolve: { alias: sourceAliases },
     plugins: [waypoint({ routesDir: './app/pages' })],
     server: { host: '127.0.0.1', port: 0 },
   })

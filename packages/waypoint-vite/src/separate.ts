@@ -348,12 +348,14 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
 
   const loader = resolveLoader(exported.get('loader'), locals, unsupported)
 
+  const names = [...exported.keys()]
+  const viewExports = names.filter((name) => name !== 'loader')
+  const dataExports = new Set<string>(names.filter((name) => name === 'loader' || name === 'select'))
+  // The RSC facade uses its callable selector. Other view exports come from the client reference.
+  const referenceExports = viewExports.filter((name) => !dataExports.has(name))
+
   function project(side: Side) {
-    const visible = new Set(
-      [...exported.keys()].filter((name) =>
-        side === 'view' ? name !== 'loader' : name === 'loader' || name === 'select',
-      ),
-    )
+    const visible = side === 'view' ? new Set(viewExports) : dataExports
     const live = reachable([...unclaimed, ...Array.from(visible, (name) => exported.get(name)!)])
     if (side === 'view' && [...live].some((entry) => loader.bindings.has(entry))) {
       unsupported('a client export or module initializer references the server loader.')
@@ -366,5 +368,5 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     return emitProjection(program, code, file, retained, visible)
   }
 
-  return { exports: [...exported.keys()], loaderSource: loader.source, loaderImportName: loader.name, project }
+  return { viewExports, referenceExports, loaderSource: loader.source, loaderImportName: loader.name, project }
 }

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { readDocument } from '../../../packages/waypoint/test/helpers/async.ts'
+import { withProjectService } from '../../../test/project-service.ts'
 import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
-import { withProjectService } from './project-service.ts'
 
 const application = new URL('../', import.meta.url)
 

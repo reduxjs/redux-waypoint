@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
-import { deferred } from '../../../packages/waypoint/test/helpers/async.ts'
+import { deferred } from '../packages/waypoint/test/helpers/async.ts'
 
 type Field = 'detail' | 'update'
 

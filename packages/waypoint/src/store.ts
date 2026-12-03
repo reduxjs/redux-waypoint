@@ -4,6 +4,7 @@ import type {
   Reducer,
   ReducersMapObject,
   StateFromReducersMapObject,
+  Store,
   ThunkMiddleware,
   Tuple,
   UnknownAction,
@@ -15,6 +16,10 @@ import { withDocumentHydration } from './internal/hydration'
 
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
+
+/** State and store shared by every delivery, including applications with additional reducers. */
+export type DocumentState = { waypoint: RouteState }
+export type DocumentStore = Store<DocumentState>
 
 type AppReducers = ReducersMapObject & { waypoint?: never }
 type RequestState<Reducers> = StateFromReducersMapObject<Reducers> & { waypoint: RouteState }

@@ -1,5 +1,6 @@
 import type { RenderLifetime } from '@reduxjs/waypoint/internal/server'
 
+import type { DocumentContextValue } from './document-context'
 import type { FlightDocument, ServerPresentation, StoreFactory } from './model'
 
 import { createFromReadableStream, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
@@ -7,13 +8,14 @@ import { use } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { injectRSCPayload } from 'rsc-html-stream/server'
 
-import { createDocumentContext, DocumentProvider } from './presentation'
+import { createDocumentContext } from './document-context'
+import { DocumentProvider } from './presentation'
 
 export function createDocumentRenderer(createStore: StoreFactory) {
   return async (flight: ReadableStream<Uint8Array>, presentation: ServerPresentation, lifetime: RenderLifetime) => {
     const [server, browser] = flight.tee()
     let payload: Promise<FlightDocument> | undefined
-    let context: ReturnType<typeof createDocumentContext> | undefined
+    let context: DocumentContextValue | undefined
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
       const model = use((payload ??= createFromReadableStream<FlightDocument>(server)))

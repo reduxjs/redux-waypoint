@@ -4,7 +4,8 @@ import type { PluginOption } from 'vite'
 import rsc from '@vitejs/plugin-rsc'
 import { normalizePath } from 'vite'
 
-import { applicationEntries, entries } from './application'
+import { applicationEntries } from './application'
+import { entries } from './application-entries'
 import { clientReferences } from './client-references'
 import { routeModules } from './route-modules'
 
