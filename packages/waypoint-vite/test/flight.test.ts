@@ -4,6 +4,7 @@ import type { ViteDevServer } from 'vite'
 
 import type { FlightRecord } from '../src/runtime/model'
 
+import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { fileURLToPath } from 'node:url'
 import { createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -13,7 +14,9 @@ import { ModuleSelection } from '../../waypoint/src/server/module-selection'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { createDocumentContext, inlineFlightInput } from '../src/runtime/document-context'
 import { createFlightRecordDecoder, createFlightRecordEncoder } from '../src/runtime/model'
+import { receiveStateUpdates } from '../src/runtime/state-updates'
 import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
@@ -132,4 +135,71 @@ test('aborting the Flight stream rejects its outstanding loader fields', async (
   controller.abort(new Error('Disconnected'))
   await rejected
   field.resolve()
+})
+
+test('an aborted delivery stops a blocked state read before another frame arrives', async () => {
+  const store = createDefaultStore({ pathname: '/', pattern: '/' }, { waypoint: { pathname: '/', pattern: '/' } })
+  const delivery = startDelivery(store.getState().waypoint, {})
+  store.dispatch(delivery)
+
+  const requested = deferred<void>()
+  const resume = deferred<void>()
+  const abort = new AbortController()
+  let canceled = false
+  const updates = new ReadableStream<Record<string, unknown>>({
+    pull() {
+      requested.resolve()
+      return resume.promise
+    },
+    cancel() {
+      canceled = true
+    },
+  })
+
+  const receiving = receiveStateUpdates(store, updates, delivery.meta, abort.signal)
+  try {
+    await requested.promise
+    abort.abort()
+    await receiving
+
+    expect(canceled).toBe(true)
+    expect(updates.locked).toBe(false)
+    expect(store.getState().waypoint).toEqual({ pathname: '/', pattern: '/' })
+  } finally {
+    resume.resolve()
+  }
+}, 2000)
+
+test('retiring inline Flight detaches the decoder and drains later document script chunks', async () => {
+  const html = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = html.writable.getWriter()
+  const delivery = new AbortController()
+  const decoder = inlineFlightInput(html.readable, delivery.signal).getReader()
+  const first = Uint8Array.of(1)
+  const [chunk] = await Promise.all([decoder.read(), writer.write(first)])
+
+  expect(chunk.value).toBe(first)
+  const retired = expect(decoder.read()).rejects.toBeInstanceOf(Error)
+  delivery.abort()
+  await retired
+  decoder.releaseLock()
+
+  await writer.write(Uint8Array.of(2))
+  await writer.close()
+})
+
+test('SSR and hydration begin with identical Redux state while document updates are pending', async () => {
+  const snapshot = Promise.resolve({ waypoint: { pathname: '/', pattern: '/' } })
+  const lifetime = new AbortController()
+  function restore() {
+    const model = { root: null, snapshot, updates: new ReadableStream<Record<string, unknown>>() }
+    return createDocumentContext(createDefaultStore, model, console.error, lifetime.signal).store
+  }
+
+  try {
+    const [ssr, browser] = await Promise.all([restore(), restore()])
+    expect(browser.getState()).toEqual(ssr.getState())
+  } finally {
+    lifetime.abort()
+  }
 })

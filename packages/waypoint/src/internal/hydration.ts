@@ -1,6 +1,6 @@
 import type { Reducer } from '@reduxjs/toolkit'
 
-import type { DocumentState, DocumentStore, RouteState } from '../store'
+import type { DocumentState, RouteState } from '../store'
 
 import { createAction, nanoid } from '@reduxjs/toolkit'
 
@@ -74,26 +74,5 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
       ...next,
       waypoint: { ...next.waypoint, delivery: { ...delivery, edited: [...delivery.edited, ...edits] } },
     }
-  }
-}
-
-export async function receiveStateUpdates(
-  store: DocumentStore,
-  updates: AsyncIterable<Slices>,
-  id: string,
-  signal?: { readonly aborted: boolean },
-) {
-  const ownsUpdates = () => !signal?.aborted && store.getState().waypoint.delivery?.id === id
-  if (!ownsUpdates()) return
-
-  try {
-    for await (const slices of updates) {
-      if (!ownsUpdates()) break
-      store.dispatch(restoreSlices(id, slices))
-    }
-  } catch (error) {
-    if (ownsUpdates()) throw error
-  } finally {
-    if (store.getState().waypoint.delivery?.id === id) store.dispatch(finishDelivery(id))
   }
 }

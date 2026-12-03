@@ -13,7 +13,7 @@ export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: Documen
 export type FlightDocument = {
   root: ReactNode
   snapshot: Promise<DocumentState>
-  updates: AsyncIterable<Record<string, unknown>>
+  updates: ReadableStream<Record<string, unknown>>
 }
 
 export const flightType = 'text/x-component'
@@ -29,7 +29,7 @@ export type FlightDestination = {
 /** Content completion bounds the server store subscription. Both streams travel in one Flight response. */
 export type FlightNavigation = {
   content: ReadableStream<Uint8Array>
-  updates: AsyncIterable<Record<string, unknown>>
+  updates: ReadableStream<Record<string, unknown>>
 }
 
 export type Slot = 'view' | 'pending'

@@ -6,5 +6,7 @@
     "jsx": "react-jsx",
     "skipLibCheck": true
   },
+  // This suite imports the browser controller and is checked with its DOM compilation environment.
+  "exclude": ["packages/waypoint-vite/test/navigation-lifetime.test.ts"],
   "include": ["*.config.ts", "packages/*/test/**/*.ts", "examples/*/test/**/*.ts", "test/type-boundaries/*.ts"]
 }

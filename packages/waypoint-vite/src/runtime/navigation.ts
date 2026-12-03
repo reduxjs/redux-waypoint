@@ -5,12 +5,13 @@ import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
-import { receiveStateUpdates, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
 import { fetchDestination } from './fetch-destination'
 import { navigationHistory } from './navigation-history'
+import { receiveStateUpdates } from './state-updates'
 
 function address(url: URL) {
   return url.pathname + url.search
@@ -29,12 +30,16 @@ function needsDocument(href: string, url: URL) {
 /** Pending requests own no visible content. The committed stream stays live until
  * its replacement commits, including while the browser prepares a history traversal.
  */
-export function createNavigationController(store: DocumentStore, show: (root: ReactNode) => void) {
+export function createNavigationController(
+  store: DocumentStore,
+  show: (root: ReactNode) => void,
+  initial: AbortController,
+) {
   const history = navigationHistory()
   const listeners = new Set<() => void>()
   let state = idleNavigation
   let pending: AbortController | undefined
-  let active: AbortController | undefined
+  let active = initial
 
   function publish(next: NavigationState) {
     state = next
@@ -70,30 +75,45 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
 
     history.remember()
     const previous = active
-    active = request
-    pending = undefined
-
     const delivery = startDelivery(model.route, model.changes)
-    flushSync(() => {
-      history.commit(url, action, target)
-      store.dispatch(delivery)
 
-      const route = store.getState().waypoint
+    let fallback: 'assign' | 'replace' | undefined
+    try {
+      flushSync(() => {
+        history.commit(url, action, target)
+        active = request
+        pending = undefined
+        store.dispatch(delivery)
 
-      if (route.delivery?.id !== delivery.meta) {
-        throw new Error('The application store did not accept the destination.')
+        if (store.getState().waypoint.delivery?.id !== delivery.meta) {
+          throw new Error('The application store did not accept the destination.')
+        }
+
+        // Middleware can begin another visit while accepting this commit.
+        if (!pending) publish(idleNavigation)
+        show(model.root)
+      })
+
+      history.scroll(action)
+    } catch {
+      // If history already moved, the fallback must reuse that entry. A newer visit owns its own fallback.
+      if (!request.signal.aborted && (!pending || pending === request)) {
+        fallback = active === request || action !== 'push' ? 'replace' : 'assign'
       }
+      request.abort()
+      if (pending === request) pending = undefined
+    }
 
-      publish(idleNavigation)
-      show(model.root)
-    })
-
-    previous?.abort()
-    history.scroll(action)
-
+    if (active === request) previous.abort()
+    // Even a middleware exception after reduction can leave an accepted delivery to finish.
     void receiveStateUpdates(store, updates, delivery.meta, request.signal).catch((error: unknown) => {
       if (!request.signal.aborted) reportError(error)
     })
+
+    if (fallback) {
+      publish(idleNavigation)
+      location[fallback](url)
+    }
   }
 
   async function visit(url: URL, action: NavigationAction, target?: HistoryEntry) {
@@ -110,14 +130,11 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
 
       commit(request, destination, action, target)
     } catch {
-      if (request.signal.aborted) return
-
-      const stillHere = location.href === start || active === request
+      if (pending !== request) return
       cancelPending()
-      if (!stillHere) return
+      if (location.href !== start) return
 
-      // Traversal already selected its entry. A fallback document should occupy that entry.
-      if (action === 'push' && active !== request) location.assign(url)
+      if (action === 'push') location.assign(url)
       else location.replace(url)
     }
   }
@@ -241,13 +258,10 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
           if (pending !== request || request.signal.aborted) return
 
           if (prepared) {
-            try {
-              commit(request, prepared, 'traverse', target)
-              return
-            } catch {
-              // A rejected store commit also requires a fresh document in this entry.
-            }
+            commit(request, prepared, 'traverse', target)
+            return
           }
+
           cancelPending()
           location.replace(target.url)
         },
@@ -256,7 +270,7 @@ export function createNavigationController(store: DocumentStore, show: (root: Re
 
     function leave() {
       cancelPending()
-      active?.abort()
+      active.abort()
     }
 
     window.navigation?.addEventListener('navigate', beforeTraversal)

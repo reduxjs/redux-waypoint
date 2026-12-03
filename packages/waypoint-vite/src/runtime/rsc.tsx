@@ -58,16 +58,9 @@ async function navigationResponse(
   }
 
   const updates = new StateUpdates(state)
-  let finished = false
-
-  const unsubscribe = store.subscribe(() => {
-    if (!finished) updates.capture(store.getState())
-  })
+  const unsubscribe = store.subscribe(() => updates.capture(store.getState()))
 
   function finish() {
-    if (finished) return
-    finished = true
-
     lifetime.signal.removeEventListener('abort', finish)
     unsubscribe()
     updates.close()
@@ -82,7 +75,7 @@ async function navigationResponse(
   try {
     const content = new TransformStream<Uint8Array, Uint8Array>()
     void encodeFlight(model, lifetime.signal).pipeTo(content.writable, { signal: lifetime.signal }).then(finish, finish)
-    const streams: FlightNavigation = { content: content.readable, updates: updates.values }
+    const streams: FlightNavigation = { content: content.readable, updates: updates.stream }
 
     return new Response(encodeFlight(streams, lifetime.signal), {
       headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' },
@@ -104,7 +97,7 @@ async function documentResponse(
   const model: FlightDocument = {
     root: renderRouteChain(document, views, presentation),
     snapshot: presentation.snapshot.promise,
-    updates: presentation.updates.values,
+    updates: presentation.updates.stream,
   }
 
   try {
