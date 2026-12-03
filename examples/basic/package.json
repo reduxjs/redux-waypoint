@@ -16,7 +16,8 @@
     "@reduxjs/waypoint-server": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-redux": "catalog:"
+    "react-redux": "catalog:",
+    "valibot": "catalog:"
   },
   "devDependencies": {
     "@reduxjs/waypoint-vite": "workspace:*",

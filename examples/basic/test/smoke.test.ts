@@ -36,6 +36,22 @@ test('waypoint-server serves the built application handler over HTTP', async () 
     assert.match(unicodeProject, /<h2>Coffee map<\/h2>/)
     assert.match(unicodeProject, /A neighborhood directory of coffee shops\./)
 
+    const normalized = await getDocument('/projects/cafe%CC%81', 200)
+    assert.match(normalized, /<h2>Coffee map<\/h2>/)
+
+    const limited = await getDocument('/projects/42?limit=1', 200)
+    assert.match(limited, /Trail atlas<\/a>/)
+    assert.doesNotMatch(limited, /Coffee map<\/a>/)
+    assert.match(limited, />Show all projects<\/a>/)
+
+    for (const path of ['/projects/42?limit=0', '/projects/42?sort=name&sort=listed', '/projects/' + 'x'.repeat(81)]) {
+      const invalid = await getDocument(path, 400)
+      assert.match(invalid, /<h1>Bad Request<\/h1>/)
+      const navigation = await fetch(new URL(path, origin), { headers: { Accept: 'text/x-component' } })
+      assert.equal(navigation.status, 400)
+      assert.equal(await navigation.text(), invalid)
+    }
+
     const slow = await fetch(new URL('/projects/42?demo=slow&sort=name', origin), {
       signal: AbortSignal.timeout(5_000),
     })
@@ -54,6 +70,7 @@ test('waypoint-server serves the built application handler over HTTP', async () 
 
     assert.match(shell, /<h1>Projects<\/h1>/)
     assert.match(shell, /Coffee map<\/a>.*Trail atlas<\/a>/s)
+    assert.match(shell, /aria-label="Loading project 42"/)
     assert.doesNotMatch(shell, /<h2>Trail atlas<\/h2>/)
 
     let completion = ''
@@ -64,6 +81,7 @@ test('waypoint-server serves the built application handler over HTTP', async () 
     const failed = await getDocument('/projects/42?demo=error&sort=name', 200)
 
     assert.match(failed, /Coffee map<\/a>.*Trail atlas<\/a>.*<h2>Project unavailable<\/h2>/s)
+    assert.match(failed, /aria-label="Project 42"/)
     assert.doesNotMatch(failed, /Simulated project lookup failure/)
 
     const missing = await getDocument('/missing', 404)

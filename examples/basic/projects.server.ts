@@ -19,7 +19,7 @@ export async function listProjects() {
   return projects.map(({ id, name }) => ({ id, name }))
 }
 
-export async function findProject(id: string | undefined, demo: string | null) {
+export async function findProject(id: string, demo: 'normal' | 'slow' | 'error') {
   if (demo === 'slow' || demo === 'error') await delay(400)
   if (demo === 'error') throw new Error('Simulated project lookup failure')
 

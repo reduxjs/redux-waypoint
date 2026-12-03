@@ -55,6 +55,18 @@ test('project links keep a hydrated layout and its browser-owned sort order', { 
       await page.getByRole('heading', { name: 'Trail atlas' }).waitFor()
 
       assert.equal(page.url(), origin + '/projects/42')
+      await page.getByRole('link', { name: 'Show one project' }).click()
+      await page.getByRole('link', { name: 'Show all projects' }).waitFor()
+      assert.equal(page.url(), origin + '/projects/42?limit=1')
+      assert.equal(await page.locator('ul a').count(), 1)
+      assert.equal(await reversed.isVisible(), true)
+      assert.equal(flights.at(-1), page.url())
+      assert.deepEqual(documents, [origin + '/projects/42?sort=name'])
+
+      await page.getByRole('link', { name: 'Show all projects' }).click()
+      await page.getByRole('link', { name: 'Show one project' }).waitFor()
+      assert.equal(await page.locator('ul a').count(), 2)
+      assert.equal(await reversed.isVisible(), true)
       assert.deepEqual(errors, [])
 
       const plain = await browser.newPage({ javaScriptEnabled: false })

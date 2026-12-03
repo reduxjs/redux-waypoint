@@ -1,21 +1,30 @@
-import type { ErrorProps, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { ErrorProps, LoaderArgs, PendingProps, RouteProps } from '@reduxjs/waypoint'
 
 import { Suspense, use } from 'react'
+import * as v from 'valibot'
 
 import { findProject } from '../../../projects.server'
 
-export function loader({ params, request }: LoaderArgs<typeof import('./index')>) {
-  const demo = new URL(request.url).searchParams.get('demo')
-  return { project: findProject(params.projectId, demo) }
+type Module = typeof import('./index')
+
+export const params = v.object({ projectId: v.pipe(v.string(), v.maxLength(80), v.normalize('NFC')) })
+export const search = v.object({ demo: v.optional(v.picklist(['normal', 'slow', 'error']), 'normal') })
+
+export function loader({ params, search }: LoaderArgs<Module>) {
+  return { project: findProject(params.projectId, search.demo) }
 }
 
-export function Pending() {
-  return <p>Loading project details…</p>
-}
-
-export function Error({ error }: ErrorProps) {
+export function Pending({ params }: PendingProps<Module>) {
   return (
-    <section>
+    <p role="status" aria-label={`Loading project ${params.projectId}`}>
+      Loading project details…
+    </p>
+  )
+}
+
+export function Error({ error, params }: ErrorProps<Module>) {
+  return (
+    <section aria-label={`Project ${params.projectId}`}>
       <h2>Project unavailable</h2>
       <p>{error.message}</p>
     </section>
@@ -26,7 +35,7 @@ function ProjectUpdate({ update }: { update: Promise<string> }) {
   return <p>{use(update)}</p>
 }
 
-export default function Project({ data }: RouteProps<typeof import('./index')>) {
+export default function Project({ data }: RouteProps<Module>) {
   if (!data.project) return <h2>Unknown project</h2>
 
   return (

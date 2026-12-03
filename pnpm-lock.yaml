@@ -305,6 +305,9 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      valibot:
+        specifier: 'catalog:'
+        version: 1.5.0(typescript@7.0.2)
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*
