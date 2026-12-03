@@ -29,7 +29,7 @@
     }
   },
   "scripts": {
-    "build": "tsdown --config ../../tsdown.config.ts src/index.ts src/cli.ts",
+    "build": "tsdown",
     "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz",
     "typecheck": "tsc -p tsconfig.json"
