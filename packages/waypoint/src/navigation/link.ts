@@ -1,0 +1,33 @@
+import type { ComponentPropsWithRef, MouseEvent, ReactElement } from 'react'
+
+import type { DestinationOptions } from './destination'
+
+import { createElement, useContext } from 'react'
+
+import { destinationHref } from './destination'
+import { NavigationContext } from './navigation-context'
+import { RouteLocationContext } from './route-location-context'
+
+type AnchorProps = Omit<ComponentPropsWithRef<'a'>, 'href'>
+type LinkProps<To extends string> = AnchorProps & { to: To } & DestinationOptions<NoInfer<To>>
+
+/** A real anchor with route-relative resolution and optional typed parameters for absolute path templates. */
+export function Link<const To extends string>({
+  to,
+  params,
+  search,
+  replace,
+  onClick,
+  ...anchor
+}: LinkProps<To>): ReactElement {
+  const controller = useContext(NavigationContext)
+  const location = useContext(RouteLocationContext)
+  const href = destinationHref(to, { params, search }, location)
+
+  function click(event: MouseEvent<HTMLAnchorElement>) {
+    onClick?.(event)
+    if (!event.defaultPrevented) controller?.follow(event, href, replace ?? false)
+  }
+
+  return createElement('a', { ...anchor, href, onClick: click })
+}

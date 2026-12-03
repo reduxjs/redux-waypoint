@@ -40,7 +40,7 @@ try {
   await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'routes'), { recursive: true })
 
   // An installed React package still declares its own boundary. The Server Component
-  // combines that reference with Waypoint's public Link in the same Flight response.
+  // combines that reference with a public Link that reads its framework-provided route location.
   const widget = join(modules, 'packed-widget')
   await mkdir(widget)
   await writeFile(
@@ -69,7 +69,7 @@ try {
     import { Link } from '@reduxjs/waypoint'
     import { Widget } from 'packed-widget'
     export default function Detail() {
-      return <Link to="/"><Widget /></Link>
+      return <Link to="."><Widget /></Link>
     }
   `,
   )
@@ -130,7 +130,7 @@ try {
       assert.equal(response.status, 200)
       const detail = await fetch('http://127.0.0.1:' + port + '/detail', { signal: AbortSignal.timeout(15000) })
       assert.equal(detail.status, mode === 'explicit' ? 200 : 404)
-      if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
+      if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
       assert.match(await response.text(), /<h1>Packed application<\\/h1>/)
     } finally {
       await server.close()
@@ -166,7 +166,7 @@ try {
     const detail = await handle(new Request('https://example.test/detail'))
     const explicit = process.argv[1] === 'explicit'
     assert.equal(detail.status, explicit ? 200 : 404)
-    if (explicit) assert.ok((await detail.text()).includes('<a href="/"><strong>Installed widget</strong></a>'))
+    if (explicit) assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
     for (const asset of await readdir('client', { recursive: true })) {
       if (asset.endsWith('.js')) {
         assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|__vite-browser-external/)
