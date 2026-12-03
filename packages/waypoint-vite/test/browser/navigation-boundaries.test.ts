@@ -171,3 +171,62 @@ for (const pending of [true, false]) {
     })
   })
 }
+
+test('stops upstream reads for omitted children', { timeout: 30_000 }, async (t) => {
+  const child = index('./required-child.server.tsx')
+  const routes = defineRoutes([
+    route('quiet/:id', './quiet-layout.tsx', [child]),
+    route('server', './omitting-layout.server.tsx', [child]),
+  ])
+
+  await withProjectService(async (service, hold) => {
+    await withFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin) => {
+      for (const [path, accept, expected] of [
+        ['/quiet/held', 'text/html', /Selected 1, hook 1, store 1/],
+        ['/server', 'text/x-component', /Server layout without children/],
+      ] as const) {
+        await t.test(`after the ${accept} response completes`, async () => {
+          const layout = hold('layout', 'detail')
+          const omitted = hold('child', 'detail')
+
+          try {
+            const pending = fetch(origin + path, { headers: { Accept: accept } })
+            await Promise.all([layout.started.promise, omitted.started.promise])
+            layout.succeed()
+
+            const response = await pending
+            assert.equal(response.status, 200)
+            assert.match(await response.text(), expected)
+            await omitted.closed.promise
+          } finally {
+            layout.succeed()
+            omitted.succeed()
+          }
+        })
+      }
+
+      await t.test('when a navigation through a client layout is canceled', async () => {
+        const omitted = hold('child', 'detail')
+        const request = new AbortController()
+
+        try {
+          const response = await fetch(origin + '/quiet/seed', {
+            headers: { Accept: 'text/x-component' },
+            signal: request.signal,
+          })
+          await omitted.started.promise
+          assert.ok(response.body)
+          const reader = response.body.getReader()
+          assert.equal((await reader.read()).done, false)
+          reader.releaseLock()
+
+          request.abort()
+          await omitted.closed.promise
+        } finally {
+          request.abort()
+          omitted.succeed()
+        }
+      })
+    })
+  })
+})

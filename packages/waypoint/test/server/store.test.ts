@@ -3,6 +3,7 @@ import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
+import { finishDelivery, restoreSlices, startDelivery } from '../../src/internal/hydration'
 import { prepareStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
@@ -204,4 +205,19 @@ test('document restoration seeds application reducers and middleware in a fresh 
 
   expect(browser.getState().visits).toBe(2)
   expect(server.getState()).toEqual(snapshot)
+})
+
+test('a restored store resumes its delivery and preserves previous local edits', () => {
+  const createStore = prepareStore({ reducer: { visits: visits.reducer, serverCount: (state = 0) => state } })
+  const route = { pathname: '/projects/42', pattern: '/projects/:id' }
+  const store = createStore(route)
+  const delivery = startDelivery(route, {})
+  store.dispatch(delivery)
+  store.dispatch(visits.actions.increment())
+
+  const restored = createStore(route, structuredClone(store.getState()))
+  restored.dispatch(restoreSlices(delivery.meta, { visits: 10, serverCount: 2 }))
+  restored.dispatch(finishDelivery(delivery.meta))
+
+  expect(restored.getState()).toEqual({ waypoint: route, visits: 1, serverCount: 2 })
 })

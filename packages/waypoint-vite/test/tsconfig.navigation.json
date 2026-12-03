@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.browser.json",
+  "include": ["navigation-lifetime.test.ts"]
+}

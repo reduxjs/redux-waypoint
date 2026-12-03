@@ -18,7 +18,9 @@ import { withDocumentHydration } from './internal/hydration'
 export type RouteState = { pathname: string; pattern: string }
 
 /** State and store shared by every delivery, including applications with additional reducers. */
-export type DocumentState = { waypoint: RouteState }
+export type DocumentState = {
+  waypoint: RouteState & { delivery?: { id: string; edited: readonly string[] } }
+}
 export type DocumentStore = Store<DocumentState>
 
 type AppReducers = ReducersMapObject & { waypoint?: never }
@@ -52,7 +54,8 @@ export function prepareStore<
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
 
   return ({ pathname, pattern }, snapshot) => {
-    const initialRoute: RouteState = { pathname, pattern }
+    const saved = snapshot?.waypoint
+    const initialRoute = saved?.pathname === pathname && saved.pattern === pattern ? saved : { pathname, pattern }
 
     // The spread and StateFromReducersMapObject describe the same slice keys. TypeScript
     // cannot prove that relationship for a generic reducer map.
@@ -61,7 +64,7 @@ export function prepareStore<
     const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
     return configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
       ...options,
-      reducer: snapshot ? withDocumentHydration(combineRequestReducers(reducerMap)) : reducerMap,
+      reducer: withDocumentHydration(combineRequestReducers(reducerMap)),
       ...(snapshot && { preloadedState: { ...snapshot, waypoint: initialRoute } }),
     })
   }

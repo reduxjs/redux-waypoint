@@ -107,38 +107,33 @@ export function createRouteSelection<State extends DocumentState>({
   const initial: Ready = { status: 'ready', data }
   let lastReady: Ready | undefined
 
+  function pendingProjection(available: Fields | undefined) {
+    // Hydration may receive a projection before its raw dependencies.
+    if (snapshot && sameStoreSnapshot(store.getState(), snapshot)) return initial
+
+    // A background update can add work while all previously displayed fields are still usable.
+    if (lastReady && available && Reflect.ownKeys(available).length && equalFields(lastReady.data, available)) {
+      return lastReady
+    }
+  }
+
   function getSnapshot(): RouteSnapshot {
     const current = source.getSnapshot()
-    if (current.status === 'failed') {
-      lastReady = undefined
-      return failed
+    switch (current.status) {
+      case 'ready': {
+        const previous = lastReady ?? initial
+        lastReady = equalFields(previous.data, current.value.data)
+          ? previous
+          : { status: 'ready', data: current.value.data }
+        return lastReady
+      }
+      case 'pending':
+        lastReady = pendingProjection(current.available)
+        return lastReady ?? current
+      case 'failed':
+        lastReady = undefined
+        return failed
     }
-    if (current.status === 'ready') {
-      const previous = lastReady ?? initial
-      lastReady = equalFields(previous.data, current.value.data)
-        ? previous
-        : { status: 'ready', data: current.value.data }
-      return lastReady
-    }
-
-    // The raw dependencies can arrive after their already-rendered projection.
-    if (snapshot && sameStoreSnapshot(store.getState(), snapshot)) {
-      lastReady = initial
-      return initial
-    }
-
-    // A background projection may still return every usable field while adding new work.
-    // Switching to a different required resource drops its old value from available.
-    if (
-      lastReady &&
-      current.available &&
-      Reflect.ownKeys(current.available).length &&
-      equalFields(lastReady.data, current.available)
-    ) {
-      return lastReady
-    }
-    lastReady = undefined
-    return current
   }
 
   return { subscribe: source.subscribe, getSnapshot, getServerSnapshot: () => initial }

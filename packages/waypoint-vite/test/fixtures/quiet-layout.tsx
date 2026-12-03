@@ -9,6 +9,10 @@ type Module = typeof import('./quiet-layout')
 export async function loader({ store, params, request }: LoaderArgs<Module, AppStore>) {
   await Promise.resolve()
 
+  if (params.id === 'held') {
+    await fetch(new URL('/projects/layout/detail', process.env.PROJECT_SERVICE_ORIGIN), { signal: request.signal })
+  }
+
   if (params.id === 'failure') {
     if (new URL(request.url).searchParams.has('wait'))
       await fetch(new URL('/release', request.url), { signal: request.signal })

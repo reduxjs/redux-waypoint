@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { DocumentState, ServerPresentation, Slot } from './model'
+import type { DocumentSlot, DocumentState, FlightDocument, ServerSlots, Slot } from './model'
 
 import { StateUpdates } from './state-updates'
 
@@ -18,73 +18,58 @@ function deferred<Value>(): Deferred<Value> {
   return { promise, resolve }
 }
 
-type RoutePart = {
-  render(): ReactNode
-  result: Deferred<ReactNode>
-  delivery?: Deferred<void>
-}
+type SlotState =
+  | { status: 'registered'; render(): ReactNode; content: Deferred<ReactNode> }
+  | { status: 'sent'; received: Deferred<void> }
 
-/**
- * SSR is the renderer that knows whether an ordinary layout renders its children and when
- * a suspended component retries. A slot asks for its Flight result there, then replays the
- * same Flight promise during hydration. Reused modules still have one slot per position.
+/** RSC registers content inside-out. SSR requests only the slots its layouts render.
+ * Hydration replays their Flight promises and never calls back into this object.
  */
-export class DocumentSlots implements ServerPresentation {
-  readonly snapshot = deferred<DocumentState>()
-  readonly updates = new StateUpdates()
-
+export class DocumentSlots implements ServerSlots {
+  private readonly initialState = deferred<DocumentState>()
+  private readonly updates = new StateUpdates()
+  private readonly routes = new Map<number, Partial<Record<Slot, SlotState>>>()
   private finished = false
-  private readonly nodes = new Map<number, Partial<Record<Slot, RoutePart>>>()
 
   constructor(private readonly getState: () => DocumentState) {}
 
-  /** Publish loader changes in presentation order, even if an unrelated boundary is still pending. */
-  private captureState() {
-    const state = this.getState()
-
-    this.snapshot.resolve(state)
-    this.updates.capture(state)
+  flightDocument(root: ReactNode): FlightDocument {
+    return { root, snapshot: this.initialState.promise, updates: this.updates.stream }
   }
 
-  register(id: number, kind: Slot, render: () => ReactNode) {
-    const node = this.nodes.get(id) ?? {}
-    const result = deferred<ReactNode>()
+  register(id: number, kind: Slot, render: () => ReactNode): DocumentSlot {
+    const slots = this.routes.get(id) ?? {}
+    const content = deferred<ReactNode>()
 
-    node[kind] = { render, result }
-    this.nodes.set(id, node)
+    slots[kind] = { status: 'registered', render, content }
+    this.routes.set(id, slots)
 
-    return result.promise
+    return { id, slot: kind, result: content.promise }
   }
 
-  reach(id: number, kind: Slot) {
-    const part = this.nodes.get(id)?.[kind]
-    if (!part || part.delivery) return
+  request(id: number, kind: Slot) {
+    const slots = this.routes.get(id)
+    const slot = slots?.[kind]
+    if (!slots || slot?.status !== 'registered') return
 
-    if (kind === 'pending') {
-      // Once data is ready its JSX can still be in transit. Let SSR try that JSX before
-      // showing an enclosing fallback. Ordinary data or native component suspension can
-      // still reach the nearest Pending. Matched routes form a single ancestor chain.
-      for (const [child, node] of this.nodes) {
-        if (child >= id && node.view?.delivery) throw node.view.delivery.promise
-        if (child > id && node.pending?.delivery) throw node.pending.delivery.promise
-      }
-    }
+    if (kind === 'pending') this.waitForSentContent(id)
 
-    const content = part.render()
-
+    // A suspended render leaves the slot registered for React's next attempt.
+    const content = slot.render()
     this.captureState()
-    part.delivery = deferred<void>()
-    part.result.resolve(content)
+
+    slots[kind] = { status: 'sent', received: deferred<void>() }
+    slot.content.resolve(content)
   }
 
-  delivered(id: number, kind: Slot) {
-    const node = this.nodes.get(id)
-    if (!node) return
+  acknowledge(id: number, kind: Slot) {
+    const slots = this.routes.get(id)
+    const slot = slots?.[kind]
+    if (!slots || slot?.status !== 'sent') return
 
-    node[kind]?.delivery?.resolve()
-
-    delete node[kind]
-    if (!node.view && !node.pending) this.nodes.delete(id)
+    slot.received.resolve()
+    delete slots[kind]
+    if (!slots.view && !slots.pending) this.routes.delete(id)
   }
 
   finish() {
@@ -93,14 +78,27 @@ export class DocumentSlots implements ServerPresentation {
     this.captureState()
     this.updates.close()
 
-    // A layout or Error view can omit descendants. Settle even unvisited slots so
-    // Flight can close and the request can release their pending selections.
-    for (const node of this.nodes.values()) {
-      for (const part of Object.values(node)) {
-        part.result.resolve(null)
-        part.delivery?.resolve()
+    for (const slots of this.routes.values()) {
+      for (const slot of Object.values(slots)) {
+        if (slot.status === 'registered') slot.content.resolve(null)
+        else slot.received.resolve()
       }
     }
-    this.nodes.clear()
+
+    this.routes.clear()
+  }
+
+  // Try a view or a deeper fallback already in transit before showing this fallback.
+  private waitForSentContent(id: number) {
+    for (const [depth, slots] of this.routes) {
+      if (depth >= id && slots.view?.status === 'sent') throw slots.view.received.promise
+      if (depth > id && slots.pending?.status === 'sent') throw slots.pending.received.promise
+    }
+  }
+
+  private captureState() {
+    const state = this.getState()
+    this.initialState.resolve(state)
+    this.updates.capture(state)
   }
 }

@@ -32,7 +32,7 @@
     "clean": "git clean -fdX .",
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && node test/packed.ts",
     "test:browser": "node --test \"test/browser/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rsc.json && tsc -p tsconfig.ssr.json && tsc -p tsconfig.browser.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rsc.json && tsc -p tsconfig.ssr.json && tsc -p tsconfig.browser.json && tsc -p test/tsconfig.navigation.json"
   },
   "dependencies": {
     "@reduxjs/waypoint": "workspace:*",
@@ -41,6 +41,7 @@
     "rsc-html-stream": "catalog:"
   },
   "devDependencies": {
+    "@reduxjs/toolkit": "catalog:",
     "@reduxjs/waypoint-server": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",

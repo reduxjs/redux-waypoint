@@ -26,7 +26,7 @@ export async function fetchDestination(url: URL, signal: AbortSignal): Promise<D
 
   const { content, updates } = await createFromReadableStream<FlightNavigation>(response.body)
 
-  if (!content?.getReader || !updates?.[Symbol.asyncIterator]) throw new Error('Unexpected Waypoint streams.')
+  if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
 
   const model = await createFromReadableStream<FlightDestination>(content)
 

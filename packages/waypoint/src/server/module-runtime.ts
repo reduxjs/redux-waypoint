@@ -82,9 +82,7 @@ export class RoutePresentation {
     readonly module: BoundModule,
     readonly owner: ErrorOwner,
     private readonly selection: ModuleSelection<DocumentState>,
-  ) {
-    owner.members.push(this)
-  }
+  ) {}
 
   current(): ModuleReadiness<DocumentState> {
     return this.presented ?? this.selection.current()
@@ -108,6 +106,38 @@ export class RoutePresentation {
     if (result.status !== 'pending') this.presented = result
     return result
   }
+}
+
+/** A route's React key includes its own path bindings. Relative links use the raw
+ * URL bases of path-contributing ancestors, including encoded slashes in splats.
+ */
+function locateRoute(
+  node: RouteNode,
+  parent: RouteLocation,
+  pathSegments: readonly string[],
+  params: LoaderArgs<unknown>['params'],
+) {
+  const { pathname, search } = parent
+  const segments = parsePath(node.pattern)
+  const bindings = segments.flatMap((segment) => {
+    if (segment.kind === 'param') return [params[segment.name]]
+    if (segment.kind === 'splat') return [pathname]
+    return []
+  })
+
+  let bases = parent.bases
+  if (node.kind === 'route') {
+    // A child's next segment may occupy the position of its parent's trailing slash.
+    const trailingSlash = node.pattern.endsWith('/')
+    const length = trailingSlash ? segments.length - 1 : segments.length
+    const base =
+      segments.at(-1)?.kind === 'splat'
+        ? pathname
+        : '/' + pathSegments.slice(0, length).join('/') + (trailingSlash ? '/' : '')
+    bases = [...bases, base]
+  }
+
+  return { key: JSON.stringify([node.id, ...bindings]), location: { pathname, search, bases } }
 }
 
 /**
@@ -142,51 +172,33 @@ export function prepareRouteModules(
   }
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
+  function loadModuleOnce(file: string, module: BoundModule) {
+    const existing = selections.get(file)
+    if (existing) return existing
+
+    const record = startModuleLoader(file, module.loader, args, reader)
+    const context = { file, reader, store: args.store, params: args.params, signal }
+    const selection = new ModuleSelection(record, module.select, context, (result) => onSettle(file, result))
+    selections.set(file, selection)
+    return selection
+  }
+
   const { pathname, search } = new URL(args.request.url)
-  const parts = pathname.slice(1).split('/')
-  let bases: string[] = []
+  const pathSegments = pathname.slice(1).split('/')
+  let parent: RouteLocation = { pathname, search, bases: [] }
   let owner = root
 
-  const routes = chain.map(({ id, file, pattern, kind }) => {
-    const module = bindings.get(file)!
-    let selection = selections.get(file)
+  const routes = chain.map((node) => {
+    const module = bindings.get(node.file)!
+    const selection = loadModuleOnce(node.file, module)
+    if (module.Error) owner = new ErrorOwner(module.Error, node.file)
 
-    if (!selection) {
-      const record = startModuleLoader(file, module.loader, args, reader)
-      const context = { file, reader, store: args.store, params: args.params, signal }
+    const { key, location } = locateRoute(node, parent, pathSegments, args.params)
+    parent = location
 
-      selection = new ModuleSelection(record, module.select, context, (result) => onSettle(file, result))
-      selections.set(file, selection)
-    }
-
-    if (module.Error) owner = new ErrorOwner(module.Error, file)
-
-    // Ancestors only own bindings introduced by their composed pattern. A raw splat
-    // pathname also distinguishes an encoded slash from a segment separator.
-    const segments = parsePath(pattern)
-    const values = segments.flatMap((segment) => {
-      if (segment.kind === 'param') return [args.params[segment.name]]
-      if (segment.kind === 'splat') return [pathname]
-      return []
-    })
-    if (kind === 'route') {
-      // Keep encoded separators intact. A trailing slash in the parent pattern also
-      // belongs to its base when a nested route occupies the following segment.
-      const length = segments.length - (pattern.endsWith('/') ? 1 : 0)
-      const base =
-        segments.at(-1)?.kind === 'splat'
-          ? pathname
-          : '/' + parts.slice(0, length).join('/') + (pattern.endsWith('/') ? '/' : '')
-      bases = [...bases, base]
-    }
-    return new RoutePresentation(
-      file,
-      JSON.stringify([id, ...values]),
-      { pathname, search, bases },
-      module,
-      owner,
-      selection,
-    )
+    const presentation = new RoutePresentation(node.file, key, location, module, owner, selection)
+    owner.members.push(presentation)
+    return presentation
   })
 
   // Establish Error ownership before a selection can report a failure, including

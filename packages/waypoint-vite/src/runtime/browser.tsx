@@ -8,32 +8,38 @@ import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { rscStream } from 'rsc-html-stream/client'
 
-import { createDocumentContext } from './document-context'
+import { createDocumentContext, inlineFlightInput } from './document-context'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
 
 export async function hydrateDocument(createStore: StoreFactory) {
-  const model = await createFromReadableStream<FlightDocument>(rscStream)
-  const context = createDocumentContext(createStore, model, reportError)
-  const store = await context.store
+  const initial = new AbortController()
+  try {
+    const model = await createFromReadableStream<FlightDocument>(inlineFlightInput(rscStream, initial.signal))
+    const context = createDocumentContext(createStore, model, reportError, initial.signal)
+    const store = await context.store
 
-  const navigation = createNavigationController(store, render)
+    const navigation = createNavigationController(store, render, initial)
 
-  function Application({ content }: { content: ReactNode }) {
-    useEffect(navigation.mount, [])
+    function Application({ content }: { content: ReactNode }) {
+      useEffect(navigation.mount, [])
 
-    return (
-      <NavigationProvider controller={navigation.controller}>
-        <DocumentProvider context={context} browserStore={store}>
-          {content}
-        </DocumentProvider>
-      </NavigationProvider>
-    )
+      return (
+        <NavigationProvider controller={navigation.controller}>
+          <DocumentProvider context={context} browserStore={store}>
+            {content}
+          </DocumentProvider>
+        </NavigationProvider>
+      )
+    }
+
+    function render(content: ReactNode) {
+      root.render(<Application content={content} />)
+    }
+
+    const root = hydrateRoot(document, <Application content={model.root} />)
+  } catch (error) {
+    initial.abort(error)
+    throw error
   }
-
-  function render(content: ReactNode) {
-    root.render(<Application content={content} />)
-  }
-
-  const root = hydrateRoot(document, <Application content={model.root} />)
 }

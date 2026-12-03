@@ -13,7 +13,7 @@ export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: Documen
 export type FlightDocument = {
   root: ReactNode
   snapshot: Promise<DocumentState>
-  updates: AsyncIterable<Record<string, unknown>>
+  updates: ReadableStream<Record<string, unknown>>
 }
 
 export const flightType = 'text/x-component'
@@ -29,17 +29,23 @@ export type FlightDestination = {
 /** Content completion bounds the server store subscription. Both streams travel in one Flight response. */
 export type FlightNavigation = {
   content: ReadableStream<Uint8Array>
-  updates: AsyncIterable<Record<string, unknown>>
+  updates: ReadableStream<Record<string, unknown>>
 }
 
 export type Slot = 'view' | 'pending'
+export type DocumentSlot = { id: number; slot: Slot; result: Promise<ReactNode> }
 
 /** SSR reports which Flight slots React reached. These callbacks stay on the server. */
-export interface ServerPresentation {
-  reach(id: number, slot: Slot): void
-  delivered(id: number, slot: Slot): void
-  finish(): void
+export interface ServerSlots {
+  request(id: number, slot: Slot): void
+  acknowledge(id: number, slot: Slot): void
 }
+
+/** The SSR entry consumes Flight and reports when React has finished choosing views. */
+export type RenderHtml = (
+  flight: ReadableStream<Uint8Array>,
+  options: { slots: ServerSlots; signal: AbortSignal; onError(error: unknown): void; onAllReady(): void },
+) => Promise<ReadableStream<Uint8Array>>
 
 export type FlightRecord = { entries: (readonly [PropertyKey, unknown])[]; nullPrototype: boolean }
 

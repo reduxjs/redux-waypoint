@@ -57,7 +57,7 @@ export function createDocumentHandler(
     ])
 
     if (!stream) return null
-    void stream.allReady.then(lifetime.finish, lifetime.finish)
+    void stream.allReady.then(lifetime.finishSelections, lifetime.finishSelections)
 
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   })

@@ -5,7 +5,7 @@ import type {
   FlightDestination,
   FlightDocument,
   FlightNavigation,
-  ServerPresentation,
+  RenderHtml,
   StoreFactory,
 } from './model'
 
@@ -17,12 +17,6 @@ import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
-
-type RenderHtml = (
-  flight: ReadableStream<Uint8Array>,
-  presentation: ServerPresentation,
-  lifetime: RenderLifetime,
-) => Promise<ReadableStream<Uint8Array>>
 
 function encodeFlight(model: FlightDocument | FlightDestination | FlightNavigation, signal: AbortSignal) {
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
@@ -58,20 +52,13 @@ async function navigationResponse(
   }
 
   const updates = new StateUpdates(state)
-  let finished = false
-
-  const unsubscribe = store.subscribe(() => {
-    if (!finished) updates.capture(store.getState())
-  })
+  const unsubscribe = store.subscribe(() => updates.capture(store.getState()))
 
   function finish() {
-    if (finished) return
-    finished = true
-
     lifetime.signal.removeEventListener('abort', finish)
     unsubscribe()
     updates.close()
-    lifetime.finish()
+    lifetime.finishSelections()
   }
 
   // Flight alone knows when all serialized content has settled, including nested
@@ -82,7 +69,7 @@ async function navigationResponse(
   try {
     const content = new TransformStream<Uint8Array, Uint8Array>()
     void encodeFlight(model, lifetime.signal).pipeTo(content.writable, { signal: lifetime.signal }).then(finish, finish)
-    const streams: FlightNavigation = { content: content.readable, updates: updates.values }
+    const streams: FlightNavigation = { content: content.readable, updates: updates.stream }
 
     return new Response(encodeFlight(streams, lifetime.signal), {
       headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' },
@@ -99,25 +86,27 @@ async function documentResponse(
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
 ) {
-  const presentation = new DocumentSlots(document.store.getState)
+  const { signal, onError } = lifetime
+  const slots = new DocumentSlots(document.store.getState)
+  const model = slots.flightDocument(renderRouteChain(document, views, slots))
 
-  const model: FlightDocument = {
-    root: renderRouteChain(document, views, presentation),
-    snapshot: presentation.snapshot.promise,
-    updates: presentation.updates.values,
+  function finishSlots() {
+    signal.removeEventListener('abort', finishSlots)
+    slots.finish()
+    lifetime.finishSelections()
   }
 
-  try {
-    const body = await Promise.race([
-      renderHtml(encodeFlight(model, lifetime.signal), presentation, lifetime),
-      document.rootFailure,
-    ])
+  signal.addEventListener('abort', finishSlots, { once: true })
 
+  try {
+    const flight = encodeFlight(model, signal)
+    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
+    const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
 
     return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   } catch (error) {
-    presentation.finish()
+    finishSlots()
     throw error
   }
 }

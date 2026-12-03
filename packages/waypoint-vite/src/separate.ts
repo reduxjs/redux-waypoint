@@ -5,7 +5,7 @@ import { isReferenceIdentifier, ScopeTracker, walk } from 'oxc-walker'
 
 type Side = 'view' | 'data'
 type Binding = {
-  reads: Set<string>
+  dependencies: Set<Binding>
   alias?: string
   member?: string | null
   callable?: boolean
@@ -74,6 +74,7 @@ function pruneImport(
 function collectReads(
   program: ESTree.Program,
   units: Map<ESTree.Node, Binding>,
+  localBinding: (name: string) => Binding,
   unsupported: (reason: string) => never,
 ) {
   const scope = new ScopeTracker({ preserveExitedScopes: true })
@@ -118,7 +119,7 @@ function collectReads(
         unsupported(`parameter initializer "${node.name}" conflicts with a function-body var of the same name.`)
       }
 
-      if (owner?.scope === '') current.reads.add(node.name)
+      if (owner?.scope === '') current.dependencies.add(localBinding(node.name))
     },
 
     leave(node) {
@@ -232,15 +233,10 @@ function resolveLoader(
   )
 }
 
-/** Vite has stripped types and lowered JSX at this point. Resolve identifiers in
- * that JavaScript so function parameters, block declarations and property names
- * cannot accidentally retain a loader import with the same spelling.
+/** Collect every module-level declaration before linking reads and local re-exports,
+ * which may refer to a binding declared later in the file.
  */
-export function analyzeRoute(program: ESTree.Program, code: string, file: string) {
-  function unsupported(reason: string): never {
-    throw new Error(`Cannot separate route "${file}": ${reason}`)
-  }
-
+function collectBindings(program: ESTree.Program, unsupported: (reason: string) => never) {
   const locals = new Map<string, Binding>()
   const exports = new Map<string, Target>()
   const units = new Map<ESTree.Node, Binding>()
@@ -252,7 +248,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   }
 
   function binding(node: ESTree.Node, local?: string) {
-    const entry: Binding = { reads: new Set() }
+    const entry: Binding = { dependencies: new Set() }
 
     if (local) declare(local, entry)
     units.set(node, entry)
@@ -266,7 +262,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     let entry = external.get(key)
 
     if (!entry) {
-      entry = { reads: new Set(), imported: { source, name } }
+      entry = { dependencies: new Set(), imported: { source, name } }
       external.set(key, entry)
     }
 
@@ -359,24 +355,38 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     }
   }
 
-  collectReads(program, units, unsupported)
-
-  function resolve(target: Target) {
-    return typeof target === 'string'
-      ? (locals.get(target) ?? unsupported(`unknown local export "${target}".`))
-      : target
+  function localBinding(name: string) {
+    return locals.get(name) ?? unsupported(`unknown local export "${name}".`)
   }
 
-  function reachable(roots: Iterable<Binding>) {
-    const reached = new Set(roots)
+  collectReads(program, units, localBinding, unsupported)
 
-    for (const entry of reached) {
-      for (const name of entry.reads) reached.add(resolve(name))
-    }
-    return reached
+  const exported = new Map<string, Binding>()
+  for (const [name, target] of exports) {
+    exported.set(name, typeof target === 'string' ? localBinding(target) : target)
   }
 
-  const exported = new Map(Array.from(exports, ([name, target]) => [name, resolve(target)]))
+  return { locals, units, exported }
+}
+
+function reachable(roots: Iterable<Binding>) {
+  const reached = new Set(roots)
+  for (const binding of reached) {
+    for (const dependency of binding.dependencies) reached.add(dependency)
+  }
+  return reached
+}
+
+/** Vite has stripped types and lowered JSX at this point. Resolve identifiers in
+ * that JavaScript so function parameters, block declarations and property names
+ * cannot accidentally retain a loader import with the same spelling.
+ */
+export function analyzeRoute(program: ESTree.Program, code: string, file: string) {
+  function unsupported(reason: string): never {
+    throw new Error(`Cannot separate route "${file}": ${reason}`)
+  }
+
+  const { locals, units, exported } = collectBindings(program, unsupported)
   const claimed = reachable(exported.values())
 
   // Unclaimed bindings may initialize module state for their side effects. Keep
