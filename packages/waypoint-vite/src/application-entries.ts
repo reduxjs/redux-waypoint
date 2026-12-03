@@ -66,29 +66,32 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, store: strin
   ].join('\n')
 }
 
-/** Emit the virtual entry belonging to this Vite environment. */
-export function applicationEntry(
-  id: string,
+/** Generate all entries from the same validated manifest and store import. */
+export function generateEntries(
   root: string,
-  store: string | undefined,
+  storeFile: string | undefined,
   routes: RouteManifest,
   files: ResolvedRouteFiles,
 ) {
-  if (id === '\0' + entries.rsc) return rscEntry(routes, files, storeImport(root, store))
+  const store = storeImport(root, storeFile)
 
-  if (id === '\0' + entries.ssr) {
-    return [
-      `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
-      storeImport(root, store),
-      'export const renderDocument = createDocumentRenderer(createStore)',
-    ].join('\n')
-  }
-
-  if (id === '\0' + entries.client) {
-    return [
-      `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,
-      storeImport(root, store),
-      'await hydrateDocument(createStore)',
-    ].join('\n')
-  }
+  return new Map([
+    ['\0' + entries.rsc, rscEntry(routes, files, store)],
+    [
+      '\0' + entries.ssr,
+      [
+        `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
+        store,
+        'export const renderDocument = createDocumentRenderer(createStore)',
+      ].join('\n'),
+    ],
+    [
+      '\0' + entries.client,
+      [
+        `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,
+        store,
+        'await hydrateDocument(createStore)',
+      ].join('\n'),
+    ],
+  ])
 }

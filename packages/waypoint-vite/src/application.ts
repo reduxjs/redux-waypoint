@@ -2,13 +2,12 @@ import type { RouteManifest } from '@reduxjs/waypoint'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
 import type { WaypointOptions } from './index'
-import type { ResolvedRouteFiles } from './route-modules'
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { normalizePath } from 'vite'
 
-import { applicationEntry, entries } from './application-entries'
+import { generateEntries } from './application-entries'
 import { discoverRoutes, isRouteFile } from './discovery'
 import { resolveRouteFiles } from './route-modules'
 import { containsPath } from './route-paths'
@@ -70,11 +69,9 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
 }
 
 export function applicationEntries(options: WaypointOptions, clientRoutes: Set<string>): Plugin {
-  let config: ResolvedConfig
+  let sources: ReadonlyMap<string, string>
   let output: string
-  let files: ResolvedRouteFiles
-  let routes: RouteManifest
-  let directory: string | undefined
+  let discovery: { directory: string; routes: RouteManifest } | undefined
 
   return {
     name: 'waypoint:application',
@@ -119,37 +116,34 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
     },
 
     configResolved(resolved) {
-      let dir: string | undefined
-      let manifest = options.routes
-
-      if (manifest === undefined) {
-        dir = routesDirectory(resolved, options.routesDir)
-        manifest = discoverRoutes(resolved.root, dir, resolved.publicDir)
+      let routes = options.routes
+      if (routes === undefined) {
+        const directory = routesDirectory(resolved, options.routesDir)
+        routes = discoverRoutes(resolved.root, directory, resolved.publicDir)
+        discovery = { directory, routes }
       } else if (options.routesDir !== undefined) {
         throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
+      } else {
+        discovery = undefined
       }
 
-      files = resolveRouteFiles(resolved, manifest, clientRoutes)
-
-      routes = manifest
-      directory = dir
-      config = resolved
-      output = resolve(config.root, config.build.outDir)
+      const files = resolveRouteFiles(resolved, routes, clientRoutes)
+      sources = generateEntries(resolved.root, options.store, routes, files)
+      output = resolve(resolved.root, resolved.build.outDir)
     },
 
     configureServer(server) {
-      if (directory && server.config.server.watch !== null) watchRoutes(server, directory, routes)
+      if (discovery && server.config.server.watch !== null) watchRoutes(server, discovery.directory, discovery.routes)
     },
 
     resolveId(source) {
-      // plugin-rsc's development bootstrap imports the already resolved browser entry.
-      for (const entry of Object.values(entries)) {
-        if (source === entry || source === '\0' + entry) return '\0' + entry
-      }
+      // The development bootstrap may already have the resolved virtual ID.
+      const id = source.startsWith('\0') ? source : '\0' + source
+      if (sources.has(id)) return id
     },
 
     load(id) {
-      return applicationEntry(id, config.root, options.store, routes, files)
+      return sources.get(id)
     },
 
     async writeBundle(result, bundle) {
