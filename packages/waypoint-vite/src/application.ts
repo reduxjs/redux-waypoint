@@ -105,6 +105,7 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
                 'react',
                 'react/jsx-runtime',
                 'react/jsx-dev-runtime',
+                'react-dom',
                 'react-redux',
                 '@reduxjs/waypoint > @reduxjs/toolkit',
               ],

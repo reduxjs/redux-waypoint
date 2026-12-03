@@ -8,7 +8,6 @@ import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
-import { createDefaultStore } from '../../waypoint/src/store'
 import { waypoint } from '../src'
 import { entries } from '../src/application-entries'
 import { clientViewSpecifier, resolveRouteFiles, routeModules } from '../src/route-modules'
@@ -143,6 +142,11 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
       throw new Error('Expected runnable RSC and SSR environments')
     }
 
+    const api = await rsc.runner.import<typeof import('@reduxjs/waypoint')>('@reduxjs/waypoint')
+    for (const clientExport of [api.Link, api.useNavigate, api.useNavigation]) {
+      expect(clientExport).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
+    }
+
     const client = server.environments.client
     const browserRoute = await client.transformRequest('/project.tsx')
     if (!browserRoute) throw new Error('Missing client response')
@@ -168,7 +172,9 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const index = await rsc.runner.import<Index>('/index.tsx')
     const forwarded = await rsc.runner.import<typeof import('./fixtures/forwarded')>('/forwarded.tsx')
 
-    const store = createDefaultStore({ pattern: '/:id', pathname: '/42' })
+    const location = { pattern: '/:id', pathname: '/42' }
+    expect(api.defineRoutes([api.route(':id', './project.tsx')])[0]?.pattern).toBe(location.pattern)
+    const store = api.defineStore()(location)
     const params = { id: '42' }
     const args = { params, request: new Request('https://example.test/42'), store }
     const loaderData = route.loader(args)

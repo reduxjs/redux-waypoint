@@ -23,12 +23,23 @@ export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
     async buildStart() {
       boundaries.clear()
 
-      for (const source of ['./presentation', './selection-boundary', '@reduxjs/waypoint/internal/navigation']) {
-        const resolved = await this.resolve(source, importer)
+      const resolveModule = async (source: string, from: string) => {
+        const resolved = await this.resolve(source, from)
 
-        if (!resolved || resolved.external) this.error(`Could not resolve the Waypoint client boundary "${source}".`)
+        if (!resolved || resolved.external)
+          this.error(`Could not resolve the Waypoint module "${source}" from "${from}".`)
+        return resolved.id
+      }
 
-        boundaries.add(resolved.id)
+      for (const source of ['./presentation', './selection-boundary']) {
+        boundaries.add(await resolveModule(source, importer))
+      }
+
+      // The core package's unbundled ESM has the same navigation modules as its source.
+      // Both the public APIs and the framework providers reach these exact module IDs.
+      const core = await resolveModule('@reduxjs/waypoint', importer)
+      for (const name of ['link', 'use-navigate', 'use-navigation', 'navigation-context', 'route-location-context']) {
+        boundaries.add(await resolveModule(`./navigation/${name}`, core))
       }
     },
 
