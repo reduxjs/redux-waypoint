@@ -198,6 +198,27 @@ test('observes fields from a late outer loader after cancellation without starti
   expect(select).not.toHaveBeenCalled()
 })
 
+test.each(['loader', 'field'] as const)(
+  'retiring the projection stops waiting on an unresolved %s',
+  async (pending) => {
+    const gate = deferred<never>()
+    const lifetime = new AbortController()
+    const args = requestArgs()
+    const subscribe = vi.spyOn(args.store, 'subscribe')
+    const render = prepare(
+      () => (pending === 'loader' ? gate.promise : { value: gate.promise }),
+      args,
+      createPromiseReader(),
+      lifetime.signal,
+    )
+    const work = render()
+
+    lifetime.abort(new Error('Delivery ended'))
+    await expect(work).rejects.toBe(lifetime.signal.reason)
+    expect(subscribe).not.toHaveBeenCalled()
+  },
+)
+
 test('reports a throwing selector result getter while observing a rejected sibling', async () => {
   const failure = new Error('Cannot read title')
   const render = prepare()

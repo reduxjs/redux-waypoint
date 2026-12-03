@@ -4,11 +4,26 @@ import type { ModuleData, ModuleSelector, SelectionContext, SelectionResult } fr
 import { TrackedPromise } from '../modules/promise-reader'
 import { SelectionObserver } from '../modules/selection'
 
+/** The loader can outlive rendering. Settle the request's wait without retaining its
+ * projection on an application-owned promise that may never settle.
+ */
+function waitForLoaderWork<Value>(work: Promise<Value>, signal: AbortSignal) {
+  let abort: () => void
+  const waiting = new Promise<Value>((resolve, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    void work.then(resolve, reject)
+    if (signal.aborted) abort()
+  })
+
+  return waiting.finally(() => signal.removeEventListener('abort', abort))
+}
+
 /** Without a selector the required fields never change, so they can resolve together once. */
-function defaultProjection({ raw, fields }: ObservedRecord): ModuleData | Promise<ModuleData> {
+function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal): ModuleData | Promise<ModuleData> {
   const entries = fields.map(([key, value]) =>
     value instanceof TrackedPromise
-      ? value.promise.then((resolved) => [key, resolved] as const)
+      ? waitForLoaderWork(value.promise, signal).then((resolved) => [key, resolved] as const)
       : ([key, value] as const),
   )
   const finish = (values: readonly RecordField[]) => ({ data: Object.fromEntries(values), loaderData: raw })
@@ -79,7 +94,7 @@ export class ModuleSelection<State> {
   private project(): ModuleData | Promise<ModuleData> {
     try {
       if (this.record instanceof Promise) {
-        return this.record.then((record) => {
+        return waitForLoaderWork(this.record, this.context.signal).then((record) => {
           // Keep the observed raw fields available synchronously for future selections.
           this.record = record
           return this.projectRecord(record)
@@ -97,7 +112,7 @@ export class ModuleSelection<State> {
     signal.throwIfAborted()
 
     const select = this.select
-    if (select === undefined) return defaultProjection(record)
+    if (select === undefined) return defaultProjection(record, signal)
 
     const observer = new SelectionObserver(select, record, this.context)
     this.selectedState = store.getState()
