@@ -36,19 +36,37 @@ function statusDocument(status: number, message: 'Not Found' | 'Internal Server 
   return new Response(body, { status, headers })
 }
 
-/** A consumer can cancel the Fetch response directly, independently of the incoming request signal. */
-function documentBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, abort: (reason: unknown) => void) {
+/** The outgoing body owns loader work through its last byte, including deferred Flight data
+ * sent after the HTML renderer is ready. End that work on EOF, stream failure or cancellation.
+ */
+function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, end: (reason?: unknown) => void) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
+
+  function finish(reason?: unknown) {
+    reader.releaseLock()
+    end(reason)
+  }
 
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const chunk = await reader.read()
-      if (chunk.done) controller.close()
-      else controller.enqueue(chunk.value)
+      try {
+        const chunk = await reader.read()
+        if (!chunk.done) {
+          controller.enqueue(chunk.value)
+          return
+        }
+
+        controller.close()
+        finish()
+      } catch (error) {
+        controller.error(error)
+        finish(error)
+      }
     },
+
     cancel(reason) {
       const canceled = reader.cancel(reason)
-      abort(reason)
+      finish(reason)
       return canceled
     },
   })
@@ -115,15 +133,17 @@ export function createRequestHandler(
     try {
       const response = await render(document, lifetime, loaderRequest)
 
-      request.signal.throwIfAborted()
-
-      if (response && !signal.aborted) {
+      if (signal.aborted) {
+        // A slow renderer can deliver a body after the request has already disconnected.
+        void response?.body?.cancel(signal.reason).catch(() => {})
+        request.signal.throwIfAborted()
+      } else if (response) {
         if (!response.body) {
           rendering.abort()
           return response
         }
 
-        const body = documentBody(response.body, signal, (reason) => rendering.abort(reason))
+        const body = responseBody(response.body, signal, (reason) => rendering.abort(reason))
         return new Response(body, response)
       }
     } catch (error) {
@@ -132,7 +152,6 @@ export function createRequestHandler(
     }
 
     rendering.abort()
-    selections.abort()
     return statusDocument(500, 'Internal Server Error')
   }
 }
