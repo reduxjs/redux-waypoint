@@ -56,5 +56,36 @@ jobs:
       # Check Flight loader fields, cancellation, and the built RSC document handler.
       - run: pnpm --filter waypoint-example-rsc test:flight
 
-      # Exercise the framework fixtures and both examples in Chrome.
+  browser:
+    name: Browser / ${{ matrix.os }} / Node ${{ matrix.node || '24' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: ''
+          - os: ubuntu-latest
+            node: '26'
+          - os: windows-latest
+            node: ''
+    steps:
+      # Check out the commit under test.
+      - uses: actions/checkout@v7
+
+      # Install the pnpm version declared in package.json.
+      - uses: pnpm/action-setup@v6
+
+      # Install Node from mise.toml or the matrix override and cache the pnpm store.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # Install workspace dependencies from the committed lockfile.
+      - run: pnpm install --frozen-lockfile
+
+      # Start browser integration work as soon as dependencies are installed, alongside the regular checks.
       - run: pnpm test:browser
