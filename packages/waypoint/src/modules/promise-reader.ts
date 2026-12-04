@@ -1,26 +1,28 @@
-type SettledPromise = { status: 'fulfilled'; value: unknown } | { status: 'rejected'; error: unknown }
+type SettledOutcome = { status: 'fulfilled'; value: unknown } | { status: 'rejected'; error: unknown }
+type Outcome = { status: 'pending' } | SettledOutcome
 
-/** A pending read identifies its dependency without exposing or modifying the author's thenable.
- * Listeners can detach even if a superseded dependency never settles.
+/**
+ * Follows one promise so its result can be read synchronously. A pending read throws the
+ * TrackedPromise itself, which identifies the dependency without exposing or modifying the
+ * author's thenable. Listeners can detach even if a superseded dependency never settles.
  */
 export class TrackedPromise {
-  readonly promise: Promise<unknown>
-  private outcome: { status: 'pending' } | SettledPromise = { status: 'pending' }
+  private outcome: Outcome = { status: 'pending' }
   private listeners = new Set<() => void>()
 
   constructor(
-    promise: Promise<unknown>,
+    readonly promise: Promise<unknown>,
+    /** The field value that originalFields passes onward in place of this tracker. */
     readonly source: unknown = promise,
     private readonly onSettle?: (dependency: TrackedPromise) => void,
   ) {
-    this.promise = promise
     void promise.then(
       (value) => this.settle({ status: 'fulfilled', value }),
       (error: unknown) => this.settle({ status: 'rejected', error }),
     )
   }
 
-  /** A throwing field getter has already failed when its record is inspected. */
+  /** A dependency that has already failed, such as a record field whose getter threw when it was observed. */
   static rejected(error: unknown): TrackedPromise {
     const dependency = new TrackedPromise(Promise.reject(error))
     dependency.outcome = { status: 'rejected', error }
@@ -42,7 +44,7 @@ export class TrackedPromise {
     return () => this.listeners.delete(retry)
   }
 
-  private settle(outcome: SettledPromise) {
+  private settle(outcome: SettledOutcome) {
     this.outcome = outcome
 
     for (const retry of this.listeners) retry()
@@ -52,8 +54,9 @@ export class TrackedPromise {
   }
 }
 
-/** Promise status belongs to one reader. Native resolution assimilates a foreign thenable
- * using its original receiver and the then method we already read.
+/**
+ * Track promises and other thenables for one reader, which owns their status. Each thenable
+ * is tracked once, so its `then` method is read only once.
  */
 export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => void) {
   const cache = new WeakMap<object, TrackedPromise>()
@@ -67,12 +70,13 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
     const then: unknown = Reflect.get(value, 'then')
     if (typeof then !== 'function') return
 
+    // Native resolution assimilates the thenable through the method already read, on its original receiver.
     const promise = Promise.resolve({ then: (...callbacks: unknown[]) => Reflect.apply(then, value, callbacks) })
 
     // A foreign thenable may initiate work in then(). Reuse its one observation when
     // passing the raw field onward. Native promises can retain their original identity.
-    const source = value instanceof Promise && then === Promise.prototype.then ? value : promise
-    const dependency = new TrackedPromise(promise, source, onSettle)
+    const isNativePromise = value instanceof Promise && then === Promise.prototype.then
+    const dependency = new TrackedPromise(promise, isNativePromise ? value : promise, onSettle)
 
     cache.set(value, dependency)
 
@@ -81,6 +85,7 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
 
   function read<Value>(value: Value): Awaited<Value> {
     const dependency = track(value)
+
     // Native Promise resolution has already unwrapped a settled thenable to its final value.
     return (dependency ? dependency.read() : value) as Awaited<Value>
   }
@@ -104,8 +109,10 @@ function isPlainRecord(value: unknown): value is PlainRecord {
   return prototype === null || prototype === Object.prototype
 }
 
-/** Observe every top-level thenable even if another getter throws or a selector never
- * uses the field. The module remains responsible for work nested inside these values.
+/**
+ * Read each own field of a plain record once, including symbol keys, and track every top-level
+ * thenable, even if another getter throws or a selector never uses the field. The module remains
+ * responsible for work nested inside these values.
  */
 export function observeRecord(value: unknown, reader: PromiseReader): ObservedRecord | undefined {
   if (!isPlainRecord(value)) return
@@ -122,8 +129,10 @@ export function observeRecord(value: unknown, reader: PromiseReader): ObservedRe
   return { raw: value, fields }
 }
 
-/** Reuse the original values captured by the observation pass. A throwing getter already
- * has a rejected promise, and a shared thenable keeps its identity across fields.
+/**
+ * The record's fields as the author returned them, without reading any getter again. A field
+ * whose getter threw becomes a rejected promise, and a thenable shared by several fields keeps
+ * one identity.
  */
 export function originalFields(record: ObservedRecord) {
   return record.fields.map(([key, field]): RecordField => [key, field instanceof TrackedPromise ? field.source : field])
