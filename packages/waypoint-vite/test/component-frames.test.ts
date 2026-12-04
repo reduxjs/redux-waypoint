@@ -30,7 +30,7 @@ test('hydration waits for its SSR position, while a new client mount never waits
   const missing = pending('omitted')
   expect(read('client-only', false)).toBeUndefined()
 
-  await writer.write({ position: 'first', content: 'First view' })
+  await writer.write({ key: 'first', content: 'First view' })
   await first
 
   expect(read('first', true)).toBe('First view')

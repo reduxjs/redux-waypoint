@@ -17,11 +17,7 @@ export type ComponentViews = {
   Error?: ComponentType<ErrorProps<InputSchemas>>
 }
 
-/**
- * Managed components share the current route inputs. They also need the page URL to offer a full-page visit if a
- * loader result is missing.
- */
-type Scope = { inputs: FlightInputs; document: boolean; href: string }
+type Scope = { inputs: FlightInputs; document: boolean }
 
 const ComponentScope = createContext<Scope | undefined>(undefined)
 export const ComponentProvider = ComponentScope.Provider
@@ -33,8 +29,8 @@ export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
 }
 
 /**
- * The generated facade owns the boundary. The original function keeps its own
- * React fiber and can use ordinary hooks. Flight navigation has no SSR reach callback.
+ * The generated facade owns the boundary. Each occurrence renders its own component,
+ * even when two occurrences get their data from the same navigation frame.
  */
 export function bindComponent(file: string, view: ComponentViews, hasLoader: boolean) {
   const ErrorView = view.Error ?? DefaultComponentError
@@ -43,34 +39,28 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
    * Reuse the result SSR produced for this position. A component with only a selector can also render for the
    * first time in the browser.
    */
-  function Content({ caller, position, scope }: { caller: string; position: string; scope: Scope }) {
+  function Content({ caller, frameKey, scope }: { caller: string; frameKey: string; scope: Scope }) {
     const context = useDocument()
     const hydrating = useHydrating()
 
     const inputs = useRouteInputs(scope.inputs)
     const callerProps = useCallerInputs(caller)
 
-    if (scope.document) {
-      context.slots?.reachComponent(position, file, caller)
+    context.reachComponent?.(frameKey, file, caller)
 
-      const serverContent = context.readComponent?.(position, hydrating)
-      if (serverContent !== undefined) return serverContent
-    }
+    const waitForFrame = hydrating || (!scope.document && hasLoader)
+    const serverContent = context.readComponent?.(frameKey, waitForFrame)
+    if (serverContent !== undefined) return serverContent
 
-    // A browser-only mount can't run this loader. On a client navigation we can offer a full-page link instead.
+    // Only the server can start a loader. This delivery didn't render these inputs.
     if (hasLoader) {
       const error = { message: 'No server result is available for these component inputs.' }
-
-      return (
-        <>
-          <ErrorView {...callerProps} {...inputs} error={error} />
-          {!scope.document && <a href={scope.href}>Open full page</a>}
-        </>
-      )
+      return <ErrorView {...callerProps} {...inputs} error={error} />
     }
 
     return (
       <ModuleView
+        key={caller}
         file={file}
         caller={caller}
         component={view.default}
@@ -90,10 +80,11 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
     const scope = useContext(ComponentScope)
     if (!scope) throw new Error('Managed components require a Waypoint document.')
 
-    // React gives this position the same ID during SSR and hydration, so the browser can find its server result.
+    // Only hydration replays the same render tree. A navigation can retain a different
+    // layout tree in the browser, so look up the server result by its loader inputs.
     const caller = serializeComponentInputs(props)
-    const position = JSON.stringify([id, file, caller])
-    const content = <Content key={position} position={position} caller={caller} scope={scope} />
+    const frameKey = JSON.stringify(scope.document ? [id, file, caller] : [file, caller])
+    const content = <Content key={caller} frameKey={frameKey} caller={caller} scope={scope} />
 
     if (!view.Pending) return content
 

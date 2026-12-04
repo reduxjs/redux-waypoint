@@ -33,9 +33,10 @@ function browser() {
   const store = createDefaultStore(route, { waypoint: route })
   const initial = new AbortController()
   const shown = deferred<void>()
-  const { controller } = createNavigationController(store, () => shown.resolve(), initial)
+  const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
+  const { controller } = createNavigationController(store, show, initial)
 
-  return { store, initial, controller, shown, fallback }
+  return { store, initial, controller, show, shown, fallback }
 }
 
 const next = new URL('https://example.org/next')
@@ -43,7 +44,8 @@ const next = new URL('https://example.org/next')
 function destination(url = next): Destination {
   return {
     url,
-    model: { root: 'Next page', route: { pathname: url.pathname, pattern: url.pathname }, modules: [], changes: {} },
+    readComponent: undefined,
+    model: { root: url.pathname, route: { pathname: url.pathname, pattern: url.pathname }, modules: [], changes: {} },
     updates: new ReadableStream({
       start(controller) {
         controller.close()
@@ -63,6 +65,29 @@ test('the initial delivery stays live until its replacement commits', async () =
   gate.resolve(destination())
   await shown.promise
   expect(initial.signal.aborted).toBe(true)
+})
+
+test('a superseded response cannot install its component reader with a newer destination', async () => {
+  const { controller, show, shown } = browser()
+  const earlier = deferred<Destination>()
+  const latest = new URL('/latest', next)
+  const readLatest = () => 'Latest component'
+  vi.mocked(fetchDestination)
+    .mockReturnValueOnce(earlier.promise)
+    .mockResolvedValueOnce({ ...destination(latest), readComponent: readLatest })
+
+  controller.navigate('/next', false)
+  const oldRequest = vi.mocked(fetchDestination).mock.lastCall![1]
+  controller.navigate('/latest', false)
+  await shown.promise
+
+  expect(oldRequest.aborted).toBe(true)
+  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest)
+
+  earlier.resolve({ ...destination(), readComponent: () => 'Earlier component' })
+  await earlier.promise
+
+  expect(show).toHaveBeenCalledTimes(1)
 })
 
 test('a failed history push keeps the displayed delivery live for document fallback', async () => {

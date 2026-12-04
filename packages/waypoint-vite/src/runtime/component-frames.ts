@@ -1,8 +1,42 @@
 import type { ReactNode } from 'react'
 
-import type { ComponentFrame } from './model'
+import type { ComponentFrame, RenderComponent } from './model'
 
-/** Hydration can retry this position when its frame arrives or when the stream closes. */
+/**
+ * A render may retry a component several times. Send a frame on its first visit
+ * and close the stream when SSR has finished discovering components.
+ */
+export class ComponentFrameWriter {
+  private readonly reached = new Set<string>()
+  private controller: ReadableStreamDefaultController<ComponentFrame> | undefined
+
+  readonly stream = new ReadableStream<ComponentFrame>({
+    start: (controller) => {
+      this.controller = controller
+    },
+    cancel: () => {
+      this.controller = undefined
+      this.reached.clear()
+    },
+  })
+
+  constructor(private readonly render: RenderComponent) {}
+
+  reach = (key: string, file: string, caller: string) => {
+    if (!this.controller || this.reached.has(key)) return
+
+    this.reached.add(key)
+    this.controller.enqueue({ key, content: this.render(file, caller) })
+  }
+
+  close = () => {
+    this.controller?.close()
+    this.controller = undefined
+    this.reached.clear()
+  }
+}
+
+/** Retry a component when its frame arrives or the delivery stops producing frames. */
 type Waiter = { promise: Promise<void>; wake(): void }
 
 function createWaiter(): Waiter {
@@ -15,8 +49,8 @@ function createWaiter(): Waiter {
 }
 
 /**
- * SSR announces positions as it encounters them. Hydration can ask for a position
- * before its frame arrives. A finished or retired delivery can never supply a new one.
+ * Each delivery has its own results. SSR and hydration agree on position keys for the
+ * initial document. A navigation uses the module and caller inputs as its frame key.
  */
 export function readComponentFrames(
   stream: ReadableStream<ComponentFrame>,
@@ -28,14 +62,14 @@ export function readComponentFrames(
   const waiting = new Map<string, Waiter>()
   let closed = false
 
-  /** Once another document takes over, discard the old frames and stop reading its stream. */
+  /** Discard these frames as soon as another destination takes over. */
   function abort() {
     received.clear()
 
     if (!closed) void reader.cancel(signal.reason).catch(() => {})
   }
 
-  /** Wake each waiting component as soon as its own frame arrives. */
+  /** Multiple occurrences waiting for the same key can retry together. */
   async function consume() {
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
@@ -45,10 +79,10 @@ export function readComponentFrames(
         const frame = await reader.read()
         if (frame.done || signal.aborted) break
 
-        const { position, content } = frame.value
-        received.set(position, content)
-        waiting.get(position)?.wake()
-        waiting.delete(position)
+        const { key, content } = frame.value
+        received.set(key, content)
+        waiting.get(key)?.wake()
+        waiting.delete(key)
       }
     } catch (error) {
       if (!signal.aborted) throw error
@@ -60,7 +94,7 @@ export function readComponentFrames(
 
       reader.releaseLock()
 
-      // Keep completed positions available for hydration until this document is retired.
+      // Already received frames remain usable until the delivery is retired.
       if (!signal.aborted) signal.addEventListener('abort', () => received.clear(), { once: true })
       signal.removeEventListener('abort', abort)
     }
@@ -68,19 +102,15 @@ export function readComponentFrames(
 
   void consume().catch(onError)
 
-  /**
-   * During hydration, wait for SSR's frame if it could still arrive. For a new browser mount, return `undefined`
-   * if this position has no frame.
-   */
-  return function read(position: string, hydrating: boolean) {
+  return function read(key: string, waitForFrame: boolean) {
     if (signal.aborted) return undefined
-    if (received.has(position)) return received.get(position)
-    if (closed || !hydrating) return undefined
+    if (received.has(key)) return received.get(key)
+    if (closed || !waitForFrame) return undefined
 
-    let waiter = waiting.get(position)
+    let waiter = waiting.get(key)
     if (!waiter) {
       waiter = createWaiter()
-      waiting.set(position, waiter)
+      waiting.set(key, waiter)
     }
 
     throw waiter.promise

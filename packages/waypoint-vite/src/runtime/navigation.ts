@@ -64,7 +64,7 @@ function hasNativeLinkBehavior(link: HTMLAnchorElement) {
  */
 export function createNavigationController(
   store: DocumentStore,
-  show: (root: ReactNode) => void,
+  show: (root: ReactNode, readComponent: Destination['readComponent']) => void,
   initialDelivery: AbortController,
 ) {
   const history = navigationHistory()
@@ -103,7 +103,7 @@ export function createNavigationController(
    * Update the URL, Redux state, and React tree together so the new page sees its own route. If the commit
    * fails, load the document unless a newer visit has already started.
    */
-  function commitDestination(visit: Visit, { url, model, updates }: Destination) {
+  function commitDestination(visit: Visit, { url, model, updates, readComponent }: Destination) {
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
@@ -124,7 +124,7 @@ export function createNavigationController(
 
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
-        show(model.root)
+        show(model.root, readComponent)
       })
 
       history.scroll(action)

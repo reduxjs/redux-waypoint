@@ -8,7 +8,7 @@ import { test } from 'node:test'
 
 import { withProjectService } from '../../../../test/project-service.ts'
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
-import { withBrowserFixture } from './fixture.ts'
+import { withBrowserFixture, withFixture } from './fixture.ts'
 
 /** Read all three views of the state in a browser event handler after the streamed child hydrates. */
 async function readState(page: Page, reading: number): Promise<unknown> {
@@ -150,31 +150,155 @@ for (const delivery of ['document', 'navigation'] as const) {
   )
 }
 
+for (const delivery of ['document', 'navigation'] as const) {
+  test(`a managed component can update the store after its first ${delivery} view`, { timeout: 30_000 }, async () => {
+    await withProjectService(async (service, hold) => {
+      const background = hold('42', 'update')
+      const routes = defineRoutes([index('./navigation-menu.tsx'), route('badge', './component-page.tsx')])
+
+      await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        const page = await browser.newPage()
+        page.setDefaultTimeout(8_000)
+
+        if (delivery === 'document') {
+          await page.goto(origin + '/badge', { waitUntil: 'commit' })
+        } else {
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+          await page.getByRole('link', { name: 'Project badge' }).click()
+        }
+
+        await page.getByText('Badge revision 0').waitFor()
+        await page.locator('main[data-hydrated="true"]').waitFor()
+        await background.started.promise
+
+        background.succeed()
+        await page.getByText('Badge revision 1').waitFor()
+
+        assert.equal(background.requests, 1)
+      })
+    })
+  })
+}
+
 test(
-  'a reached component can dispatch after its first view hydrates while its raw Flight record is still streaming',
+  'navigation discovers the inputs a child selects when its suspended layout reveals it',
   { timeout: 30_000 },
   async () => {
-    await withProjectService(async (service, hold) => {
-      const background = hold('background', 'update')
+    const release = deferred<void>()
+    const upstream = createServer(async (_request, response) => {
+      await release.promise
+      response.end('continue')
+    })
+
+    const routes = defineRoutes([
+      index('./navigation-menu.tsx'),
+      route('late/:mode', './delayed-layout.tsx', [index('./selected-badge.tsx')]),
+    ])
+
+    try {
+      upstream.listen(0, '127.0.0.1')
+      await once(upstream, 'listening')
+      const address = upstream.address()
+      assert.ok(address && typeof address === 'object')
 
       await withBrowserFixture(
-        defineRoutes([index('./component-page.tsx')]),
-        { PROJECT_SERVICE_ORIGIN: service },
+        routes,
+        { LAYOUT_FIXTURE_ORIGIN: `http://127.0.0.1:${address.port}` },
         async (origin, browser) => {
           const page = await browser.newPage()
           page.setDefaultTimeout(8_000)
 
-          await page.goto(origin, { waitUntil: 'commit' })
-          await background.started.promise
-          await page.locator('main[data-hydrated="true"]').waitFor()
-          await page.getByText('Badge revision 0').waitFor()
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+          await page.getByRole('link', { name: 'Delayed layout' }).click()
+          await page.getByText('Waiting for the child').waitFor()
 
-          background.succeed()
-          await page.getByText('Badge revision 1').waitFor()
+          // The route loader dispatches before resolving the promise that reveals this child.
+          release.resolve()
+          await page.getByText('Badge 1-1', { exact: true }).waitFor()
 
-          assert.equal(background.requests, 1)
+          assert.equal(await page.getByRole('alert').count(), 0)
         },
       )
-    })
+    } finally {
+      release.resolve()
+      const closed = once(upstream, 'close')
+      upstream.close()
+      upstream.closeAllConnections()
+      await closed
+    }
   },
 )
+
+for (const link of ['Project badge', 'Badge with a selector']) {
+  test(
+    `navigation to ${link} discovers the live Redux input when a nested use() retries`,
+    { timeout: 30_000 },
+    async () => {
+      const routes = defineRoutes([
+        index('./navigation-menu.tsx'),
+        route('badge', './retry-badge.tsx'),
+        route('badge/selected', './selected-retry-badge.tsx'),
+      ])
+
+      await withProjectService(async (service, hold) => {
+        const parent = hold('parent', 'detail')
+        const fallback = hold('waiting', 'update')
+        const stale = hold('0', 'update')
+        const current = hold('1', 'update')
+
+        await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+          const page = await browser.newPage()
+          page.setDefaultTimeout(8_000)
+
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+          await page.getByRole('link', { name: link, exact: true }).click()
+
+          // The fallback's loader starts only once discovery has rendered the enclosing Provider and suspended.
+          await page.getByText('Badge waiting', { exact: true }).waitFor()
+          await fallback.started.promise
+          parent.succeed()
+
+          await Promise.race([stale.started.promise, current.started.promise])
+          assert.equal(stale.requests, 0, 'Discovery requested the badge from before the dispatch')
+          assert.equal(current.requests, 1)
+
+          await page.getByText('Badge 1', { exact: true }).waitFor()
+          assert.equal(await page.getByRole('alert').count(), 0)
+        })
+      })
+    },
+  )
+}
+
+test('document SSR keeps the presentation snapshot when the same descendant retries', { timeout: 30_000 }, async () => {
+  await withProjectService(async (service, hold) => {
+    const parent = hold('parent', 'detail')
+    const fallback = hold('waiting', 'update')
+    const presented = hold('0', 'update')
+    const latest = hold('1', 'update')
+    const routes = defineRoutes([index('./retry-badge.tsx')])
+
+    await withFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin) => {
+      const request = new AbortController()
+
+      try {
+        const response = await fetch(origin, { signal: request.signal })
+        await fallback.started.promise
+        parent.succeed()
+
+        await Promise.race([presented.started.promise, latest.started.promise])
+        assert.equal(latest.requests, 0)
+        assert.equal(presented.requests, 1)
+
+        presented.succeed()
+        fallback.succeed()
+        assert.match(await response.text(), /<strong>Badge 0<\/strong>/)
+      } finally {
+        request.abort()
+      }
+    })
+  })
+})

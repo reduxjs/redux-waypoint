@@ -13,6 +13,6 @@ The project route is an ordinary interactive component. Its index route, `detail
 
 For development, run `pnpm --filter waypoint-example-rsc dev`. The example uses sample data by default. Set `PROJECT_SERVICE_ORIGIN` to read from a project service that returns plain text at `/projects/:id/detail` and `/projects/:id/update`.
 
-Open `/notes/alpha?demo=slow` for reusable components discovered during SSR. The two alpha notes share their loader, each **Save note** button has local state, and **Toggle project IDs** updates both projections through Redux. The beta note loads independently. Visit `/notes/archived` for a local failure. **Show another note** illustrates an input first mounted in the browser.
+Open `/notes/alpha?demo=slow` or follow **Project notes** from another page. The layout and its child page both show the current project’s note. These two copies share a loader request and each **Save note** button has its own state. The pinned beta note loads independently. Save it, change **Pinned note first**, and follow **Gamma notes**. The layout keeps both choices while the new project's notes load. **Toggle project IDs** updates the headings through Redux.
 
-**Latest note** visits `/note/beta` through Flight. Its explicit Server Component reaches the same `ProjectNote` module on the server during navigation.
+**Latest note** renders the same managed component from an explicit Server Component. Visit `/notes/archived` for a failed lookup. **Show another note** demonstrates the local error for an input first requested by a browser interaction.

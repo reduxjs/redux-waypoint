@@ -21,6 +21,7 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   store: DocumentStore
   snapshot: DocumentState | undefined
   reader: DocumentReader
+  discoveringComponents?: true | undefined
 }
 
 /**
@@ -34,6 +35,7 @@ export function SelectedRoute({
   select,
   store,
   reader,
+  discoveringComponents,
   snapshot,
   data,
   loaderData,
@@ -55,7 +57,8 @@ export function SelectedRoute({
     [file, select, caller, inputs, loaderData, data, snapshot, store, reader],
   )
 
-  const outcome = useSyncExternalStore(selection.subscribe, selection.getSnapshot, selection.getServerSnapshot)
+  const serverSnapshot = discoveringComponents ? selection.getSnapshot : selection.getServerSnapshot
+  const outcome = useSyncExternalStore(selection.subscribe, selection.getSnapshot, serverSnapshot)
 
   if (outcome.status === 'pending') throw reader.waitFor(outcome.dependencies)
   if (outcome.status === 'failed') return <SelectionFailure selection={selection} />

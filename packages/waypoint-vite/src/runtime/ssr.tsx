@@ -1,12 +1,22 @@
 import type { DocumentContextValue } from './document-context'
-import type { DocumentContent, FlightDelivery, RenderHtml, StoreFactory } from './model'
+import type {
+  ComponentDiscovery,
+  DocumentContent,
+  FlightDelivery,
+  FlightDestination,
+  RenderHtml,
+  StoreFactory,
+} from './model'
 
+import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
 import { use } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { injectRSCPayload } from 'rsc-html-stream/server'
 
+import { readComponentFrames } from './component-frames'
 import { createDocumentContext } from './document-context'
+import { createFlightRecordDecoder } from './model'
 import { DocumentProvider } from './presentation'
 
 /**
@@ -25,15 +35,54 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
   }
 }
 
+/** A layout may first render its children after a loader has dispatched. Discover those children with
+ * the current request store. The resulting HTML is discarded, so there is no hydration snapshot to replay.
+ */
+async function renderDiscovery(
+  flight: ReadableStream<Uint8Array>,
+  { store, reachComponent, signal, onError, onAllReady }: ComponentDiscovery,
+) {
+  signal.throwIfAborted()
+
+  const reader = createDocumentReader()
+  signal.addEventListener('abort', reader.observeStore(store), { once: true })
+
+  let destination: Promise<FlightDestination> | undefined
+  let context: DocumentContextValue | undefined
+
+  function Destination() {
+    const model = use((destination ??= createFromReadableStream<FlightDestination>(flight)))
+    if (!model.components) throw new Error('Expected component frames during navigation discovery.')
+
+    context ??= {
+      discoveringComponents: true,
+      store: Promise.resolve(store),
+      reader,
+      decodeRecord: createFlightRecordDecoder(),
+      reachComponent,
+      readComponent: readComponentFrames(model.components, signal, onError),
+    }
+
+    return <DocumentProvider context={context}>{model.root}</DocumentProvider>
+  }
+
+  const html = await renderToReadableStream(<Destination />, { signal, onError })
+  void html.allReady.then(onAllReady, onAllReady)
+
+  return html
+}
+
 /** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */
 export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
-  return async (flight, { slots, signal, onError, onAllReady }) => {
+  return async (flight, options) => {
+    if ('reachComponent' in options) return renderDiscovery(flight, options)
+
+    const { slots, signal, onError, onAllReady } = options
     const [ssrFlight, inlineFlight] = flight.tee()
     let delivery: Promise<FlightDelivery> | undefined
     let documentContent: Promise<DocumentContent> | undefined
     let context: DocumentContextValue | undefined
 
-    /** Decode the document once and reuse it when React retries a suspended render. */
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
       const { content, updates } = use((delivery ??= createFromReadableStream<FlightDelivery>(ssrFlight)))

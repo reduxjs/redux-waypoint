@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import type { DocumentContextValue } from './document-context'
 import type { DocumentContent, FlightDelivery, StoreFactory } from './model'
 
 import { NavigationProvider } from '@reduxjs/waypoint/internal/navigation'
@@ -22,13 +23,18 @@ export async function hydrateDocument(createStore: StoreFactory) {
     )
 
     const model = await createFromReadableStream<DocumentContent>(content)
-    const context = createDocumentContext(createStore, { ...model, updates }, reportError, initialDelivery.signal)
-    const store = await context.store
+    const initialContext = createDocumentContext(
+      createStore,
+      { ...model, updates },
+      reportError,
+      initialDelivery.signal,
+    )
+    const store = await initialContext.store
 
     const navigation = createNavigationController(store, render, initialDelivery)
 
     /** Keep the navigation controller and document store mounted when the destination changes. */
-    function Application({ root }: { root: ReactNode }) {
+    function Application({ root, context }: { root: ReactNode; context: DocumentContextValue }) {
       useEffect(navigation.mount, [])
 
       return (
@@ -41,11 +47,11 @@ export async function hydrateDocument(createStore: StoreFactory) {
     }
 
     /** Navigation reuses the React root created during hydration. */
-    function render(root: ReactNode) {
-      reactRoot.render(<Application root={root} />)
+    function render(root: ReactNode, readComponent: DocumentContextValue['readComponent']) {
+      reactRoot.render(<Application root={root} context={{ ...initialContext, readComponent }} />)
     }
 
-    const reactRoot = hydrateRoot(document, <Application root={model.root} />)
+    const reactRoot = hydrateRoot(document, <Application root={model.root} context={initialContext} />)
   } catch (error) {
     initialDelivery.abort(error)
     throw error

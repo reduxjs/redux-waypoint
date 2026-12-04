@@ -94,33 +94,38 @@ for (const accept of ['text/html', 'text/x-component']) {
   })
 }
 
-test(
-  'abandoning a component document cancels its shared and distinct upstream reads',
-  { timeout: 15_000 },
-  async (t) => {
-    await withProjectService(async (service, hold) => {
-      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+for (const accept of ['text/html', 'text/x-component']) {
+  test(
+    `canceling a notes ${accept} response aborts its shared and distinct loaders`,
+    { timeout: 15_000 },
+    async (t) => {
+      await withProjectService(async (service, hold) => {
+        t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
 
-      const alpha = hold('alpha', 'update')
-      const beta = hold('beta', 'update')
+        const alpha = hold('alpha', 'update')
+        const beta = hold('beta', 'update')
 
-      const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(
-        new URL('../dist/server.mjs', import.meta.url).href
-      )
+        const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(
+          new URL('../dist/server.mjs', import.meta.url).href
+        )
 
-      const request = new Request('https://example.test/notes/alpha')
-      const response = await handle(request)
-      await Promise.all([alpha.started.promise, beta.started.promise])
+        const request = new Request('https://example.test/notes/alpha', { headers: { accept }, signal: t.signal })
+        const response = await handle(request)
+        await Promise.all([alpha.started.promise, beta.started.promise])
 
-      await response.body?.cancel()
-      await Promise.all([alpha.closed.promise, beta.closed.promise])
+        assert.equal(response.status, 200)
+        assert.ok(response.body)
 
-      assert.equal(alpha.requests, 1)
-      assert.equal(beta.requests, 1)
-      assert.equal(request.signal.aborted, false)
-    })
-  },
-)
+        await response.body.cancel()
+        await Promise.all([alpha.closed.promise, beta.closed.promise])
+
+        assert.equal(alpha.requests, 1)
+        assert.equal(beta.requests, 1)
+        assert.equal(request.signal.aborted, false)
+      })
+    },
+  )
+}
 
 test('overlapping Flight requests each execute the same component input', { timeout: 15_000 }, async (t) => {
   await withProjectService(async (service, hold) => {

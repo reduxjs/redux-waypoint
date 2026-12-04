@@ -10,7 +10,9 @@ import { createFlightRecordDecoder } from './model'
 import { receiveStateUpdates } from './state-updates'
 
 export interface DocumentContextValue {
+  discoveringComponents?: true
   readComponent?: ReturnType<typeof readComponentFrames> | undefined
+  reachComponent?: ServerSlots['reachComponent'] | undefined
   reader: DocumentReader
   store: Promise<DocumentStore>
   decodeRecord(encoded: FlightRecord): Record<string, unknown>
@@ -63,6 +65,7 @@ export function createDocumentContext(
   return {
     reader: createDocumentReader(),
     readComponent: components && readComponentFrames(components, signal, onError),
+    reachComponent: slots?.reachComponent,
     slots,
     store,
     decodeRecord: createFlightRecordDecoder(),
