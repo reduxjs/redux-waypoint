@@ -3,57 +3,54 @@ import type { ScopeTrackerNode } from 'oxc-walker'
 
 import { isReferenceIdentifier, ScopeTracker, walk } from 'oxc-walker'
 
-/**
- * An export of another module, identified by its import source and exported name.
- * The name `*` stands for the whole namespace object.
- */
+/** An import source and the name it exports. `*` means the whole namespace. */
 export type Imported = { source: string; name: string }
 
 /**
- * A node in a route module's dependency graph: a top-level declaration, an import, or an anonymous default export.
- * Every import and re-export of the same module export shares one binding.
+ * A top-level name or anonymous default export that the splitter can keep or drop. Imports and re-exports of the
+ * same value use the same binding.
  */
 export type Binding = {
-  /** The top-level bindings read anywhere in this declaration, including inside its functions. */
+  /** Other top-level names this declaration uses, including references inside function bodies. */
   dependencies: Set<Binding>
 
   /**
-   * The name this value is read from, as in `const value = other`, `const value = other.key`, or
+   * The original name in an assignment like `const value = other`, `const value = other.key`, or
    * `export default other`.
    */
   alias?: string
 
   /**
-   * The member read from `alias`: undefined for the value itself, a static key as in `other.key`, or null for a
-   * computed or nested member such as `other[key]` or `other.a.b`.
+   * For `other.key`, this is `key`. A plain alias has no member. `null` means a nested or computed access whose
+   * value we can't identify here.
    */
   member?: string | null
 
-  /** Declared as a function, or initialized with a function expression. */
+  /** True for a function declaration or a variable initialized with a function. */
   callable?: boolean
 
-  /** The other module's export behind an import or re-export. */
+  /** The source module and export name for an import or re-export. */
   imported?: Imported
 
-  /** The namespace import members this declaration may read. The name `*` means it may read any of them. */
+  /** Which namespace members this declaration uses. `*` means it could use any export. */
   namespaceReads?: Set<Imported>
 }
 
-/** Throws the "Cannot separate route" error for the route being analyzed, explaining why with `reason`. */
+/** Report why this particular route can't be split. */
 export type Unsupported = (reason: string) => never
 
-/** The top-level bindings of a route module, and the export names and source nodes that map onto them. */
+/** Look up a route's bindings by local name, declaration node, or export name. */
 export type RouteBindings = {
-  /** Every top-level name the module declares or imports. */
+  /** Includes both imports and names declared in this module. */
   locals: Map<string, Binding>
 
   /**
-   * The node that declares each binding: an import specifier, variable declarator, function or class declaration,
-   * or default export expression. A projection keeps exactly the nodes of the bindings it retains.
+   * Find a binding by the syntax node that introduced it. The splitter uses these nodes to decide which parts of
+   * the original source to keep.
    */
   bindingsByNode: Map<ESTree.Node, Binding>
 
-  /** The binding behind each export name, including re-exports from other modules. */
+  /** Includes names re-exported from another module. */
   exportBindings: Map<string, Binding>
 }
 
@@ -61,10 +58,7 @@ type Identifier = Extract<ESTree.Node, { type: 'Identifier' }>
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression
 type TopLevelStatement = ESTree.Program['body'][number]
 
-/**
- * An export names its binding directly, or names a local that is looked up once every declaration is known,
- * since `export { name }` may precede the declaration of `name`.
- */
+/** An export can come before its declaration. Save the local name until we've collected all the bindings. */
 type ExportTarget = Binding | string
 
 /** Whether a node is a function declaration, function expression, or arrow function. */
@@ -74,26 +68,26 @@ function isFunction(node: ESTree.Node): node is FunctionNode {
   )
 }
 
-/** The name an import or export specifier refers to, whether written as an identifier or a string literal. */
+/** Import and export names can be identifiers or quoted strings. */
 export function exportName(name: ESTree.ModuleExportName) {
   return name.type === 'Identifier' ? name.name : name.value
 }
 
-/** The other module's export that an import specifier binds: a named export, `default`, or the `*` namespace. */
+/** Use `default` for a default import and `*` for a namespace import. */
 function importedName(specifier: ESTree.ImportDeclarationSpecifier) {
   if (specifier.type === 'ImportSpecifier') return exportName(specifier.imported)
 
   return specifier.type === 'ImportDefaultSpecifier' ? 'default' : '*'
 }
 
-/** The name of an identifier or string literal property key, or null for any other key. */
+/** Read keys like `obj.name` and `obj['name']`. A computed name such as `obj[key]` is unknown here. */
 function staticKey(key: ESTree.Node, computed: boolean) {
   if (!computed && key.type === 'Identifier') return key.name
   if (key.type === 'Literal' && typeof key.value === 'string') return key.value
   return null
 }
 
-/** The innermost object of a member chain, such as `a` in `a.b?.c`. */
+/** Find the base of a chain, for example `a` in `a.b?.c`. */
 function memberRoot(expression: ESTree.MemberExpression) {
   let object = expression.object
 
@@ -104,7 +98,7 @@ function memberRoot(expression: ESTree.MemberExpression) {
   return object
 }
 
-/** The pattern a value is assigned to, as in `const { a } = value` or `({ a } = value)`. */
+/** In `const { a } = value` and `({ a } = value)`, the assignment target tells us which fields the code reads. */
 function assignmentTarget(value: Identifier, parent: ESTree.Node | null) {
   if (parent?.type === 'VariableDeclarator' && parent.init === value) return parent.id
   if (parent?.type === 'AssignmentExpression' && parent.right === value) return parent.left
@@ -112,9 +106,9 @@ function assignmentTarget(value: Identifier, parent: ESTree.Node | null) {
 }
 
 /**
- * The members that one read of a namespace import can reach. A static member access or destructuring names them.
- * Null stands for an unknown key, a rest pattern, or the namespace escaping as a whole, any of which can expose
- * every export.
+ * List the namespace members this expression could read. A property access or destructuring can name specific
+ * exports. An unknown key, a rest pattern, or a reference to the whole namespace can expose any export. Mark
+ * those with `null`.
  */
 function namespaceMembers(namespace: Identifier, parent: ESTree.Node | null) {
   if (parent?.type === 'MemberExpression' && parent.object === namespace) {
@@ -132,17 +126,15 @@ function namespaceMembers(namespace: Identifier, parent: ESTree.Node | null) {
   return [null]
 }
 
-/** The name a plain alias such as `const value = other` or `export default other` refers to. */
+/** Follow `const a = b` or `export default b`. A property access needs a separate check. */
 function plainAliasOf(binding: Binding) {
   return binding.member === undefined ? binding.alias : undefined
 }
 
 /**
- * Follow plain aliases to the binding that holds the value itself, adding every binding on the way, including that
- * one, to `visited`. Returns undefined for an alias cycle or a name the module does not declare.
- *
- * Only the value's identity is followed. Its constructor, arguments, and other dependencies can legitimately be
- * shared with the view.
+ * Follow aliases back to the original binding and add each one to `visited`. A missing name or a cycle returns
+ * `undefined`. Constructors and arguments can be shared with the view even when the resulting value is
+ * server-only.
  */
 export function followAliases(
   binding: Binding | undefined,
@@ -159,7 +151,7 @@ export function followAliases(
   }
 }
 
-/** Whether a node is an assignment, an increment or decrement, or a `delete`. */
+/** Include updates like `count++` and `delete obj.key` when checking for mutations. */
 function isMutation(node: ESTree.Node) {
   return (
     node.type === 'AssignmentExpression' ||
@@ -168,15 +160,14 @@ function isMutation(node: ESTree.Node) {
   )
 }
 
-/** Whether a node is a direct `eval(...)` call, which can read any binding in scope. */
+/** A direct call to `eval` can use names that never appear elsewhere in the source. */
 function isDirectEval(node: ESTree.Node) {
   return node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval'
 }
 
 /**
- * Whether a reference in a function's parameter list resolved to a `var` declared in the body of that function.
- * Parameter initializers cannot see body vars, but the scope tracker hoists them into the function scope, so the
- * reference actually reads an outer binding that the split would otherwise drop.
+ * A default parameter can read an outer variable with the same name as a `var` inside the function. The scope
+ * tracker sees the body declaration here. Detect that case before the splitter drops the outer binding.
  */
 function isParameterReadOfBodyVar(
   reference: Identifier,
@@ -193,10 +184,9 @@ function isParameterReadOfBodyVar(
 }
 
 /**
- * Record each top-level binding that a declaration reads. References resolve against a complete scope tree, so a
- * read can refer to a declaration later in the file, and a local that shadows a top-level name is not mistaken for
- * it. Also rejects code the split cannot follow: top-level mutations, direct eval, and parameter initializers whose
- * reads a body var hides.
+ * Find the top-level bindings each declaration uses. Resolve names in their JS scopes so a later declaration is
+ * visible and a shadowing local stays local. Reject direct eval, top-level mutations, and parameter defaults the
+ * scope tracker can't resolve reliably.
  */
 function collectReads(
   program: ESTree.Program,
@@ -204,13 +194,13 @@ function collectReads(
   recordRead: (reader: Binding, reference: Identifier, parent: ESTree.Node | null) => void,
   unsupported: Unsupported,
 ) {
-  // The first walk builds the complete scope tree that the second walk resolves references against.
+  // Collect scopes first so the second walk can resolve names declared later in the file.
   const scope = new ScopeTracker({ preserveExitedScopes: true })
 
   walk(program, { scopeTracker: scope })
   scope.freeze()
 
-  // The top-level binding whose declaration contains the current node, and the functions around that node.
+  // Track which declaration we're inside and whether the current expression is inside a function.
   let reader: Binding | undefined
   const enclosingFunctions: FunctionNode[] = []
 
@@ -238,7 +228,7 @@ function collectReads(
         unsupported(`parameter initializer "${node.name}" conflicts with a function-body var of the same name.`)
       }
 
-      // The module scope is the one with an empty key.
+      // ScopeTracker uses the empty string for module scope.
       if (declaration?.scope === '') recordRead(reader, node, parent)
     },
 
@@ -250,7 +240,7 @@ function collectReads(
   })
 }
 
-/** An empty statement or a `'use strict'` directive, which needs no binding. */
+/** Empty statements and the `use strict` directive don't introduce bindings. */
 function isInertStatement(statement: TopLevelStatement) {
   return (
     statement.type === 'EmptyStatement' ||
@@ -259,8 +249,8 @@ function isInertStatement(statement: TopLevelStatement) {
 }
 
 /**
- * Collect the module's top-level bindings and the reads between them. Every declaration is collected before reads
- * and local re-exports are linked, since either may refer to a binding declared later in the file.
+ * Collect declarations before resolving references and local exports. Both can use names declared later in the
+ * module.
  */
 export function collectBindings(program: ESTree.Program, unsupported: Unsupported): RouteBindings {
   const locals = new Map<string, Binding>()
@@ -268,13 +258,13 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
   const exportTargets = new Map<string, ExportTarget>()
   const importedBindings = new Map<string, Binding & { imported: Imported }>()
 
-  /** Register a top-level name, rejecting a second declaration of the same name. */
+  /** Each top-level name must identify a single binding. */
   function declareLocal(name: string, binding: Binding) {
     if (locals.has(name)) unsupported(`multiple top-level declarations of "${name}".`)
     locals.set(name, binding)
   }
 
-  /** Create the binding a top-level node declares, under its local name if it has one. */
+  /** Associate a declaration node with its binding. An anonymous default export has no local name. */
   function declareNode(node: ESTree.Node, name?: string) {
     const binding: Binding = { dependencies: new Set() }
 
@@ -285,8 +275,8 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
   }
 
   /**
-   * The one binding shared by every import and re-export of another module's export. Its `imported` record also
-   * serves as the identity of that export, so sets of imports deduplicate by reference.
+   * Reuse the same binding when several imports or re-exports refer to one export. We can then compare their
+   * `imported` objects by identity.
    */
   function importedBinding(source: string, name: string) {
     const key = JSON.stringify([source, name])
@@ -300,12 +290,12 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     return binding
   }
 
-  /** The binding of a top-level name, rejecting a name the module does not declare or import. */
+  /** Look up a name in this module's declarations and imports. An unknown name makes the split invalid. */
   function localBinding(name: string) {
     return locals.get(name) ?? unsupported(`unknown local export "${name}".`)
   }
 
-  /** Declare each import specifier as a local bound to the shared binding of the other module's export. */
+  /** Connect each local import name to the export in its source module. */
   function collectImport(statement: ESTree.ImportDeclaration) {
     for (const specifier of statement.specifiers) {
       const binding = importedBinding(statement.source.value, importedName(specifier))
@@ -315,7 +305,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
-  /** Record the target of each name in an `export { ... }` list, whether a local or a re-export. */
+  /** Record where each name in an export list comes from. Local names may still need to be resolved. */
   function collectExportList(statement: ESTree.ExportNamedDeclaration) {
     for (const specifier of statement.specifiers) {
       const local = exportName(specifier.local)
@@ -325,7 +315,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
-  /** Declare a binding for each top-level variable, noting function initializers, aliases, and exports. */
+  /** Record each variable separately, even when a single declaration defines several names. */
   function collectVariables(declaration: ESTree.VariableDeclaration, isExported: boolean) {
     if (!['var', 'let', 'const'].includes(declaration.kind)) {
       unsupported('top-level using declarations have a module-wide lifetime.')
@@ -348,7 +338,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
 
         if (root.type === 'Identifier') {
           binding.alias = root.name
-          // Only a member read directly from the root has a known key: `root.key`, but not `root.nested.key`.
+          // We can identify `root.key` here. For `root.nested.key`, the value of `nested` is still unknown.
           binding.member = root === init.object ? staticKey(init.property, init.computed) : null
         }
       }
@@ -357,7 +347,10 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
-  /** Declare the bindings of a top-level declaration or default export, rejecting other non-inert statements. */
+  /**
+   * Register the declarations the splitter understands and reject other top-level statements that could change
+   * how the module runs.
+   */
   function collectDeclaration(statement: TopLevelStatement) {
     const isDefault = statement.type === 'ExportDefaultDeclaration'
     const isNamed = statement.type === 'ExportNamedDeclaration'
@@ -372,7 +365,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
       if (isDefault) exportTargets.set('default', binding)
       else if (isNamed && name) exportTargets.set(name, binding)
     } else if (isDefault) {
-      // `export default <expression>` declares no local name.
+      // An anonymous default expression still needs a binding so we can keep or remove it.
       const binding = declareNode(declaration)
 
       if (declaration.type === 'Identifier') binding.alias = declaration.name
@@ -387,13 +380,13 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
-  /** Record a declaration's read of a top-level binding, including any namespace members it can reach. */
+  /** Record the dependency and, for a namespace import, which exports this reference could use. */
   function recordRead(reader: Binding, reference: Identifier, parent: ESTree.Node | null) {
     const binding = localBinding(reference.name)
     reader.dependencies.add(binding)
 
-    // `const alias = namespace` reads no member by itself: reads through the alias are recorded where it is used.
-    // Any other read records the namespace members it can reach, and passing the namespace on exposes all of them.
+    // For `const alias = namespace`, wait until something uses `alias` to see which members it reads. Passing
+    // the whole namespace to another function makes every export accessible.
     if (plainAliasOf(reader) === reference.name) return
 
     const namespace = followAliases(binding, locals)?.imported

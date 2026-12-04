@@ -17,9 +17,8 @@ export interface ComponentDataModule {
 }
 
 /**
- * One cache per response. Positions reached with equivalent caller inputs share an observed
- * loader record, but each position follows its own selection. `caller` is the canonical
- * serialization of the props passed at that position.
+ * Cache loader results for this response by filename and normalized caller props. Rendering the same component
+ * twice with equivalent props runs the loader once. Each occurrence still has its own selection.
  */
 export function componentLoaders(request: Request, store: DocumentStore, rawInputs: PendingProps, signal: AbortSignal) {
   const records = new Map<string, ObservedRecord | Promise<ObservedRecord>>()
@@ -36,7 +35,7 @@ export function componentLoaders(request: Request, store: DocumentStore, rawInpu
     if (!record) {
       record = startModuleLoader(file, module.loader, { request, store, ...inputs }, reader)
 
-      // Observe a rejection now in case no selection ever reads this record.
+      // Handle a rejection even if nothing ever renders this component's result.
       if (record instanceof Promise) void record.catch(() => {})
 
       records.set(recordKey, record)

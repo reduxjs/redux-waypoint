@@ -22,7 +22,7 @@ export class StateUpdates {
 
   constructor(private previous?: DocumentState) {}
 
-  /** Send the slices that changed since the previous sample. Without one, this sample becomes the baseline. */
+  /** Remember the first snapshot. For later snapshots, send only the slices whose values changed. */
   capture(state: DocumentState) {
     if (!this.controller) return
 
@@ -34,14 +34,14 @@ export class StateUpdates {
     if (Object.keys(changes).length) this.controller.enqueue(changes)
   }
 
-  /** Sample after every dispatch until the sequence closes. */
+  /** Check for changed slices after each dispatch until the stream closes. */
   follow(store: DocumentStore) {
     if (!this.controller) return
 
     this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
   }
 
-  /** Stop sampling and end the update sequence. */
+  /** Unsubscribe from Redux and close the stream for its reader. */
   close() {
     this.stopFollowing()
 
@@ -57,8 +57,8 @@ export class StateUpdates {
 }
 
 /**
- * Apply streamed server changes while the delivery remains the store's current one. Aborting
- * cancels the reader, which settles an outstanding read even if the producer never sends another frame.
+ * Apply server updates only while this delivery is current. Cancel the reader on abort so a pending read can
+ * finish even if the server never sends another update.
  */
 export async function receiveStateUpdates(
   store: DocumentStore,
@@ -68,11 +68,11 @@ export async function receiveStateUpdates(
 ) {
   const reader = updates.getReader()
 
-  /** Whether this delivery is still the store's current one. */
+  /** Ignore late frames after the store switches to a newer delivery. */
   const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
   /** Whether the store still owns this delivery and the signal has not aborted. */
   const isCurrent = () => ownsDelivery() && !signal?.aborted
-  /** Cancel the update stream's reader, ignoring any cancellation error. */
+  /** Cancel a pending read even if the stream has already failed. */
   const cancelReader = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }

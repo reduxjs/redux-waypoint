@@ -5,12 +5,12 @@ import type { ObservedRecord, PromiseReader, RecordField } from './promise-reade
 
 import { observeRecord, TrackedPromise } from './promise-reader'
 
-/** The projected fields a module presents, alongside the raw loader record they came from. */
+/** The component gets the resolved fields as `data` and the original loader record as `loaderData`. */
 export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 
 type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
 
-/** The SelectArgs a selector receives at runtime, where the loader record is untyped. */
+/** Selectors see a different record for each loader. The shared runtime uses a record of unknown fields here. */
 type RuntimeSelectArgs<Inputs> = Inputs &
   Pick<SelectArgs<{ loader: () => Record<string, unknown> }>, 'loaderData' | 'read'>
 
@@ -19,7 +19,7 @@ export type ModuleSelector<State, Inputs extends ParsedInputs = ParsedInputs> = 
   args: RuntimeSelectArgs<Inputs>,
 ) => unknown
 
-/** What an observer needs, besides the selector and loader record, to evaluate a selection. */
+/** The store, route inputs, and promise reader to use for this selection. */
 export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> = {
   file: string
   store: ReadableStore<State>
@@ -28,8 +28,8 @@ export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> 
 }
 
 /**
- * When the selector returns a record, available holds the fields already fulfilled.
- * A read that suspends inside the selector has no returned fields to compare yet.
+ * If a selector has returned a record, `available` has the fields that are already ready. If `read()` suspended
+ * inside the selector, there's no record yet.
  */
 export type SelectionResult =
   | { status: 'ready'; value: ModuleData }
@@ -37,8 +37,8 @@ export type SelectionResult =
   | { status: 'failed'; error: unknown }
 
 /**
- * Run a selector once. A read() that suspends inside the selector, or a pending promise among the
- * fields it returns, makes the selection pending.
+ * Run the selector against the current state. It can suspend inside `read()` or return a record with fields that
+ * are still pending.
  */
 function evaluateSelection(
   file: string,
@@ -55,7 +55,7 @@ function evaluateSelection(
     throw error
   }
 
-  // Returning loaderData itself reuses the loader record's observation instead of reading its getters again.
+  // A selector can return `loaderData` directly. Reuse the fields we've already read so getters don't run twice.
   const selectedRecord = selected === loaderRecord.raw ? loaderRecord : observeRecord(selected, reader)
   const isThenable = reader.track(selected) !== undefined
 
@@ -94,12 +94,12 @@ export function equalFields(left: Record<PropertyKey, unknown>, right: Record<Pr
   )
 }
 
-/** A pending result goes stale once any promise it waits on has settled. */
+/** Recheck a pending result as soon as any of its dependencies settles. */
 function hasSettledDependency(result: SelectionResult) {
   return result.status === 'pending' && [...result.dependencies].some((dependency) => !dependency.pending)
 }
 
-/** Whether both results are ready with equal projected fields. */
+/** Ready selections can share a snapshot when their selected fields are equal. */
 function isSameProjection(previous: SelectionResult, next: SelectionResult) {
   return previous.status === 'ready' && next.status === 'ready' && equalFields(previous.value.data, next.value.data)
 }
@@ -122,7 +122,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     this.args = { ...context.inputs, loaderData: record.raw, read: context.reader.read }
   }
 
-  /** The current selection result, reevaluated only after the state changes or an awaited promise settles. */
+  /** Reuse the previous result until the store changes or a pending dependency settles. */
   getSnapshot = (): SelectionResult => {
     const { file, store, reader } = this.context
     const state = store.getState()
@@ -135,7 +135,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     try {
       const next = evaluateSelection(file, () => this.select(state, this.args), reader, this.record)
 
-      // An equal projection keeps the previous snapshot's identity, so subscribers see no change.
+      // Returning the same snapshot lets React skip a render when the selected fields haven't changed.
       if (previous && isSameProjection(previous, next)) return previous
 
       this.snapshot = next
@@ -146,7 +146,10 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     return this.snapshot
   }
 
-  /** Notify with each new snapshot as the store changes or awaited promises settle. Returns an unsubscribe function. */
+  /**
+   * Listen for a change in state or a dependency. Notify the subscriber only if the selection changes, and
+   * return a way to unsubscribe.
+   */
   subscribe = (notify: (snapshot: SelectionResult) => void) => {
     const getSnapshot = this.getSnapshot
     let subscribed = true
@@ -154,7 +157,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     let unwatchDependencies = watchDependencies(current)
     const unsubscribeStore = this.context.store.subscribe(update)
 
-    /** Update when any promise a pending result awaits settles, returning a function that stops listening. */
+    /** Listen to the promises this result is waiting on. Remove those listeners when its dependencies change. */
     function watchDependencies(result: SelectionResult) {
       if (result.status !== 'pending') return () => {}
 
@@ -165,7 +168,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
       }
     }
 
-    /** Reevaluate the selection and notify the subscriber when its snapshot changes. */
+    /** Check the new result before deciding whether to notify the subscriber. */
     function update() {
       // Redux takes a copy of its listeners before notifying. Another listener in
       // that dispatch may already have disposed this observation.

@@ -15,26 +15,26 @@ const statusMessages = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Se
 
 type ErrorStatus = keyof typeof statusMessages
 
-/** Everything a renderer needs to present one matched document request. */
+/** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */
 export interface MatchedDocument {
   rawInputs: PendingProps
-  /** Ends when the renderer calls finishSelections, or when the response ends. */
+  /** Aborts when the renderer finishes selecting views or when the response ends. */
   selectionSignal: AbortSignal
   /** An unowned failure can still choose the HTTP status before the HTML shell is sent. */
   rootFailure: Promise<null>
   initialState: DocumentState
   routes: RoutePresentation[]
   store: DocumentStore
-  /** Resolves when a suspended route should check its selection again. */
+  /** Wake suspended routes so they can read their current selections. */
   waitForChange(): Promise<void>
 }
 
 export interface RenderLifetime {
-  /** Ends when the request disconnects, rendering fails or the response body ends. */
+  /** Aborts on disconnect, a rendering failure, or the end of the response body. */
   signal: AbortSignal
-  /** Log a rendering failure and end the response, unless it has already ended. */
+  /** Log the rendering error and stop any work still running for the response. */
   onError(error: unknown): void
-  /** End the selection scope while the response stays live. */
+  /** Stop observing selections. Deferred loader fields can keep streaming. */
   finishSelections(): void
 }
 
@@ -44,7 +44,7 @@ export type RenderDocument = (
   request: Request,
 ) => Promise<Response | null>
 
-/** A minimal HTML error page for the status, or an empty body for HEAD requests. */
+/** Return a short HTML error page, or just its status and headers for HEAD. */
 function statusDocument(status: ErrorStatus, isHead = false) {
   if (isHead) return new Response(null, { status, headers: htmlHeaders })
 
@@ -61,14 +61,14 @@ function statusDocument(status: ErrorStatus, isHead = false) {
 function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, responseWork: AbortController) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
-  /** Release the body reader and end the response's loader work. */
+  /** Release the stream reader and tell loaders the response has ended. */
   function endResponseWork(reason?: unknown) {
     reader.releaseLock()
     responseWork.abort(reason)
   }
 
   return new ReadableStream<Uint8Array>({
-    /** Forward the next rendered chunk, ending loader work once the body ends or fails. */
+    /** Forward each chunk. A read failure or the end of the stream also ends the loader's work for this response. */
     async pull(controller) {
       try {
         const { done, value } = await reader.read()
@@ -85,7 +85,7 @@ function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, r
       }
     },
 
-    /** Cancel the rendered body and end loader work when the client cancels. */
+    /** Canceling the response body must also abort the loaders, even if the incoming request is still connected. */
     cancel(reason) {
       const canceled = reader.cancel(reason)
       endResponseWork(reason)
@@ -96,9 +96,8 @@ function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, r
 }
 
 /**
- * Create the request's two cancellation scopes. Loaders can produce bytes after React has finished
- * selecting views, so ending selection leaves the response live. Ending the response or
- * disconnecting ends both scopes.
+ * Loaders may keep producing Flight data after React finishes choosing views, so they use the response signal.
+ * Selections have a separate signal that can end earlier. A disconnect or the end of the response stops both.
  */
 function startDocumentRequest(incoming: Request) {
   const responseWork = new AbortController()
@@ -125,7 +124,10 @@ function startDocumentRequest(incoming: Request) {
     },
   }
 
-  /** Keep loader work alive through the rendered body, or return a 500 page for a null or failed render. */
+  /**
+   * Keep loaders running until the response body ends. A missing response or a fatal render error gets a 500
+   * page.
+   */
   function deliver(response: Response | null) {
     if (responseSignal.aborted) {
       // Rendering can return a body after the caller disconnects or React reports a fatal error.
@@ -134,7 +136,7 @@ function startDocumentRequest(incoming: Request) {
       return statusDocument(500)
     }
 
-    // Nothing streams after a bodyless response, so its loader work ends now.
+    // With no body to stream, loader work can end immediately.
     if (!response?.body) {
       responseWork.abort()
       return response ?? statusDocument(500)
@@ -184,10 +186,11 @@ export function createRequestHandler(
       return statusDocument(500, isHead)
     }
 
-    // A HEAD request ends once its inputs are valid, without a store, loaders or rendering.
+    // HEAD still matches the route and validates its inputs. It can return before creating a store or running
+    // loaders.
     if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
 
-    // The winning destination is the last node of the matched chain.
+    // Initialize the store with the matched destination's pattern.
     const { pattern } = match.chain.at(-1)!
     const store = createStore({ pathname, pattern })
     const initialState = store.getState()

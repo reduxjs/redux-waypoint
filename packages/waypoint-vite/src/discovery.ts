@@ -6,23 +6,23 @@ import { join, relative, sep } from 'node:path'
 
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
-/** One entry accepted by defineRoutes(). The core package keeps its declaration type internal. */
+/** Use the entry type from `defineRoutes()` so discovery accepts the same declarations. */
 type RouteDeclaration = Parameters<typeof defineRoutes>[0][number]
 
-/** A scanned directory, reduced to the route modules it and its descendants contain. */
+/** The route modules and child directories found by a directory scan. */
 interface RouteDirectory {
   path: string
-  /** Module name without its extension (index, layout, or a URL segment), mapped to its manifest filename. */
+  /** Look up a module's manifest filename by its name without the extension, such as `index` or `layout`. */
   modules: Map<string, string>
   directories: RouteDirectory[]
 }
 
-/** Whether a filename names a route module: a non-hidden .jsx or .tsx file that is not a companion. */
+/** Only visible JSX and TSX route files count. Companion files belong to their route. */
 export function isRouteFile(name: string) {
   return /\.[jt]sx$/.test(name) && !name.startsWith('.') && !/\.(?:server|client|schema)\./.test(name)
 }
 
-/** Return a name as a literal URL segment, rejecting characters that are special in route paths. */
+/** Reject names that would turn a literal filename into a different route pattern. */
 function literalSegment(name: string, file: string) {
   if (/[.[\]()*:?#%\\\p{Cc}]/u.test(name)) {
     throw new Error(`Invalid route name "${file}". Use a literal segment or a [param] directory.`)
@@ -31,7 +31,7 @@ function literalSegment(name: string, file: string) {
   return name
 }
 
-/** A [name] directory declares a URL parameter. Any other directory name is a literal segment. */
+/** A directory like `[id]` adds a named parameter. Other directories add a literal segment. */
 function directorySegment(name: string, path: string) {
   const param = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(name)
   if (param) return ':' + param[1]
@@ -80,7 +80,7 @@ function routeDeclarations(directory: RouteDirectory, prefix: string): RouteDecl
   const base = layoutFile ? '' : prefix
   const children: RouteDeclaration[] = []
 
-  /** Join a child segment onto this directory's prefix, unless a layout consumed it. */
+  /** A layout already adds this directory's prefix. Include the prefix here only when its child still needs it. */
   function childPath(segment: string) {
     return base ? base + '/' + segment : segment
   }
@@ -109,7 +109,8 @@ function routeDeclarations(directory: RouteDirectory, prefix: string): RouteDecl
       paramDirectory = subdirectory.path
     }
 
-    // A sibling module such as about.tsx and an about/ directory with its own index or layout would claim the same URL.
+    // For example, `about.tsx` conflicts with `about/index.tsx` or `about/layout.tsx` because both would claim
+    // `/about`.
     const siblingModule = name === 'index' || name === 'layout' ? undefined : directory.modules.get(name)
     const destination = subdirectory.modules.get('layout') ?? subdirectory.modules.get('index')
 

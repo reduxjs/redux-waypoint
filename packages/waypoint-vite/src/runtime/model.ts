@@ -10,10 +10,10 @@ export type ClientViews = ReadonlyMap<string, { select?: BrowserSelector }>
 
 export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: DocumentState) => DocumentStore
 
-/** The media type of Flight responses, also sent as the Accept header of a navigation request. */
+/** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
 export const flightType = 'text/x-component'
 
-/** Application slices that changed on the server, keyed by slice name. */
+/** New values for the application reducer slices that changed on the server. */
 export type SliceChanges = Record<string, unknown>
 
 export type DocumentContent = {
@@ -66,13 +66,13 @@ export type RenderHtml = (
 
 type FlightRecordEntry = readonly [PropertyKey, unknown]
 
-/** A record's own top-level fields, carried explicitly so Flight cannot drop or reject any of them. */
+/** Send top-level entries explicitly so Flight preserves null prototypes and fields whose value is undefined. */
 export type FlightRecord = { entries: FlightRecordEntry[]; nullPrototype: boolean }
 
 type FlightRecordEncoder = ReturnType<typeof createFlightRecordEncoder>
 type FlightRecordDecoder = ReturnType<typeof createFlightRecordDecoder>
 
-/** Every own property of a record, including symbol and non-enumerable keys, as entries. */
+/** Include symbol keys and non-enumerable properties when reading the record. */
 function ownEntries(raw: object): FlightRecordEntry[] {
   return Reflect.ownKeys(raw).map((key) => [key, Reflect.get(raw, key)])
 }
@@ -84,7 +84,7 @@ function ownEntries(raw: object): FlightRecordEntry[] {
 export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
 
-  /** Encode a record's top-level fields once, returning that same encoding whenever the record recurs. */
+  /** If two fields use the same record, reuse its encoded object so Flight can preserve that identity. */
   return function encodeRecord(raw: object, readEntries: () => FlightRecordEntry[] = () => ownEntries(raw)) {
     let encoded = records.get(raw)
 
@@ -99,7 +99,7 @@ export function createFlightRecordEncoder() {
   }
 }
 
-/** Rebuild encoded records, preserving their shared identities and null prototypes. */
+/** Decode a shared record once so each reference gets the same object. Restore its null prototype if it had one. */
 export function createFlightRecordDecoder() {
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
 
@@ -119,7 +119,7 @@ export function createFlightRecordDecoder() {
 type FlightInput = { record: FlightRecord } | { value: unknown }
 export type FlightInputs = { params: FlightInput; search: FlightInput }
 
-/** Whether a value is an object with a null or `Object.prototype` prototype. */
+/** Accept plain objects and objects created with `Object.create(null)`. */
 function isPlainRecord(value: unknown): value is object {
   if (value === null || typeof value !== 'object') return false
 
@@ -138,15 +138,15 @@ export function encodeRouteInputs(inputs: ParsedInputs, encodeRecord: FlightReco
   return { params: encode(inputs.params), search: encode(inputs.search) }
 }
 
-/** Restore the route params and search inputs that `encodeRouteInputs` sent through Flight. */
+/** Decode the inputs once the server has validated the route's params and search fields. */
 export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightRecordDecoder): ParsedInputs {
-  /** Decode an encoded record, or return a value Flight carried natively. */
+  /** Only plain records need our decoder. Flight has already decoded the other values. */
   const decode = (input: FlightInput) => ('record' in input ? decodeRecord(input.record) : input.value)
 
   return { params: decode(inputs.params), search: decode(inputs.search) }
 }
 
-/** The error payload visible to route and managed component Error views in both rendering environments. */
+/** Show a generic route or component error. Details from the server stay out of the rendered message. */
 export function publicModuleError(forComponent = false): ErrorProps['error'] {
   return { message: forComponent ? 'Unable to load this component.' : 'Unable to load this route.' }
 }

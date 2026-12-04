@@ -4,7 +4,7 @@ import type { ManagedAttributes } from './modules/module-types'
 
 export { jsx, jsxs, Fragment } from 'react/jsx-runtime'
 
-/** React's JSX types, except that managed components accept only their caller inputs at a JSX call site. */
+/** Managed components take just their caller props in JSX. Other elements use React's usual JSX types. */
 export declare namespace JSX {
   export type Element = React.JSX.Element
   export type ElementType = React.JSX.ElementType

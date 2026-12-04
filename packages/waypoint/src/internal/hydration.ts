@@ -8,10 +8,7 @@ export type { DocumentState, DocumentStore } from '../store'
 
 type Slices = Record<string, unknown>
 
-/**
- * Collect the application slices that changed between two server states. Slices are compared by
- * identity, so assigning the same value conveys no write intent.
- */
+/** Compare application slices by identity. If a loader assigns the existing value, there's no change to send. */
 export function changedSlices(previous: Slices, state: Slices): Slices {
   return Object.fromEntries(
     Object.entries(state).filter(([key, value]) => key !== 'waypoint' && !Object.is(previous[key], value)),
@@ -19,8 +16,8 @@ export function changedSlices(previous: Slices, state: Slices): Slices {
 }
 
 /**
- * Open a delivery for a route and apply its initial server changes. The action creator allocates
- * the ID, rather than the reducer, so a serialized action replays with the same ID.
+ * Start this route's delivery with the first set of changes. Generate the ID when creating the action so
+ * replaying it uses the original ID.
  */
 export const startDelivery = createAction(
   '@@waypoint/delivery/start',
@@ -30,7 +27,7 @@ export const startDelivery = createAction(
   }),
 )
 
-/** Apply streamed server values while their delivery is open, skipping slices the client has edited. */
+/** Apply updates from the current delivery only to slices the client hasn't edited. */
 export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: Slices) => ({
   payload: changes,
   meta: id,
@@ -38,7 +35,7 @@ export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: st
 
 export const finishDelivery = createAction<string>('@@waypoint/delivery/finish')
 
-/** Copy server values into existing application slices. Returns the same state when nothing changes. */
+/** Keep the existing state object if there are no applicable changes from the server. */
 function applySlices<State extends Slices>(state: State, changes: Slices, edited: readonly string[] = []) {
   const updates = Object.entries(changes).filter(([key, value]) => {
     const isApplicationSlice = key !== 'waypoint' && Object.hasOwn(state, key)
@@ -49,9 +46,8 @@ function applySlices<State extends Slices>(state: State, changes: Slices, edited
 }
 
 /**
- * While a delivery is open, mark the application slices an ordinary action changed as edited by the
- * client. Recording the edit in the same reduction also covers middleware dispatches, and a slice
- * stays edited even when a later action restores its earlier value.
+ * Mark a slice as edited in the same reducer call that changes it, including actions dispatched by middleware. A
+ * later edit back to the original value still counts as a client edit.
  */
 function recordEdits<State extends DocumentState & Slices>(previous: State, next: State): State {
   const { delivery } = previous.waypoint
@@ -69,9 +65,8 @@ function recordEdits<State extends DocumentState & Slices>(previous: State, next
 }
 
 /**
- * Let server deliveries and client edits share application slices. An open delivery lives in the
- * reserved route slice, so its ownership serializes with the rest of the state. Restored server
- * values never replace a slice the client edited during that delivery.
+ * Keep the active delivery ID and edited slice names in Redux state so action replay can reconstruct them.
+ * Ignore updates from older deliveries and preserve slices the client has edited during this one.
  */
 export function withDocumentHydration<State extends DocumentState & Slices>(reduce: Reducer<State>): Reducer<State> {
   return (state, action) => {

@@ -8,10 +8,13 @@ export type NavigationState =
   | { state: 'idle'; destination: null; action: null }
   | { state: 'loading'; destination: string; action: NavigationAction }
 
-/** Provided by a hydrated browser application. Server rendering has no controller. */
+/** The hydrated app provides this controller. During SSR a Link works as an ordinary anchor. */
 export interface NavigationController {
   navigate(href: string, replace: boolean): void
-  /** Take over a Link click, unless the browser must handle it (modified clicks, downloads, other targets). */
+  /**
+   * Handle an eligible Link click. The browser handles modified clicks, downloads, and links targeting other
+   * windows.
+   */
   follow(event: MouseEvent<HTMLAnchorElement>, href: string, replace: boolean): void
   subscribe(listener: () => void): () => void
   getSnapshot(): NavigationState
@@ -23,7 +26,7 @@ export const idleNavigation: NavigationState = { state: 'idle', destination: nul
 
 export const NavigationContext = createContext<NavigationController | null>(null)
 
-/** Provides the browser's navigation controller to Link, useNavigate and useNavigation. */
+/** Share the controller with Link and both navigation hooks. */
 export function NavigationProvider({ controller, children }: NavigationProviderProps) {
   return createElement(NavigationContext.Provider, { value: controller }, children)
 }

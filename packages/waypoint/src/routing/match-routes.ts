@@ -3,18 +3,17 @@ import type { RouteNode } from './route-tree'
 
 import { matchPathSegments, parsePath, parsePathname } from './path'
 
-/** A node that can end a match, with its pattern parsed once when the matcher is created. */
+/** Parse each destination's pattern once when building the matcher. */
 type Destination = { node: RouteNode; segments: readonly PathSegment[] }
 type DestinationMatch = Destination & { params: Record<string, string> }
 type RouteMatch = { chain: readonly RouteNode[]; params: Record<string, string> }
 
-/** Higher ranks are more specific. */
+/** Compare these ranks at the first segment where two patterns differ. */
 const segmentRank: Record<PathSegment['kind'], number> = { static: 3, param: 2, splat: 1 }
 
 /**
- * A sort comparator that puts the more specific pattern first. Segment kinds are compared from left
- * to right. After an equally specific prefix, the shorter pattern wins, so an exact ending outranks
- * a terminal splat. The order depends only on the two patterns.
+ * Compare segment kinds from left to right. For example, `/files/new` beats `/files/:id`. If the prefixes have
+ * equal specificity, prefer an exact ending to a splat, even when the splat could match an empty string.
  */
 function compareSpecificity(left: Destination, right: Destination): number {
   for (const [index, leftSegment] of left.segments.entries()) {
@@ -28,7 +27,7 @@ function compareSpecificity(left: Destination, right: Destination): number {
   return left.segments.length - right.segments.length
 }
 
-/** The closest route above a node, skipping any layouts in between. */
+/** Walk past pathless layouts to find the nearest parent route. */
 function nearestEnclosingRoute(nodes: readonly RouteNode[], node: RouteNode): RouteNode | undefined {
   let parentId = node.parentId
 
@@ -43,8 +42,8 @@ function nearestEnclosingRoute(nodes: readonly RouteNode[], node: RouteNode): Ro
 }
 
 /**
- * An index inherits the entire pattern of its nearest route through any intervening layouts.
- * It replaces that route as a destination for precisely the same pathnames. Layouts never end a match.
+ * An index matches its parent's URL, even with layouts in between. Use the index as the destination for that
+ * URL. Layouts still appear in the matched chain.
  */
 function prepareDestinations(nodes: readonly RouteNode[]): Destination[] {
   const replacedRouteIds = new Set<number>()
@@ -62,10 +61,7 @@ function prepareDestinations(nodes: readonly RouteNode[]): Destination[] {
     .sort(compareSpecificity)
 }
 
-/**
- * Collect every match that ties for the highest specificity. Because destinations are sorted, the
- * scan stops at the first destination that is less specific than a match already found.
- */
+/** Stop after the best matching rank, but keep every match at that rank so the caller can report ambiguity. */
 function findBestMatches(
   destinations: readonly Destination[],
   pathnameSegments: readonly string[],

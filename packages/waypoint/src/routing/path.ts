@@ -1,15 +1,14 @@
 import type { Params } from './params'
 
-/** One whole segment of a parsed pattern. Static values are stored decoded. */
+/** Store static text in its decoded form so equivalent URL spellings match. */
 export type PathSegment = { kind: 'static'; value: string } | { kind: 'param'; name: string } | { kind: 'splat' }
 
-/** Characters outside the path grammar: query and fragment delimiters, backslashes, tabs, and line breaks. */
+/** These characters can't appear literally in a pathname or pattern. */
 const reservedCharacter = /[?#\\\t\r\n]/
 
 /**
- * Decode one segment exactly once. Return null when the segment has no UTF-8 meaning: a malformed
- * escape, an escaped invalid byte sequence, or a raw unpaired surrogate. With the `u` flag, the
- * surrogate range below matches only unpaired surrogates.
+ * Decode each segment once. Return `null` for malformed percent escapes, invalid UTF-8, or an unpaired surrogate
+ * in the original text. The Unicode regex flag lets a valid surrogate pair pass.
  */
 function decodeSegment(text: string): string | null {
   if (/[\uD800-\uDFFF]/u.test(text)) return null
@@ -27,8 +26,8 @@ function isDotSegment(value: string): boolean {
 }
 
 /**
- * A splat value is the slash-separated remainder of a path. Each component must be usable as a
- * segment, except that the final one may be empty for an empty capture or a trailing slash.
+ * A splat can be empty or end with a slash. Interior segments must be nonempty and no segment can be `.` or
+ * `..`.
  */
 function isValidSplat(components: readonly string[]): boolean {
   return components.every((component, index) => {
@@ -37,7 +36,7 @@ function isValidSplat(components: readonly string[]): boolean {
   })
 }
 
-/** Parse one segment of `pattern`. A splat is only allowed as the whole final segment. */
+/** Treat `*` as a splat only when it's the entire final segment. */
 function parseSegment(pattern: string, segment: string, isFinal: boolean): PathSegment {
   if (segment.includes('*')) {
     if (segment !== '*' || !isFinal) {
@@ -74,9 +73,8 @@ function parseSegment(pattern: string, segment: string, isFinal: boolean): PathS
 }
 
 /**
- * Split an absolute pattern into whole segments. An empty final segment preserves the slash in both
- * the root path and patterns ending in a slash. Static values are stored decoded, so raw and
- * percent-encoded spellings have the same meaning.
+ * Split before decoding, so `café` and `caf%C3%A9` match the same static segment and `%2F` stays within a
+ * segment. Keep the final empty segment for `/` and for paths with a trailing slash.
  */
 export function parsePath(pattern: string): PathSegment[] {
   if (typeof pattern !== 'string') {
@@ -102,7 +100,7 @@ export function parsePath(pattern: string): PathSegment[] {
   return segments.map((segment, index) => parseSegment(pattern, segment, index === lastIndex))
 }
 
-/** Percent-encode one segment. A lone surrogate has no UTF-8 encoding, so encodeURIComponent throws. */
+/** Report which parameter has invalid Unicode if `encodeURIComponent` encounters a lone surrogate. */
 function encodeSegment(pattern: string, name: string, value: string): string {
   try {
     return encodeURIComponent(value)
@@ -147,13 +145,12 @@ function encodeParam(pattern: string, name: string, params: Record<string, unkno
 }
 
 /**
- * Fill named segments with raw string values. Only the own properties named by the pattern are
- * read, so callers can pass a larger parameter object.
+ * Build a pathname from the pattern and raw param values. Read only the object's own properties that the pattern
+ * names. Encode each static segment separately so spaces survive URL serialization and `%2F` stays inside its
+ * segment.
  *
- * Each decoded static value is encoded as one component. This preserves spaces through URL
- * serialization (even at the end of the path) and keeps an escaped slash inside its segment.
- * An empty splat keeps the slash before it: /files/* becomes /files/, and /* becomes /.
- * A trailing slash in a nonempty splat is preserved.
+ * An empty splat gives `/files/` for `/files/*` and `/` for `/*`. A nonempty splat keeps its trailing slash if
+ * it has one.
  */
 export function interpolatePath<Path extends string>(pattern: Path, params: Params<NoInfer<Path>>): string {
   const segments = parsePath(pattern)
@@ -173,9 +170,8 @@ export function interpolatePath<Path extends string>(pattern: Path, params: Para
 }
 
 /**
- * Split a pathname into decoded segments, or return null when it is not a valid absolute path.
- * Splitting before decoding keeps an encoded slash inside its segment. The final empty segment of
- * the root path and of a trailing slash is preserved.
+ * Split on literal slashes before decoding so `%2F` can be part of a parameter. Keep the final empty segment in
+ * `/` and paths ending in `/`. Return `null` for an invalid pathname.
  */
 export function parsePathname(pathname: string): string[] | null {
   if (typeof pathname !== 'string' || !pathname.startsWith('/')) return null
@@ -206,8 +202,8 @@ export function matchPathSegments(
 
   for (const [index, segment] of segments.entries()) {
     if (segment.kind === 'splat') {
-      // Joining the remaining decoded segments makes an encoded slash look like a separator.
-      // Accept only a capture that interpolation would also accept, including an empty one.
+      // Once joined, `a%2Fb` and `a/b` give the same splat value. Accept that value only if interpolation could
+      // use it again.
       const capture = pathnameSegments.slice(index).join('/')
       if (!isValidSplat(capture.split('/'))) return null
 
@@ -223,7 +219,7 @@ export function matchPathSegments(
       continue
     }
 
-    // A named parameter never captures an empty segment, and a repeated name must capture the same value.
+    // Named params need a value. If a name appears twice, both segments must decode to the same string.
     if (value === '') return null
 
     const previous = captures[segment.name]

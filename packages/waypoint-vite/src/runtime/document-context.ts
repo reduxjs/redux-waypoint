@@ -17,7 +17,10 @@ export interface DocumentContextValue {
   slots?: ServerSlots | undefined
 }
 
-/** The document's inline Flight payload, as a stream the signal can retire without cancelling its source. */
+/**
+ * Stop decoding Flight when navigation leaves the document. The browser can still receive inline scripts from
+ * the original HTML response.
+ */
 export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: AbortSignal) {
   const input = new TransformStream<Uint8Array, Uint8Array>()
 

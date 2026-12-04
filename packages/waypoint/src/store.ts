@@ -17,7 +17,7 @@ import { withDocumentHydration } from './internal/hydration'
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
 
-/** An open delivery's ID and the application slices the client has edited since it started. */
+/** The current delivery ID and the names of slices edited locally since it started. */
 type DeliveryState = { id: string; edited: readonly string[] }
 
 /** State and store shared by every delivery, including applications with additional reducers. */
@@ -37,7 +37,7 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
   'middleware'
 > & { reducer?: Reducers }
 
-/** Creates a fresh store for one request, seeded from a document's state snapshot when one is given. */
+/** Create a store for this request. SSR and hydration can supply the document snapshot as its initial state. */
 type RequestStoreFactory<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = (
   route: RouteState,
   snapshot?: RequestState<Reducers>,
@@ -61,15 +61,15 @@ export function prepareStore<
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
 
   return ({ pathname, pattern }, snapshot) => {
-    // A snapshot of this same document keeps its route slice, including any open delivery.
+    // Reuse the snapshot's route state, including its delivery ID, only if it describes this document.
     const savedRoute = snapshot?.waypoint
     const isSameDocument = savedRoute?.pathname === pathname && savedRoute.pattern === pattern
     const initialRoute = isSameDocument ? savedRoute : { pathname, pattern }
 
     const reducers = { ...reducer, waypoint: (state = initialRoute) => state }
 
-    // The spread and StateFromReducersMapObject describe the same slice keys, but TypeScript
-    // cannot prove that relationship for a generic reducer map.
+    // TypeScript can't infer the state type from this generic spread. The reducer map uses the same slice keys
+    // as `StateFromReducersMapObject`.
     const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
 
     return configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
@@ -80,7 +80,7 @@ export function prepareStore<
   }
 }
 
-/** A store factory with only Waypoint's route state and RTK's default middleware. */
+/** Apps without custom Redux configuration get the route reducer and RTK's default middleware. */
 export const createDefaultStore = prepareStore()
 
 export type DefaultStore = ReturnType<typeof createDefaultStore>

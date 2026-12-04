@@ -3,17 +3,20 @@ import type { ReactNode } from 'react'
 
 import { createContext, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
-/** A reactive selection can recover. A server failure arrives with its owner's fallback and is final. */
+/**
+ * A selector can recover on a later Redux update. A server failure has a rendered fallback for the rest of this
+ * delivery.
+ */
 type Failure = { selection: RouteSelection } | { fallback: ReactNode }
 type ReportFailure = (failure: Failure) => void
 
-/** A failure is claimed for the delivery it happened in. A new delivery releases it. */
+/** Remember which delivery failed so that a previous error can't hide a new page. */
 type Claim = { failure: Failure; delivery: unknown }
 
-/** The closest boundary with its own fallback. Reactive browser failures need a client-capable Error. */
+/** Browser selection errors use the nearest client boundary with a fallback. */
 const SelectionOwner = createContext<ReportFailure | undefined>(undefined)
 
-/** The closest boundary of any kind. A Server Component can own a server failure. */
+/** Server failures can use any enclosing boundary, including one rendered by a Server Component. */
 const NavigationOwner = createContext<ReportFailure | undefined>(undefined)
 
 /** Claim an Error presentation only for a selection that actually committed a failure. */
@@ -44,7 +47,10 @@ export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
 const noSubscription = () => () => {}
 const noFailure = () => false
 
-/** Replaces its children with an Error fallback while a descendant's failure in this delivery persists. */
+/**
+ * Show the fallback while a child selection is failing. Keep listening so the children can render again if it
+ * recovers.
+ */
 export function SelectionErrorBoundary({
   fallback,
   children,
@@ -69,7 +75,7 @@ export function SelectionErrorBoundary({
 
   const terminal = failure && 'fallback' in failure
 
-  // Release a claim once its selection recovers or its delivery is replaced.
+  // Clear the error when its selection recovers or a new delivery replaces it.
   useLayoutEffect(() => {
     if (claim && !terminal && !selectionFailed) setClaim((previous) => (previous === claim ? null : previous))
   }, [claim, terminal, selectionFailed])

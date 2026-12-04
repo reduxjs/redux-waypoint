@@ -9,7 +9,7 @@ import { createElement, useMemo, useSyncExternalStore } from 'react'
 
 import { SelectionFailure } from './selection-boundary'
 
-/** The props a route view receives, with its loader data as a plain record. */
+/** Route view props after module binding. Each file can have a different loader record. */
 export type ViewFields = RouteProps<InputSchemas & { loader: () => Record<string, unknown> }>
 
 type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
@@ -23,7 +23,10 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   reader: DocumentReader
 }
 
-/** Renders a view with its selector's live data, suspending while pending and reporting failures. */
+/**
+ * Subscribe to this view's selection. A pending dependency suspends the view and a failure goes to the nearest
+ * selection boundary.
+ */
 export function SelectedRoute({
   component,
   caller,

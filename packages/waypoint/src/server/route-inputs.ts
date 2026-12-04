@@ -4,17 +4,17 @@ import type { ParsedInputs, RawParams, RawSearch } from '../modules/module-types
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule } from './module-binding'
 
-/** An undecodable search field, or route inputs that a schema rejects. The request handler responds with 400. */
+/** Return HTTP 400 for a malformed query field or inputs that fail a route schema. */
 export class InvalidRouteInput extends Error {}
 
-/** The schema exports of one matched file that declares at least one schema. */
+/** Only files with a params or search schema need a validation step. */
 type FileSchemas = {
   file: string
   params: StandardSchemaV1 | undefined
   search: StandardSchemaV1 | undefined
 }
 
-/** Form decoding with strict percent/UTF-8 validation. */
+/** Decode `+` as a space and reject malformed percent escapes or UTF-8. */
 function decodeFormField(field: string) {
   try {
     return decodeURIComponent(field.replaceAll('+', ' '))
@@ -24,8 +24,8 @@ function decodeFormField(field: string) {
 }
 
 /**
- * Read a URL search string into a prototype-free record. A bare key has an empty value,
- * and a repeated key collects its values into an array.
+ * Parse query fields into an object with no prototype. For example, `?tag=a&tag=b&draft` gives `tag: ['a', 'b']`
+ * and `draft: ''`.
  */
 export function readSearch(query: string): RawSearch {
   const fields: Record<string, string | string[]> = Object.create(null)
@@ -47,7 +47,10 @@ export function readSearch(query: string): RawSearch {
   return fields
 }
 
-/** Give each validator its own copy of the raw input, in case it coerces or deletes fields in place. */
+/**
+ * A validator may change or delete fields. Copy the values, including repeated query values, so other routes
+ * still see the original inputs.
+ */
 function copyRawInput(raw: RawSearch) {
   const input: Record<string, string | readonly string[] | undefined> = Object.create(null)
 
@@ -58,7 +61,7 @@ function copyRawInput(raw: RawSearch) {
   return input
 }
 
-/** Validate raw params or search with a Standard Schema, passing them through when there is none. */
+/** Run the schema for this input if present. Otherwise use the raw value. */
 async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearch) {
   if (schema === undefined) return { value: raw }
 
@@ -75,8 +78,8 @@ async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearc
 }
 
 /**
- * Resolve the inputs each matched file receives. Files without schemas receive the raw inputs,
- * and when no file declares a schema the result is returned synchronously.
+ * Validate each matched file's params and search against its own schemas. Files without schemas get the raw
+ * inputs. If no file needs validation, return the map synchronously.
  */
 export function resolveRouteInputs(
   chain: readonly RouteNode[],
@@ -86,7 +89,7 @@ export function resolveRouteInputs(
   const inputsByFile = new Map<string, ParsedInputs>()
   const schemasToValidate: FileSchemas[] = []
 
-  // Collect every file's schema exports before starting any validation.
+  // A file can occur more than once in the matched chain. Validate it only once.
   for (const { file } of chain) {
     if (inputsByFile.has(file)) continue
     inputsByFile.set(file, raw)

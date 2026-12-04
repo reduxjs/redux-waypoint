@@ -4,9 +4,9 @@ import { useContext, useSyncExternalStore } from 'react'
 
 import { idleNavigation, NavigationContext } from './navigation-context'
 
-/** Fallback subscription when no navigation controller is provided. */
+/** There's nothing to subscribe to until the browser has a navigation controller. */
 const subscribeToNothing = () => () => {}
-/** Fallback snapshot when no navigation controller is provided, and the server snapshot. */
+/** Use idle during SSR and whenever there's no controller. */
 const getIdleSnapshot = () => idleNavigation
 
 /** Observe a pending push, replacement or history traversal. Server rendering starts idle. */

@@ -2,8 +2,8 @@ import type { Params } from './params'
 import type { RouteDeclaration } from './route-tree'
 
 /**
- * Accept a literal fragment only when prefixing it with a slash forms a valid pattern. Dynamic strings
- * are accepted as is, and defineRoutes validates every composed pattern at runtime.
+ * Check a literal route path by adding its leading slash and using the normal pattern grammar. If the path is
+ * only known at runtime, `defineRoutes` checks it after combining it with the parent path.
  */
 type RelativePath<Path extends string> = Path extends '' ? never : Params<`/${Path}`> extends never ? never : Path
 
@@ -26,7 +26,7 @@ export function layout<File extends string, const Children extends readonly Rout
 
 /** Declare the default child at its parent's URL. An index is always a leaf. */
 export function index<File extends string>(file: File) {
-  // JavaScript callers can still pass a children array.
+  // Catch a second argument from JavaScript callers too. An index can't have children.
   if (arguments.length > 1) throw new Error('An index cannot have children.')
 
   return { kind: 'index', file } as const

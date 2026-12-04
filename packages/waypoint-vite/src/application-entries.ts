@@ -8,14 +8,14 @@ import { normalizePath } from 'vite'
 
 import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from './module-ids'
 
-/** The virtual entry module of each Vite environment. */
+/** Vite uses a separate entry module for each environment. */
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
   ssr: 'virtual:waypoint/entry-ssr',
   client: 'virtual:waypoint/entry-browser',
 } as const
 
-/** Bind createStore in a generated entry: the configured store module, or a default defineStore() factory. */
+/** Import the app's store factory, or use `defineStore()` when the app didn't configure one. */
 function generateStoreImport(root: string, file: string | undefined) {
   if (file === undefined) return "import { defineStore } from '@reduxjs/waypoint'; const createStore = defineStore()"
 
@@ -81,7 +81,7 @@ function rscEntry(
   ].join('\n')
 }
 
-/** Generate the SSR entry, which exports a document renderer bound to the store factory. */
+/** The SSR entry uses the app's store factory to render HTML. */
 function ssrEntry(storeImport: string) {
   return [
     `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
@@ -90,7 +90,7 @@ function ssrEntry(storeImport: string) {
   ].join('\n')
 }
 
-/** Generate the browser entry, which hydrates the document with the store factory. */
+/** The browser entry uses the same store factory when it hydrates the page. */
 function browserEntry(storeImport: string) {
   return [
     `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,

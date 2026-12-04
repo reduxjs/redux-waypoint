@@ -4,10 +4,13 @@ import MagicString from 'magic-string'
 
 import { isClientView, runtimeModulePath } from './module-ids'
 
-/** Runtime client components, resolved from route-content.tsx. */
+/** Resolve these client components relative to the runtime module that imports them. */
 const runtimeBoundaries = ['./presentation', './selection-boundary', './component-view']
 
-/** Core navigation modules, resolved from the package entry point. */
+/**
+ * Resolve these navigation modules from the installed Waypoint entry so the providers and hooks use the same
+ * contexts.
+ */
 const navigationBoundaries = ['link', 'use-navigate', 'use-navigation', 'navigation-context', 'route-location-context']
 
 /**
@@ -22,15 +25,15 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
 
   return {
     name: 'waypoint:client-references',
-    /** plugin-rsc only turns client directives into references in the rsc environment. */
+    /** Only the RSC build needs client references. */
     applyToEnvironment: (environment) => environment.name === 'rsc',
     perEnvironmentStartEndDuringDev: true,
 
-    /** Resolve the module IDs of the runtime and navigation client boundaries. */
+    /** Resolve the framework boundaries once so the transform can recognize them by module ID. */
     async buildStart() {
       boundaries.clear()
 
-      /** Resolve a Waypoint module to its ID, failing when it is unresolved or external. */
+      /** A client reference needs a module Vite can resolve and include in the build. */
       const resolveModule = async (source: string, from: string) => {
         const resolved = await this.resolve(source, from)
 
@@ -54,7 +57,7 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
       }
     },
 
-    /** Prepend a 'use client' directive to boundary modules and client views. */
+    /** Mark the modules plugin-rsc should turn into client references. */
     transform(code, id) {
       if (!boundaries.has(id) && !isClientView(id, splitModules)) return
 

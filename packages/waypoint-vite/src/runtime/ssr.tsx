@@ -25,7 +25,7 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
   }
 }
 
-/** Render the document's HTML from its Flight delivery and inline the same Flight bytes for hydration. */
+/** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */
 export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
   return async (flight, { slots, signal, onError, onAllReady }) => {
     const [ssrFlight, inlineFlight] = flight.tee()
@@ -33,7 +33,7 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
     let documentContent: Promise<DocumentContent> | undefined
     let context: DocumentContextValue | undefined
 
-    /** Decode the Flight delivery and render its root inside the document context. */
+    /** Decode the document once and reuse it when React retries a suspended render. */
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
       const { content, updates } = use((delivery ??= createFromReadableStream<FlightDelivery>(ssrFlight)))

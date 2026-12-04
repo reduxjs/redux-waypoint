@@ -6,54 +6,53 @@ import type { ProjectedModule } from './route-projection'
 import { collectBindings, followAliases } from './route-bindings'
 import { emitProjection } from './route-projection'
 
-/** The client view of a route module, or the server data that the RSC environment uses. */
+/** A route has client view exports and data exports that run in RSC. */
 type Side = 'view' | 'data'
 
-/** Route exports that must stay out of the client view. */
+/** The loader and input schemas run on the server. */
 type ServerExport = 'loader' | 'params' | 'search'
 
 /**
- * A server export whose value comes from another module. The plugin checks that the module may provide it.
- * `nested` marks a value read from inside a named export, as in `export const loader = group.loader`.
+ * A server export can refer to a value from another file. Vite checks that file after resolving the import.
+ * `nested` means the value is a property of a named import, as in `export const loader = group.loader`.
  */
 export type ForwardedExport = Imported & { exported: ServerExport; nested: boolean }
 
-/**
- * A server export traced through its aliases. `aliasChain` runs from the exported binding to the one holding the
- * value, and the view must not reach any of them.
- */
+/** Every name in `aliasChain` refers to the same server export. The client view must not use any of those names. */
 type ResolvedServerExport = { exported: ServerExport; aliasChain: Set<Binding>; forward?: ForwardedExport }
 
-/** How a route module's exports divide between its client view and its server data. */
+/** Which exports and dependencies each build of this route needs. */
 export interface RouteAnalysis {
-  /** Every export except the server exports. */
+  /** Names available to the client, including `select`. */
   viewExports: string[]
 
-  /** The view exports that the RSC module takes from the client reference. It calls `select` from the data instead. */
+  /** Views that RSC imports as client references. RSC uses its own callable copy of `select`. */
   referenceExports: string[]
 
-  /** Server exports whose values come from other modules. */
+  /** Server exports imported or re-exported from other files. */
   forwards: ForwardedExport[]
 
-  /** The imports the view may read, to compare with `forwards` by resolved module. Empty when nothing is forwarded. */
+  /**
+   * Imports to check against forwarded server exports. There is nothing to check when all server exports are
+   * local.
+   */
   viewImports: Imported[]
 
   /**
-   * Emit one side of the route. `resolvedSources` maps import sources to resolved module IDs, so that a view
-   * importing a forwarded module through another specifier is still caught. Throws if the view could read a
-   * server export.
+   * Generate the client view or server data module. Use resolved IDs to catch a client reference to the same
+   * server export through a different import path.
    */
   project(side: Side, resolvedSources?: ReadonlyMap<string, string>): ProjectedModule
 
-  /** Whether the route declares a `params` or `search` schema. */
+  /** True if the module exports a schema for params or search. */
   hasInputSchemas: boolean
 }
 
-/** The roots and every binding they depend on, directly or indirectly. */
+/** Find all the bindings these exports need, including dependencies of dependencies. */
 function reachable(roots: Iterable<Binding>) {
   const reached = new Set(roots)
 
-  // A Set iterator also visits entries added during iteration.
+  // Iterating a Set also visits the dependencies we add as we go.
   for (const binding of reached) {
     for (const dependency of binding.dependencies) reached.add(dependency)
   }
@@ -62,9 +61,9 @@ function reachable(roots: Iterable<Binding>) {
 }
 
 /**
- * Bindings that no export reaches, which both projections keep for their side effects, as with a bare
- * `import './module'`. A local initializer may set up module state. An import is only kept this way when nothing
- * uses its module: a loader-only import owns its module even if the same statement also lists unused specifiers.
+ * Keep otherwise unused initializers in both builds because running them may set up module state. An unused
+ * import can also have side effects. Keep it in both builds only if the module is otherwise unused, so an unused
+ * name beside a loader-only import can't pull that module into the browser.
  */
 function sideEffectBindings(locals: Map<string, Binding>, exportBindings: Map<string, Binding>) {
   const exportDependencies = reachable(exportBindings.values())
@@ -80,8 +79,8 @@ function sideEffectBindings(locals: Map<string, Binding>, exportBindings: Map<st
 }
 
 /**
- * Trace a server export to the binding holding its value, separately from the bindings needed to evaluate it.
- * A value imported from another module becomes a forward.
+ * Find where the exported value comes from. If it's imported, record the source for Vite to check. Helpers used
+ * to create the value can still be shared with the view.
  */
 function resolveServerExport(
   exported: ServerExport,
@@ -92,12 +91,12 @@ function resolveServerExport(
   const aliasChain = new Set<Binding>()
   const value = followAliases(binding, locals, aliasChain)
 
-  // A named import or re-export, as in `export { loader } from './data.server'`.
+  // For example, `export { loader } from './data.server'` names the source export directly.
   if (value?.imported && value.imported.name !== '*') {
     return { exported, aliasChain, forward: { exported, ...value.imported, nested: false } }
   }
 
-  // A static member of an import, as in `const loader = server.loader`.
+  // For `const loader = server.loader`, find the import behind `server`.
   if (value?.alias && typeof value.member === 'string') {
     const container = followAliases(locals.get(value.alias), locals)?.imported
 
@@ -109,8 +108,8 @@ function resolveServerExport(
     }
   }
 
-  // A value declared in this module. An opaque loader expression could select an implementation that the view
-  // also uses, so the loader itself must be a function.
+  // A local loader must be identifiable as a function. A factory or conditional could return a function the view
+  // also uses.
   if (value && !value.imported && !value.alias && (exported !== 'loader' || value.callable)) {
     return { exported, aliasChain }
   }
@@ -123,8 +122,8 @@ function resolveServerExport(
 }
 
 /**
- * The other modules' exports that the given bindings may read. Retaining a namespace import does not imply
- * reading every one of its exports, but a namespace exposed as one of the roots can be inspected by its consumer.
+ * Find which imported values these bindings use. Reading `ns.title` uses one export. Exporting `ns` itself lets
+ * a caller read any of them.
  */
 function importsReadBy(roots: Binding[], bindings: Set<Binding>, locals: Map<string, Binding>) {
   const imports = new Set<Imported>()
@@ -143,9 +142,8 @@ function importsReadBy(roots: Binding[], bindings: Set<Binding>, locals: Map<str
 }
 
 /**
- * The first server export the view could read, either through a binding on its alias chain or through an import
- * of the export it forwards. Sources are compared by resolved module ID when known, since relative paths and Vite
- * aliases can name the same module.
+ * Check whether the view can access a server export through a local alias or a second import. Compare resolved
+ * module IDs when available so two paths to the same file count as one module.
  */
 function serverExportReadByView(
   serverExports: ResolvedServerExport[],
@@ -153,7 +151,7 @@ function serverExportReadByView(
   viewImports: Imported[],
   resolvedSources: ReadonlyMap<string, string> | undefined,
 ) {
-  /** The resolved module ID of an import source, or the source itself when it was not resolved. */
+  /** Use the import text as a fallback when the caller has no resolved ID. */
   const moduleId = (source: string) => resolvedSources?.get(source) ?? source
 
   return serverExports.find(({ aliasChain, forward }) => {
@@ -170,14 +168,12 @@ function serverExportReadByView(
 }
 
 /**
- * Work out which top-level bindings a route module's client view and server data each retain.
- *
- * Vite has stripped types and lowered JSX at this point. Resolve identifiers in that JavaScript so function
- * parameters, block declarations and property names cannot accidentally retain a loader import with the same
- * spelling.
+ * By this point Vite has removed types and compiled JSX. Use the remaining JavaScript bindings to find what each
+ * export needs. A local parameter or an object property can have the same name as a server import without using
+ * it.
  */
 export function analyzeRoute(program: ESTree.Program, code: string, file: string): RouteAnalysis {
-  /** Throw the "Cannot separate route" error for this file, explaining why with `reason`. */
+  /** Include the route filename and the reason its exports can't be split. */
   function unsupported(reason: string): never {
     throw new Error(`Cannot separate route "${file}": ${reason}`)
   }
@@ -194,8 +190,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const serverExportNames = new Set<string>(serverExports.map(({ exported }) => exported))
   const viewExports = [...exportBindings.keys()].filter((name) => !serverExportNames.has(name))
 
-  // The view and the data both export `select`. The RSC module calls the selector from its data
-  // and takes every other view export from the client reference.
+  // Both builds need a callable selector. RSC gets its other view exports from the client reference.
   const dataExports = new Set(serverExportNames)
   if (exportBindings.has('select')) dataExports.add('select')
   const referenceExports = viewExports.filter((name) => name !== 'select')
@@ -204,7 +199,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const viewBindings = reachable([...sideEffects, ...viewRoots])
   const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : []
 
-  /** Emit the declaring nodes of the retained bindings, exporting only `exportedNames`. */
+  /** Keep the source nodes for the requested bindings and export the requested names. */
   function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>) {
     const retainedNodes = new Set<ESTree.Node>()
 
@@ -215,7 +210,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     return emitProjection(program, code, file, retainedNodes, exportedNames)
   }
 
-  /** Emit the view or data side of the route, rejecting a view that could read a server export. */
+  /** Before emitting client code, check that none of its bindings use a server export. */
   function project(side: Side, resolvedSources?: ReadonlyMap<string, string>) {
     if (side === 'view') {
       const leaked = serverExportReadByView(serverExports, viewBindings, viewImports, resolvedSources)

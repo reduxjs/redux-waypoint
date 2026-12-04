@@ -33,7 +33,7 @@ import { SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
-/** The current Waypoint document context. Throws outside a DocumentProvider. */
+/** Read the document context. Calling this outside a DocumentProvider is an error. */
 export function useDocument() {
   const context = useContext(DocumentContext)
 
@@ -42,7 +42,7 @@ export function useDocument() {
   return context
 }
 
-/** Renders the HTML document shell and provides its document context to the route tree. */
+/** Set up the HTML shell and the shared document context for the route tree. */
 export function DocumentProvider({
   context,
   browserStore,
@@ -84,13 +84,13 @@ export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
   return use(props.result)
 }
 
-/** The route's params and search, decoded from their Flight encoding. */
+/** Decode the params and search fields this module received from the server. */
 export function useRouteInputs(inputs: FlightInputs) {
   const { decodeRecord } = useDocument()
   return useMemo(() => decodeRouteInputs(inputs, decodeRecord), [inputs, decodeRecord])
 }
 
-/** The props a managed component's caller passed, or undefined for a route module. */
+/** Decode the props from this JSX call. Route modules have no caller props. */
 export function useCallerInputs(caller?: string) {
   return useMemo(() => (caller === undefined ? undefined : parseComponentInputs(caller)), [caller])
 }
@@ -99,12 +99,12 @@ const noSubscription = () => () => {}
 const afterHydration = () => false
 const duringHydration = () => true
 
-/** True while React renders on the server or hydrates server HTML. False for any other client render. */
+/** React uses the server snapshot during SSR and the first hydration render. */
 export function useHydrating() {
   return useSyncExternalStore(noSubscription, afterHydration, duringHydration)
 }
 
-/** Suspends for the document store and, during SSR, acknowledges that this route slot rendered. */
+/** Wait for the store before telling SSR that the slot rendered. */
 function useReceivedSlotStore(id: number | undefined, slot: Slot) {
   const context = useDocument()
   const store = use(context.store)
@@ -114,7 +114,7 @@ function useReceivedSlotStore(id: number | undefined, slot: Slot) {
   return store
 }
 
-/** Wraps server-rendered slot content in the document store, optionally with its own error boundary. */
+/** Give server-rendered content its Redux provider and, when needed, a boundary for descendant failures. */
 export function Presented({
   id,
   slot,
@@ -151,7 +151,7 @@ type ModuleViewProps = {
   children?: ReactNode
 }
 
-/** Renders a route or managed component's client view, applying its selector and Error boundary if any. */
+/** Render a route or managed component with its selected props and local Error view, if it has one. */
 export function ModuleView({
   id,
   caller,
@@ -192,7 +192,7 @@ export function ModuleView({
     createElement(component, { ...fields, ...callerProps, ...inputs })
   )
 
-  // Each delivery brings a new loader record, which releases a failure claimed during the previous one.
+  // A new loader record starts a new delivery. An error from the old record shouldn't hide the new content.
   const content = ErrorView ? (
     <SelectionErrorBoundary
       delivery={loaderData}
@@ -248,7 +248,7 @@ type BoundaryViewProps = {
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
 )
 
-/** Renders a client view's Pending fallback or Error view with its decoded inputs. */
+/** Render Pending or Error with the module's inputs. Neither view needs resolved loader data. */
 export function BoundaryView(props: BoundaryViewProps) {
   const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
   const inputs = useRouteInputs(props.inputs)

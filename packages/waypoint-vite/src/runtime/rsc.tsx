@@ -13,15 +13,15 @@ import { flightType } from './model'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
-/** Serialize a model as a Flight stream, giving every serialized error the same generic digest. */
+/** Encode the response with Flight. Use the same public error digest for every server failure. */
 function encodeFlight(model: DocumentContent | FlightDestination | FlightDelivery, signal: AbortSignal) {
   // Each serialized error reaches the client with this digest.
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
 }
 
 /**
- * Encode the model as its own Flight stream, sent alongside state updates in an outer one.
- * Updates stay open until the model's stream ends, through its last serialized loader field.
+ * Send content and Redux updates as two streams in one Flight response. Keep sending updates until Flight
+ * finishes encoding the last loader field, since deferred work can still dispatch.
  */
 function encodeDelivery(
   model: DocumentContent | FlightDestination,
@@ -31,7 +31,7 @@ function encodeDelivery(
 ) {
   const content = new TransformStream<Uint8Array, Uint8Array>()
 
-  /** Close the state updates and report the content's end, whether it completed, failed, or was aborted. */
+  /** Stop sending Redux updates when the content stream finishes, fails, or is canceled. */
   function finish() {
     signal.removeEventListener('abort', finish)
     updates.close()
@@ -72,7 +72,7 @@ async function navigationResponse(
   const { store } = document
   const state = store.getState()
 
-  // The browser loads these client references before it presents the destination.
+  // Include the outer route's client modules so the browser can load them before switching pages.
   const clientView = views.get(outerRoute.file)
   const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
 
@@ -93,8 +93,9 @@ async function navigationResponse(
 }
 
 /**
- * Stream server-rendered HTML with its Flight delivery inlined for hydration. Slots stay open until React
- * has chosen every view. An unowned failure that settles before the HTML shell lets the handler pick the status.
+ * Stream HTML with the Flight data the browser needs for hydration. Keep the slots available while React chooses
+ * what to render. If a failure has no Error boundary and the HTML shell hasn't started, the handler can still
+ * return a 500.
  */
 async function documentResponse(
   document: MatchedDocument,
@@ -108,7 +109,10 @@ async function documentResponse(
   const root = renderRouteChain(document, views, slots)
   const model = slots.content(components ? components.root(root) : root)
 
-  /** Settle every document slot and end selections once React has chosen its views, or on abort or error. */
+  /**
+   * Once React has chosen the views, release the remaining slots and stop observing selections. Do the same if
+   * rendering fails or the request ends early.
+   */
   function finishSlots() {
     signal.removeEventListener('abort', finishSlots)
     slots.finish()
@@ -131,8 +135,8 @@ async function documentResponse(
 }
 
 /**
- * Serve a document for ordinary requests and a Flight destination for client navigations.
- * Both responses share a URL, so they vary by the Accept header.
+ * Return HTML for a document request and Flight for a client navigation. Set `Vary: Accept` so caches can
+ * distinguish the two responses at the same URL.
  */
 export function createFlightHandler(
   routes: readonly RouteNode[],

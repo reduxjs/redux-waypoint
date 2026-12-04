@@ -1,7 +1,4 @@
-/**
- * Stop waiting when the request or selection ends. The application's validation or loader
- * work may still settle later, and its rejection stays observed.
- */
+/** Stop waiting on abort. The validator or loader may still finish later, so keep its rejection handler attached. */
 export function waitForRequestWork<Value>(work: Promise<Value>, signal: AbortSignal) {
   let stopWaiting: () => void
 

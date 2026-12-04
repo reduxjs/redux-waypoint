@@ -13,7 +13,7 @@ export type { ModuleSelector } from '../modules/selection'
 
 export { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
 
-/** The promise that suspended renders throw, and the reads it is waiting on. */
+/** One promise for React to retry, shared by the renders waiting on these dependencies. */
 type Retry = { promise: Promise<void>; resolve: () => void; dependencies: WeakSet<TrackedPromise> }
 
 /** A fresh retry promise with its resolver and no awaited reads yet. */
@@ -27,16 +27,14 @@ function createRetry(): Retry {
 }
 
 /**
- * React may suspend a new route before it commits a subscription, so suspended renders share
- * one retry promise for the document instead. It resolves when a read they suspended on settles,
- * or when the Redux state changes, since a change can make an ancestor omit the route entirely.
- * Suspended reads are tracked weakly. Only committed route subscriptions install listeners that
- * reevaluate their selection when a required field settles.
+ * A route can suspend before React subscribes to it. Give those renders a shared promise and wake them when a
+ * dependency settles or the store changes. A parent may now omit the suspended child. Track pending reads weakly
+ * so they can be collected. Mounted routes subscribe to their own dependencies.
  */
 export function createDocumentReader() {
   let retry: Retry | undefined
 
-  /** Let every suspended render try again. */
+  /** Let React retry the renders waiting on this promise. */
   function wake() {
     retry?.resolve()
     retry = undefined
@@ -46,7 +44,7 @@ export function createDocumentReader() {
     if (retry?.dependencies.has(dependency)) wake()
   })
 
-  /** The shared retry promise a suspended render throws, which also resolves when any of these reads settles. */
+  /** Share a retry promise across suspended renders. Any one of their dependencies can resolve it. */
   function waitFor(dependencies: Iterable<TrackedPromise> = []) {
     retry ??= createRetry()
     for (const dependency of dependencies) retry.dependencies.add(dependency)
@@ -54,7 +52,7 @@ export function createDocumentReader() {
     return retry.promise
   }
 
-  /** Wake suspended renders whenever the store's state changes, returning a function that stops observing. */
+  /** Wake suspended renders when Redux state changes. The caller can unsubscribe when the document unmounts. */
   function observeStore(store: Store<unknown>) {
     let previous = store.getState()
     const unsubscribe = store.subscribe(() => {
@@ -86,15 +84,15 @@ type RouteSnapshot = ReadySnapshot | PendingSnapshot | { status: 'failed' }
 
 const failedSnapshot = { status: 'failed' } as const
 
-/** Whether two route states share a pathname and pattern. */
+/** Compare route identity without the delivery metadata. */
 function sameRoute(left: RouteState, right: RouteState) {
   return left.pathname === right.pathname && left.pattern === right.pattern
 }
 
 /**
- * Whether the live store still holds the state the server rendered. defineStore reconstructs
- * waypoint from the URL, so compare that slice by its route. The other slices retain their
- * decoded identities until a local action or a later document frame changes them.
+ * Check whether the browser store still matches the server snapshot. `defineStore` rebuilds the Waypoint slice
+ * from the URL, so compare its pathname and pattern. Other slices keep their decoded identity until a dispatch
+ * or a streamed update changes them.
  */
 function sameStoreSnapshot(current: DocumentState, server: DocumentState) {
   if (current === server) return true
@@ -106,11 +104,11 @@ function sameStoreSnapshot(current: DocumentState, server: DocumentState) {
 type ReachedRoute<State extends DocumentState, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {
   select: ModuleSelector<State, Inputs>
   loaderData: Fields
-  /** The projection the server delivered for this route. */
+  /** The selected data used for the server render. */
   data: Fields
   /**
-   * The store state the server rendered with. While the live store still matches it,
-   * a pending selection keeps presenting the server's data.
+   * The Redux snapshot SSR used. While the browser store still matches, we can show the server data even if a
+   * dependency is still pending.
    */
   snapshot: State | undefined
 }
@@ -136,7 +134,7 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
   const serverSnapshot: ReadySnapshot = { status: 'ready', data }
   let lastReady: ReadySnapshot | undefined
 
-  /** A ready snapshot that can stay presented while the selection waits on new work. */
+  /** Decide whether the previous data still matches what this pending selection can show. */
   function readyWhilePending(available: Fields | undefined): ReadySnapshot | undefined {
     // Hydration may receive a projection before its raw dependencies.
     if (snapshot && sameStoreSnapshot(store.getState(), snapshot)) return serverSnapshot
@@ -147,7 +145,7 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
     }
   }
 
-  /** The route snapshot to present, reusing earlier ready data where possible while new work is pending. */
+  /** Reuse a ready snapshot when the selected fields are unchanged, including during a background update. */
   function getSnapshot(): RouteSnapshot {
     const selection = observer.getSnapshot()
 

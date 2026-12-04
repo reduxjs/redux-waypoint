@@ -23,11 +23,9 @@ function NavigationView({ render }: { render: () => ReactNode }) {
 }
 
 /**
- * Render the matched chain from its innermost route outward. In a document, each view is a slot that
- * SSR requests on demand. In a navigation, each view is a server component that suspends independently.
- *
- * Slot IDs identify positions in this request's chain. React keys identify the manifest node
- * and its path bindings across visits. Both document and navigation views use the same positions.
+ * Start with the innermost route and wrap it in each parent. For a document, SSR requests a slot when a layout
+ * renders its children. During navigation, each reached view can suspend on its own. Slot IDs are positions in
+ * this request. React keys use the route node and its matched path so layouts can persist across visits.
  */
 export function renderRouteChain(
   { routes, store, waitForChange }: MatchedDocument,
@@ -36,15 +34,16 @@ export function renderRouteChain(
 ) {
   const encodeRecord = createFlightRecordEncoder()
 
-  // Only SSR waits for a ready Error owner's whole region before revealing the owner.
+  // SSR waits for errors a boundary would need to show before sending its HTML. Navigation can check each module
+  // as it's reached.
   const presentationScope = slots ? 'region' : 'module'
 
-  /** Document views hydrate from the server state they rendered with. Navigation views read the browser store. */
+  /** Use the server's Redux snapshot for hydration. After navigation, the view uses the live browser store. */
   function documentSnapshot() {
     return slots ? store.getState() : undefined
   }
 
-  /** Render a failed route's owning Error view, or a plain Internal Server Error heading without one. */
+  /** Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. */
   function renderFailure(id: number, route: MatchedRoute) {
     const { boundary } = route.owner
     const snapshot = documentSnapshot()
@@ -74,7 +73,7 @@ export function renderRouteChain(
     )
   }
 
-  /** Render a route's view with its loaded fields or its failure fallback, suspending while it loads. */
+  /** Render the selected data, suspend if the module still needs data, or show the appropriate Error view. */
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {
     const outcome = route.present(presentationScope)
     if (outcome.status === 'pending') throw waitForChange()
@@ -82,8 +81,8 @@ export function renderRouteChain(
     if (outcome.status === 'failed') {
       const fallback = renderFailure(id, route)
 
-      // Without its own Error, a navigated route reports its owner's fallback to the enclosing boundary,
-      // which shows it only if the client layout renders this position.
+      // On navigation, report an inherited error when the layout actually renders this child. An omitted child
+      // shouldn't replace the layout.
       if (!slots && !route.module.Error) return <NavigationFailure fallback={fallback} />
 
       return fallback
@@ -99,7 +98,7 @@ export function renderRouteChain(
       )
     }
 
-    // A view with a selector hydrates from the state its selection was computed against.
+    // Use the snapshot the selector read so selected props and Redux hooks agree during hydration.
     const snapshot = slots && route.module.select ? outcome.state : documentSnapshot()
 
     return (
@@ -119,14 +118,14 @@ export function renderRouteChain(
     )
   }
 
-  /** Wrap a route's content in a Suspense boundary showing its Pending view, when it has one. */
+  /** Give a route with a Pending export its own Suspense fallback. */
   function withPending(id: number, route: MatchedRoute, content: ReactNode) {
     const Pending = route.module.Pending
     if (!Pending) return content
 
     const hasClientView = views.has(route.file)
 
-    /** Render the route's Pending view as a client boundary view or as server-rendered content. */
+    /** A client-capable route can render Pending in either environment. A server-only route must render it here. */
     const renderPending = () => {
       if (hasClientView) {
         return (
@@ -147,8 +146,8 @@ export function renderRouteChain(
       )
     }
 
-    // A navigation to a server-only route carries the fallback rendered here. A route with a client view
-    // renders its Pending in the browser, including after the stream closes.
+    // For a server-only route, include the rendered fallback in the navigation response. A client-capable route
+    // can still render its own Pending view after the stream closes.
     const fallback =
       !slots && !hasClientView ? (
         <NavigationView render={renderPending} />
@@ -163,7 +162,10 @@ export function renderRouteChain(
     return <Suspense fallback={fallback}>{content}</Suspense>
   }
 
-  /** Place a route's view in a document slot or in a navigation view that suspends independently. */
+  /**
+   * A document slot waits for SSR to request it. Navigation renders the view directly and lets it suspend where
+   * it appears.
+   */
   function viewSlot(id: number, renderView: () => ReactNode) {
     if (slots) return <RouteSlot {...slots.register(id, 'view', renderView)} />
 

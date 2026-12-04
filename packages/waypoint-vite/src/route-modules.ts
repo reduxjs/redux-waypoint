@@ -23,24 +23,24 @@ const schemaFile = /\.schema\.[cm]?[jt]sx?$/
 const serverFile = /\.server\.[cm]?[jt]sx?$/
 const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
-/** Query parameters that make Vite serve a module's source as an asset instead of running the JS transforms. */
+/** These Vite queries can expose the original module before Waypoint splits its exports. */
 const assetQuery = /(?:^|&)(?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/
 
-/** Re-export the given names from the module's client view. */
+/** Generate the re-export statement for the names available from the client view. */
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
 
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
 }
 
-/** Whether an export is named, since a component facade defines its own default export. */
+/** The generated component module supplies its own default export. */
 function isNamedExport(name: string) {
   return name !== 'default'
 }
 
 /**
- * Replace a managed component module with a facade around its default export.
- * On the server, it renders through the current component request. Elsewhere, it binds the client view.
+ * Generate the module that JSX callers import. In RSC its default component uses the current request's renderer.
+ * In SSR and the browser it uses the client view.
  */
 function componentFacade(file: string, component: ComponentFile, analysis: RouteAnalysis, server: boolean) {
   const localFile = './' + basename(file)
@@ -73,9 +73,9 @@ export function parseRoute(code: string, file: string) {
 }
 
 export interface ResolvedRouteFiles {
-  /** Each manifest filename, mapped to the resolved ID of the module it names. */
+  /** Look up the resolved module ID by the filename used in the route manifest. */
   byFilename: ReadonlyMap<string, string>
-  /** Resolved IDs of the client-capable routes, which are every route except .server modules. */
+  /** Routes that can render on the client. Explicit `.server` modules render only on the server. */
   clientIds: ReadonlySet<string>
 }
 
@@ -138,7 +138,7 @@ function canForward({ exported, name, nested }: ForwardedExport, target: string,
   return exported !== 'loader' && schemaFile.test(target)
 }
 
-/** Describe the sources canForward accepts, for the error raised when a forward is rejected. */
+/** Explain which modules can supply this export when reporting an invalid re-export. */
 function allowedForwardSources(exported: ForwardedExport['exported']) {
   return exported === 'loader'
     ? 'a .server module or the loader of another registered route'
@@ -146,8 +146,8 @@ function allowedForwardSources(exported: ForwardedExport['exported']) {
 }
 
 /**
- * A dev request can beat the manifest restart when an ordinary JSX file acquires a loader.
- * Recognize such a component before it is registered, so its unsplit source never enters a client graph.
+ * A dev request can arrive after a component gains a loader but before Vite restarts. Check the file's exports
+ * before serving its source to the browser.
  */
 function isUnregisteredComponent(root: string, file: string, splitModules: ReadonlySet<string>) {
   if (splitModules.has(file)) return false
@@ -159,7 +159,10 @@ function isUnregisteredComponent(root: string, file: string, splitModules: Reado
   return existsSync(file) && componentExports(file) !== undefined
 }
 
-/** Reject imports that would carry server code or unsplit module source across an environment boundary. */
+/**
+ * Check which modules each Vite environment can load. A client import must never expose a loader or the original
+ * source of a split module.
+ */
 function moduleBoundaries(splitModules: ReadonlySet<string>, components: ReadonlyMap<string, ComponentFile>): Plugin {
   return {
     name: 'waypoint:module-boundaries',
@@ -172,7 +175,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
       }
     },
 
-    /** Reject loads that would expose server-only code or unsplit module source to the requesting environment. */
+    /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
       const [file = '', query] = id.split('?')
       const environment = this.environment.name
@@ -199,7 +202,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
       }
     },
 
-    /** Exclude original source text from client sourcemaps whenever any module is split. */
+    /** Keep the source mappings, but omit the full source text. It can include a server loader. */
     outputOptions(output) {
       // A route sourcemap can contain its entire .tsx file, including the removed loader.
       // Keep the browser's filename/position mappings without embedding original source text.
@@ -208,12 +211,12 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
   }
 }
 
-/** Replace each split module with the projection of its exports that the requesting environment may see. */
+/** Build the version of each route or managed component that this environment can use. */
 function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap<string, ComponentFile>): Plugin {
   return {
     name: 'waypoint:route-exports',
 
-    /** Validate forwarded exports, then replace a split module with its view, data, or facade projection. */
+    /** Check re-exports before generating the module so an indirect import can't expose a server export. */
     async transform(code, id) {
       const [file = ''] = id.split('?')
       if (!splitModules.has(file)) return
@@ -222,8 +225,8 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
       const isView = isClientView(id, splitModules)
       const isRsc = this.environment.name === 'rsc'
 
-      // Resolve the sources of forwarded exports and, for a client view, of the imports it reads. Relative
-      // paths and Vite aliases can spell the same module differently, so the checks below compare resolved IDs.
+      // Relative paths and Vite aliases can refer to the same file. Compare resolved IDs when checking
+      // re-exports against imports the client view uses.
       const sources = new Set(analysis.forwards.map(({ source }) => source))
       if (isView) {
         for (const read of analysis.viewImports) sources.add(read.source)
@@ -267,10 +270,10 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         return { code: componentFacade(file, component, analysis, isRsc), map: { mappings: '' } }
       }
 
-      // Outside RSC, a route module is only its view.
+      // SSR and browser imports get the route's view exports.
       if (!isRsc) return { code: exportView(analysis.viewExports, file), map: { mappings: '' } }
 
-      // In RSC, a route module keeps its data functions and re-exports its view as client references.
+      // RSC can call the data functions directly. Its view exports are client references.
       const data = analysis.project('data')
 
       return { code: data.code + '\n' + exportView(analysis.referenceExports, file), map: data.map }
@@ -278,7 +281,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
   }
 }
 
-/** The plugins that guard environment boundaries and split routes and managed components by export. */
+/** Run import checks before splitting the module's exports for each build. */
 export function routeModules(
   splitModules: ReadonlySet<string>,
   components: ReadonlyMap<string, ComponentFile> = new Map(),

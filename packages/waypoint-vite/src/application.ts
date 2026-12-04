@@ -14,10 +14,10 @@ import { discoverRoutes, isRouteFile } from './discovery'
 import { resolveRouteFiles } from './route-modules'
 import { containsPath, isBeneath, isIgnoredEntry } from './route-paths'
 
-/** A manifest discovered from routesDir, which development watches for added and removed modules. */
+/** The dev server rescans this directory to see whether its route manifest has changed. */
 type RouteDiscovery = { directory: string; routes: RouteManifest }
 
-/** Resolve the configured routesDir, which must name a directory beneath the Vite root. */
+/** Resolve `routesDir` relative to the Vite root. It must be a directory below that root. */
 function routesDirectory(config: ResolvedConfig, name = 'routes') {
   const directory = resolve(config.root, name)
 
@@ -28,7 +28,7 @@ function routesDirectory(config: ResolvedConfig, name = 'routes') {
   return directory
 }
 
-/** Use the configured manifest, or discover one from routesDir. */
+/** Use the app's explicit routes if supplied. Otherwise scan its routes directory. */
 function resolveRouteManifest(options: WaypointOptions, config: ResolvedConfig) {
   if (options.routes === undefined) {
     const directory = routesDirectory(config, options.routesDir)
@@ -44,14 +44,14 @@ function resolveRouteManifest(options: WaypointOptions, config: ResolvedConfig) 
   return { routes: options.routes, discovery: undefined }
 }
 
-/** Discovery orders nodes deterministically, so a positional comparison detects any added, removed, or moved module. */
+/** Discovery always visits files in the same order, so we can compare filenames by position. */
 function sameRouteFiles(next: RouteManifest, current: RouteManifest) {
   if (next.length !== current.length) return false
 
   return next.every((node, position) => node.file === current[position]?.file)
 }
 
-/** Whether two discoveries found the same managed components with the same loader flags. */
+/** A component needs a different binding if it gains or loses a loader. */
 function sameComponents(next: ReadonlyMap<string, ComponentFile>, current: ReadonlyMap<string, ComponentFile>) {
   if (next.size !== current.size) return false
 
@@ -66,7 +66,10 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
   const { root, logger } = server.config
   let invalid = false
 
-  /** Restart when rediscovery finds a changed route module set or recovers from an error it reported. */
+  /**
+   * Restart Vite when the route files change. Also restart after a successful scan clears a previous discovery
+   * error.
+   */
   function refresh() {
     try {
       const next = discoverRoutes(root, directory, server.config.publicDir)
@@ -85,14 +88,13 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
     void server.restart().catch((error: Error) => logger.error(error.message))
   }
 
-  /** Whether a watcher event can change the discovered route manifest. */
+  /** Only rescan for filesystem events that could add or remove a route. */
   function affectsRoutes(event: string, path: string) {
-    // Creating or removing the routes directory, or any directory above it, replaces the whole tree.
+    // If the routes directory or one of its parents appears or disappears, rescan the whole tree.
     const replacesDirectory = event === 'addDir' || event === 'unlinkDir'
     if (replacesDirectory && containsPath(path, directory)) return true
 
-    // Inside the tree, only adding or removing route modules changes the manifest.
-    // A removed directory may take modules with it, while a new empty one adds none.
+    // Removing a directory can remove routes. Adding an empty directory doesn't add one.
     if (event !== 'add' && event !== 'unlink' && event !== 'unlinkDir') return false
     if (!containsPath(directory, path)) return false
 
@@ -111,7 +113,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
   refresh()
 }
 
-/** Resolve the route manifest and managed components, then serve and emit the generated application entries. */
+/** Generate the RSC, SSR, and browser entries from the same routes and managed components. */
 export function applicationEntries(
   options: WaypointOptions,
   splitModules: Set<string>,
@@ -122,12 +124,12 @@ export function applicationEntries(
   let outputDirectory: string
   let discovery: RouteDiscovery | undefined
 
-  /** Restart when a component becomes managed or ordinary, or gains or loses a loader, to regenerate its facades. */
+  /** Regenerate component bindings when a file starts or stops exporting a managed component or its loader. */
   function watchComponents(server: ViteDevServer) {
     const directory = join(server.config.root, 'components')
     let invalid = false
 
-    /** Restart when rediscovery finds changed managed components or recovers from an error it reported. */
+    /** Restart after the component list or a loader changes, including the first successful scan after an error. */
     function refresh() {
       try {
         const next = discoverComponents(server.config, routeIds)
@@ -156,14 +158,13 @@ export function applicationEntries(
   return {
     name: 'waypoint:application',
 
-    /** Configure the rsc, ssr, and client environments, and force production React in builds. */
+    /** Give each environment its own build output and use production React for deployed apps. */
     config(config, { command }) {
       const outDir = config.build?.outDir ?? 'dist'
 
       /**
-       * Options that bundle a server environment and its dependencies into its own outDir subdirectory.
-       * plugin-rsc loads the other server entry by its .js filename. Vite would
-       * otherwise choose .mjs when the application has no type: module manifest.
+       * plugin-rsc looks for a `.js` entry in each server build. Set the extension explicitly because Vite may
+       * choose `.mjs` when the app has no `"type": "module"` declaration.
        */
       const serverEnvironment = (name: 'rsc' | 'ssr') => ({
         build: { outDir: join(outDir, name), rolldownOptions: { output: { entryFileNames: '[name].js' } } },
@@ -200,12 +201,12 @@ export function applicationEntries(
       }
     },
 
-    /** Resolve routes and managed components, refill the split-module set, and generate the entry sources. */
+    /** Once Vite knows the app root, discover its modules and generate all three entries. */
     configResolved(resolved) {
       const manifest = resolveRouteManifest(options, resolved)
       discovery = manifest.discovery
 
-      // Refills splitModules with the client-capable routes. Managed components join them below.
+      // Start with the client-capable routes, then add the managed components to the same set.
       const files = resolveRouteFiles(resolved, manifest.routes, splitModules)
       routeIds = new Set(files.byFilename.values())
 
@@ -219,7 +220,7 @@ export function applicationEntries(
       outputDirectory = resolve(resolved.root, resolved.build.outDir)
     },
 
-    /** Watch discovered routes and managed components for changes that require a restart. */
+    /** Watch module additions and removals while the dev server is running. */
     configureServer(server) {
       if (server.config.server.watch === null) return
 
@@ -227,19 +228,19 @@ export function applicationEntries(
       if (discovery) watchRoutes(server, discovery.directory, discovery.routes)
     },
 
-    /** Resolve the virtual entry modules, with or without their \0 prefix. */
+    /** Vite may request a virtual entry by its original name or its resolved name with the `\0` prefix. */
     resolveId(source) {
       // The development bootstrap may already have the resolved virtual ID.
       const id = source.startsWith('\0') ? source : '\0' + source
       if (entrySources.has(id)) return id
     },
 
-    /** Serve the generated source of each virtual entry. */
+    /** Return the source we generated for this virtual entry. */
     load(id) {
       return entrySources.get(id)
     },
 
-    /** After the rsc build, write a server.mjs that re-exports the request handler, plus an ESM package.json. */
+    /** Write the `server.mjs` entry that the standalone server loads and mark the build output as ESM. */
     async writeBundle(result, bundle) {
       if (this.environment.name !== 'rsc') return
 

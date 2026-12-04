@@ -5,15 +5,14 @@ import MagicString from 'magic-string'
 
 import { exportName } from './route-bindings'
 
-/** One side of a split route module, with a source map back to the original file. */
+/** Generated module code and its map back to the route source. */
 export type ProjectedModule = { code: string; map: SourceMap }
 
 type Span = { start: number; end: number }
 
 /**
- * Remove the omitted elements of a comma-separated list without shifting the surviving source positions.
- * Omitted elements before a kept one go with their trailing commas, and omitted elements after the last kept one
- * go with the comma before them. The caller removes a list that keeps nothing.
+ * Remove unused list items along with the comma after them. For items at the end, remove the preceding comma
+ * instead. This leaves the source text of the remaining items intact. The caller handles an entirely empty list.
  */
 function pruneList<T extends Span>(output: MagicString, elements: T[], kept: Set<T>) {
   let lastKept: Span | undefined
@@ -33,10 +32,7 @@ function pruneList<T extends Span>(output: MagicString, elements: T[], kept: Set
   if (firstOmitted && lastKept) output.remove(lastKept.end, elements.at(-1)!.end)
 }
 
-/**
- * Keep only the retained specifiers of an import, or remove the import when none remain.
- * A bare side-effect import has no specifiers and is always kept.
- */
+/** Drop unused import names. Keep a bare import such as `import './setup'` for its side effects. */
 function pruneImport(
   code: string,
   output: MagicString,
@@ -51,8 +47,8 @@ function pruneImport(
     return
   }
 
-  // Default, namespace, and braced specifiers use different separators, so rewrite the clause list instead of
-  // pruning it in place. The source literal and any import attributes after it stay untouched.
+  // Rebuild the part before `from` so default, namespace, and named imports keep the right punctuation. The
+  // module path and import attributes stay as written.
   const clauses: string[] = []
   const namedSpecifiers: string[] = []
 
@@ -67,7 +63,7 @@ function pruneImport(
   output.overwrite(statement.start, statement.source.start, `import ${clauses.join(', ')} from `)
 }
 
-/** Keep only the specifiers of an `export { ... }` list that this projection exports. */
+/** Remove names this build doesn't export. Drop the statement if none are left. */
 function pruneExportList(output: MagicString, statement: ESTree.ExportNamedDeclaration, exportedNames: Set<string>) {
   const kept = statement.specifiers.filter((specifier) => exportedNames.has(exportName(specifier.exported)))
 
@@ -77,8 +73,8 @@ function pruneExportList(output: MagicString, statement: ESTree.ExportNamedDecla
 }
 
 /**
- * Emit one projection of a route module, keeping the declarations and specifiers in `retainedNodes` and exporting
- * only `exportedNames`. Editing the original spans retains source positions and the module's evaluation order.
+ * Edit the original source so declarations keep their evaluation order and the source map points back to the
+ * route file. Each build keeps the declarations it uses and exports only the requested names.
  */
 export function emitProjection(
   program: ESTree.Program,
@@ -115,8 +111,8 @@ export function emitProjection(
 
       pruneList(output, declaration.declarations, new Set(kept))
 
-      // One `export const` list can mix names this projection exports with names it only uses internally.
-      // Drop the `export` keyword and re-export just the exported names at the end of the module.
+      // One `export const` can declare public and private names in the same statement. Keep the variables
+      // together and export the public names at the end.
       if (isNamed) {
         output.remove(statement.start, declaration.start)
 
@@ -128,8 +124,8 @@ export function emitProjection(
       continue
     }
 
-    // A declaration that is not retained goes with its whole statement. A retained declaration that this
-    // projection does not export keeps its code but loses its `export` or `export default` prefix.
+    // If this build still uses the declaration locally, remove only its export prefix. Otherwise remove the
+    // entire statement.
     if (isDefault) {
       if (!retainedNodes.has(declaration)) output.remove(statement.start, statement.end)
       else if (!exportedNames.has('default')) output.remove(statement.start, declaration.start)

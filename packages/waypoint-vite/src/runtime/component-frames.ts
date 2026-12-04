@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import type { ComponentFrame } from './model'
 
-/** A suspended hydration read, woken when its position arrives or the stream ends. */
+/** Hydration can retry this position when its frame arrives or when the stream closes. */
 type Waiter = { promise: Promise<void>; wake(): void }
 
 /** A pending promise paired with the function that resolves it. */
@@ -29,14 +29,14 @@ export function readComponentFrames(
   const waiting = new Map<string, Waiter>()
   let closed = false
 
-  /** Forget received content and cancel the open stream once the delivery is retired. */
+  /** Once another document takes over, discard the old frames and stop reading its stream. */
   function abort() {
     received.clear()
 
     if (!closed) void reader.cancel(signal.reason).catch(() => {})
   }
 
-  /** Read frames as they arrive, waking hydration reads that wait on their positions. */
+  /** Wake each waiting component as soon as its own frame arrives. */
   async function consume() {
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
@@ -70,8 +70,8 @@ export function readComponentFrames(
   void consume().catch(onError)
 
   /**
-   * Returns a position's content, or undefined when it is unavailable. Hydration instead
-   * suspends on a position that the open stream may still announce.
+   * During hydration, wait for SSR's frame if it could still arrive. For a new browser mount, return `undefined`
+   * if this position has no frame.
    */
   return function read(position: string, hydrating: boolean) {
     if (signal.aborted) return undefined

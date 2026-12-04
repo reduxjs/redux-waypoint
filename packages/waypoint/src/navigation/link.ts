@@ -24,7 +24,7 @@ export function Link<const To extends string>({
   const location = useContext(RouteLocationContext)
   const href = destinationHref(to, { params, search }, location)
 
-  /** Run the caller's onClick, then let the controller take over the click unless it was prevented. */
+  /** Give the caller's onClick a chance to prevent navigation before Waypoint handles the link. */
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event)
     if (!event.defaultPrevented) controller?.follow(event, href, replace ?? false)

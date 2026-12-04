@@ -4,7 +4,7 @@ import { extname, join } from 'node:path'
 
 type Handler = (request: Request) => Response | Promise<Response>
 
-/** Maps each servable URL path, percent-encoded per segment, to the file it serves. */
+/** Keys are URL paths with each segment percent-encoded. Values are paths on disk. */
 type AssetIndex = Map<string, string>
 
 const mimeTypes: Record<string, string> = {
@@ -46,15 +46,15 @@ async function indexDirectory(directory: string, urlPrefix: string, assets: Asse
     const filePath = join(directory, entry.name)
     const urlPath = urlPrefix + '/' + encodeURIComponent(entry.name)
 
-    // A directory entry describes a symlink itself, so a link is neither a directory nor a file here.
+    // Checking the directory entry lets us skip symlinks without following them.
     if (entry.isDirectory()) await indexDirectory(filePath, urlPath, assets)
     else if (entry.isFile()) assets.set(urlPath, filePath)
   }
 }
 
 /**
- * Re-encode each segment so equivalent spellings match the index. An encoded slash stays inside
- * its segment, so it cannot reach a nested file. Malformed encoding matches nothing.
+ * Decode and re-encode each segment to match the spelling in the asset index. This keeps `%2F` inside a
+ * filename. An invalid escape can't match an asset.
  */
 function canonicalUrlPath(request: Request): string | undefined {
   const { pathname } = new URL(request.url)
@@ -69,7 +69,7 @@ function canonicalUrlPath(request: Request): string | undefined {
   }
 }
 
-/** If-None-Match uses weak comparison, so a W/ prefix on either tag does not affect the match. */
+/** If-None-Match uses weak comparison, so `W/` doesn't affect whether two tags match. */
 function matchesIfNoneMatch(request: Request, opaqueTag: string): boolean {
   const requestedTags = request.headers
     .get('If-None-Match')
@@ -79,7 +79,7 @@ function matchesIfNoneMatch(request: Request, opaqueTag: string): boolean {
   return requestedTags?.some((tag) => tag === '*' || tag === opaqueTag) ?? false
 }
 
-/** Respond with one indexed file, sending no body for HEAD or a matching If-None-Match. */
+/** A cache hit returns 304. A HEAD request gets the same headers as GET and leaves the file unread. */
 async function serveFile(request: Request, filePath: string): Promise<Response> {
   const file = await open(filePath)
   let streaming = false
@@ -101,14 +101,14 @@ async function serveFile(request: Request, filePath: string): Promise<Response> 
 
     return response
   } finally {
-    // Once streaming, the response body owns the file and closes it with the stream.
+    // The stream closes the file automatically. Close it here if we never started streaming.
     if (!streaming) await file.close()
   }
 }
 
 /**
- * Serve the built client files ahead of the application handler. A host can put a CDN in front of
- * this directory, but serving it here means starting the installed CLI is enough to hydrate a document.
+ * Serve the built client's files and pass other requests to the app. This lets the standalone server hydrate the
+ * page without a separate asset host.
  */
 export async function withClientAssets(directory: string, handle: Handler): Promise<Handler> {
   if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return handle

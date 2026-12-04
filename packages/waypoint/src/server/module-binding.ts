@@ -14,15 +14,12 @@ import type { DocumentStore } from '../store'
 
 export type { DocumentState, DocumentStore } from '../store'
 
-/** A loader whose result type has been erased still returns a plain record. */
+/** The shared runtime knows the loader returns a record even when it doesn't know the individual field types. */
 type RawLoader = { loader: () => Record<string, unknown> }
 type LocalLoader<Result> = unknown extends Result ? RawLoader : { loader: () => Result }
 type LocalSelector<Selector> = Selector extends (...args: never[]) => unknown ? { select: Selector } : {}
 
-/**
- * Check the component against the loader and selector exported by this particular file.
- * `Schemas` holds the file's own params and search schema exports.
- */
+/** Check each component using the loader, selector, and input schemas from its own file. */
 type ModuleExports<AppStore extends Store<unknown>, Result, Selector, Schemas = unknown> = Partial<InputSchemas> & {
   loader?: (args: LoaderArgs<Schemas, AppStore>) => Result
   select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<Schemas & LocalLoader<Result>>) => unknown
@@ -31,14 +28,14 @@ type ModuleExports<AppStore extends Store<unknown>, Result, Selector, Schemas = 
   Error?: ComponentType<ErrorProps<Schemas>>
 }
 
-/** The named schema inferred for one file, when it is a valid Standard Schema. */
+/** Use this file's named schema if it implements Standard Schema. */
 type SchemaExport<Name extends keyof InputSchemas, SchemasByFile, File> = File extends keyof SchemasByFile
   ? SchemasByFile[File] extends InputSchemas[Name]
     ? Record<Name, SchemasByFile[File]>
     : {}
   : {}
 
-/** Each map infers a single export of every file, which DocumentModules then checks together. */
+/** Infer each kind of export separately, then let `DocumentModules` match them up by filename. */
 type SelectorExports<Selectors> = { readonly [File in keyof Selectors]: { select?: Selectors[File] } }
 type ParamsExports<Params> = { readonly [File in keyof Params]: { params?: Params[File] } }
 type SearchExports<Search> = { readonly [File in keyof Search]: { search?: Search[File] } }
@@ -60,7 +57,7 @@ export type ModuleTable = Readonly<Record<string, Partial<InputSchemas> & { defa
 /** After filename lookup, only the common shape of a module's exports is known. */
 export type BoundModule = ModuleExports<DocumentStore, unknown, unknown, InputSchemas>
 
-/** Pair every route file with its module exports, which must include a default component. */
+/** Look up each route's module once and check that it exports a default component. */
 export function bindModules(routes: readonly RouteNode[], modules: ModuleTable): ReadonlyMap<string, BoundModule> {
   const bindings = new Map<string, BoundModule>()
 

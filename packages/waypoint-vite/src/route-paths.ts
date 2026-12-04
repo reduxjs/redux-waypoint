@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
-/** True when path is parent itself or lies anywhere beneath it. */
+/** Includes the parent directory itself. */
 export function containsPath(parent: string, path: string) {
   const relativePath = relative(parent, path)
   const leavesParent = relativePath === '..' || relativePath.startsWith('..' + sep)
@@ -9,12 +9,12 @@ export function containsPath(parent: string, path: string) {
   return !leavesParent && !isAbsolute(relativePath)
 }
 
-/** True when path lies beneath parent. Unlike containsPath, parent itself does not qualify. */
+/** Requires a path strictly below the parent directory. */
 export function isBeneath(parent: string, path: string) {
   return containsPath(parent, path) && relative(parent, path) !== ''
 }
 
-/** Directory scans and watchers skip hidden entries and installed packages. */
+/** Skip dotfiles, hidden directories, and `node_modules` during discovery and file watching. */
 export function isIgnoredEntry(name: string) {
   return name.startsWith('.') || name === 'node_modules'
 }
@@ -32,7 +32,7 @@ export function physicalPath(path: string): string {
   return join(physicalPath(parent), basename(path))
 }
 
-/** Whether either path contains the other. */
+/** Includes equal paths as well as a directory and its descendant. */
 function pathsOverlap(left: string, right: string) {
   return containsPath(left, right) || containsPath(right, left)
 }
@@ -50,7 +50,8 @@ export function validateModuleDirectory(root: string, directory: string, publicD
 
   if (!publicDir) return
 
-  // A symlink can make either the configured spelling or the physical target overlap.
+  // Check both paths as written and after resolving symlinks. Either can put route sources inside the public
+  // directory.
   if (pathsOverlap(publicDir, directory) || pathsOverlap(physicalPath(publicDir), actualDir)) {
     throw new Error(`Waypoint ${label} "${directory}" overlaps Vite's public directory, which copies files verbatim.`)
   }

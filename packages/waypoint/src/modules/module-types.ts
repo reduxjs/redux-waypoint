@@ -4,13 +4,16 @@ import type { JSX, ReactNode } from 'react'
 import type { DefaultStore } from '../store'
 import type { ComponentInputRecord } from './component-inputs'
 
-/** Decoded URL params, before a module's schema validates them. */
+/** Decoded path params before a route schema parses them. */
 export type RawParams = Readonly<Record<string, string | undefined>>
 
-/** Decoded URL search fields, before a module's schema validates them. A repeated key holds all of its values. */
+/** Decoded query fields before schema validation. A repeated key has an array of values in URL order. */
 export type RawSearch = Readonly<Record<string, string | readonly string[] | undefined>>
 
-/** A schema export's validated output. An export of undefined keeps the raw input, and any other value is invalid. */
+/**
+ * Use the Standard Schema's output type when a schema is present. An undefined schema leaves the input raw.
+ * Other exports are invalid.
+ */
 type SchemaOutput<Schema, Raw> = Schema extends StandardSchemaV1
   ? StandardSchemaV1.InferOutput<Schema>
   : Schema extends undefined
@@ -36,7 +39,7 @@ export type PendingProps<Module = unknown> = ModuleInputs<Module>
 /** An inherited Error receives the inputs of the module that exports it. */
 export type ErrorProps<Module = unknown> = ModuleInputs<Module> & { error: { readonly message: string } }
 
-/** A managed component's loader and selector also receive its caller's inputs. A route has none. */
+/** Component loaders and selectors receive the caller's JSX props. Route modules have no caller props. */
 type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
@@ -58,14 +61,12 @@ export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = 
     request: FetchInstance<'Request'>
   }
 
-/** Objects that can never be a record, even though they may declare fields of their own. */
+/** These are objects in TypeScript, but they aren't valid loader or selector records. */
 type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'> | { then: CallableFunction }
 
 /**
- * Result when it can be a loader or selector record, otherwise never. Interfaces can describe
- * fields without declaring an index signature, so require only that every union member is an
- * object, and reject the whole result if any member has a known non-record shape. Checking
- * whether an object has a plain prototype requires runtime validation.
+ * Interfaces can describe the fields of a record without a string index signature. Accept them, and reject a
+ * union if any member has a known invalid shape. The runtime still checks for a plain prototype.
  */
 type ModuleRecord<Result> = [Result] extends [object]
   ? [Extract<Result, NonRecordObject>] extends [never]
@@ -77,10 +78,8 @@ type ModuleRecord<Result> = [Result] extends [object]
 type ResolvedFields<Fields> = { [Key in keyof Fields]: Awaited<Fields[Key]> }
 
 /**
- * Derive the raw record from the loader alone. A selector can therefore refer to its own
- * module in SelectArgs without asking TypeScript to infer the selector's return type first.
- * A module without a loader has an empty record, while a loader export that is not a
- * function invalidates the props.
+ * Infer the raw fields from the loader alone so a selector can refer to its own module without circular
+ * inference. With no loader, the record is empty. An invalid loader export gives `never`.
  */
 type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer Result }
   ? { loaderData: ModuleRecord<Awaited<Result>> }
@@ -101,9 +100,8 @@ export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Input
   }
 
 /**
- * The selector's record, or the loader's record when the module has no selector. A selector
- * must return its record synchronously. Only the record's top-level fields are awaited. An
- * invalid loader record or select export invalidates the data.
+ * Use the selector's record if present, otherwise the loader's. A selector must be synchronous. Await only the
+ * record's top-level fields. An invalid loader record or selector gives `never`.
  */
 type ProjectedData<Module, LoaderData> = [LoaderData] extends [never]
   ? never
@@ -114,10 +112,9 @@ type ProjectedData<Module, LoaderData> = [LoaderData] extends [never]
       : ResolvedFields<LoaderData>
 
 /**
- * Props derived from a route's local module exports. loaderData holds the original record
- * once the loader settles. data fulfills the top-level fields returned by select, or by
- * the loader when the module has no selector. A module without a loader has empty loaderData.
- * For a union of modules, keep each loader's record paired with that same module's projection.
+ * Infer props from the module's own exports. `loaderData` is the original loader record, or an empty record for
+ * a module without a loader. `data` has the resolved top-level fields from the selector, or from the loader if
+ * there's no selector. For a union, each module keeps its own pairing of raw and selected data.
  */
 export type RouteProps<Module> = Module extends unknown
   ? ModuleInputs<Module> &
@@ -127,17 +124,16 @@ export type RouteProps<Module> = Module extends unknown
       }
   : never
 
-/** Brands a managed component's props with its caller's inputs, which ManagedAttributes recovers at a JSX call site. */
+/** The JSX types use this private key to find the props a caller can pass. */
 declare const callerInputs: unique symbol
 
-/** Props Waypoint supplies to a managed component. Its caller cannot pass them. */
+/** Waypoint supplies these fields when it renders the component. */
 type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
 
 /**
- * The implementation receives its caller's plain JSON inputs and Waypoint's module projection.
- * The Waypoint JSX runtime exposes only the branded inputs at a JSX call site. Object fields
- * set to undefined are omitted. Numbers must be finite, and negative zero is delivered as zero.
- * Inputs that claim an injected prop, or are not JSON records, produce never.
+ * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
+ * declared inputs. Invalid input types and reserved prop names give `never`. At runtime, Waypoint omits
+ * undefined object fields, requires finite numbers, and normalizes `-0` to `0`.
  */
 export type ComponentProps<Module, Inputs extends object> =
   Extract<keyof Inputs, InjectedProp> extends never
@@ -146,7 +142,7 @@ export type ComponentProps<Module, Inputs extends object> =
       : never
     : never
 
-/** At a JSX call site, a managed component accepts only its caller's inputs. Others keep React's attributes. */
+/** Use the caller's inputs for a managed component. Leave React's JSX rules in place for other components. */
 export type ManagedAttributes<Component, Props> = Props extends { readonly [callerInputs]: infer Inputs }
   ? Inputs & { [Key in InjectedProp]?: never }
   : JSX.LibraryManagedAttributes<Component, Props>

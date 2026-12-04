@@ -10,7 +10,7 @@ export interface Destination {
   updates: FlightDelivery['updates']
 }
 
-/** The decoded shell must describe the route at the final URL before it can replace the page. */
+/** Check that the Flight response describes the destination, including the final pathname after a redirect. */
 function isDestinationFor(model: FlightDestination, url: URL) {
   return (
     model.route?.pathname === url.pathname &&

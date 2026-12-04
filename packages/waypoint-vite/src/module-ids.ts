@@ -9,10 +9,10 @@ export function runtimeModulePath(file: string) {
   return normalizePath(fileURLToPath(new URL(`../src/runtime/${file}`, import.meta.url)))
 }
 
-/** Marks the client view half of a split route or managed component. */
+/** Request the client exports from a split route or managed component. */
 const clientViewQuery = 'waypoint-view'
 
-/** Marks the server-only data half of a managed component. */
+/** Request the server data exports from a managed component. */
 const componentDataQuery = 'waypoint-component-data'
 
 /** Append the query that requests a module's client view. */
@@ -20,7 +20,7 @@ export function clientViewSpecifier(file: string) {
   return `${file}?${clientViewQuery}`
 }
 
-/** Whether an ID requests the client view of a split module. */
+/** Only registered modules can have a Waypoint client view. */
 export function isClientView(id: string, splitModules: ReadonlySet<string>) {
   const [file = '', query] = id.split('?')
 

@@ -12,16 +12,16 @@ import { ComponentProvider, DefaultComponentError } from './component-view'
 import { createFlightRecordEncoder, encodeRouteInputs } from './model'
 import { BoundaryView, ModuleView } from './presentation'
 
-/** A managed component's server data module and its client views. */
+/** The server data exports and client views for one component file. */
 type ComponentModule = { data: ComponentDataModule; view: ComponentViews }
 
 export type ComponentModules = ReadonlyMap<string, ComponentModule>
 export type ComponentRequest = ReturnType<typeof componentRequest>
 
-/** React owns this cache for exactly one Flight render, including its suspended retries. */
+/** React reuses this binding when a Flight render retries after suspending. Each request gets its own binding. */
 const requestBinding = cache((): { render?: RenderComponent } => ({}))
 
-/** A managed component's server facade. It renders through the request Root bound to the current Flight render. */
+/** Give the component's RSC import a default export that uses the current request's renderer. */
 export function serverComponent(file: string) {
   /** Render this component for its serialized props through the current request's renderer. */
   return function Reached(props: Record<string, unknown>) {
@@ -33,8 +33,8 @@ export function serverComponent(file: string) {
 }
 
 /**
- * Render managed components for one request. `root` binds the request to the route tree, and `render`
- * presents one reached component with its own loader, selection, and Pending and Error views.
+ * Bind managed components to this request's Redux store and route inputs. The root provides the renderer, and
+ * each component starts loading when rendering reaches its JSX.
  */
 export function componentRequest(
   document: MatchedDocument,
@@ -50,7 +50,7 @@ export function componentRequest(
   const url = new URL(request.url)
   const scope = { inputs, document: isDocument, href: url.pathname + url.search }
 
-  /** Present the managed component in `file` for one caller, inside its Pending boundary when it has one. */
+  /** Each occurrence gets its own selection and uses its own Pending view while it waits. */
   function render(file: string, caller: string): ReactNode {
     const module = modules.get(file)
     if (!module) throw new Error(`Unknown managed component "${file}".`)
@@ -59,7 +59,10 @@ export function componentRequest(
     const ErrorView = view.Error ?? DefaultComponentError
     let selection: ReturnType<typeof loadComponent> | undefined
 
-    /** Render the component's view once its selection is ready, or its Error view if the selection failed. */
+    /**
+     * Retry a pending selection with the same loader work. Once it settles, render the component or its Error
+     * view.
+     */
     function Content(): ReactNode {
       if (selectionSignal.aborted) return null
 
@@ -67,7 +70,7 @@ export function componentRequest(
       const outcome = selection.current()
       if (outcome.status === 'pending') return outcome.work.then(Content, Content)
 
-      // A component with a selector hydrates from the state its selection was computed against.
+      // Hydrate with the Redux state the selector actually read. The store may already have changed.
       const state = outcome.status === 'ready' && data.select ? outcome.state : store.getState()
       const snapshot = isDocument ? state : undefined
 
@@ -112,7 +115,7 @@ export function componentRequest(
     )
   }
 
-  /** Bind this request's renderer for every component facade reached during this Flight render. */
+  /** Make this renderer available to components anywhere below the route root for this request. */
   function Root({ children }: { children: ReactNode }) {
     requestBinding().render = render
 

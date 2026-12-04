@@ -18,7 +18,7 @@ export type RouteNode = {
 /** The normalized output shared by route declarations and the application build. */
 export type RouteManifest = readonly RouteNode[]
 
-/** Join a relative route path onto its parent's pattern and validate the complete result. */
+/** Validate the full pattern after adding this route's path to its parent's pattern. */
 function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['pattern'] {
   if (typeof path !== 'string' || path === '' || path.startsWith('/')) {
     throw new Error(`Expected a nonempty relative route path under "${parent}".`)
@@ -28,7 +28,7 @@ function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['
   const separator = parent.endsWith('/') ? '' : '/'
   const pattern: RouteNode['pattern'] = `${parent}${separator}${path}`
 
-  // Validate the complete pattern, which also catches a segment placed after an inherited splat.
+  // This also catches a child that would add a segment after its parent's splat.
   parsePath(pattern)
 
   return pattern
@@ -44,16 +44,16 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
 
   const nodes: RouteNode[] = []
 
-  // Declarations on the branch being visited. Meeting one again means the data is circular.
+  // Seeing a declaration twice along the current branch means its children contain a cycle.
   const ancestors = new Set<RouteDeclaration>()
 
-  /** Validate and append each sibling and its descendants under `parent`, depth first. */
+  /** Visit parents before children so each new node can use its parent's ID and pattern. */
   function visit(siblings: readonly RouteDeclaration[], parent: RouteNode | null): void {
     const parentPattern = parent?.pattern ?? '/'
     let hasIndex = false
 
     for (const declaration of siblings) {
-      // JavaScript callers can bypass the declaration types, so validate the shape at runtime.
+      // JavaScript callers can pass values TypeScript would reject.
       if (!declaration || typeof declaration !== 'object') {
         throw new TypeError(`Expected a route declaration under "${parentPattern}".`)
       }
@@ -84,7 +84,7 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
         continue
       }
 
-      // Children are optional for a route but required for a layout.
+      // A route may omit its children. A layout must declare them.
       const children = declaration.children
       if (kind === 'route' && children === undefined) continue
 

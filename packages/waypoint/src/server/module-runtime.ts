@@ -12,24 +12,27 @@ import { parsePath } from '../routing/path'
 import { startModuleLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
 
-/** An Error owner's component, rendered with the inputs of the module that exports it. */
+/** Render the Error component with the inputs of the file that declared it. */
 type ErrorBoundary = { component: NonNullable<BoundModule['Error']>; file: string; inputs: ParsedInputs }
 type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
 
 /**
- * All suspended views can wait on the same change. A wakeup only signals that a
- * view should check its current selection again. It never carries obsolete data.
+ * Suspended views wait on the same promise. When it resolves, each view reads its selection again to get the
+ * current data.
  */
 function presentationChanges(store: Store<unknown> | undefined, signal: AbortSignal) {
   let nextChange: Promise<void> | undefined
   let release: (() => void) | undefined
 
-  /** Signal a change to every waiting view. */
+  /** Wake every view waiting for the next change. */
   function wake() {
     release?.()
   }
 
-  /** Resolve when the store's state changes, the signal aborts, or wake is called. */
+  /**
+   * Wait for a store change, an explicit wake, or cancellation. All views waiting at the same time share this
+   * promise.
+   */
   function wait(): Promise<void> {
     signal.throwIfAborted()
 
@@ -62,7 +65,7 @@ class ErrorOwner {
 
   constructor(readonly boundary?: ErrorBoundary) {}
 
-  /** A failure anywhere in the region takes precedence over members that are still pending. */
+  /** Show a known failure even if another loader in this region is still pending. */
   readiness(): RegionReadiness {
     let status: 'ready' | 'pending' = 'ready'
 
@@ -90,15 +93,15 @@ export class RoutePresentation {
     private readonly selection: ModuleSelection<DocumentState>,
   ) {}
 
-  /** This node's kept outcome, or its selection's current readiness. */
+  /** Once this node has rendered, reuse its result. Until then, read the current selection. */
   current(): ModuleReadiness<DocumentState> {
     return this.presented ?? this.selection.current()
   }
 
   /**
-   * Choose the outcome to render at this node, and keep it once settled. A suspended node can
-   * show a failure owned by its region even if its own loader never settles. Only the 'region'
-   * scope used for SSR also waits for the whole region before revealing a ready Error owner.
+   * Save the result when this node is ready to render. If a child fails while this node is still pending, its
+   * boundary can show the error immediately. During SSR, wait before sending a ready boundary's HTML because a
+   * later failure could replace it.
    */
   present(scope: 'region' | 'module' = 'region'): SettledSelection<DocumentState> | { status: 'pending' } {
     if (this.presented) return this.presented
@@ -117,7 +120,10 @@ export class RoutePresentation {
   }
 }
 
-/** The raw URL prefix covered by a route's pattern. A splat covers the rest of the URL, including encoded slashes. */
+/**
+ * Take the base from the original URL. A splat includes the rest of the pathname with its original slash
+ * encoding.
+ */
 function routeBase(
   pattern: string,
   patternSegments: readonly PathSegment[],
@@ -151,7 +157,7 @@ function locateRoute(
     return []
   })
 
-  // Layouts and indexes share their parent's URL, so only routes add a base.
+  // Only a route adds a level for relative links. Layouts and indexes use their parent's URL.
   let bases = parent.bases
   if (node.kind === 'route') {
     bases = [...bases, routeBase(node.pattern, patternSegments, urlSegments, pathname)]
@@ -174,7 +180,7 @@ export function prepareRouteModules(
 ) {
   const reader = createPromiseReader()
 
-  // Only selectors read Redux state. Without one, a dispatch cannot change any presentation.
+  // A Redux dispatch can change a route's selected props only if the route has a selector.
   const hasSelectors = chain.some(({ file }) => bindings.get(file)!.select)
   const changes = presentationChanges(hasSelectors ? loaderArgs.store : undefined, signal)
 
@@ -184,7 +190,10 @@ export function prepareRouteModules(
     reportRootFailure = resolve
   })
 
-  /** Log a module failure, report an unowned one through rootFailure, and wake waiting views. */
+  /**
+   * Wake waiting views when a selection settles. Log failures and tell the document handler if no boundary can
+   * show one.
+   */
   function onSettle(file: string, result: SettledSelection<DocumentState>) {
     if (signal.aborted) return
 
@@ -198,7 +207,7 @@ export function prepareRouteModules(
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
 
-  /** Start a file's loader and selection, reusing them when the file repeats in the chain. */
+  /** Reuse the same loader and selection if a second node in the matched chain uses this file. */
   function loadModuleOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
     const existing = selections.get(file)
     if (existing) return existing
@@ -221,7 +230,7 @@ export function prepareRouteModules(
     const inputs = inputsByFile.get(node.file)!
     const selection = loadModuleOnce(node.file, module, inputs)
 
-    // A module that exports Error owns its own node and the nodes below it, until the next owner.
+    // The nearest ancestor with an Error export handles failures, starting with the node itself.
     if (module.Error) owner = new ErrorOwner({ component: module.Error, file: node.file, inputs })
 
     const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)

@@ -18,8 +18,8 @@ export type ComponentViews = {
 }
 
 /**
- * What every managed component in a request shares: the page's route inputs, whether it renders
- * the initial document, and the page to open when the browser has no server result.
+ * Managed components share the current route inputs. They also need the page URL to offer a full-page visit if a
+ * loader result is missing.
  */
 type Scope = { inputs: FlightInputs; document: boolean; href: string }
 
@@ -28,7 +28,7 @@ export const ComponentProvider = ComponentScope.Provider
 
 const emptyRecord: FlightRecord = { entries: [], nullPrototype: false }
 
-/** Shows the error message for a managed component that exports no Error view. */
+/** Show a safe inline message when the component has no Error export. */
 export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
   return <p role="alert">{error.message}</p>
 }
@@ -40,7 +40,10 @@ export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
 export function bindComponent(file: string, view: ComponentViews, hasLoader: boolean) {
   const ErrorView = view.Error ?? DefaultComponentError
 
-  /** Renders this instance's server frame if it has one, else an Error view if it needs loader data, else its view. */
+  /**
+   * Reuse the result SSR produced for this position. A component with only a selector can also render for the
+   * first time in the browser.
+   */
   function Content({ caller, position, scope }: { caller: string; position: string; scope: Scope }) {
     const context = useDocument()
     const hydrating = useHydrating()
@@ -55,7 +58,7 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
       if (serverContent !== undefined) return serverContent
     }
 
-    // Loader data exists only on the server, so the browser cannot render this component by itself.
+    // A browser-only mount can't run this loader. On a client navigation we can offer a full-page link instead.
     if (hasLoader) {
       const error = { message: 'No server result is available for these component inputs.' }
 
@@ -82,13 +85,13 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
     )
   }
 
-  /** The managed component callers render, wrapped in its Pending boundary if it has one. */
+  /** This is the component the app imports. Its Pending view, if any, wraps this occurrence. */
   return function BoundComponent(props: Record<string, unknown>) {
     const id = useId()
     const scope = useContext(ComponentScope)
     if (!scope) throw new Error('Managed components require a Waypoint document.')
 
-    // useId matches between SSR and hydration, so the position finds this instance's server frame.
+    // React gives this position the same ID during SSR and hydration, so the browser can find its server result.
     const caller = serializeComponentInputs(props)
     const position = JSON.stringify([id, file, caller])
     const content = <Content key={position} position={position} caller={caller} scope={scope} />

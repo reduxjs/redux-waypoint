@@ -29,8 +29,8 @@ function deferred<Value>(): Deferred<Value> {
 }
 
 /**
- * RSC registers each slot's renderer. When React reaches the slot during SSR, it requests the content,
- * which renders and travels through Flight. SSR acknowledges the slot once it renders that content.
+ * A registered slot waits until SSR renders that part of the tree. Once RSC sends the content, the slot waits
+ * for SSR to acknowledge it.
  */
 type SlotState =
   | { status: 'registered'; render(): ReactNode; content: Deferred<ReactNode> }
@@ -47,7 +47,7 @@ export class DocumentSlots implements ServerSlots {
   private readonly initialState = deferred<DocumentState>()
   private finished = false
 
-  /** Keyed by each route's position in the matched chain. */
+  /** The key is the route's index in this request's matched chain. */
   private readonly routes = new Map<number, RouteSlots>()
 
   private readonly reachedPositions = new Set<string>()
@@ -58,7 +58,7 @@ export class DocumentSlots implements ServerSlots {
     private readonly renderComponent?: RenderComponent,
   ) {}
 
-  /** Render a managed component SSR reached and send it as a component frame, once per position. */
+  /** Send a component frame the first time SSR reaches this position. React may visit it again after suspending. */
   reachComponent(position: string, file: string, caller: string) {
     if (this.finished || this.reachedPositions.has(position) || !this.renderComponent) return
 
@@ -66,7 +66,10 @@ export class DocumentSlots implements ServerSlots {
     this.componentFrames?.enqueue({ position, content: this.renderComponent(file, caller) })
   }
 
-  /** The document's Flight model: its root, initial state, and any managed component frames SSR reaches. */
+  /**
+   * Give Flight the root and its initial store snapshot. Include a stream for managed components when the app
+   * has any.
+   */
   content(root: ReactNode): DocumentContent {
     const snapshot = this.initialState.promise
     if (!this.renderComponent) return { root, snapshot }
@@ -83,7 +86,7 @@ export class DocumentSlots implements ServerSlots {
     return { root, components, snapshot }
   }
 
-  /** Hold a route's view or Pending renderer as a slot whose content resolves when SSR requests it. */
+  /** Save the render function until SSR asks for this view or its Pending fallback. */
   register(id: number, kind: Slot, render: () => ReactNode): DocumentSlot {
     const routeSlots = this.routes.get(id) ?? {}
     const content = deferred<ReactNode>()
@@ -94,7 +97,7 @@ export class DocumentSlots implements ServerSlots {
     return { id, slot: kind, result: content.promise }
   }
 
-  /** Render a registered slot that SSR reached and send its content through Flight. */
+  /** Run the slot's renderer when SSR asks for its content. */
   request(id: number, kind: Slot) {
     const routeSlots = this.routes.get(id)
     const slot = routeSlots?.[kind]
@@ -110,7 +113,7 @@ export class DocumentSlots implements ServerSlots {
     slot.content.resolve(content)
   }
 
-  /** Record that SSR rendered a sent slot's content, releasing any fallback waiting on it. */
+  /** SSR has rendered this content. Any fallback waiting for it can now retry. */
   acknowledge(id: number, kind: Slot) {
     const routeSlots = this.routes.get(id)
     const slot = routeSlots?.[kind]
@@ -121,7 +124,7 @@ export class DocumentSlots implements ServerSlots {
     if (!routeSlots.view && !routeSlots.pending) this.routes.delete(id)
   }
 
-  /** Settle every outstanding slot so Flight can finish. A slot SSR never requested sends no content. */
+  /** Let Flight finish even when a layout omitted a child. Resolve slots SSR never requested with `null`. */
   finish() {
     if (this.finished) return
     this.finished = true
@@ -140,7 +143,10 @@ export class DocumentSlots implements ServerSlots {
     this.routes.clear()
   }
 
-  /** Before showing a fallback, wait for a view at or below its route, or a deeper fallback, already in transit. */
+  /**
+   * Give SSR a chance to render content we've already sent for this route or a child before showing a fallback
+   * here.
+   */
   private waitForSentContent(id: number) {
     for (const [depth, routeSlots] of this.routes) {
       if (depth >= id && routeSlots.view?.status === 'sent') throw routeSlots.view.received.promise
@@ -149,8 +155,8 @@ export class DocumentSlots implements ServerSlots {
   }
 
   /**
-   * The first sample becomes the document's initial state. Later samples stream as updates.
-   * Managed components render outside route slots, so with them every later dispatch streams too.
+   * The first snapshot initializes the browser store. After that, send changes. Managed component loaders can
+   * dispatch between route renders, so subscribe to the store when the app uses them.
    */
   private captureState() {
     const state = this.store.getState()

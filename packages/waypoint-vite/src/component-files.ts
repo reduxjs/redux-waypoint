@@ -7,22 +7,22 @@ import { normalizePath, parseSync } from 'vite'
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
 export type ComponentFile = {
-  /** The root-relative filename that identifies the component across environments. */
+  /** All three builds use this filename relative to the app root to identify the component. */
   file: string
   loader: boolean
 }
 
-/** Alongside a default export, any of these makes a component managed rather than ordinary. */
+/** A default component with any of these named exports uses Waypoint's managed component runtime. */
 const managedExports = ['loader', 'select', 'Pending', 'Error']
 
-/** Whether a file is a .jsx or .tsx component rather than a .client, .server, or .schema companion. */
+/** Look for JSX or TSX components and skip their client, server, and schema companion files. */
 export function isComponentSource(file: string) {
   const filename = file.split('/').at(-1)!
 
   return /\.[jt]sx$/.test(file) && !/\.(?:client|server|schema)\./.test(filename)
 }
 
-/** Read a component's runtime export names. Returns undefined for an ordinary component. */
+/** Inspect the runtime exports to tell whether Waypoint should manage this component and whether it has a loader. */
 export function componentExports(file: string) {
   const parsed = parseSync(file, readFileSync(file, 'utf8'))
   if (parsed.errors.length) throw new Error(`Cannot inspect component "${file}": ${parsed.errors[0]!.message}`)
@@ -41,8 +41,8 @@ export function componentExports(file: string) {
 }
 
 /**
- * Find the managed components beneath the root's components/ directory. Only export names
- * are inspected, so ordinary JSX files never pass through the route splitter.
+ * Find managed modules under the app's `components/` directory by their exports. Ordinary JSX files keep their
+ * normal build behavior.
  */
 export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlySet<string>) {
   const directory = join(config.root, 'components')
@@ -51,7 +51,7 @@ export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlyS
 
   validateModuleDirectory(config.root, directory, config.publicDir, 'components directory')
 
-  /** Record the managed components in a directory and its subdirectories, in name order. */
+  /** Visit siblings in filename order so the generated bindings are reproducible. */
   function visit(path: string) {
     const entries = readdirSync(path, { withFileTypes: true })
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
@@ -67,7 +67,7 @@ export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlyS
 
       if (!entry.isFile() || !isComponentSource(entry.name)) continue
 
-      // A component that is also registered as a route is split as that route instead.
+      // An explicitly registered route already has its own binding. Skip it here.
       const id = normalizePath(config.resolve.preserveSymlinks ? entryPath : realpathSync(entryPath))
       if (routeFiles.has(id)) continue
 

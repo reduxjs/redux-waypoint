@@ -9,20 +9,23 @@ export type ComponentInputRecord<Inputs> = Inputs extends readonly unknown[] | C
       [Key in keyof Inputs]: Key extends symbol ? never : InputValue<Inputs[Key]> | UndefinedIfOptional<Inputs, Key>
     }
 
-/** Arrays check each element, objects must be input records themselves, and anything else must be a JSON primitive. */
+/**
+ * Check array elements and object fields using the same input rules. Strings, numbers, booleans, and null are
+ * valid leaf values.
+ */
 type InputValue<Value> = Value extends readonly unknown[]
   ? { [Index in keyof Value]: InputValue<Value[Index]> }
   : Value extends object
     ? ComponentInputRecord<Value>
     : Extract<Value, string | number | boolean | null>
 
-/** An optional field may also be set to undefined, which serialization omits. */
+/** Only optional fields may be undefined. The encoder leaves those fields out. */
 type UndefinedIfOptional<Inputs, Key extends keyof Inputs> = {} extends Pick<Inputs, Key> ? undefined : never
 
-/** Waypoint supplies these props itself, so a caller cannot pass them as inputs. */
+/** Waypoint supplies these props when rendering the component. */
 const injectedProps = ['data', 'loaderData', 'params', 'search']
 
-/** Numbers must be finite. JSON encodes negative zero as zero, so signed zeros share one encoding. */
+/** JSON uses the same spelling for `-0` and `0`. Reject non-finite numbers before JSON can turn them into `null`. */
 function isJsonPrimitive(value: unknown) {
   return (
     value === null ||
@@ -32,15 +35,12 @@ function isJsonPrimitive(value: unknown) {
   )
 }
 
-/** Whether the object has an own enumerable symbol key, which serialization would silently drop. */
+/** JSON skips symbol keys. Reject enumerable ones so two different inputs can't silently share a loader result. */
 function hasEnumerableSymbolKey(value: object) {
   return Object.getOwnPropertySymbols(value).some((key) => Object.prototype.propertyIsEnumerable.call(value, key))
 }
 
-/**
- * Validate one input value and rebuild it in canonical form. The ancestors are the objects on the
- * path to this value: an object may appear more than once in the inputs, but never inside itself.
- */
+/** Check only the current chain of parents for cycles. Two sibling fields can refer to the same object. */
 function normalizeInput(value: unknown, ancestors: Set<object>): unknown {
   if (isJsonPrimitive(value)) return value
 
@@ -57,9 +57,9 @@ function normalizeInput(value: unknown, ancestors: Set<object>): unknown {
   return normalized
 }
 
-/** Normalize each element, rejecting arrays with holes or extra named properties. */
+/** Every array element must be present. Named properties wouldn't survive the JSON round trip. */
 function normalizeArray(array: unknown[], ancestors: Set<object>) {
-  // Extra named properties and holes both change the key count, but together they can cancel out.
+  // A named property can make up for a missing index in the key count. Check each index too.
   if (Object.keys(array).length !== array.length) throw new TypeError('Expected a dense component input array.')
 
   return Array.from({ length: array.length }, (_, index) => {
@@ -69,7 +69,7 @@ function normalizeArray(array: unknown[], ancestors: Set<object>) {
   })
 }
 
-/** Sort the keys and omit undefined fields, so equivalent records encode identically. */
+/** Sorting keys and omitting undefined fields gives equivalent props the same cache key. */
 function normalizeRecord(record: object, ancestors: Set<object>) {
   const prototype = Object.getPrototypeOf(record)
   if (prototype !== Object.prototype && prototype !== null) throw new TypeError('Expected a plain component input.')
@@ -83,10 +83,7 @@ function normalizeRecord(record: object, ancestors: Set<object>) {
   return Object.fromEntries(fields)
 }
 
-/**
- * Encode a managed component's caller inputs as canonical JSON. Equivalent inputs produce the same
- * string, which identifies their shared loader work and supplies the component's props in every renderer.
- */
+/** Use the same JSON string to identify shared loader work and to reconstruct the caller props during rendering. */
 export function serializeComponentInputs(props: Record<string, unknown>) {
   for (const key of injectedProps) {
     if (Object.hasOwn(props, key)) throw new TypeError(`Waypoint supplies the component prop "${key}".`)
