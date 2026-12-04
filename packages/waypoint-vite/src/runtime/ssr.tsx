@@ -18,6 +18,7 @@ import { readComponentFrames } from './component-frames'
 import { createDocumentContext } from './document-context'
 import { createFlightRecordDecoder } from './model'
 import { DocumentProvider } from './presentation'
+import { DiscoveryFailure } from './selection-boundary'
 
 /**
  * React can announce an empty root fallback before it has a document preamble.
@@ -40,7 +41,7 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
  */
 async function renderDiscovery(
   flight: ReadableStream<Uint8Array>,
-  { store, reachComponent, signal, onError, onAllReady }: ComponentDiscovery,
+  { store, reachComponent, signal, onError, onAllReady, reportPresentationFailure }: ComponentDiscovery,
 ) {
   signal.throwIfAborted()
 
@@ -52,7 +53,6 @@ async function renderDiscovery(
 
   function Destination() {
     const model = use((destination ??= createFromReadableStream<FlightDestination>(flight)))
-    if (!model.components) throw new Error('Expected component frames during navigation discovery.')
 
     context ??= {
       discoveringComponents: true,
@@ -60,10 +60,14 @@ async function renderDiscovery(
       reader,
       decodeRecord: createFlightRecordDecoder(),
       reachComponent,
-      readComponent: readComponentFrames(model.components, signal, onError),
+      readComponent: model.components && readComponentFrames(model.components, signal, onError).read,
     }
 
-    return <DocumentProvider context={context}>{model.root}</DocumentProvider>
+    return (
+      <DiscoveryFailure.Provider value={reportPresentationFailure}>
+        <DocumentProvider context={context}>{model.root}</DocumentProvider>
+      </DiscoveryFailure.Provider>
+    )
   }
 
   const html = await renderToReadableStream(<Destination />, { signal, onError })

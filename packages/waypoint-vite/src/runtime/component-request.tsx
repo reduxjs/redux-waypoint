@@ -42,7 +42,7 @@ export function componentRequest(
   isDocument: boolean,
 ) {
   const { store, rawInputs, selectionSignal } = document
-  const loadComponent = componentLoaders(request, store, rawInputs, selectionSignal)
+  const loadComponent = componentLoaders(request, store, rawInputs, selectionSignal, document.reader)
   const encodeRecord = createFlightRecordEncoder()
   const inputs = encodeRouteInputs(rawInputs, encodeRecord)
 
@@ -74,7 +74,16 @@ export function componentRequest(
       if (outcome.status === 'failed') {
         console.error(`Component "${file}" failed.`, outcome.error)
 
-        return <BoundaryView component={ErrorView} inputs={inputs} caller={caller} snapshot={snapshot} failed />
+        return (
+          <BoundaryView
+            component={ErrorView}
+            inputs={inputs}
+            caller={caller}
+            snapshot={snapshot}
+            retryable={outcome.producer !== undefined}
+            failed
+          />
+        )
       }
 
       return (

@@ -44,7 +44,7 @@ export function renderRouteChain(
   }
 
   /** Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. */
-  function renderFailure(id: number, route: MatchedRoute) {
+  function renderFailure(id: number, route: MatchedRoute, retryable: boolean) {
     const { boundary } = route.owner
     const snapshot = documentSnapshot()
 
@@ -55,6 +55,7 @@ export function renderRouteChain(
           component={boundary.component}
           snapshot={snapshot}
           inputs={encodeRouteInputs(boundary.inputs, encodeRecord)}
+          retryable={retryable}
           failed
         />
       )
@@ -67,7 +68,7 @@ export function renderRouteChain(
     )
 
     return (
-      <Presented id={id} slot="view" snapshot={snapshot}>
+      <Presented id={id} slot="view" snapshot={snapshot} failed>
         {view}
       </Presented>
     )
@@ -78,7 +79,7 @@ export function renderRouteChain(
     if (outcome.status === 'pending') throw waitForChange()
 
     if (outcome.status === 'failed') {
-      const fallback = renderFailure(id, route)
+      const fallback = renderFailure(id, route, outcome.producer !== undefined)
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
       // shouldn't replace the layout.

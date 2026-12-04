@@ -175,7 +175,7 @@ test('an aborted delivery stops a blocked state read before another frame arrive
 
     expect(canceled).toBe(true)
     expect(updates.locked).toBe(false)
-    expect(store.getState().waypoint).toEqual({ pathname: '/', pattern: '/' })
+    expect(store.getState().waypoint).toEqual({ pathname: '/', pattern: '/', localEdits: [] })
   } finally {
     resume.resolve()
   }

@@ -110,6 +110,7 @@ test(
         await button('first').click()
         await text('Layout error: Unable to load this route.').waitFor()
 
+        assert.equal(await button('Retry selection').isVisible(), true)
         assert.equal(await page.locator('#note').count(), 0)
 
         await button('cached').click()
@@ -127,8 +128,15 @@ test(
 
         assert.equal(await button('Toggle child').isVisible(), false)
 
+        await button('rejected').click()
+        await text('Page error: Unable to load this route.').waitFor()
+        assert.equal(await button('Retry selection').count(), 0)
+        await button('cached').click()
+        await text('Cached').waitFor()
+
         await button('throw').click()
         await text('Page error: Unable to load this route.').waitFor()
+        assert.equal(await button('Retry selection').count(), 0)
         assert.equal(await page.locator('#note').count(), 1)
 
         await button('cached').click()
@@ -274,5 +282,55 @@ test('a managed component owns its default error presentation and recovers after
     await badge.waitFor()
 
     assert.equal(await fallback.count(), 0)
+  })
+})
+
+test('refresh retains a browser-selected field until the new producer settles', { timeout: 60_000 }, async () => {
+  const routes = defineRoutes([layout('./selection-layout.tsx', [route('selection', './selection-page.tsx')])])
+
+  await withProjectService(async (service, hold) => {
+    hold('selection', 'detail').succeed()
+    hold('selection', 'update').succeed()
+
+    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+      const page = await browser.newPage()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const value = page.locator('#value')
+
+      await page.goto(origin + '/selection')
+      await button('Count 0').click()
+      await button('first').click()
+      await value.filter({ hasText: 'Server detail for selection' }).waitFor()
+
+      // SSR selects the cached value. This browser still needs the first loader field.
+      const failed = hold('selection', 'detail')
+      await button('Refresh selection').click()
+      await failed.started.promise
+      await page.getByLabel('Navigation').filter({ hasText: 'idle' }).waitFor()
+      const reread = page.waitForEvent('console', (message) => message.text() === 'Reading the first selection field')
+      failed.fail()
+      await reread
+      await button('Count 1').waitFor()
+      assert.equal(await value.textContent(), 'Server detail for selection')
+
+      const refreshed = hold('selection', 'detail')
+      await button('Refresh selection').click()
+      await refreshed.started.promise
+      await page.getByLabel('Navigation').filter({ hasText: 'idle' }).waitFor()
+      assert.equal(await value.textContent(), 'Server detail for selection')
+      assert.equal(await button('Count 1').isVisible(), true)
+
+      refreshed.result.resolve({ status: 200, text: 'Refreshed detail' })
+      await value.filter({ hasText: 'Refreshed detail' }).waitFor()
+
+      const next = hold('selection', 'detail')
+      await page.getByRole('link', { name: 'Change inputs' }).click()
+      await next.started.promise
+      await page.getByText('Page pending', { exact: true }).waitFor()
+      assert.equal(await value.isVisible(), false)
+
+      next.succeed()
+      await value.filter({ hasText: 'Server detail for selection' }).waitFor()
+    })
   })
 })

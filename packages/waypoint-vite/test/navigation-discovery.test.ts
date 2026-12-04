@@ -73,3 +73,29 @@ test('SSR can finish even when the navigation has more Flight data to send', asy
   await writer.close()
   expect(await reader.read()).toMatchObject({ done: true })
 })
+
+test.each([true, false])('route-only refresh waits for SSR and reports successful=%s', async (successful) => {
+  const allowRender = deferred<void>()
+  const ready = deferred<boolean>()
+  const flight = new ReadableStream<Uint8Array>({ start: (controller) => controller.close() })
+
+  const browser = discoverNavigationComponents(
+    flight,
+    undefined,
+    createStore(route),
+    new AbortController().signal,
+    async (_input, options) => {
+      if (!('reachComponent' in options)) throw new Error('Expected discovery')
+      await allowRender.promise
+      if (!successful) options.reportPresentationFailure()
+      options.onAllReady()
+      return new ReadableStream({ start: (controller) => controller.close() })
+    },
+    ready.resolve,
+  )
+
+  // Flight is available to decode while React is still waiting for a selected dependency.
+  expect((await browser.getReader().read()).done).toBe(true)
+  allowRender.resolve()
+  await expect(ready.promise).resolves.toBe(successful)
+})

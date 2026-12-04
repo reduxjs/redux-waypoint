@@ -6,10 +6,11 @@ export type NavigationAction = 'push' | 'replace' | 'traverse'
 
 export type NavigationState =
   | { state: 'idle'; destination: null; action: null }
-  | { state: 'loading'; destination: string; action: NavigationAction }
+  | { state: 'loading'; destination: string; action: NavigationAction | 'revalidate' }
 
 /** The hydrated app provides this controller. During SSR a Link works as an ordinary anchor. */
 export interface NavigationController {
+  revalidate(): void
   navigate(href: string, replace: boolean): void
   /**
    * Handle an eligible Link click. The browser handles modified clicks, downloads, and links targeting other

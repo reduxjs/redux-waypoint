@@ -9,6 +9,7 @@ import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
 import { componentRequest } from './component-request'
+import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
 import { discoverNavigationComponents } from './navigation-discovery'
@@ -56,6 +57,7 @@ async function navigationResponse(
   views: ClientViews,
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
+  revalidate: boolean,
   components?: ComponentRequest,
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
@@ -79,7 +81,9 @@ async function navigationResponse(
 
   const root = renderRouteChain(document, views)
   const frames = components && new ComponentFrameWriter(components.render)
+  const readiness = revalidate ? deferred<boolean>() : undefined
   const model: FlightDestination = {
+    ...(readiness && { refreshReady: readiness.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     route: state.waypoint,
@@ -92,7 +96,9 @@ async function navigationResponse(
 
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
-    return frames ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml) : flight
+    return frames || readiness
+      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, readiness?.resolve)
+      : flight
   }
 
   const body = encodeDelivery(renderContent, updates, lifetime.signal, lifetime.finishSelections)
@@ -159,7 +165,10 @@ export function createFlightHandler(
       ? componentRequest(document, request, componentModules, !isNavigation)
       : undefined
 
-    if (isNavigation) return navigationResponse(document, views, lifetime, renderHtml, components)
+    if (isNavigation) {
+      const revalidate = request.headers.get('X-Waypoint-Revalidate') === '1'
+      return navigationResponse(document, views, lifetime, renderHtml, revalidate, components)
+    }
 
     return documentResponse(document, views, lifetime, renderHtml, components)
   })

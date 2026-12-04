@@ -15,6 +15,10 @@ Use `Link` for anchors and `useNavigate()` for programmatic navigation. Both acc
 
 Call `navigate('/projects/:projectId', { params: { projectId: '42' }, search: { tab: 'activity' }, replace: true })` to replace the current history entry. Push is the default. While a destination is loading, `useNavigation()` exposes its `destination` and `action` (`push`, `replace`, or `traverse`). Once the destination commits, its state returns to `idle`.
 
+Call the function returned by `useRevalidate()` to refresh the current page. It requests the matched routes and their server-reached components again while keeping the current history entry and scroll position. During the request, `useNavigation().action` is `'revalidate'`. Redux slices edited locally since the page arrived keep those edits across refreshes.
+
+A managed `Error` view can render a retry button when its optional `retry` prop is present. Calling it requests the page again, including the loader that produced the failure. The Error view can belong to an enclosing layout. A server-only Error view renders on the server, so only client-capable Error views receive the browser callback.
+
 A relative destination starts at the route that renders the link or calls the hook. In a persistent `/projects` layout, `./settings` always links to `/projects/settings`, even while the layout displays `/projects/42`. Each leading `..` climbs one path-contributing route. Layouts and indexes that share a URL add no level. Query-only and fragment-only destinations refer to the full current URL.
 
 ## Route inputs

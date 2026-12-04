@@ -5,7 +5,7 @@ import type { ComponentType } from 'react'
 import type { BrowserSelector, DocumentState, DocumentStore } from './model'
 
 import { createRouteSelection } from '@reduxjs/waypoint/internal/selection'
-import { createElement, useMemo, useSyncExternalStore } from 'react'
+import { createElement, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
 import { SelectionFailure } from './selection-boundary'
 
@@ -20,6 +20,7 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   select: BrowserSelector
   store: DocumentStore
   snapshot: DocumentState | undefined
+  pageIdentity?: object | undefined
   reader: DocumentReader
   discoveringComponents?: true | undefined
 }
@@ -35,6 +36,7 @@ export function SelectedRoute({
   select,
   store,
   reader,
+  pageIdentity,
   discoveringComponents,
   snapshot,
   data,
@@ -60,8 +62,38 @@ export function SelectedRoute({
   const serverSnapshot = discoveringComponents ? selection.getSnapshot : selection.getServerSnapshot
   const outcome = useSyncExternalStore(selection.subscribe, selection.getSnapshot, serverSnapshot)
 
-  if (outcome.status === 'pending') throw reader.waitFor(outcome.dependencies)
-  if (outcome.status === 'failed') return <SelectionFailure selection={selection} />
+  // Client Redux state can select a different deferred field than the SSR discovery pass.
+  // Keep the projection and raw record together until this delivery can replace them.
+  const committed = useRef<{
+    page: object
+    reader: DocumentReader
+    file: string
+    fields: Pick<ViewFields, 'data' | 'loaderData'>
+  } | null>(null)
 
-  return createElement(component, { children, ...caller, data: outcome.data, loaderData, ...inputs })
+  useLayoutEffect(() => {
+    if (pageIdentity && outcome.status === 'ready') {
+      committed.current = { page: pageIdentity, reader, file, fields: { data: outcome.data, loaderData } }
+    } else if (outcome.status === 'failed' && reader === committed.current?.reader) {
+      committed.current = null
+    }
+  }, [pageIdentity, outcome, reader, file, loaderData])
+
+  let fields
+  if (outcome.status === 'ready') {
+    fields = { data: outcome.data, loaderData }
+  } else {
+    // Route and caller keys scope this ref to the mounted occurrence. Ordinary navigations
+    // get a new page identity even when React preserves this layout.
+    const previous = committed.current
+    if (previous && previous.page === pageIdentity && previous.reader !== reader && previous.file === file) {
+      fields = previous.fields
+    } else if (outcome.status === 'pending') {
+      throw reader.waitFor(outcome.dependencies)
+    } else {
+      return <SelectionFailure selection={selection} />
+    }
+  }
+
+  return createElement(component, { children, ...caller, ...fields, ...inputs })
 }

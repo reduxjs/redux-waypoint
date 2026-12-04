@@ -82,7 +82,7 @@ test('a superseded response cannot install its component reader with a newer des
   await shown.promise
 
   expect(oldRequest.aborted).toBe(true)
-  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest)
+  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false)
 
   earlier.resolve({ ...destination(), readComponent: () => 'Earlier component' })
   await earlier.promise
@@ -156,3 +156,91 @@ test.each(['before', 'after'] as const)(
     expect(store.getState().waypoint).not.toHaveProperty('delivery')
   },
 )
+
+test('a refresh keeps the page usable and commits without changing history or scroll', async () => {
+  const { controller, store, initial, show, shown } = browser()
+  const refresh = deferred<Destination>()
+  const here = new URL(location.href)
+  vi.mocked(fetchDestination).mockReturnValueOnce(refresh.promise)
+
+  controller.revalidate()
+  expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/', action: 'revalidate' })
+  expect(show).not.toHaveBeenCalled()
+  expect(initial.signal.aborted).toBe(false)
+
+  const request = vi.mocked(fetchDestination).mock.lastCall![1]
+  expect(fetchDestination).toHaveBeenCalledWith(here, request, true)
+  refresh.resolve(destination(here))
+  await shown.promise
+
+  expect(controller.getSnapshot().state).toBe('idle')
+  expect(store.getState().waypoint.pathname).toBe('/')
+  expect(history.pushState).not.toHaveBeenCalled()
+  expect(window.scrollTo).not.toHaveBeenCalled()
+  expect(initial.signal.aborted).toBe(true)
+})
+
+test('a refresh failure keeps the committed delivery alive', async () => {
+  const { controller, initial, show } = browser()
+  const gate = deferred<Destination>()
+  vi.mocked(fetchDestination).mockReturnValueOnce(gate.promise)
+  controller.revalidate()
+
+  gate.reject(new Error('The refresh failed'))
+  await gate.promise.catch(() => {})
+  expect(show).not.toHaveBeenCalled()
+  expect(location.assign).not.toHaveBeenCalled()
+  expect(location.replace).not.toHaveBeenCalled()
+  expect(initial.signal.aborted).toBe(false)
+  expect(controller.getSnapshot().state).toBe('idle')
+})
+
+test('a second refresh supersedes the first and a navigation supersedes both', async () => {
+  const { controller, show, shown } = browser()
+  const first = deferred<Destination>()
+  const second = deferred<Destination>()
+  const navigation = deferred<Destination>()
+  vi.mocked(fetchDestination)
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(navigation.promise)
+
+  controller.revalidate()
+  const firstRequest = vi.mocked(fetchDestination).mock.lastCall![1]
+  controller.revalidate()
+  const secondRequest = vi.mocked(fetchDestination).mock.lastCall![1]
+  expect(firstRequest.aborted).toBe(true)
+
+  controller.navigate(next.href, false)
+  controller.revalidate()
+  expect(secondRequest.aborted).toBe(true)
+  expect(fetchDestination).toHaveBeenCalledTimes(3)
+  expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/next', action: 'push' })
+
+  navigation.resolve(destination())
+  await shown.promise
+  const here = new URL('https://example.org/')
+  first.resolve(destination(here))
+  second.resolve(destination(here))
+  await Promise.all([first.promise, second.promise])
+
+  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false)
+  expect(history.pushState).toHaveBeenCalledOnce()
+})
+
+test('a refresh cannot replace the current page with a different route', async () => {
+  const { controller, initial, show } = browser()
+  const changed = destination(new URL(location.href))
+  changed.model.route = { pathname: '/', pattern: '/*' }
+  const gate = deferred<Destination>()
+  vi.mocked(fetchDestination).mockReturnValueOnce(gate.promise)
+
+  controller.revalidate()
+  gate.resolve(changed)
+  await gate.promise
+
+  expect(show).not.toHaveBeenCalled()
+  expect(location.assign).not.toHaveBeenCalled()
+  expect(initial.signal.aborted).toBe(false)
+  expect(controller.getSnapshot().state).toBe('idle')
+})

@@ -10,8 +10,10 @@ import { createFlightRecordDecoder } from './model'
 import { receiveStateUpdates } from './state-updates'
 
 export interface DocumentContextValue {
+  /** Shared only across refreshes of the same committed page. */
+  pageIdentity?: object | undefined
   discoveringComponents?: true
-  readComponent?: ReturnType<typeof readComponentFrames> | undefined
+  readComponent?: ReturnType<typeof readComponentFrames>['read'] | undefined
   reachComponent?: ServerSlots['reachComponent'] | undefined
   reader: DocumentReader
   store: Promise<DocumentStore>
@@ -64,7 +66,7 @@ export function createDocumentContext(
 
   return {
     reader: createDocumentReader(),
-    readComponent: components && readComponentFrames(components, signal, onError),
+    readComponent: components && readComponentFrames(components, signal, onError).read,
     reachComponent: slots?.reachComponent,
     slots,
     store,

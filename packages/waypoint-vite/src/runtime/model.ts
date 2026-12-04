@@ -25,6 +25,8 @@ export type DocumentContent = {
 export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
 export type FlightDestination = {
+  /** Refreshes wait for the reached tree to render successfully before replacing the current page. */
+  refreshReady?: Promise<boolean>
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
   route: DocumentState['waypoint']
@@ -61,6 +63,7 @@ type RenderCallbacks = {
 export type ComponentDiscovery = RenderCallbacks & {
   store: DocumentStore
   reachComponent: ServerSlots['reachComponent']
+  reportPresentationFailure(): void
 }
 
 type RenderHtmlOptions = (RenderCallbacks & { slots: ServerSlots }) | ComponentDiscovery

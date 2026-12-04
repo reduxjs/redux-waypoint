@@ -5,7 +5,7 @@ import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
-import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
@@ -15,7 +15,7 @@ import { receiveStateUpdates } from './state-updates'
 
 interface Visit {
   url: URL
-  action: NavigationAction
+  action: NavigationAction | 'revalidate'
   /** The existing history entry for a Back or Forward visit. */
   target: HistoryEntry | undefined
   /** Abort the pending Flight fetch or, after the visit commits, stop reading its stream. */
@@ -64,7 +64,7 @@ function hasNativeLinkBehavior(link: HTMLAnchorElement) {
  */
 export function createNavigationController(
   store: DocumentStore,
-  show: (root: ReactNode, readComponent: Destination['readComponent']) => void,
+  show: (root: ReactNode, readComponent: Destination['readComponent'], revalidating: boolean) => void,
   initialDelivery: AbortController,
 ) {
   const history = navigationHistory()
@@ -80,7 +80,7 @@ export function createNavigationController(
   }
 
   /** Cancel the previous pending fetch as soon as a newer visit starts. The current page stays visible. */
-  function beginVisit(url: URL, action: NavigationAction, target?: HistoryEntry): Visit {
+  function beginVisit(url: URL, action: Visit['action'], target?: HistoryEntry): Visit {
     pending?.request.abort()
 
     const visit = { url, action, target, request: new AbortController() }
@@ -107,13 +107,27 @@ export function createNavigationController(
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
-    history.rememberScroll()
+    const revalidating = action === 'revalidate'
+    if (revalidating) {
+      const current = store.getState().waypoint
+      if (
+        current.pathname !== model.route.pathname ||
+        current.pattern !== model.route.pattern ||
+        url.href !== visit.url.href
+      ) {
+        cancelPending(visit)
+        return
+      }
+    } else {
+      history.rememberScroll()
+    }
+
     const previousDelivery = activeDelivery
-    const delivery = startDelivery(model.route, model.changes)
+    const delivery = revalidating ? refreshDelivery(model.changes) : startDelivery(model.route, model.changes)
 
     try {
       flushSync(() => {
-        history.commit(url, action, target)
+        if (!revalidating) history.commit(url, action, target)
         activeDelivery = request
         pending = undefined
 
@@ -124,10 +138,10 @@ export function createNavigationController(
 
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
-        show(model.root, readComponent)
+        show(model.root, readComponent, revalidating)
       })
 
-      history.scroll(action)
+      if (!revalidating) history.scroll(action)
     } catch {
       recoverFailedCommit()
       return
@@ -139,12 +153,13 @@ export function createNavigationController(
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
       // If this visit became active, we already updated history. A fallback page load must reuse that entry.
-      const historyMoved = activeDelivery === request
+      const historyMoved = !revalidating && activeDelivery === request
       const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
 
       request.abort()
       if (pending === visit) pending = undefined
-      if (historyMoved) previousDelivery.abort()
+      if (historyMoved || store.getState().waypoint.delivery?.id === delivery.meta) previousDelivery.abort()
+      else if (revalidating) activeDelivery = previousDelivery
 
       // Middleware may have forwarded the Redux action before throwing. The aborted
       // reader releases the stream and finishes that delivery if the store accepted it.
@@ -152,7 +167,7 @@ export function createNavigationController(
 
       if (!superseded) {
         publish(idleNavigation)
-        openDocument(url, historyMoved || action !== 'push')
+        if (!revalidating) openDocument(url, historyMoved || action !== 'push')
       }
     }
 
@@ -169,7 +184,7 @@ export function createNavigationController(
     if (pending !== visit) return
 
     cancelPending(visit)
-    if (startingHref === undefined || location.href === startingHref) {
+    if (visit.action !== 'revalidate' && (startingHref === undefined || location.href === startingHref)) {
       openDocument(visit.url, visit.action !== 'push')
     }
   }
@@ -178,12 +193,12 @@ export function createNavigationController(
    * Fetch the destination while the old page stays visible. Check the address again before committing the
    * result.
    */
-  async function navigateTo(url: URL, action: NavigationAction, target?: HistoryEntry) {
+  async function navigateTo(url: URL, action: Visit['action'], target?: HistoryEntry) {
     const startingHref = location.href
     const visit = beginVisit(url, action, target)
 
     try {
-      const destination = await fetchDestination(url, visit.request.signal)
+      const destination = await fetchDestination(url, visit.request.signal, action === 'revalidate')
 
       if (location.href === startingHref) commitDestination(visit, destination)
       else cancelPending(visit)
@@ -201,6 +216,13 @@ export function createNavigationController(
     },
 
     getSnapshot: () => state,
+
+    revalidate() {
+      // The page asking to refresh may still be on screen while a new destination loads.
+      if (pending && pending.action !== 'revalidate') return
+
+      void navigateTo(new URL(location.href), 'revalidate')
+    },
 
     navigate(href, replace) {
       const url = new URL(href, location.href)

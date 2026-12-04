@@ -7,10 +7,11 @@ import type { DocumentStore, RenderHtml } from './model'
  */
 export function discoverNavigationComponents(
   flight: ReadableStream<Uint8Array>,
-  frames: ComponentFrameWriter,
+  frames: ComponentFrameWriter | undefined,
   store: DocumentStore,
   requestSignal: AbortSignal,
   renderHtml: RenderHtml,
+  finishRefresh?: (successful: boolean) => void,
 ) {
   const [browser, discovery] = flight.tee()
   const finished = new AbortController()
@@ -20,30 +21,42 @@ export function discoverNavigationComponents(
   // including when the SSR entry fails to load before it starts reading.
   const input = discovery.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal })
 
+  let successful = true
+  function reportPresentationFailure() {
+    successful = false
+  }
+
+  function finish() {
+    frames?.close()
+    finishRefresh?.(successful && !signal.aborted)
+  }
+
   function report(error: unknown) {
+    reportPresentationFailure()
     if (!signal.aborted) console.error(error)
   }
 
   async function render() {
-    signal.addEventListener('abort', frames.close, { once: true })
+    signal.addEventListener('abort', finish, { once: true })
 
     try {
       signal.throwIfAborted()
 
       const html = await renderHtml(input, {
         store,
-        reachComponent: frames.reach,
+        reachComponent: frames?.reach ?? (() => {}),
+        reportPresentationFailure,
         signal,
         onError: report,
-        onAllReady: frames.close,
+        onAllReady: finish,
       })
 
       await html.pipeTo(new WritableStream(), { signal })
     } catch (error) {
       report(error)
     } finally {
-      signal.removeEventListener('abort', frames.close)
-      frames.close()
+      signal.removeEventListener('abort', finish)
+      finish()
       finished.abort()
     }
   }

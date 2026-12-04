@@ -8,10 +8,14 @@ import { createContext, useCallback, useContext, useLayoutEffect, useState, useS
  * delivery.
  */
 type Failure = { selection: RouteSelection } | { fallback: ReactNode }
+
 type ReportFailure = (failure: Failure) => void
 
 /** Remember which delivery failed so that a previous error can't hide a new page. */
 type Claim = { failure: Failure; delivery: unknown }
+
+/** Discovery observes only failures in the tree that SSR actually reaches. */
+export const DiscoveryFailure = createContext<(() => void) | undefined>(undefined)
 
 /** Browser selection errors use the nearest client boundary with a fallback. */
 const SelectionOwner = createContext<ReportFailure | undefined>(undefined)
@@ -21,6 +25,7 @@ const NavigationOwner = createContext<ReportFailure | undefined>(undefined)
 
 /** Claim an Error presentation only for a selection that actually committed a failure. */
 export function SelectionFailure({ selection }: { selection: RouteSelection }) {
+  useContext(DiscoveryFailure)?.()
   const report = useContext(SelectionOwner)
 
   useLayoutEffect(() => {
@@ -35,6 +40,7 @@ export function SelectionFailure({ selection }: { selection: RouteSelection }) {
  * layout renders this child. The server supplied the owner's safe fallback.
  */
 export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
+  useContext(DiscoveryFailure)?.()
   const report = useContext(NavigationOwner)
 
   useLayoutEffect(() => {
@@ -45,7 +51,7 @@ export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
 }
 
 const noSubscription = () => () => {}
-const noFailure = () => false
+const noFailure = () => undefined
 
 /**
  * Show the fallback while a child selection is failing. Keep listening so the children can render again if it
@@ -56,7 +62,7 @@ export function SelectionErrorBoundary({
   children,
   delivery,
 }: {
-  fallback?: ReactNode
+  fallback?: ReactNode | ((retryable: boolean) => ReactNode)
   children: ReactNode
   delivery: unknown
 }) {
@@ -67,12 +73,13 @@ export function SelectionErrorBoundary({
   const failure = claim && claim.delivery === delivery ? claim.failure : undefined
   const selection = failure && 'selection' in failure ? failure.selection : undefined
 
-  const selectionFailed = useSyncExternalStore(
+  const snapshot = useSyncExternalStore(
     selection?.subscribe ?? noSubscription,
-    () => selection?.getSnapshot().status === 'failed',
+    selection?.getSnapshot ?? noFailure,
     noFailure,
   )
 
+  const selectionFailed = snapshot?.status === 'failed'
   const terminal = failure && 'fallback' in failure
 
   // Clear the error when its selection recovers or a new delivery replaces it.
@@ -80,11 +87,13 @@ export function SelectionErrorBoundary({
     if (claim && !terminal && !selectionFailed) setClaim((previous) => (previous === claim ? null : previous))
   }, [claim, terminal, selectionFailed])
 
+  let content = children
+  if (terminal) content = failure.fallback
+  else if (selectionFailed) content = typeof fallback === 'function' ? fallback(!!snapshot.retryable) : fallback
+
   return (
     <NavigationOwner.Provider value={report}>
-      <SelectionOwner.Provider value={fallback === undefined ? enclosing : report}>
-        {terminal ? failure.fallback : selectionFailed ? fallback : children}
-      </SelectionOwner.Provider>
+      <SelectionOwner.Provider value={fallback === undefined ? enclosing : report}>{content}</SelectionOwner.Provider>
     </NavigationOwner.Provider>
   )
 }

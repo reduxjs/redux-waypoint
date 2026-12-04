@@ -14,6 +14,7 @@ import type {
 } from './model'
 import type { ViewFields } from './selected-route'
 
+import { useRevalidate } from '@reduxjs/waypoint'
 import { parseComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import {
   createContext,
@@ -29,7 +30,7 @@ import { Provider } from 'react-redux'
 
 import { decodeRouteInputs, publicModuleError } from './model'
 import { SelectedRoute } from './selected-route'
-import { SelectionErrorBoundary } from './selection-boundary'
+import { DiscoveryFailure, SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
@@ -122,13 +123,18 @@ export function Presented({
   snapshot,
   children,
   ownsErrors,
+  failed,
 }: {
   id: number
   slot: Slot
   snapshot: DocumentState | undefined
+  failed?: boolean
   ownsErrors?: boolean
   children: ReactNode
 }) {
+  const reportFailure = useContext(DiscoveryFailure)
+  if (failed) reportFailure?.()
+
   const provider = useSlotProviderProps(id, slot, snapshot)
 
   return (
@@ -165,8 +171,9 @@ export function ModuleView({
   snapshot,
   children,
 }: ModuleViewProps) {
+  const revalidate = useRevalidate()
   const provider = useSlotProviderProps(id, 'view', snapshot)
-  const { reader, decodeRecord, discoveringComponents } = useDocument()
+  const { reader, pageIdentity, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
 
@@ -187,6 +194,7 @@ export function ModuleView({
       store={provider.store}
       snapshot={snapshot}
       reader={reader}
+      pageIdentity={pageIdentity}
       discoveringComponents={discoveringComponents}
     />
   ) : (
@@ -197,7 +205,14 @@ export function ModuleView({
   const content = ErrorView ? (
     <SelectionErrorBoundary
       delivery={loaderData}
-      fallback={<ErrorView {...callerProps} {...inputs} error={publicModuleError(caller !== undefined)} />}
+      fallback={(retryable) => (
+        <ErrorView
+          {...callerProps}
+          {...inputs}
+          {...(retryable ? { retry: revalidate } : {})}
+          error={publicModuleError(caller !== undefined)}
+        />
+      )}
     >
       {view}
     </SelectionErrorBoundary>
@@ -241,19 +256,27 @@ type BoundaryViewProps = {
   inputs: FlightInputs
   snapshot: DocumentState | undefined
 } & (
-  | { failed: true; component: ComponentType<ErrorProps<InputSchemas>> }
+  | { failed: true; retryable?: boolean; component: ComponentType<ErrorProps<InputSchemas>> }
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
 )
 
 /** Render Pending or Error with the module's inputs. Neither view needs resolved loader data. */
 export function BoundaryView(props: BoundaryViewProps) {
+  const revalidate = useRevalidate()
+  const reportFailure = useContext(DiscoveryFailure)
+  if (props.failed) reportFailure?.()
+
   const provider = useSlotProviderProps(props.id, props.failed ? 'view' : 'pending', props.snapshot)
   const inputs = useRouteInputs(props.inputs)
   const callerProps = useCallerInputs(props.caller)
 
   const viewProps = { ...callerProps, ...inputs }
   const view = props.failed
-    ? createElement(props.component, { ...viewProps, error: publicModuleError(props.caller !== undefined) })
+    ? createElement(props.component, {
+        ...viewProps,
+        ...(props.retryable ? { retry: revalidate } : {}),
+        error: publicModuleError(props.caller !== undefined),
+      })
     : createElement(props.component, viewProps)
 
   return <Provider {...provider}>{view}</Provider>

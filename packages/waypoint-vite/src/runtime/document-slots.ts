@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import type { Deferred } from './deferred'
 import type {
   DocumentContent,
   DocumentSlot,
@@ -11,21 +12,8 @@ import type {
 } from './model'
 
 import { ComponentFrameWriter } from './component-frames'
+import { deferred } from './deferred'
 import { StateUpdates } from './state-updates'
-
-interface Deferred<Value> {
-  promise: Promise<Value>
-  resolve(value: Value): void
-}
-
-function deferred<Value>(): Deferred<Value> {
-  let resolve!: (value: Value) => void
-  const promise = new Promise<Value>((resolvePromise) => {
-    resolve = resolvePromise
-  })
-
-  return { promise, resolve }
-}
 
 /**
  * A registered slot waits until SSR renders that part of the tree. Once RSC sends the content, the slot waits

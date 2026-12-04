@@ -9,7 +9,7 @@ test('hydration waits for its SSR position, while a new client mount never waits
   const writer = frames.writable.getWriter()
   const delivery = new AbortController()
 
-  const read = readComponentFrames(frames.readable, delivery.signal, (error) => {
+  const { read, complete } = readComponentFrames(frames.readable, delivery.signal, (error) => {
     throw error
   })
 
@@ -37,6 +37,7 @@ test('hydration waits for its SSR position, while a new client mount never waits
 
   await writer.close()
   await missing
+  await complete
 
   expect(read('omitted', true)).toBeUndefined()
   expect(read('first', false)).toBe('First view')
@@ -51,7 +52,7 @@ test('retiring a document cancels the reader and wakes a suspended component', a
   const stream = new ReadableStream<ComponentFrame>({ cancel })
   const delivery = new AbortController()
 
-  const read = readComponentFrames(stream, delivery.signal, (error) => {
+  const { read, complete } = readComponentFrames(stream, delivery.signal, (error) => {
     throw error
   })
 
@@ -66,6 +67,7 @@ test('retiring a document cancels the reader and wakes a suspended component', a
 
   delivery.abort()
   await waiting
+  await complete
 
   expect(cancel).toHaveBeenCalledOnce()
   expect(stream.locked).toBe(false)
