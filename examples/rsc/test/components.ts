@@ -60,7 +60,31 @@ test('reached component work streams independently and hydrates each occurrence'
           await page.getByRole('button', { name: 'Show another note' }).click()
           await page.getByRole('alert').filter({ hasText: 'Note for extra is unavailable' }).waitFor()
 
+          const missing = page.getByRole('alert').filter({ hasText: 'Note for extra is unavailable' })
+          assert.equal(await missing.getByRole('button').count(), 0)
           assert.equal(extra.requests, 0)
+
+          // Retrying the pinned failure reruns each distinct reached producer in a fresh request.
+          const refreshedAlpha = hold('alpha', 'update')
+          const retriedBeta = hold('beta', 'update')
+          const historyLength = await page.evaluate<number>('history.length')
+          await page.getByRole('button', { name: 'Retry note' }).click()
+          await Promise.all([refreshedAlpha.started.promise, retriedBeta.started.promise])
+
+          await page.getByRole('button', { name: 'Refreshing page…' }).waitFor()
+          assert.equal(await notes.first().getByRole('button', { name: 'Save note', pressed: true }).isVisible(), true)
+          await notes.first().getByRole('heading', { name: 'Note for alpha' }).waitFor()
+          await notes.first().getByRole('button', { name: 'Toggle project IDs' }).click()
+          refreshedAlpha.result.resolve({ status: 200, text: 'Revised note' })
+          retriedBeta.succeed()
+
+          await notes.nth(1).getByText('Revised note').waitFor()
+          await page.getByRole('article', { name: 'Note for beta' }).waitFor()
+          await notes.first().getByRole('button', { name: 'Save note', pressed: true }).waitFor()
+          await notes.first().getByRole('heading', { name: 'Project note' }).waitFor()
+          assert.equal(await page.evaluate<number>('history.length'), historyLength)
+          assert.equal(refreshedAlpha.requests, 1)
+          assert.equal(retriedBeta.requests, 1)
 
           // An explicit Server Component reaches this JSX during Flight navigation.
           const next = hold('beta', 'update')
@@ -69,8 +93,8 @@ test('reached component work streams independently and hydrates each occurrence'
           await page.getByRole('heading', { name: 'Latest note' }).waitFor()
           await page.getByRole('status').waitFor()
           await next.started.promise
-
           next.succeed()
+          await page.getByRole('heading', { name: 'Latest note' }).waitFor()
           await page.getByRole('article', { name: 'Note for beta' }).getByText('Update for beta').waitFor()
 
           assert.equal(next.requests, 1)
@@ -244,5 +268,63 @@ test('a note saved in a hydrated layout survives the first child navigation', { 
     } finally {
       await browser.close()
     }
+  })
+})
+
+test('superseded and failed refreshes retain the committed page', { timeout: 60_000 }, async () => {
+  await withProjectService(async (service, hold) => {
+    hold('alpha', 'update').succeed()
+    hold('beta', 'update').succeed()
+
+    await withBuiltExample(
+      new URL('../', import.meta.url),
+      async (origin) => {
+        const browser = await chromium.launch({ channel: 'chrome' })
+
+        try {
+          const page = await browser.newPage()
+          page.setDefaultTimeout(10_000)
+          await page.goto(origin + '/notes/alpha')
+          const notes = page.getByRole('article', { name: 'Note for alpha' })
+          await notes.first().getByRole('button', { name: 'Save note' }).click()
+          await notes.first().getByRole('button', { name: 'Save note', pressed: true }).waitFor()
+
+          const failedRefresh = hold('alpha', 'update')
+          const unchangedPinned = hold('beta', 'update')
+          await page.getByRole('button', { name: 'Refresh page', exact: true }).click()
+          await Promise.all([failedRefresh.started.promise, unchangedPinned.started.promise])
+          failedRefresh.fail()
+          unchangedPinned.succeed()
+          await page.getByRole('button', { name: 'Refresh page', exact: true }).waitFor()
+          assert.equal(await notes.first().getByText('Update for alpha').isVisible(), true)
+
+          // A newer refresh supersedes the held one. Navigating away retires its successor too.
+          const firstRefresh = hold('alpha', 'update')
+          const firstPinned = hold('beta', 'update')
+          await page.getByRole('button', { name: 'Refresh page', exact: true }).click()
+          await Promise.all([firstRefresh.started.promise, firstPinned.started.promise])
+          const secondRefresh = hold('alpha', 'update')
+          const secondPinned = hold('beta', 'update')
+          await page.getByRole('button', { name: 'Refreshing page…' }).click()
+          await Promise.all([secondRefresh.started.promise, secondPinned.started.promise])
+
+          const next = hold('beta', 'update')
+          await page.getByRole('link', { name: 'Latest note' }).click()
+          await next.started.promise
+          for (const retired of [firstRefresh, firstPinned, secondRefresh, secondPinned]) {
+            retired.result.resolve({ status: 200, text: 'Retired note' })
+          }
+
+          next.succeed()
+          await page.getByRole('heading', { name: 'Latest note' }).waitFor()
+          await page.getByRole('article', { name: 'Note for beta' }).getByText('Update for beta').waitFor()
+          assert.equal(await page.getByText('Retired note').count(), 0)
+          assert.equal(page.url(), origin + '/note/beta')
+        } finally {
+          await browser.close()
+        }
+      },
+      { PROJECT_SERVICE_ORIGIN: service },
+    )
   })
 })

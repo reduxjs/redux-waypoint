@@ -1,4 +1,4 @@
-import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore, Update } from '../store'
 
@@ -22,8 +22,13 @@ export function Pending() {
   return <p id="project-pending">Loading project details</p>
 }
 
-export function Error() {
-  return <p id="project-error">Project unavailable</p>
+export function Error({ retry }: ErrorProps) {
+  return (
+    <section role="alert">
+      <p id="project-error">Project unavailable</p>
+      {retry && <button onClick={retry}>Retry project</button>}
+    </section>
+  )
 }
 
 function DeferredUpdate({ promise }: { promise: Promise<Update> }) {

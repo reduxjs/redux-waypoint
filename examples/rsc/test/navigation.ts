@@ -118,6 +118,16 @@ test(
 
             unused.succeed()
 
+            // Project presents the error from its nested server detail route.
+            const retriedDetail = hold('gamma', 'detail')
+            const retriedUpdate = hold('gamma', 'update')
+            await page.getByRole('button', { name: 'Retry project' }).click()
+            await Promise.all([retriedDetail.started.promise, retriedUpdate.started.promise])
+            retriedDetail.succeed()
+            retriedUpdate.succeed()
+            await page.getByText('Server detail for gamma', { exact: true }).waitFor()
+            assert.equal(retriedDetail.requests, 1)
+
             assert.deepEqual(documents, [origin + '/projects/alpha'])
 
             for (const read of [alpha, oldUpdate, beta, betaUpdate, gamma, gammaUpdate, failed, unused])
