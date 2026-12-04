@@ -27,6 +27,12 @@ export const startDelivery = createAction(
   }),
 )
 
+/** Start a new response for the same page, preserving every slice edited since the page arrived. */
+export const refreshDelivery = createAction('@@waypoint/delivery/refresh', (changes: Slices) => ({
+  payload: changes,
+  meta: nanoid(),
+}))
+
 /** Apply updates from the current delivery only to slices the client hasn't edited. */
 export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: Slices) => ({
   payload: changes,
@@ -50,44 +56,51 @@ function applySlices<State extends Slices>(state: State, changes: Slices, edited
  * later edit back to the original value still counts as a client edit.
  */
 function recordEdits<State extends DocumentState & Slices>(previous: State, next: State): State {
-  const { delivery } = previous.waypoint
-  if (!delivery || next === previous) return next
+  const { localEdits } = previous.waypoint
+  if (!localEdits || next === previous) return next
 
   const newlyEdited = Object.keys(next).filter(
-    (key) => key !== 'waypoint' && !Object.is(next[key], previous[key]) && !delivery.edited.includes(key),
+    (key) => key !== 'waypoint' && !Object.is(next[key], previous[key]) && !localEdits.includes(key),
   )
   if (!newlyEdited.length) return next
 
   return {
     ...next,
-    waypoint: { ...next.waypoint, delivery: { ...delivery, edited: [...delivery.edited, ...newlyEdited] } },
+    waypoint: { ...next.waypoint, localEdits: [...localEdits, ...newlyEdited] },
   }
 }
 
 /**
- * Keep the active delivery ID and edited slice names in Redux state so action replay can reconstruct them.
- * Ignore updates from older deliveries and preserve slices the client has edited during this one.
+ * Keep the active delivery ID and the page's edited slice names in Redux state so action replay
+ * reconstructs both. Only document restoration or a navigation starts a new page.
  */
 export function withDocumentHydration<State extends DocumentState & Slices>(reduce: Reducer<State>): Reducer<State> {
   return (state, action) => {
     if (!state) return reduce(state, action)
 
-    const { delivery } = state.waypoint
+    const { delivery, localEdits } = state.waypoint
 
     if (startDelivery.match(action)) {
       const { route, changes } = action.payload
-      return { ...applySlices(state, changes), waypoint: { ...route, delivery: { id: action.meta, edited: [] } } }
+      return { ...applySlices(state, changes), waypoint: { ...route, delivery: { id: action.meta }, localEdits: [] } }
+    }
+
+    if (refreshDelivery.match(action)) {
+      return {
+        ...applySlices(state, action.payload, localEdits),
+        waypoint: { ...state.waypoint, delivery: { id: action.meta }, localEdits: localEdits ?? [] },
+      }
     }
 
     if (restoreSlices.match(action)) {
-      return delivery?.id === action.meta ? applySlices(state, action.payload, delivery.edited) : state
+      return delivery?.id === action.meta ? applySlices(state, action.payload, localEdits) : state
     }
 
     if (finishDelivery.match(action)) {
       if (delivery?.id !== action.payload) return state
 
       const { pathname, pattern } = state.waypoint
-      return { ...state, waypoint: { pathname, pattern } }
+      return { ...state, waypoint: { pathname, pattern, localEdits: localEdits ?? [] } }
     }
 
     return recordEdits(state, reduce(state, action))

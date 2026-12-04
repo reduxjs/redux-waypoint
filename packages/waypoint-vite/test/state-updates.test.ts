@@ -35,7 +35,6 @@ function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<Rec
 test('later document snapshots update untouched slices and preserve a local edit that was undone', async () => {
   const server = createStore(route)
   const browser = createStore(route, server.getState())
-  const initialRoute = browser.getState().waypoint
 
   const seen = vi.fn(() => browser.getState().visits)
   const unsubscribe = browser.subscribe(seen)
@@ -62,8 +61,7 @@ test('later document snapshots update untouched slices and preserve a local edit
     release.resolve()
     await receiving
 
-    expect(browser.getState()).toEqual({ waypoint: route, visits: 2, draft: '' })
-    expect(browser.getState().waypoint).toEqual(initialRoute)
+    expect(browser.getState()).toEqual({ waypoint: { ...route, localEdits: ['draft'] }, visits: 2, draft: '' })
     expect(seen.mock.results.map(({ value }) => value)).toContain(2)
     expect(server.getState().visits).toBe(0)
   } finally {
@@ -204,7 +202,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
   }
 
   await receiveStateUpdates(store, ReadableStream.from(second()), secondVisit.meta)
-  expect(store.getState()).toEqual({ waypoint: next, visits: 3, draft: 'Edited locally' })
+  expect(store.getState()).toEqual({ waypoint: { ...next, localEdits: ['draft'] }, visits: 3, draft: 'Edited locally' })
 
   // Even delayed startup of the old consumer must use the identity captured at commit.
   dispatch.mockClear()

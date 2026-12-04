@@ -6,6 +6,7 @@ import { expect, test } from 'vitest'
 import {
   changedSlices,
   finishDelivery,
+  refreshDelivery,
   restoreSlices,
   startDelivery,
   withDocumentHydration,
@@ -15,7 +16,7 @@ const route = { pathname: '/projects/42', pattern: '/projects/:id' }
 const reduce = withDocumentHydration(
   combineReducers({
     waypoint: (state = route) => state,
-    visits: (state = 0) => state,
+    visits: (state = 0, action: UnknownAction) => (action.type === 'visit' ? state + 1 : state),
     draft: (state = '', action: UnknownAction) => {
       if (action.type === 'edit') return 'Edited locally'
       if (action.type === 'undo') return ''
@@ -48,7 +49,34 @@ test('replays serialized delivery actions from a saved Redux state', () => {
   expect(restored.draft).toBe('')
 
   const finished = reduce(restored, recorded[4]!)
-  expect(finished).toEqual({ waypoint: route, visits: 1, draft: '' })
+  expect(finished).toEqual({ waypoint: { ...route, localEdits: ['draft'] }, visits: 1, draft: '' })
   expect(reduce(saved, structuredClone(actions[3]!))).toEqual(restored)
   expect(actions.reduce((state, action) => reduce(state, action), initial)).toEqual(finished)
+})
+
+test('a refresh keeps local edits before, between and during deliveries', () => {
+  const first = startDelivery(route, {})
+  const refresh = refreshDelivery({ draft: 'New draft', visits: 2 })
+  const initial = reduce(undefined, { type: 'init' })
+  const document = reduce(initial, first)
+
+  // Server changes do not establish local ownership. The user's later edit does.
+  const fromServer = reduce(document, restoreSlices(first.meta, { visits: 1 }))
+  const finished = reduce(fromServer, finishDelivery(first.meta))
+  const edited = reduce(finished, { type: 'edit' })
+  const refreshed = reduce(edited, refresh)
+  expect(refreshed).toMatchObject({ draft: 'Edited locally', visits: 2 })
+
+  const undone = reduce(refreshed, { type: 'undo' })
+  const visited = reduce(undone, { type: 'visit' })
+  const streamed = reduce(visited, restoreSlices(refresh.meta, { draft: 'Late draft', visits: 20 }))
+  expect(streamed).toBe(visited)
+  expect(streamed).toMatchObject({ draft: '', visits: 3 })
+
+  expect(reduce(streamed, restoreSlices(first.meta, { visits: 99 }))).toBe(streamed)
+  expect(reduce(streamed, finishDelivery(first.meta))).toBe(streamed)
+
+  // A new visit to the same URL follows ordinary navigation rules.
+  const next = reduce(streamed, startDelivery(route, { draft: 'New page' }))
+  expect(next).toMatchObject({ draft: 'New page', waypoint: { localEdits: [] } })
 })

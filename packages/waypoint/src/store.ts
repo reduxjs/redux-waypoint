@@ -17,12 +17,12 @@ import { withDocumentHydration } from './internal/hydration'
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
 
-/** The current delivery ID and the names of slices edited locally since it started. */
-type DeliveryState = { id: string; edited: readonly string[] }
-
-/** State and store shared by every delivery, including applications with additional reducers. */
+/** The live browser store tracks local edits until the next navigation, even after a response finishes. */
 export type DocumentState = {
-  waypoint: RouteState & { delivery?: DeliveryState }
+  waypoint: RouteState & {
+    delivery?: { id: string }
+    localEdits?: readonly string[]
+  }
 }
 
 export type DocumentStore = Store<DocumentState>
