@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 
-import { serializeComponentInputs } from '../../src/modules/component-inputs'
+import { parseComponentInputs, serializeComponentInputs } from '../../src/modules/component-inputs'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { createDefaultStore } from '../../src/store'
 import { deferred } from '../helpers/async'
@@ -34,10 +34,42 @@ test('equivalent caller records share execution, while presentations and request
   })
 })
 
-test('component keys preserve JSON value distinctions and reject ambiguous inputs', () => {
+test('omitted fields and signed zeros share a loader and supply the same canonical props', () => {
+  const request = new Request('https://example.com/')
+  const store = createDefaultStore({ pathname: '/', pattern: '/' })
+  const start = componentLoaders(request, store, { params: {}, search: {} }, request.signal)
+  const loader = vi.fn(() => ({}))
+
+  const omitted = serializeComponentInputs({ offset: 0, filters: [{}] })
+  const explicit = serializeComponentInputs({ label: undefined, offset: -0, filters: [{ tag: undefined }] })
+
+  expect(explicit).toBe(omitted)
+  expect(parseComponentInputs(explicit)).toStrictEqual({ offset: 0, filters: [{}] })
+
+  start('List', { loader }, explicit)
+  start('List', { loader }, omitted)
+
+  expect(loader).toHaveBeenCalledExactlyOnceWith({
+    request,
+    store,
+    params: {},
+    search: {},
+    props: { offset: 0, filters: [{}] },
+  })
+})
+
+test('component keys preserve JSON value distinctions and reject unsupported inputs', () => {
   const cycle: Record<string, unknown> = {}
   cycle.self = cycle
-  for (const props of [cycle, { x: undefined }, { x: NaN }, { x: new Date() }, { x: () => {} }, { data: {} }]) {
+  for (const props of [
+    cycle,
+    { x: [undefined] },
+    { x: Array(1) },
+    { x: NaN },
+    { x: new Date() },
+    { x: () => {} },
+    { data: {} },
+  ]) {
     expect(() => serializeComponentInputs(props)).toThrow()
   }
   expect(serializeComponentInputs({ ids: [1, 2] })).not.toBe(serializeComponentInputs({ ids: [2, 1] }))

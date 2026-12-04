@@ -1,6 +1,22 @@
-/** JSX inputs identify request-local work by value. Reject inputs that JSON would
- * silently omit or conflate, and keep object insertion order out of the identity.
+/** Check the declared fields structurally so ordinary interfaces need no index
+ * signature. Optional object fields may be omitted. Array elements must have a value.
+ * Plain prototypes, finite numbers and cycles can only be checked at runtime.
  */
+type InputValue<Value> = Value extends readonly unknown[]
+  ? { [Index in keyof Value]: InputValue<Value[Index]> }
+  : Value extends object
+    ? ComponentInputRecord<Value>
+    : Extract<Value, string | number | boolean | null>
+
+export type ComponentInputRecord<Inputs> = Inputs extends readonly unknown[] | CallableFunction
+  ? never
+  : {
+      [Key in keyof Inputs]: Key extends symbol
+        ? never
+        : InputValue<Inputs[Key]> | ({} extends Pick<Inputs, Key> ? undefined : never)
+    }
+
+/** The same canonical record keys the loader and supplies its props in every renderer. */
 export function serializeComponentInputs(props: Record<string, unknown>) {
   const ancestors = new Set<object>()
 
@@ -27,11 +43,14 @@ export function serializeComponentInputs(props: Record<string, unknown>) {
     } else {
       const prototype = Object.getPrototypeOf(value)
       if (prototype !== Object.prototype && prototype !== null) throw new TypeError('Expected a plain component input.')
-      result = Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((key) => [key, normalize(Reflect.get(value, key))]),
-      )
+
+      const fields: [string, unknown][] = []
+      for (const key of Object.keys(value).sort()) {
+        const field: unknown = Reflect.get(value, key)
+        if (field !== undefined) fields.push([key, normalize(field)])
+      }
+
+      result = Object.fromEntries(fields)
     }
     ancestors.delete(value)
     return result

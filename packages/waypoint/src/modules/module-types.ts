@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { ReactNode } from 'react'
 
 import type { DefaultStore } from '../store'
+import type { ComponentInputRecord } from './component-inputs'
 
 export type RawParams = Readonly<Record<string, string | undefined>>
 export type RawSearch = Readonly<Record<string, string | readonly string[] | undefined>>
@@ -113,12 +114,15 @@ export type RouteProps<Module> = Module extends unknown
 declare const callerInputs: unique symbol
 type Injected = 'params' | 'search' | 'data' | 'loaderData'
 
-/** The implementation receives its caller's inputs and Waypoint's module projection.
- * The Waypoint JSX runtime exposes only the branded inputs at a JSX call site.
+/** The implementation receives its caller's plain JSON inputs and Waypoint's module projection.
+ * The Waypoint JSX runtime exposes only the branded inputs at a JSX call site. Object fields
+ * set to undefined are omitted. Numbers must be finite, and negative zero is delivered as zero.
  */
 export type ComponentProps<Module, Inputs extends object> =
   Extract<keyof Inputs, Injected> extends never
-    ? Inputs & Pick<RouteProps<Module>, Injected> & { readonly [callerInputs]: Inputs }
+    ? [Inputs] extends [ComponentInputRecord<Inputs>]
+      ? Inputs & Pick<RouteProps<Module>, Injected> & { readonly [callerInputs]: Inputs }
+      : never
     : never
 
 export type ManagedAttributes<Component, Props> = Props extends { readonly [callerInputs]: infer Inputs }

@@ -1,7 +1,14 @@
 import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./project-card')
-type Inputs = { projectId: string }
+interface Options {
+  labels?: readonly string[]
+}
+
+interface Inputs {
+  projectId: string
+  options?: Options | undefined
+}
 
 export function loader({ props }: LoaderArgs<Module, unknown, Inputs>) {
   return { title: Promise.resolve(props.projectId), count: 1 }

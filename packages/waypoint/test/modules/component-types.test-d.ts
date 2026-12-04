@@ -3,7 +3,7 @@ import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
 type Module = typeof import('../../../../test/type-boundaries/consumer/browser/project-card')
-type Inputs = { projectId: string }
+type Inputs = { projectId: string; options?: { labels?: readonly string[] } | undefined }
 
 test('component inputs stay distinct from the inferred raw and selected data', () => {
   type Props = Parameters<Module['default']>[0]
