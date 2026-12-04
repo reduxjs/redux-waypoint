@@ -44,11 +44,16 @@ async function startEditor(root: string, tsc: string) {
   const child = spawn(process.execPath, [tsc, '--lsp', '--stdio'], {
     cwd: root,
     stdio: 'pipe',
-    timeout: 30_000,
   })
 
   await once(child, 'spawn')
   const closed = once(child, 'close')
+
+  // Give each request its own deadline. One session can run several expensive diagnostics.
+  const deadline = setTimeout(() => {
+    child.stdin.end()
+    child.kill()
+  }, 30_000)
 
   let stderr = ''
   child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
@@ -69,11 +74,12 @@ async function startEditor(root: string, tsc: string) {
   }
 
   async function request<Result>(method: string, params: unknown) {
+    deadline.refresh()
     write({ method, params, id: ++sequence })
 
     for (;;) {
       const { value, done } = await responses.next()
-      assert.ok(!done, `Language server closed during ${method}: ${stderr}`)
+      assert.ok(!done, `Language server ${child.killed ? 'timed out' : 'closed'} during ${method}: ${stderr}`)
 
       if (value.method) {
         // Acknowledge registrations and use the server's default workspace settings.
@@ -90,19 +96,20 @@ async function startEditor(root: string, tsc: string) {
   }
 
   async function close() {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      await closed
-      return
-    }
-
     try {
+      if (child.killed || child.exitCode !== null || child.signalCode !== null) return
+
       await request('shutdown', undefined)
       send('exit', undefined)
+      deadline.refresh()
     } finally {
       child.stdin.end()
       await responses.return(undefined)
       await closed
+      clearTimeout(deadline)
     }
+
+    assert.ok(!child.killed, `Language server timed out after exit notification: ${stderr}`)
   }
 
   return { request, send, close }

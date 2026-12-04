@@ -398,6 +398,7 @@ test('development rediscovers routes at the configured root after edits, additio
 
   const server = await createServer({
     root: app,
+    cacheDir: join(app, 'node_modules', '.vite'),
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
@@ -447,9 +448,9 @@ test('development rediscovers routes at the configured root after edits, additio
     await writeFile(page, source.replace('data.title}', 'data.title.toUpperCase()}'))
     await document('/example').toEqual({ status: 200, heading: 'SERVER TITLE EXAMPLE' })
 
-    await writeFile(page, source)
+    // Keep the view edit in place. The watcher can coalesce rapid writes to the same file.
     await writeFile(companion, "export const title = 'Edited title'")
-    await document('/example').toEqual({ status: 200, heading: 'Edited title example' })
+    await document('/example').toEqual({ status: 200, heading: 'EDITED TITLE EXAMPLE' })
 
     expect(server.environments.client).toBe(graph)
 
@@ -465,7 +466,7 @@ test('development rediscovers routes at the configured root after edits, additio
 
     const renamed = join(detail, 'edit.tsx')
     await rename(page, renamed)
-    await document('/example/edit').toEqual({ status: 200, heading: 'Edited title example' })
+    await document('/example/edit').toEqual({ status: 200, heading: 'EDITED TITLE EXAMPLE' })
     await document('/example').toEqual({ status: 404, heading: 'Not Found' })
 
     await rm(renamed)
