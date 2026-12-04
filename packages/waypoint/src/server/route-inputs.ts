@@ -21,7 +21,7 @@ function decodeFormField(field: string) {
   }
 }
 
-function readSearch(query: string): RawSearch {
+export function readSearch(query: string): RawSearch {
   const fields: Record<string, string | string[]> = Object.create(null)
 
   for (const pair of query.slice(1).split('&')) {
@@ -61,10 +61,8 @@ async function validate(schema: StandardSchemaV1 | undefined, raw: RawSearch) {
 export function resolveRouteInputs(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
-  params: RawParams,
-  query: string,
+  raw: { params: RawParams; search: RawSearch },
 ): Map<string, ParsedInputs> | Promise<Map<string, ParsedInputs>> {
-  const raw = { params, search: readSearch(query) }
   const byFile = new Map<string, ParsedInputs>()
   const validators: MatchedSchemas[] = []
 
