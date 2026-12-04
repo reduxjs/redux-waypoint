@@ -18,16 +18,16 @@ export function Link<const To extends string>({
   search,
   replace,
   onClick,
-  ...anchor
+  ...anchorProps
 }: LinkProps<To>): ReactElement {
   const controller = useContext(NavigationContext)
   const location = useContext(RouteLocationContext)
   const href = destinationHref(to, { params, search }, location)
 
-  function click(event: MouseEvent<HTMLAnchorElement>) {
+  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event)
     if (!event.defaultPrevented) controller?.follow(event, href, replace ?? false)
   }
 
-  return createElement('a', { ...anchor, href, onClick: click })
+  return createElement('a', { ...anchorProps, href, onClick: handleClick })
 }

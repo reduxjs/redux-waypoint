@@ -17,10 +17,14 @@ import { withDocumentHydration } from './internal/hydration'
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
 
+/** An open delivery's ID and the application slices the client has edited since it started. */
+type DeliveryState = { id: string; edited: readonly string[] }
+
 /** State and store shared by every delivery, including applications with additional reducers. */
 export type DocumentState = {
-  waypoint: RouteState & { delivery?: { id: string; edited: readonly string[] } }
+  waypoint: RouteState & { delivery?: DeliveryState }
 }
+
 export type DocumentStore = Store<DocumentState>
 
 type AppReducers = ReducersMapObject & { waypoint?: never }
@@ -32,6 +36,12 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
   ConfigureStoreOptions<RequestState<Reducers>, UnknownAction, Middlewares>,
   'middleware'
 > & { reducer?: Reducers }
+
+/** Creates a fresh store for one request, seeded from a document's state snapshot when one is given. */
+type RequestStoreFactory<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = (
+  route: RouteState,
+  snapshot?: RequestState<Reducers>,
+) => ReturnType<typeof configureStore<RequestState<Reducers>, UnknownAction, Middlewares>>
 
 // Redux infers state by unwrapping a concrete reducer map. This map is still generic,
 // so retain the state-to-reducer relationship it already checked at the call site.
@@ -47,21 +57,21 @@ const combineRequestReducers = combineReducers as <State extends Record<string, 
 export function prepareStore<
   Reducers extends AppReducers = {},
   Middlewares extends MiddlewareTuple<RequestState<Reducers>> = DefaultMiddleware<RequestState<Reducers>>,
->({ reducer, ...options }: StoreOptions<Reducers, Middlewares> = {}): (
-  route: RouteState,
-  snapshot?: RequestState<Reducers>,
-) => ReturnType<typeof configureStore<RequestState<Reducers>, UnknownAction, Middlewares>> {
+>({ reducer, ...options }: StoreOptions<Reducers, Middlewares> = {}): RequestStoreFactory<Reducers, Middlewares> {
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
 
   return ({ pathname, pattern }, snapshot) => {
-    const saved = snapshot?.waypoint
-    const initialRoute = saved?.pathname === pathname && saved.pattern === pattern ? saved : { pathname, pattern }
+    // A snapshot of this same document keeps its route slice, including any open delivery.
+    const savedRoute = snapshot?.waypoint
+    const isSameDocument = savedRoute?.pathname === pathname && savedRoute.pattern === pattern
+    const initialRoute = isSameDocument ? savedRoute : { pathname, pattern }
 
-    // The spread and StateFromReducersMapObject describe the same slice keys. TypeScript
-    // cannot prove that relationship for a generic reducer map.
     const reducers = { ...reducer, waypoint: (state = initialRoute) => state }
 
+    // The spread and StateFromReducersMapObject describe the same slice keys, but TypeScript
+    // cannot prove that relationship for a generic reducer map.
     const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
+
     return configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
       ...options,
       reducer: withDocumentHydration(combineRequestReducers(reducerMap)),
@@ -70,6 +80,7 @@ export function prepareStore<
   }
 }
 
+/** A store factory with only Waypoint's route state and RTK's default middleware. */
 export const createDefaultStore = prepareStore()
 
 export type DefaultStore = ReturnType<typeof createDefaultStore>

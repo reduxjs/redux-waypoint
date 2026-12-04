@@ -1,7 +1,19 @@
-import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http'
+import type { IncomingHttpHeaders, IncomingMessage, RequestListener, ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 
 import { pipeline } from 'node:stream/promises'
 import { TLSSocket } from 'node:tls'
+
+/** Delimiters that would end the authority early or add userinfo, changing the origin a Host describes. */
+const hostDelimiters = /[/\\@?#]/
+
+/** HTTP/1.0 clients can omit Host. Use the local listener, bracketing IPv6 before appending its port. */
+function listenerAuthority(socket: Socket): string {
+  const address = socket.localAddress ?? 'localhost'
+  const hostname = socket.localFamily === 'IPv6' ? `[${address}]` : address
+
+  return socket.localPort === undefined ? hostname : `${hostname}:${socket.localPort}`
+}
 
 /** Absolute-form carries its own origin. For origin-form, use the connection's scheme and the Host authority. */
 function requestUrl(incoming: IncomingMessage): string {
@@ -9,40 +21,46 @@ function requestUrl(incoming: IncomingMessage): string {
   if (/^https?:\/\//i.test(target)) return target
   if (!target.startsWith('/')) throw new TypeError('Expected an absolute URL or an origin-form request target.')
 
-  const socket = incoming.socket
+  const { socket } = incoming
   const scheme = socket instanceof TLSSocket ? 'https' : 'http'
-  let host = incoming.headers.host
+  const host = incoming.headers.host ?? listenerAuthority(socket)
 
-  if (host === undefined) {
-    // HTTP/1.0 clients can omit Host. Use the local listener, bracketing IPv6 before appending its port.
-    const address = socket.localAddress ?? 'localhost'
-    host = socket.localFamily === 'IPv6' ? `[${address}]` : address
-    if (socket.localPort !== undefined) host += `:${socket.localPort}`
-  }
-
-  if (!host || /[/\\@?#]/.test(host)) throw new TypeError('Invalid Host header.')
+  if (!host || hostDelimiters.test(host)) throw new TypeError('Invalid Host header.')
 
   return `${scheme}://${host}${target}`
 }
 
-function toRequest(incoming: IncomingMessage): Request {
+/** Node joins most repeated fields into one value, but keeps fields such as Set-Cookie as arrays. */
+function toFetchHeaders(incomingHeaders: IncomingHttpHeaders): Headers {
   const headers = new Headers()
 
-  for (const [name, value] of Object.entries(incoming.headers)) {
+  for (const [name, value] of Object.entries(incomingHeaders)) {
     if (Array.isArray(value)) {
-      for (const item of value) headers.append(name, item)
+      for (const fieldValue of value) headers.append(name, fieldValue)
     } else if (value !== undefined) {
       headers.set(name, value)
     }
   }
 
+  return headers
+}
+
+/** Fetch forbids a GET or HEAD body. Other methods have one only when the client framed it. */
+function hasRequestBody(incoming: IncomingMessage, method: string): boolean {
+  if (method === 'GET' || method === 'HEAD') return false
+
+  const { headers } = incoming
+  return headers['transfer-encoding'] !== undefined || Number(headers['content-length']) > 0
+}
+
+function toRequest(incoming: IncomingMessage): Request {
+  const headers = toFetchHeaders(incoming.headers)
   const method = incoming.method ?? 'GET'
-  const hasBody = incoming.headers['transfer-encoding'] !== undefined || Number(incoming.headers['content-length']) > 0
 
   return new Request(requestUrl(incoming), {
     method,
     headers,
-    body: method !== 'GET' && method !== 'HEAD' && hasBody ? incoming : null,
+    body: hasRequestBody(incoming, method) ? incoming : null,
     duplex: 'half',
     signal: incoming.signal,
   })
@@ -87,6 +105,7 @@ export function createNodeHandler(handle: (request: Request) => Response | Promi
       if (outgoing.destroyed) return
       console.error(error)
 
+      // Once headers are sent, closing the connection is the only way left to signal the failure.
       if (outgoing.headersSent) outgoing.destroy()
       else outgoing.writeHead(500).end('Internal Server Error')
     }
