@@ -24,10 +24,12 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
   let nextChange: Promise<void> | undefined
   let release: (() => void) | undefined
 
+  /** Signal a change to every waiting view. */
   function wake() {
     release?.()
   }
 
+  /** Resolve when the store's state changes, the signal aborts, or wake is called. */
   function wait(): Promise<void> {
     signal.throwIfAborted()
 
@@ -88,6 +90,7 @@ export class RoutePresentation {
     private readonly selection: ModuleSelection<DocumentState>,
   ) {}
 
+  /** This node's kept outcome, or its selection's current readiness. */
   current(): ModuleReadiness<DocumentState> {
     return this.presented ?? this.selection.current()
   }
@@ -181,6 +184,7 @@ export function prepareRouteModules(
     reportRootFailure = resolve
   })
 
+  /** Log a module failure, report an unowned one through rootFailure, and wake waiting views. */
   function onSettle(file: string, result: SettledSelection<DocumentState>) {
     if (signal.aborted) return
 
@@ -194,6 +198,7 @@ export function prepareRouteModules(
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
 
+  /** Start a file's loader and selection, reusing them when the file repeats in the chain. */
   function loadModuleOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
     const existing = selections.get(file)
     if (existing) return existing

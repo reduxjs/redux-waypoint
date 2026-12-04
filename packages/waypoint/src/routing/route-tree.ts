@@ -47,6 +47,7 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
   // Declarations on the branch being visited. Meeting one again means the data is circular.
   const ancestors = new Set<RouteDeclaration>()
 
+  /** Validate and append each sibling and its descendants under `parent`, depth first. */
   function visit(siblings: readonly RouteDeclaration[], parent: RouteNode | null): void {
     const parentPattern = parent?.pattern ?? '/'
     let hasIndex = false

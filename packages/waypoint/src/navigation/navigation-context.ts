@@ -23,6 +23,7 @@ export const idleNavigation: NavigationState = { state: 'idle', destination: nul
 
 export const NavigationContext = createContext<NavigationController | null>(null)
 
+/** Provides the browser's navigation controller to Link, useNavigate and useNavigation. */
 export function NavigationProvider({ controller, children }: NavigationProviderProps) {
   return createElement(NavigationContext.Provider, { value: controller }, children)
 }

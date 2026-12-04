@@ -29,21 +29,25 @@ export class TrackedPromise {
     return dependency
   }
 
+  /** Whether the promise has not settled yet. */
   get pending() {
     return this.outcome.status === 'pending'
   }
 
+  /** Return the fulfilled value, or throw the rejection error, or throw this tracker while pending. */
   read(): unknown {
     if (this.outcome.status === 'pending') throw this
     if (this.outcome.status === 'rejected') throw this.outcome.error
     return this.outcome.value
   }
 
+  /** Call retry when the promise settles, returning a function that detaches it. */
   subscribe(retry: () => void): () => void {
     this.listeners.add(retry)
     return () => this.listeners.delete(retry)
   }
 
+  /** Store the settled outcome, then notify the listeners and the onSettle callback. */
   private settle(outcome: SettledOutcome) {
     this.outcome = outcome
 
@@ -61,6 +65,7 @@ export class TrackedPromise {
 export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => void) {
   const cache = new WeakMap<object, TrackedPromise>()
 
+  /** The tracker for a thenable, created on first sight, or undefined for any other value. */
   function track(value: unknown): TrackedPromise | undefined {
     if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return
 
@@ -83,6 +88,7 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
     return dependency
   }
 
+  /** Read a thenable's result synchronously, throwing its tracker while pending. Other values pass through. */
   function read<Value>(value: Value): Awaited<Value> {
     const dependency = track(value)
 
@@ -101,6 +107,7 @@ export type RecordField = readonly [PropertyKey, unknown]
 /** Keep the author's record intact, alongside a single observation of each own field. */
 export type ObservedRecord = { raw: PlainRecord; fields: RecordField[] }
 
+/** Whether the value is an object whose prototype is Object.prototype or null. */
 function isPlainRecord(value: unknown): value is PlainRecord {
   if (value === null || typeof value !== 'object') return false
 

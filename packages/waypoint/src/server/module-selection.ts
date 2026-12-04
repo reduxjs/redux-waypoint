@@ -17,12 +17,14 @@ export type SettledSelection<State> = ReadySelection<State> | FailedSelection
 /** Repeated reads of a pending projection share its promise. */
 export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleData> } | SettledSelection<State>
 
+/** Whether a field entry is available now rather than still awaiting its promise. */
 function isResolvedField(field: RecordField | Promise<RecordField>): field is RecordField {
   return !(field instanceof Promise)
 }
 
 /** Without a selector the required fields never change, so they can resolve together once. */
 function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal): ModuleData | Promise<ModuleData> {
+  /** Collect resolved fields into module data alongside the raw loader record. */
   const toModuleData = (resolved: readonly RecordField[]) => ({ data: Object.fromEntries(resolved), loaderData: raw })
 
   const resolving = fields.map(([key, value]) => {
@@ -54,6 +56,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
     this.selectedState = context.store.getState()
   }
 
+  /** This file's readiness, projecting again when its selector could see a new Redux state. */
   current(): ModuleReadiness<State> {
     const state = this.context.store.getState()
     const previous = this.readiness
@@ -81,12 +84,14 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
     return this.readiness
   }
 
+  /** Pair projected fields with the Redux snapshot and the settled loader record. */
   private ready(fields: ModuleData): ReadySelection<State> {
     if (this.record instanceof Promise) throw new Error('The loader record must settle before its projection.')
 
     return { status: 'ready', fields, state: this.selectedState, record: this.record }
   }
 
+  /** Keep a settled result and report it through onSettle. */
   private settle(result: SettledSelection<State>) {
     this.readiness = result
     this.onSettle?.(result)
@@ -109,6 +114,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
     }
   }
 
+  /** Project a settled record through the selector, or resolve its fields when there is none. */
   private projectRecord(record: ObservedRecord): ModuleData | Promise<ModuleData> {
     const { store, signal } = this.context
     signal.throwIfAborted()
@@ -137,6 +143,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
         if (result.status !== 'pending') finish(result)
       })
 
+      /** Stop following the selection and settle the wait with its result. */
       function finish(result: Exclude<SelectionResult, { status: 'pending' }>) {
         stop()
         signal.removeEventListener('abort', onAbort)
@@ -145,6 +152,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
         else reject(result.error)
       }
 
+      /** Reject the wait with the signal's abort reason. */
       function onAbort() {
         finish({ status: 'failed', error: signal.reason })
       }

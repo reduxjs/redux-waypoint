@@ -32,6 +32,7 @@ function isJsonPrimitive(value: unknown) {
   )
 }
 
+/** Whether the object has an own enumerable symbol key, which serialization would silently drop. */
 function hasEnumerableSymbolKey(value: object) {
   return Object.getOwnPropertySymbols(value).some((key) => Object.prototype.propertyIsEnumerable.call(value, key))
 }
@@ -56,6 +57,7 @@ function normalizeInput(value: unknown, ancestors: Set<object>): unknown {
   return normalized
 }
 
+/** Normalize each element, rejecting arrays with holes or extra named properties. */
 function normalizeArray(array: unknown[], ancestors: Set<object>) {
   // Extra named properties and holes both change the key count, but together they can cancel out.
   if (Object.keys(array).length !== array.length) throw new TypeError('Expected a dense component input array.')

@@ -16,6 +16,7 @@ export { parseComponentInputs, serializeComponentInputs } from '../modules/compo
 /** The promise that suspended renders throw, and the reads it is waiting on. */
 type Retry = { promise: Promise<void>; resolve: () => void; dependencies: WeakSet<TrackedPromise> }
 
+/** A fresh retry promise with its resolver and no awaited reads yet. */
 function createRetry(): Retry {
   let resolve!: () => void
   const promise = new Promise<void>((done) => {
@@ -45,6 +46,7 @@ export function createDocumentReader() {
     if (retry?.dependencies.has(dependency)) wake()
   })
 
+  /** The shared retry promise a suspended render throws, which also resolves when any of these reads settles. */
   function waitFor(dependencies: Iterable<TrackedPromise> = []) {
     retry ??= createRetry()
     for (const dependency of dependencies) retry.dependencies.add(dependency)
@@ -52,6 +54,7 @@ export function createDocumentReader() {
     return retry.promise
   }
 
+  /** Wake suspended renders whenever the store's state changes, returning a function that stops observing. */
   function observeStore(store: Store<unknown>) {
     let previous = store.getState()
     const unsubscribe = store.subscribe(() => {
@@ -83,6 +86,7 @@ type RouteSnapshot = ReadySnapshot | PendingSnapshot | { status: 'failed' }
 
 const failedSnapshot = { status: 'failed' } as const
 
+/** Whether two route states share a pathname and pattern. */
 function sameRoute(left: RouteState, right: RouteState) {
   return left.pathname === right.pathname && left.pattern === right.pattern
 }
@@ -143,6 +147,7 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
     }
   }
 
+  /** The route snapshot to present, reusing earlier ready data where possible while new work is pending. */
   function getSnapshot(): RouteSnapshot {
     const selection = observer.getSnapshot()
 

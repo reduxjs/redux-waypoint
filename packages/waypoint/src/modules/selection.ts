@@ -99,6 +99,7 @@ function hasSettledDependency(result: SelectionResult) {
   return result.status === 'pending' && [...result.dependencies].some((dependency) => !dependency.pending)
 }
 
+/** Whether both results are ready with equal projected fields. */
 function isSameProjection(previous: SelectionResult, next: SelectionResult) {
   return previous.status === 'ready' && next.status === 'ready' && equalFields(previous.value.data, next.value.data)
 }
@@ -121,6 +122,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     this.args = { ...context.inputs, loaderData: record.raw, read: context.reader.read }
   }
 
+  /** The current selection result, reevaluated only after the state changes or an awaited promise settles. */
   getSnapshot = (): SelectionResult => {
     const { file, store, reader } = this.context
     const state = store.getState()
@@ -144,6 +146,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     return this.snapshot
   }
 
+  /** Notify with each new snapshot as the store changes or awaited promises settle. Returns an unsubscribe function. */
   subscribe = (notify: (snapshot: SelectionResult) => void) => {
     const getSnapshot = this.getSnapshot
     let subscribed = true
@@ -151,6 +154,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     let unwatchDependencies = watchDependencies(current)
     const unsubscribeStore = this.context.store.subscribe(update)
 
+    /** Update when any promise a pending result awaits settles, returning a function that stops listening. */
     function watchDependencies(result: SelectionResult) {
       if (result.status !== 'pending') return () => {}
 
@@ -161,6 +165,7 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
       }
     }
 
+    /** Reevaluate the selection and notify the subscriber when its snapshot changes. */
     function update() {
       // Redux takes a copy of its listeners before notifying. Another listener in
       // that dispatch may already have disposed this observation.

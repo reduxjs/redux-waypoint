@@ -58,6 +58,7 @@ function copyRawInput(raw: RawSearch) {
   return input
 }
 
+/** Validate raw params or search with a Standard Schema, passing them through when there is none. */
 async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearch) {
   if (schema === undefined) return { value: raw }
 

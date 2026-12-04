@@ -21,6 +21,7 @@ function decodeSegment(text: string): string | null {
   }
 }
 
+/** Whether a path segment is "." or "..". */
 function isDotSegment(value: string): boolean {
   return value === '.' || value === '..'
 }

@@ -34,6 +34,7 @@ export interface RenderLifetime {
   signal: AbortSignal
   /** Log a rendering failure and end the response, unless it has already ended. */
   onError(error: unknown): void
+  /** End the selection scope while the response stays live. */
   finishSelections(): void
 }
 
@@ -43,6 +44,7 @@ export type RenderDocument = (
   request: Request,
 ) => Promise<Response | null>
 
+/** A minimal HTML error page for the status, or an empty body for HEAD requests. */
 function statusDocument(status: ErrorStatus, isHead = false) {
   if (isHead) return new Response(null, { status, headers: htmlHeaders })
 
@@ -59,12 +61,14 @@ function statusDocument(status: ErrorStatus, isHead = false) {
 function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, responseWork: AbortController) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
+  /** Release the body reader and end the response's loader work. */
   function endResponseWork(reason?: unknown) {
     reader.releaseLock()
     responseWork.abort(reason)
   }
 
   return new ReadableStream<Uint8Array>({
+    /** Forward the next rendered chunk, ending loader work once the body ends or fails. */
     async pull(controller) {
       try {
         const { done, value } = await reader.read()
@@ -81,6 +85,7 @@ function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, r
       }
     },
 
+    /** Cancel the rendered body and end loader work when the client cancels. */
     cancel(reason) {
       const canceled = reader.cancel(reason)
       endResponseWork(reason)
@@ -111,6 +116,7 @@ function startDocumentRequest(incoming: Request) {
   const lifetime: RenderLifetime = {
     signal: responseSignal,
     finishSelections: () => selectionWork.abort(),
+    /** Log a rendering failure and end the response, unless it has already ended. */
     onError(error) {
       if (responseSignal.aborted) return
 
@@ -119,6 +125,7 @@ function startDocumentRequest(incoming: Request) {
     },
   }
 
+  /** Keep loader work alive through the rendered body, or return a 500 page for a null or failed render. */
   function deliver(response: Response | null) {
     if (responseSignal.aborted) {
       // Rendering can return a body after the caller disconnects or React reports a fatal error.
