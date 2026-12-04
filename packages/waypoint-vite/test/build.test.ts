@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, createBuilder, createServer, isRunnableDevEnvironment, normalizePath, resolveConfig } from 'vite'
 import { expect, test, vi } from 'vitest'
@@ -130,6 +130,79 @@ test.each([
   await expect(buildClient(`export { default } from '/${file}'`, [{ file: './' + file }])).rejects.toThrow(diagnostic)
 })
 
+/** Use a real registered route so aliases, namespace members, and forwards go through Vite resolution. */
+async function buildSchemaRoute(code: string) {
+  const directory = await mkdtemp(join(root, '.schema-forward-'))
+  const file = join(directory, 'route.tsx')
+  try {
+    await writeFile(file, code)
+    const path = normalizePath(relative(root, file))
+    return await buildClient(`export { default } from ${JSON.stringify('/' + path)}`, [
+      ...routes,
+      { file: './' + path },
+    ])
+  } finally {
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
+test('forwarding a registered schema keeps its implementation out of a view using another export', async () => {
+  const { loaded, chunks } = await buildSchemaRoute(`
+    import * as other from '../index'
+    const source = other
+    export const params = source['search']
+    export default () => source.select()
+  `)
+
+  expect(loaded.some((id) => id.endsWith('/shared.ts'))).toBe(true)
+  expect(loaded.filter((id) => id.endsWith('/index.schema.ts') || id.includes('/valibot/'))).toEqual([])
+  expect(chunks.map((chunk) => chunk.code).join('\n')).toContain('Project ')
+})
+
+test('a browser consumer can explicitly import validation from a shared schema companion', async () => {
+  const { main, loaded } = await buildClient("export { search as validateFilters } from '/index.schema.ts'")
+  expect(main.exports).toEqual(['validateFilters'])
+  expect(loaded.some((id) => id.includes('/valibot/'))).toBe(true)
+})
+
+test('import spellings that Vite resolves to the same schema cannot evade the view check', async () => {
+  await expect(
+    buildSchemaRoute(`
+    export { search as params } from '../index.schema'
+    import * as other from '/index.schema.ts'
+    export default () => other.search
+  `),
+  ).rejects.toThrow(/params schema/)
+})
+
+test('an unsplit module cannot forward a private validator alongside a client-used export', async () => {
+  await expect(
+    buildSchemaRoute(`
+    export { filter as search, label as default } from '../mixed-validation'
+  `),
+  ).rejects.toThrow(/Forwarded search.*shared .schema module/)
+})
+
+test('forwarding a private schema never makes its server module importable by the view', async () => {
+  await expect(
+    buildSchemaRoute(`
+    import * as db from '../database.server'
+    export const params = db.projectParams
+    export default () => db.lookup('42')
+  `),
+  ).rejects.toThrow(/Server-only module imported.*database.server/)
+})
+
+test('a public export of a registered route is not a server-owned schema', async () => {
+  await expect(
+    buildSchemaRoute(`
+    import * as other from '../project'
+    export const search = other.select
+    export default () => null
+  `),
+  ).rejects.toThrow(/Forwarded search.*schema export of another registered route/)
+})
+
 test('RSC runs local and re-exported data functions while SSR runs the matching views', async () => {
   const server = await createServer({
     root,
@@ -175,6 +248,8 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const route = await rsc.runner.import<Project>('/project.tsx')
     const index = await rsc.runner.import<Index>('/index.tsx')
     const forwarded = await rsc.runner.import<typeof import('./fixtures/forwarded')>('/forwarded.tsx')
+    expect(await forwarded.params['~standard'].validate({ id: '42' })).toMatchObject({ value: { id: '42' } })
+    expect(await forwarded.search['~standard'].validate({ size: '2' })).toMatchObject({ value: { size: 2 } })
 
     const location = { pattern: '/:id', pathname: '/42' }
     expect(api.defineRoutes([api.route(':id', './project.tsx')])[0]?.pattern).toBe(location.pattern)

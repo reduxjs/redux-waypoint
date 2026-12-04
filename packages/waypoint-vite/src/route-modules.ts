@@ -1,5 +1,7 @@
 import type { Plugin, ResolvedConfig } from 'vite'
 
+import type { ForwardedExport } from './separate'
+
 import { realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { basename, resolve } from 'node:path'
@@ -11,6 +13,7 @@ import { analyzeRoute } from './separate'
 // The private view module has one identity in the RSC manifest, SSR, and the browser.
 // Application entry points always import the original filename.
 const viewQuery = 'waypoint-view'
+const schemaFile = /\.schema\.[cm]?[jt]sx?$/
 const serverFile = /\.server\.[cm]?[jt]sx?$/
 
 export function clientViewSpecifier(file: string) {
@@ -84,6 +87,18 @@ export function resolveRouteFiles(
   return { byFilename, clientIds }
 }
 
+/** A registered route is split by export. Other modules execute as a whole if
+ * the client imports them, so only forward across a known server or shared-schema boundary.
+ */
+function canForward({ exported, name, nested }: ForwardedExport, target: string, files: ReadonlySet<string>) {
+  if (serverFile.test(target)) return true
+  if (files.has(target)) {
+    if (nested) return false
+    return exported === 'loader' ? name === 'loader' : name === 'params' || name === 'search'
+  }
+  return exported !== 'loader' && schemaFile.test(target)
+}
+
 export function routeModules(files: ReadonlySet<string>): Plugin[] {
   return [
     {
@@ -124,22 +139,35 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
         if (!files.has(file)) return
 
         const analysis = parseRoute(code, file)
-        if (analysis.loaderSource) {
-          // A mixed, unregistered module would ship its loader if a client also reached it
-          // through a different export, alias or barrel. Only forward across a known boundary.
-          const resolved = await this.resolve(analysis.loaderSource, file)
-          const target = resolved?.id.split('?', 1)[0]
-
-          if (!target || !(serverFile.test(target) || (files.has(target) && analysis.loaderImportName === 'loader'))) {
-            this.error(
-              `Forwarded loader in "${file}" must come from a .server module or the loader of another registered route. Received "${analysis.loaderSource}".`,
-            )
-          }
+        const view = isClientView(id, files)
+        const sources = new Set(analysis.forwards.map(({ source }) => source))
+        // Compare resolved IDs: relative paths and Vite aliases can name the same module.
+        if (view) {
+          for (const read of analysis.viewImports) sources.add(read.source)
         }
-        const server = this.environment.name === 'rsc'
 
-        if (isClientView(id, files)) {
-          const result = analysis.project('view')
+        const resolvedSources = new Map<string, string>()
+        for (const source of sources) {
+          const resolved = await this.resolve(source, file)
+          if (resolved) resolvedSources.set(source, resolved.id.split('?', 1)[0]!)
+        }
+
+        for (const forward of analysis.forwards) {
+          const target = resolvedSources.get(forward.source)
+          if (target && canForward(forward, target, files)) continue
+
+          const required =
+            forward.exported === 'loader'
+              ? 'a .server module or the loader of another registered route'
+              : 'a .server module, a shared .schema module, or a schema export of another registered route'
+          this.error(
+            `Forwarded ${forward.exported} in "${file}" must come from ${required}. Received "${forward.source}".`,
+          )
+        }
+
+        const server = this.environment.name === 'rsc'
+        if (view) {
+          const result = analysis.project('view', resolvedSources)
 
           // Vite's dev server fills missing sourcesContent from disk. A copied route must
           // not include its loader in the inline map sent with a browser module.
