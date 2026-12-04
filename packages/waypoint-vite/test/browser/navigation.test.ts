@@ -12,7 +12,10 @@ import { withBrowserFixture } from './fixture.ts'
 
 async function withNavigationFixture(run: (page: Page, origin: string, hold: HoldRead) => Promise<void>) {
   const file = './navigation-route.tsx'
-  const routes = defineRoutes([layout(file, [route('one/:id', file), route('two/:id', file)])])
+  const routes = defineRoutes([
+    layout(file, [route('one/:id', file), route('two/:id', file)]),
+    route('filtered', './index.tsx'),
+  ])
 
   await withProjectService(async (service, hold) => {
     await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
@@ -148,22 +151,28 @@ test('links preserve anchor defaults and fall back to the document handler', { t
       r.fulfill({ contentType: 'text/html', body: 'External destination' }),
     )
 
-    const [missing] = await Promise.all([
-      page.waitForResponse(
-        (response) => response.request().isNavigationRequest() && response.url().endsWith('/missing'),
-      ),
-      link('Missing').click(),
-    ])
-
-    assert.equal(missing.status(), 404)
-    await page.getByRole('heading', { name: 'Not Found' }).waitFor()
-
-    await page.goBack()
+    for (const [label, path, status, heading] of [
+      ['Missing', '/missing', 404, 'Not Found'],
+      ['Invalid filter', '/filtered?size=1&size=2', 400, 'Bad Request'],
+    ] as const) {
+      await page.locator('button:enabled').filter({ hasText: 'Layout count' }).waitFor()
+      const matches = (url: string) => url === origin + path
+      const [flight, document] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.request().headers().accept === 'text/x-component' && matches(response.url()),
+        ),
+        page.waitForResponse((response) => response.request().isNavigationRequest() && matches(response.url())),
+        link(label).click(),
+      ])
+      assert.equal(flight.status(), status)
+      assert.equal(document.status(), status)
+      await page.getByRole('heading', { name: heading }).waitFor()
+      await page.goBack()
+    }
     await link('External').click()
     await page.getByText('External destination').waitFor()
 
-    assert.equal(flights.at(-1), origin + '/missing')
-    assert.equal(flights.length, 1)
+    assert.deepEqual(flights, [origin + '/missing', origin + '/filtered?size=1&size=2'])
   })
 })
 

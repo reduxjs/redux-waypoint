@@ -16,3 +16,13 @@ Use `Link` for anchors and `useNavigate()` for programmatic navigation. Both acc
 Call `navigate('/projects/:projectId', { params: { projectId: '42' }, search: { tab: 'activity' }, replace: true })` to replace the current history entry. Push is the default. While a destination is loading, `useNavigation()` exposes its `destination` and `action` (`push`, `replace`, or `traverse`). Once the destination commits, its state returns to `idle`.
 
 A relative destination starts at the route that renders the link or calls the hook. In a persistent `/projects` layout, `./settings` always links to `/projects/settings`, even while the layout displays `/projects/42`. Each leading `..` climbs one path-contributing route. Layouts and indexes that share a URL add no level. Query-only and fragment-only destinations refer to the full current URL.
+
+## Route inputs
+
+A route, layout, or index can export `params` and `search` schemas implementing Standard Schema V1. Use `LoaderArgs<Module>`, `SelectArgs<Module>`, `RouteProps<Module>`, `PendingProps<Module>`, or `ErrorProps<Module>` with `type Module = typeof import('./index')` to infer their outputs.
+
+Each matched file validates the full decoded path captures and query independently, once per request. A parent's defaults and transforms apply to its own module. An inherited Error receives the inputs of the module that exports it. Schema-free inputs are dictionaries with no prototype. A missing query key is absent, a bare key or empty value is `''`, and a repeated key becomes an array in URL order. Form decoding treats `+` as a space and decodes percent escapes once.
+
+The server waits for all matched input schemas before starting loaders, including asynchronous validators. Schema issues or malformed query encoding produce a generic **400 Bad Request** before any loader runs. A validator that throws is an internal error. HEAD returns the corresponding status without a body. An invalid Flight navigation falls back to the destination's error document.
+
+Selectors and components receive the server's parsed values during rendering, hydration, and navigation. Return Flight-supported values from transforms used by client-capable modules. Route identity and relative links still use the original pathname.

@@ -52,6 +52,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-redux": "catalog:",
+    "valibot": "catalog:",
     "vite": "catalog:"
   },
   "peerDependencies": {

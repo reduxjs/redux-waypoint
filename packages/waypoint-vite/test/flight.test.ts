@@ -15,7 +15,12 @@ import { createDefaultStore } from '../../waypoint/src/store'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { createDocumentContext, inlineFlightInput } from '../src/runtime/document-context'
-import { createFlightRecordDecoder, createFlightRecordEncoder } from '../src/runtime/model'
+import {
+  createFlightRecordDecoder,
+  createFlightRecordEncoder,
+  decodeRouteInputs,
+  encodeRouteInputs,
+} from '../src/runtime/model'
 import { receiveStateUpdates } from '../src/runtime/state-updates'
 import { sourceAliases } from './source-aliases'
 
@@ -95,7 +100,13 @@ test('selection can complete while a shared Flight field is still pending', asyn
   const selection = new ModuleSelection(
     record,
     (_state, { read, loaderData }) => ({ title: read(loaderData.title) }),
-    { file: 'project', reader, store, params: { id: '42' }, signal: new AbortController().signal },
+    {
+      file: 'project',
+      reader,
+      store,
+      inputs: { params: { id: '42' }, search: {} },
+      signal: new AbortController().signal,
+    },
     () => {},
   )
   const pending = selection.current()
@@ -202,4 +213,23 @@ test('SSR and hydration begin with identical Redux state while document updates 
   } finally {
     lifetime.abort()
   }
+})
+
+test('Flight delivers transformed values and preserves own fields on URL dictionaries', async () => {
+  const raw = Object.assign(Object.create(null), { ['__proto__']: ['a', 'b'], empty: '' })
+  const when = new Date('2025-06-01')
+  const encodeRecord = createFlightRecordEncoder()
+  const input = encodeRouteInputs({ params: when, search: raw }, encodeRecord)
+  const transformed = encodeRouteInputs({ params: undefined, search: { when, optional: undefined } }, encodeRecord)
+  const [first, second] = await decode<[typeof input, typeof transformed]>(encode([input, transformed]))
+
+  const decodeRecord = createFlightRecordDecoder()
+  const received = decodeRouteInputs(first, decodeRecord)
+  expect(received.params).toEqual(when)
+  expect(received.search).toEqual(raw)
+  expect(Object.getPrototypeOf(received.search)).toBeNull()
+
+  const other = decodeRouteInputs(second, decodeRecord)
+  expect(other).toEqual({ params: undefined, search: { when, optional: undefined } })
+  expect(other.search).toHaveProperty('optional')
 })

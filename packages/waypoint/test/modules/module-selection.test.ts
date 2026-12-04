@@ -15,7 +15,7 @@ const makeStore = prepareStore({
 })
 
 function requestArgs() {
-  return { request, params: {}, store: makeStore({ pathname: '/projects', pattern: '/projects' }) }
+  return { request, params: {}, search: {}, store: makeStore({ pathname: '/projects', pattern: '/projects' }) }
 }
 
 function prepare(
@@ -25,7 +25,13 @@ function prepare(
   signal = request.signal,
 ) {
   const record = startModuleLoader('project', loader, args, reader)
-  const context = { file: 'project', reader, params: args.params, store: args.store, signal }
+  const context = {
+    file: 'project',
+    reader,
+    inputs: { params: args.params, search: args.search },
+    store: args.store,
+    signal,
+  }
 
   return (select?: ModuleSelector<ReturnType<typeof args.store.getState>>) => {
     const selection = new ModuleSelection(record, select, context, () => {})
@@ -124,12 +130,12 @@ test('settling a field returned directly by select reevaluates the selector with
 })
 
 test('a pending selection retains its identity and remembers the state of its final evaluation', async () => {
-  const { params, store } = requestArgs()
+  const { params, search, store } = requestArgs()
   const original = deferred<number>()
   const selection = new ModuleSelection(
     { raw: {}, fields: [] },
     (state) => ({ revision: state.revision || original.promise }),
-    { file: 'page', params, store, reader: createPromiseReader(), signal: request.signal },
+    { file: 'page', inputs: { params, search }, store, reader: createPromiseReader(), signal: request.signal },
     () => {},
   )
 

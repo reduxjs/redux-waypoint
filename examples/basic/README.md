@@ -14,3 +14,5 @@ Choose **Reverse order**, then follow the links between projects. The list keeps
 Visit `/projects/42?demo=slow` for the route's managed pending presentation followed by a deferred update. Visit `/projects/42?demo=error` to see the local error view inside the layout.
 
 `routes/layout.tsx` wraps the home page in `routes/index.tsx` and the projects layout in `routes/projects/layout.tsx`. The project page lives in `routes/projects/[projectId]/index.tsx`. Waypoint discovers these files, and `store.ts` supplies the reducer configuration. For development run `pnpm --filter waypoint-example-basic dev`.
+
+The projects layout validates `sort` and coerces `limit` to a number with Valibot. Choose **Show one project** to change the query while keeping the layout mounted. The project page independently validates its `demo` query and normalizes its project ID to NFC before the lookup. For example, `/projects/cafe%CC%81?limit=1` finds the Coffee map project. A zero or repeated `limit` returns HTTP 400.

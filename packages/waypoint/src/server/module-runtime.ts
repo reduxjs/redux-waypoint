@@ -1,6 +1,6 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { LoaderArgs } from '../modules/module-types'
+import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
 import type { RouteLocation } from '../navigation/destination'
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
@@ -54,8 +54,7 @@ class ErrorOwner {
   readonly members: RoutePresentation[] = []
 
   constructor(
-    readonly component?: BoundModule['Error'],
-    readonly file?: string,
+    readonly boundary?: { component: NonNullable<BoundModule['Error']>; file: string; inputs: ParsedInputs },
   ) {}
 
   readiness(): { status: 'ready' | 'pending' } | FailedSelection {
@@ -80,6 +79,7 @@ export class RoutePresentation {
     readonly key: string,
     readonly location: RouteLocation,
     readonly module: BoundModule,
+    readonly inputs: ParsedInputs,
     readonly owner: ErrorOwner,
     private readonly selection: ModuleSelection<DocumentState>,
   ) {}
@@ -148,7 +148,8 @@ function locateRoute(
 export function prepareRouteModules(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
-  args: LoaderArgs<unknown, DocumentStore>,
+  inputsByFile: ReadonlyMap<string, ParsedInputs>,
+  args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
   signal: AbortSignal,
 ) {
   const reader = createPromiseReader()
@@ -172,12 +173,12 @@ export function prepareRouteModules(
   }
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
-  function loadModuleOnce(file: string, module: BoundModule) {
+  function loadModuleOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
     const existing = selections.get(file)
     if (existing) return existing
 
-    const record = startModuleLoader(file, module.loader, args, reader)
-    const context = { file, reader, store: args.store, params: args.params, signal }
+    const record = startModuleLoader(file, module.loader, { ...args, ...inputs }, reader)
+    const context = { file, reader, store: args.store, inputs, signal }
     const selection = new ModuleSelection(record, module.select, context, (result) => onSettle(file, result))
     selections.set(file, selection)
     return selection
@@ -190,13 +191,14 @@ export function prepareRouteModules(
 
   const routes = chain.map((node) => {
     const module = bindings.get(node.file)!
-    const selection = loadModuleOnce(node.file, module)
-    if (module.Error) owner = new ErrorOwner(module.Error, node.file)
+    const inputs = inputsByFile.get(node.file)!
+    const selection = loadModuleOnce(node.file, module, inputs)
+    if (module.Error) owner = new ErrorOwner({ component: module.Error, file: node.file, inputs })
 
     const { key, location } = locateRoute(node, parent, pathSegments, args.params)
     parent = location
 
-    const presentation = new RoutePresentation(node.file, key, location, module, owner, selection)
+    const presentation = new RoutePresentation(node.file, key, location, module, inputs, owner, selection)
     owner.members.push(presentation)
     return presentation
   })

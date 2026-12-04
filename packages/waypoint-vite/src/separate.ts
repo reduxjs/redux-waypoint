@@ -4,14 +4,21 @@ import MagicString from 'magic-string'
 import { isReferenceIdentifier, ScopeTracker, walk } from 'oxc-walker'
 
 type Side = 'view' | 'data'
+type ServerExport = 'loader' | 'params' | 'search'
+type Imported = { source: string; name: string }
+
+export type ForwardedExport = Imported & { exported: ServerExport; nested: boolean }
+
 type Binding = {
   dependencies: Set<Binding>
   alias?: string
   member?: string | null
   callable?: boolean
-  imported?: { source: string; name: string }
+  imported?: Imported
+  namespaceReads?: Set<Imported>
 }
 type Target = Binding | string
+type Identifier = Extract<ESTree.Node, { type: 'Identifier' }>
 type Span = { start: number; end: number }
 
 function isFunction(node: ESTree.Node): node is ESTree.Function | ESTree.ArrowFunctionExpression {
@@ -70,11 +77,46 @@ function pruneImport(
   output.overwrite(statement.start, statement.source.start, `import ${ordinary.join(', ')} from `)
 }
 
+function staticKey(key: ESTree.Node, computed: boolean) {
+  if (!computed && key.type === 'Identifier') return key.name
+  if (key.type === 'Literal' && typeof key.value === 'string') return key.value
+  return null
+}
+
+/** An unknown key, rest pattern, or escaping namespace can expose any export. */
+function namespaceMembers(node: Identifier, parent: ESTree.Node | null) {
+  if (parent?.type === 'MemberExpression' && parent.object === node) {
+    return [staticKey(parent.property, parent.computed)]
+  }
+
+  const pattern =
+    parent?.type === 'VariableDeclarator' && parent.init === node
+      ? parent.id
+      : parent?.type === 'AssignmentExpression' && parent.right === node
+        ? parent.left
+        : undefined
+  if (pattern?.type === 'ObjectPattern') {
+    return pattern.properties.map((prop) => (prop.type === 'Property' ? staticKey(prop.key, prop.computed) : null))
+  }
+  return [null]
+}
+
+/** Follow assignments of the value itself. Its constructor, arguments, and other
+ * dependencies can legitimately be shared with the view.
+ */
+function followAliases(binding: Binding | undefined, locals: Map<string, Binding>, visited = new Set<Binding>()) {
+  while (binding && !visited.has(binding)) {
+    visited.add(binding)
+    if (!binding.alias || binding.member !== undefined) return binding
+    binding = locals.get(binding.alias)
+  }
+}
+
 /** Resolve references against a complete scope tree, including declarations later in the file. */
 function collectReads(
   program: ESTree.Program,
   units: Map<ESTree.Node, Binding>,
-  localBinding: (name: string) => Binding,
+  recordRead: (owner: Binding, node: Identifier, parent: ESTree.Node | null) => void,
   unsupported: (reason: string) => never,
 ) {
   const scope = new ScopeTracker({ preserveExitedScopes: true })
@@ -119,7 +161,7 @@ function collectReads(
         unsupported(`parameter initializer "${node.name}" conflicts with a function-body var of the same name.`)
       }
 
-      if (owner?.scope === '') current.dependencies.add(localBinding(node.name))
+      if (owner?.scope === '') recordRead(current, node, parent)
     },
 
     leave(node) {
@@ -199,37 +241,37 @@ function emitProjection(
   return { code: output.toString(), map: output.generateMap({ source: file, hires: true, includeContent: false }) }
 }
 
-/** Identify the implementation through aliases before Vite resolves any forwarded module. */
-function resolveLoader(
-  loader: Binding | undefined,
+/** Resolve the exported value separately from the bindings needed to evaluate it. */
+function resolveServerExport(
+  exported: ServerExport,
+  binding: Binding,
   locals: Map<string, Binding>,
   unsupported: (reason: string) => never,
-): { bindings: Set<Binding>; source?: string; name?: string | undefined } {
+): { exported: ServerExport; bindings: Set<Binding>; forward?: ForwardedExport } {
   const bindings = new Set<Binding>()
-  if (!loader) return { bindings }
+  const value = followAliases(binding, locals, bindings)
 
-  let current: Binding | undefined = loader
-  let member: string | undefined
+  if (value?.imported && value.imported.name !== '*') {
+    return { exported, bindings, forward: { exported, ...value.imported, nested: false } }
+  }
 
-  while (current && !bindings.has(current)) {
-    bindings.add(current)
-
-    if (current.imported) {
-      const { source, name } = current.imported
-
-      if (name === '*' && member === undefined) break
-      return { bindings, source, name: member === undefined ? name : name === '*' ? member : undefined }
+  if (value?.alias && typeof value.member === 'string') {
+    const container = followAliases(locals.get(value.alias), locals)?.imported
+    if (container) {
+      const nested = container.name !== '*'
+      const name = nested ? container.name : value.member
+      return { exported, bindings, forward: { exported, source: container.source, name, nested } }
     }
+  }
 
-    if (current.callable && member === undefined) return { bindings }
-    if (!current.alias || current.member === null || (member !== undefined && current.member !== undefined)) break
-
-    member ??= current.member
-    current = locals.get(current.alias)
+  if (value && !value.imported && !value.alias && (exported !== 'loader' || value.callable)) {
+    return { exported, bindings }
   }
 
   return unsupported(
-    'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.',
+    exported === 'loader'
+      ? 'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.'
+      : `cannot identify the ${exported} schema. Declare it locally, forward a named binding, or use a static namespace member.`,
   )
 }
 
@@ -240,7 +282,7 @@ function collectBindings(program: ESTree.Program, unsupported: (reason: string) 
   const locals = new Map<string, Binding>()
   const exports = new Map<string, Target>()
   const units = new Map<ESTree.Node, Binding>()
-  const external = new Map<string, Binding>()
+  const external = new Map<string, Binding & { imported: Imported }>()
 
   function declare(local: string, entry: Binding) {
     if (locals.has(local)) unsupported(`multiple top-level declarations of "${local}".`)
@@ -330,17 +372,18 @@ function collectBindings(program: ESTree.Program, unsupported: (reason: string) 
 
         const entry = binding(item, item.id.name)
 
-        if (item.init && isFunction(item.init)) entry.callable = true
-        else if (item.init?.type === 'Identifier') entry.alias = item.init.name
-        else if (item.init?.type === 'MemberExpression' && item.init.object.type === 'Identifier') {
-          const { computed, property } = item.init
-          entry.alias = item.init.object.name
-          entry.member =
-            !computed && property.type === 'Identifier'
-              ? property.name
-              : property.type === 'Literal' && typeof property.value === 'string'
-                ? property.value
-                : null
+        const init = item.init?.type === 'ChainExpression' ? item.init.expression : item.init
+        if (init && isFunction(init)) entry.callable = true
+        else if (init?.type === 'Identifier') entry.alias = init.name
+        else if (init?.type === 'MemberExpression') {
+          let base = init.object
+          while (base.type === 'MemberExpression' || base.type === 'ChainExpression') {
+            base = base.type === 'MemberExpression' ? base.object : base.expression
+          }
+          if (base.type === 'Identifier') {
+            entry.alias = base.name
+            entry.member = base === init.object ? staticKey(init.property, init.computed) : null
+          }
         }
 
         if (isNamed) exports.set(item.id.name, entry)
@@ -359,7 +402,23 @@ function collectBindings(program: ESTree.Program, unsupported: (reason: string) 
     return locals.get(name) ?? unsupported(`unknown local export "${name}".`)
   }
 
-  collectReads(program, units, localBinding, unsupported)
+  function recordRead(owner: Binding, node: Identifier, parent: ESTree.Node | null) {
+    const binding = localBinding(node.name)
+    owner.dependencies.add(binding)
+
+    // A plain namespace alias retains the import. Its use sites determine which
+    // members it exposes; passing the namespace itself exposes every member.
+    if (owner.alias === node.name && owner.member === undefined) return
+    const namespace = followAliases(binding, locals)?.imported
+    if (namespace?.name !== '*') return
+
+    owner.namespaceReads ??= new Set()
+    for (const member of namespaceMembers(node, parent)) {
+      owner.namespaceReads.add(externalBinding(namespace.source, member ?? '*').imported)
+    }
+  }
+
+  collectReads(program, units, recordRead, unsupported)
 
   const exported = new Map<string, Binding>()
   for (const [name, target] of exports) {
@@ -375,6 +434,23 @@ function reachable(roots: Iterable<Binding>) {
     for (const dependency of binding.dependencies) reached.add(dependency)
   }
   return reached
+}
+
+/** Retaining a namespace import does not imply reading every one of its exports.
+ * A namespace exposed as a view export, however, can be inspected by its consumer.
+ */
+function importedValues(roots: Binding[], live: Set<Binding>, locals: Map<string, Binding>) {
+  const imports = new Set<Imported>()
+  for (const binding of live) {
+    if (binding.imported && binding.imported.name !== '*') imports.add(binding.imported)
+    for (const read of binding.namespaceReads ?? []) imports.add(read)
+  }
+
+  for (const root of roots) {
+    const imported = followAliases(root, locals)?.imported
+    if (imported?.name === '*') imports.add(imported)
+  }
+  return [...imports]
 }
 
 /** Vite has stripped types and lowered JSX at this point. Resolve identifiers in
@@ -401,20 +477,46 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     if (entry.imported && !usedSources.has(entry.imported.source)) unclaimed.push(entry)
   }
 
-  const loader = resolveLoader(exported.get('loader'), locals, unsupported)
+  const serverNames = ['loader', 'params', 'search'] as const
+  const serverExports = serverNames.flatMap((name) => {
+    const binding = exported.get(name)
+    return binding ? [resolveServerExport(name, binding, locals, unsupported)] : []
+  })
+  const forwards = serverExports.flatMap(({ forward }) => (forward ? [forward] : []))
 
-  const names = [...exported.keys()]
-  const viewExports = names.filter((name) => name !== 'loader')
-  const dataExports = new Set<string>(names.filter((name) => name === 'loader' || name === 'select'))
+  const dataExports = new Set<string>(serverExports.map((entry) => entry.exported))
+  const viewExports = [...exported.keys()].filter((name) => !dataExports.has(name))
+  if (exported.has('select')) dataExports.add('select')
+
   // The RSC facade uses its callable selector. Other view exports come from the client reference.
   const referenceExports = viewExports.filter((name) => !dataExports.has(name))
+  const viewRoots = viewExports.map((name) => exported.get(name)!)
+  const viewBindings = reachable([...unclaimed, ...viewRoots])
+  const viewImports = forwards.length ? importedValues(viewRoots, viewBindings, locals) : []
 
-  function project(side: Side) {
+  function project(side: Side, resolvedSources?: ReadonlyMap<string, string>) {
     const visible = side === 'view' ? new Set(viewExports) : dataExports
-    const live = reachable([...unclaimed, ...Array.from(visible, (name) => exported.get(name)!)])
+    const live =
+      side === 'view' ? viewBindings : reachable([...unclaimed, ...Array.from(visible, (name) => exported.get(name)!)])
 
-    if (side === 'view' && [...live].some((entry) => loader.bindings.has(entry))) {
-      unsupported('a client export or module initializer references the server loader.')
+    if (side === 'view') {
+      const moduleId = (source: string) => resolvedSources?.get(source) ?? source
+      for (const { exported, bindings, forward } of serverExports) {
+        const readsLocal = [...bindings].some((entry) => live.has(entry))
+        const readsForward =
+          forward &&
+          viewImports.some(
+            (read) =>
+              (read.name === '*' || read.name === forward.name) && moduleId(read.source) === moduleId(forward.source),
+          )
+        if (readsLocal || readsForward) {
+          unsupported(
+            exported === 'loader'
+              ? 'a client export or module initializer references the server loader.'
+              : `a client export or initializer references the ${exported} schema. Use the parsed module inputs.`,
+          )
+        }
+      }
     }
 
     const retained = new Set<ESTree.Node>()
@@ -426,5 +528,5 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     return emitProjection(program, code, file, retained, visible)
   }
 
-  return { viewExports, referenceExports, loaderSource: loader.source, loaderImportName: loader.name, project }
+  return { viewExports, referenceExports, forwards, viewImports, project }
 }

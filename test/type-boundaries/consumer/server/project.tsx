@@ -4,11 +4,15 @@ import type { AppStore } from './store'
 
 import { basename } from 'node:path'
 import { findProject } from 'waypoint-probe-db'
+import { z } from 'zod'
 
 type Module = typeof import('./project')
 
+export const params = z.object({ projectId: z.coerce.number().optional() })
+export const search = z.object({ limit: z.coerce.number().default(10) })
+
 export function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
-  const row = findProject(params.projectId ?? basename(new URL(request.url).pathname))
+  const row = findProject(params.projectId?.toFixed() ?? basename(new URL(request.url).pathname))
 
   return {
     project: Promise.resolve({ id: row.id, name: row.name }),
