@@ -158,6 +158,23 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
     await second.getByRole('article', { name: 'Note for beta' }).getByText('Update for beta').waitFor()
 
     assert.equal(note.requests, 1)
+
+    const ordinary = hold('alpha', 'update')
+    const pinned = hold('beta', 'update')
+
+    await second.getByRole('link', { name: 'All project notes' }).click()
+    await second.getByRole('heading', { name: 'Notes for alpha' }).waitFor()
+    await second.getByRole('status').filter({ hasText: 'Loading note for alpha' }).nth(1).waitFor()
+    await Promise.all([ordinary.started.promise, pinned.started.promise])
+
+    ordinary.succeed()
+    pinned.succeed()
+
+    await second.getByRole('article', { name: 'Note for alpha' }).nth(1).getByText('Update for alpha').waitFor()
+    await second.getByRole('complementary', { name: 'Pinned note' }).getByText('Update for beta').waitFor()
+
+    assert.equal(ordinary.requests, 1)
+    assert.equal(pinned.requests, 1)
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()

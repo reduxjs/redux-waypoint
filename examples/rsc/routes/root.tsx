@@ -15,7 +15,7 @@ export default function Root({ children }: RouteProps<typeof import('./root')>) 
         {' · '}
         <Link to="/projects/gamma">Gamma</Link>
         {' · '}
-        <a href="/notes/alpha">Project notes</a>
+        <Link to="/notes/alpha">Project notes</Link>
         {' · '}
         <Link to="/note/beta">Latest note</Link>
       </nav>

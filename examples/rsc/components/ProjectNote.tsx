@@ -2,7 +2,7 @@ import type { ComponentProps, ErrorProps, LoaderArgs, SelectArgs } from '@reduxj
 
 import type { AppState, AppStore } from '../store'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useDispatch } from 'react-redux'
 
 import { readProjectText } from '../projects.server'
@@ -43,17 +43,22 @@ export function Error({ projectId, error }: Inputs & ErrorProps) {
 }
 
 export default function ProjectNote({ projectId, data }: ComponentProps<Module, Inputs>) {
+  const [hydrated, setHydrated] = useState(false)
   const [saved, setSaved] = useState(false)
   const dispatch = useDispatch()
+
+  useEffect(() => setHydrated(true), [])
 
   return (
     <article aria-label={'Note for ' + projectId}>
       <h3>{data.heading}</h3>
       <p>{data.text}</p>
-      <button aria-pressed={saved} onClick={() => setSaved(!saved)}>
+      <button aria-pressed={saved} disabled={!hydrated} onClick={() => setSaved(!saved)}>
         Save note
       </button>
-      <button onClick={() => dispatch(toggleNoteIds())}>Toggle project IDs</button>
+      <button disabled={!hydrated} onClick={() => dispatch(toggleNoteIds())}>
+        Toggle project IDs
+      </button>
     </article>
   )
 }
