@@ -79,6 +79,7 @@ function matchesIfNoneMatch(request: Request, opaqueTag: string): boolean {
   return requestedTags?.some((tag) => tag === '*' || tag === opaqueTag) ?? false
 }
 
+/** Respond with one indexed file, sending no body for HEAD or a matching If-None-Match. */
 async function serveFile(request: Request, filePath: string): Promise<Response> {
   const file = await open(filePath)
   let streaming = false

@@ -53,6 +53,7 @@ function hasRequestBody(incoming: IncomingMessage, method: string): boolean {
   return headers['transfer-encoding'] !== undefined || Number(headers['content-length']) > 0
 }
 
+/** Convert a Node request to a Fetch Request, throwing when its target or Host is invalid. */
 function toRequest(incoming: IncomingMessage): Request {
   const headers = toFetchHeaders(incoming.headers)
   const method = incoming.method ?? 'GET'
@@ -66,6 +67,7 @@ function toRequest(incoming: IncomingMessage): Request {
   })
 }
 
+/** Write a Fetch Response to the Node response, discarding it when the request was aborted. */
 async function writeResponse(request: Request, response: Response, outgoing: ServerResponse): Promise<void> {
   if (request.signal.aborted) {
     await response.body?.cancel()
