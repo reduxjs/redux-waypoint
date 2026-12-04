@@ -148,6 +148,13 @@ async function checkProjectDocument(origin: string, hold: HoldRead) {
     assert.equal(navigation.headers()['content-type'], 'text/x-component')
     await second.locator('#server-content').filter({ hasText: 'Server detail for beta' }).waitFor()
     assert.equal(second.url(), origin + '/projects/beta')
+    const note = hold('beta', 'update')
+    await second.getByRole('link', { name: 'Latest note' }).click()
+    await second.getByRole('heading', { name: 'Latest note' }).waitFor()
+    await note.started.promise
+    note.succeed()
+    await second.getByRole('article', { name: 'Note for beta' }).getByText('Update for beta').waitFor()
+    assert.equal(note.requests, 1)
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()
