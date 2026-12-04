@@ -53,8 +53,10 @@ function rscEntry(
   }
 
   const componentBindings: string[] = []
+
   for (const [path, { file }] of components) {
     const i = componentBindings.length
+
     imports.push(`import * as data${i} from ${JSON.stringify(componentDataSpecifier(path))}`)
     imports.push(`import * as component${i} from ${JSON.stringify(clientViewSpecifier(path))}`)
     componentBindings.push(`[${JSON.stringify(file)}, { data: data${i}, view: component${i} }]`)

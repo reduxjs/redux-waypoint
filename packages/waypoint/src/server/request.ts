@@ -144,8 +144,10 @@ export function createRequestHandler(
     if (!match) return statusDocument(404, head)
 
     request.signal.throwIfAborted()
+
     let rawInputs: PendingProps
     let inputs: Map<string, ParsedInputs>
+
     try {
       rawInputs = { params: match.params, search: readSearch(search) }
       const validation = resolveRouteInputs(match.chain, bindings, rawInputs)

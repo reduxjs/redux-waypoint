@@ -36,6 +36,7 @@ function componentFacade(
 ) {
   const relative = './' + basename(file)
   const name = JSON.stringify(component.file)
+
   if (server) {
     return [
       `import { serverComponent } from ${JSON.stringify(runtimeModulePath('component-request.tsx'))}`,
@@ -144,6 +145,7 @@ export function routeModules(
       load(id) {
         const [file = '', query] = id.split('?')
         const environment = this.environment.name
+
         // A dev request can beat the manifest restart when an ordinary JSX file
         // acquires a loader. Never let the unsplit source enter that client graph.
         if (
@@ -160,9 +162,11 @@ export function routeModules(
         ) {
           this.error(`Waiting for Waypoint to register managed component "${file}".`)
         }
+
         if (environment !== 'rsc' && components.has(file) && isComponentData(id)) {
           this.error('Managed component data is only available on the server.')
         }
+
         const serverHelper = environment === 'ssr' && /\.server\.[cm]?[jt]s$/.test(file)
 
         if (environment !== 'rsc' && !serverHelper && serverFile.test(file)) {
@@ -231,6 +235,7 @@ export function routeModules(
               `Reusable component "${component.file}" receives the current URL inputs; declare schemas on a route.`,
             )
           }
+
           if (isComponentData(id)) return analysis.project('data')
 
           return { code: componentFacade(file, component, analysis, server), map: { mappings: '' } }

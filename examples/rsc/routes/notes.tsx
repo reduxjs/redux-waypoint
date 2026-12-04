@@ -8,6 +8,7 @@ import ProjectNote from '../components/ProjectNote'
 export default function Notes({ params }: RouteProps<typeof import('./notes')>) {
   const [extra, setExtra] = useState(false)
   const projectId = params.id ?? 'alpha'
+
   return (
     <section>
       <h2>Project notes</h2>

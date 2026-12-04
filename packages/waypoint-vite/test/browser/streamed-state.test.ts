@@ -156,18 +156,22 @@ test(
   async () => {
     await withProjectService(async (service, hold) => {
       const background = hold('background', 'update')
+
       await withBrowserFixture(
         defineRoutes([index('./component-page.tsx')]),
         { PROJECT_SERVICE_ORIGIN: service },
         async (origin, browser) => {
           const page = await browser.newPage()
           page.setDefaultTimeout(8_000)
+
           await page.goto(origin, { waitUntil: 'commit' })
           await background.started.promise
           await page.locator('main[data-hydrated="true"]').waitFor()
           await page.getByText('Badge revision 0').waitFor()
+
           background.succeed()
           await page.getByText('Badge revision 1').waitFor()
+
           assert.equal(background.requests, 1)
         },
       )

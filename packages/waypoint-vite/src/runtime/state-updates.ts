@@ -8,6 +8,7 @@ import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/
 export class StateUpdates {
   private unsubscribe: (() => void) | undefined
   private controller: ReadableStreamDefaultController<Record<string, unknown>> | undefined
+
   readonly stream = new ReadableStream<Record<string, unknown>>({
     start: (controller) => {
       this.controller = controller
@@ -39,6 +40,7 @@ export class StateUpdates {
   close() {
     this.unsubscribe?.()
     this.unsubscribe = undefined
+
     this.controller?.close()
     this.controller = undefined
   }

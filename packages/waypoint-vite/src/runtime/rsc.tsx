@@ -27,14 +27,18 @@ function encodeDelivery(
   onContentEnd?: () => void,
 ) {
   const content = new TransformStream<Uint8Array, Uint8Array>()
+
   function finish() {
     signal.removeEventListener('abort', finish)
     updates.close()
     onContentEnd?.()
   }
+
   signal.addEventListener('abort', finish, { once: true })
+
   try {
     void encodeFlight(model, signal).pipeTo(content.writable, { signal }).then(finish, finish)
+
     return encodeFlight({ content: content.readable, updates: updates.stream }, signal)
   } catch (error) {
     finish()
@@ -127,6 +131,7 @@ export function createFlightHandler(
     const components = componentModules.size
       ? componentRequest(document, request, componentModules, !navigation)
       : undefined
+
     if (navigation) return navigationResponse(document, views, lifetime, components)
 
     return documentResponse(document, views, lifetime, renderHtml, components)

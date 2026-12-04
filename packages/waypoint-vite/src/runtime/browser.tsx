@@ -18,6 +18,7 @@ export async function hydrateDocument(createStore: StoreFactory) {
     const { content, updates } = await createFromReadableStream<FlightDelivery>(
       inlineFlightInput(rscStream, initial.signal),
     )
+
     const model = await createFromReadableStream<DocumentContent>(content)
     const context = createDocumentContext(createStore, { ...model, updates }, reportError, initial.signal)
     const store = await context.store

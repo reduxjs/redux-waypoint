@@ -140,7 +140,6 @@ export function ModuleView({ id, caller, file, select, component, Error: ErrorVi
   const store = useReceivedSlotStore(id, 'view')
   const { reader, decodeRecord } = useDocument()
   const inputs = useRouteInputs(props.inputs)
-
   const propsFromCaller = useCallerInputs(caller)
 
   const fields = {
@@ -228,6 +227,7 @@ export function BoundaryView(props: BoundaryProps) {
   const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
   const inputs = useRouteInputs(props.inputs)
   const caller = useCallerInputs(props.caller)
+
   const view = props.failed
     ? createElement(props.component, { ...caller, ...inputs, error: publicModuleError(caller !== undefined) })
     : createElement(props.component, { ...caller, ...inputs })

@@ -13,10 +13,13 @@ type Inputs = { projectId: string }
 
 export function loader({ props, request, store }: LoaderArgs<Module, AppStore, Inputs>) {
   if (props.projectId === 'archived') throw new globalThis.Error('Archived notes are unavailable')
+
   const text = readProjectText(props.projectId, 'update', request).then((value) => {
     store.dispatch(noteLoaded())
+
     return value
   })
+
   return { text }
 }
 
@@ -42,6 +45,7 @@ export function Error({ projectId, error }: Inputs & ErrorProps) {
 export default function ProjectNote({ projectId, data }: ComponentProps<Module, Inputs>) {
   const [saved, setSaved] = useState(false)
   const dispatch = useDispatch()
+
   return (
     <article aria-label={'Note for ' + projectId}>
       <h3>{data.heading}</h3>

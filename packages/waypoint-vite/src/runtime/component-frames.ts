@@ -17,16 +17,19 @@ export function readComponentFrames(
 
   function abort() {
     received.clear()
+
     if (!closed) void reader.cancel(signal.reason).catch(() => {})
   }
 
   async function consume() {
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
+
     try {
       while (!signal.aborted) {
         const frame = await reader.read()
         if (frame.done || signal.aborted) break
+
         const { position, content } = frame.value
         received.set(position, content)
         waiting.get(position)?.wake()
@@ -36,9 +39,12 @@ export function readComponentFrames(
       if (!signal.aborted) throw error
     } finally {
       closed = true
+
       for (const pending of waiting.values()) pending.wake()
       waiting.clear()
+
       reader.releaseLock()
+
       // Keep completed positions available for hydration until this document is retired.
       if (!signal.aborted) signal.addEventListener('abort', () => received.clear(), { once: true })
       signal.removeEventListener('abort', abort)
@@ -51,15 +57,18 @@ export function readComponentFrames(
     if (signal.aborted) return undefined
     if (received.has(position)) return received.get(position)
     if (closed || !hydrating) return undefined
+
     let pending = waiting.get(position)
     if (!pending) {
       let wake!: () => void
       const promise = new Promise<void>((resolve) => {
         wake = resolve
       })
+
       pending = { promise, wake }
       waiting.set(position, pending)
     }
+
     throw pending.promise
   }
 }

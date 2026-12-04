@@ -13,8 +13,10 @@ export function loader({ props, request, store }: LoaderArgs<Module, AppStore, I
     origin &&
     fetch(new URL('/projects/background/update', origin), { signal: request.signal }).then(() => {
       store.dispatch({ type: 'revised' })
+
       return true
     })
+
   return { title: badgeTitle(props.projectId), background }
 }
 

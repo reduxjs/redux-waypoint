@@ -37,6 +37,7 @@ type SlotState =
 export class DocumentSlots implements ServerSlots {
   private readonly initialState = deferred<DocumentState>()
   readonly updates = new StateUpdates()
+
   private readonly routes = new Map<number, Partial<Record<Slot, SlotState>>>()
   private finished = false
 
@@ -50,6 +51,7 @@ export class DocumentSlots implements ServerSlots {
 
   reachComponent(position: string, file: string, caller: string) {
     if (this.finished || this.positions.has(position) || !this.renderComponent) return
+
     this.positions.add(position)
     this.componentStream?.enqueue({ position, content: this.renderComponent(file, caller) })
   }
@@ -65,6 +67,7 @@ export class DocumentSlots implements ServerSlots {
           this.componentStream = undefined
         },
       })
+
     return {
       root,
       ...(components && { components }),
@@ -111,6 +114,7 @@ export class DocumentSlots implements ServerSlots {
     if (this.finished) return
     this.finished = true
     this.captureState()
+
     this.componentStream?.close()
     this.positions.clear()
 
@@ -136,6 +140,7 @@ export class DocumentSlots implements ServerSlots {
     const state = this.store.getState()
     this.initialState.resolve(state)
     this.updates.capture(state)
+
     if (this.renderComponent) this.updates.follow(this.store)
   }
 }

@@ -1,6 +1,7 @@
 import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./project-card')
+
 interface Options {
   labels?: readonly string[]
 }

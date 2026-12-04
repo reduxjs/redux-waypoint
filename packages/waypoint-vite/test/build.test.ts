@@ -1,5 +1,7 @@
 import type { Plugin } from 'vite'
 
+import type { ComponentFile } from '../src/component-files'
+
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -10,7 +12,7 @@ import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { waypoint } from '../src'
 import { entries } from '../src/application-entries'
-import { discoverComponents, type ComponentFile } from '../src/component-files'
+import { discoverComponents } from '../src/component-files'
 import { clientViewSpecifier } from '../src/module-ids'
 import { resolveRouteFiles, routeModules } from '../src/route-modules'
 import { sourceAliases } from './source-aliases'
@@ -34,6 +36,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
 
     configResolved(config) {
       const routes = resolveRouteFiles(config, routeFiles, files)
+
       for (const [id, component] of discoverComponents(config, new Set(routes.byFilename.values()))) {
         components.set(id, component)
         files.add(id)
@@ -111,9 +114,11 @@ test('managed component views retain ordinary JSX dependencies and exclude their
   const { loaded, chunks, main } = await buildClient(
     "export * from '/components/ProjectBadge.tsx'; export { default } from '/components/ProjectBadge.tsx'",
   )
+
   expect(main.exports.sort()).toEqual(['default', 'select'])
   expect(loaded.some((id) => id.endsWith('/components/Label.tsx'))).toBe(true)
   expect(loaded.some((id) => id.includes('badge.server') || id.includes('waypoint-component-data'))).toBe(false)
+
   for (const chunk of chunks) expect(chunk.code).not.toMatch(/component-loader-only|__vite-browser-external/)
 })
 
@@ -481,6 +486,7 @@ test.each(['../pages', root, '', 'public/pages'])('diagnoses an invalid route di
 test('development rebinds an ordinary component when it gains or loses a loader', async () => {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
+
   const app = await mkdtemp(join(artifacts, 'component-edits-'))
   const components = join(app, 'components')
   const routes = join(app, 'routes')
@@ -488,6 +494,7 @@ test('development rebinds an ordinary component when it gains or loses a loader'
 
   const file = join(components, 'Title.tsx')
   const ordinary = 'export default function Title() { return <h1>Ordinary</h1> }'
+
   await writeFile(file, ordinary)
   await writeFile(
     join(routes, 'index.tsx'),
@@ -502,26 +509,34 @@ test('development rebinds an ordinary component when it gains or loses a loader'
     plugins: [waypoint()],
     server: { host: '127.0.0.1', port: 0 },
   })
+
   try {
     await server.listen()
+
     const heading = () =>
       expect.poll(
         async () => {
           const origin = server.resolvedUrls?.local[0]
           if (!origin) return
+
           const response = await fetch(origin, { signal: AbortSignal.timeout(4000) })
+
           return (await response.text()).match(/<h1>([^<]+)<\/h1>/)?.[1]
         },
         { timeout: 12_000, interval: 100 },
       )
 
     await heading().toBe('Ordinary')
+
     await writeFile(
       file,
       "export function loader() { return { title: 'Managed' } }; export default function Title({data}) { return <h1>{data.title}</h1> }",
     )
+
     await heading().toBe('Managed')
+
     await writeFile(file, ordinary)
+
     await heading().toBe('Ordinary')
   } finally {
     await server.close()

@@ -137,22 +137,27 @@ export function applicationEntries(
 
       const files = resolveRouteFiles(resolved, routes, clientRoutes)
       routeIds = new Set(files.byFilename.values())
+
       components.clear()
       for (const [id, component] of discoverComponents(resolved, routeIds)) {
         components.set(id, component)
         clientRoutes.add(id)
       }
+
       sources = generateEntries(resolved.root, options.store, routes, files, components)
       output = resolve(resolved.root, resolved.build.outDir)
     },
 
     configureServer(server) {
       if (server.config.server.watch === null) return
+
       const directory = join(server.config.root, 'components')
       let invalid = false
+
       function refreshComponents() {
         try {
           const next = discoverComponents(server.config, routeIds)
+
           if (
             !invalid &&
             next.size === components.size &&
@@ -163,8 +168,10 @@ export function applicationEntries(
           invalid = true
           server.config.logger.error(String(error))
           server.environments.client.hot.send({ type: 'error', err: { message: String(error), stack: '' } })
+
           return
         }
+
         void server.restart().catch((error) => server.config.logger.error(String(error)))
       }
 
@@ -172,6 +179,7 @@ export function applicationEntries(
         if (!containsPath(directory, path)) return
         if (event === 'addDir' || event === 'unlinkDir' || /\.[jt]sx$/.test(path)) refreshComponents()
       })
+
       server.watcher.once('ready', refreshComponents)
       refreshComponents()
 

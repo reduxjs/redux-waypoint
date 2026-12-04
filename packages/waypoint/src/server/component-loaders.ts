@@ -10,6 +10,7 @@ import { ModuleSelection } from './module-selection'
 
 type Props = Record<string, unknown>
 type ComponentInputs = PendingProps & { props: Props }
+
 export interface ComponentDataModule {
   loader?: (args: LoaderArgs<unknown, DocumentStore, Props>) => unknown
   select?: ModuleSelector<DocumentState, ComponentInputs>
@@ -24,13 +25,16 @@ export function componentLoaders(request: Request, store: DocumentStore, raw: Pe
 
   return (file: string, module: ComponentDataModule, caller: string) => {
     signal.throwIfAborted()
+
     const key = JSON.stringify([file, caller])
     const props = parseComponentInputs(caller)
     const inputs = { ...raw, props }
+
     let record = records.get(key)
     if (!record) {
       record = startModuleLoader(file, module.loader, { request, store, ...inputs }, reader)
       if (record instanceof Promise) void record.catch(() => {})
+
       records.set(key, record)
     }
 

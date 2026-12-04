@@ -33,11 +33,14 @@ export function serializeComponentInputs(props: Record<string, unknown>) {
     }
 
     ancestors.add(value)
+
     let result: unknown
     if (Array.isArray(value)) {
       if (Object.keys(value).length !== value.length) throw new TypeError('Expected a dense component input array.')
+
       result = Array.from({ length: value.length }, (_, index) => {
         if (!Object.hasOwn(value, index)) throw new TypeError('Expected a dense component input array.')
+
         return normalize(value[index])
       })
     } else {
@@ -52,13 +55,16 @@ export function serializeComponentInputs(props: Record<string, unknown>) {
 
       result = Object.fromEntries(fields)
     }
+
     ancestors.delete(value)
+
     return result
   }
 
   for (const key of ['data', 'loaderData', 'params', 'search']) {
     if (Object.hasOwn(props, key)) throw new TypeError(`Waypoint supplies the component prop "${key}".`)
   }
+
   return JSON.stringify(normalize(props))
 }
 

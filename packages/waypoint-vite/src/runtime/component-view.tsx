@@ -20,8 +20,10 @@ export type ComponentViews = {
 }
 
 type Scope = { inputs: FlightInputs; document: boolean; href: string }
+
 const ComponentScope = createContext<Scope | undefined>(undefined)
 export const ComponentProvider = ComponentScope.Provider
+
 const emptyRecord: FlightRecord = { entries: [], nullPrototype: false }
 
 export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
@@ -41,16 +43,20 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
       () => false,
       () => true,
     )
+
     const inputs = useRouteInputs(scope.inputs)
     const props = useCallerInputs(caller)
+
     if (scope.document) {
       context.slots?.reachComponent(position, file, caller)
+
       const content = context.readComponent?.(position, hydrating)
       if (content !== undefined) return content
     }
 
     if (hasLoader) {
       const error = { message: 'No server result is available for these component inputs.' }
+
       return (
         <>
           <ErrorView {...props} {...inputs} error={error} />
@@ -78,9 +84,11 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
     const id = useId()
     const scope = useContext(ComponentScope)
     if (!scope) throw new Error('Managed components require a Waypoint document.')
+
     const caller = serializeComponentInputs(props)
     const position = JSON.stringify([id, file, caller])
     const content = <Content key={position} position={position} caller={caller} scope={scope} />
+
     return view.Pending ? (
       <Suspense
         fallback={

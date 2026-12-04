@@ -8,6 +8,7 @@ test('hydration waits for its SSR position, while a new client mount never waits
   const frames = new TransformStream<ComponentFrame, ComponentFrame>()
   const writer = frames.writable.getWriter()
   const delivery = new AbortController()
+
   const read = readComponentFrames(frames.readable, delivery.signal, (error) => {
     throw error
   })
@@ -19,23 +20,29 @@ test('hydration waits for its SSR position, while a new client mount never waits
       if (work instanceof Promise) return work
       throw work
     }
+
     throw new Error('Expected a suspended position')
   }
 
   const first = pending('first')
   expect(pending('first')).toBe(first)
+
   const missing = pending('omitted')
   expect(read('client-only', false)).toBeUndefined()
 
   await writer.write({ position: 'first', content: 'First view' })
   await first
+
   expect(read('first', true)).toBe('First view')
 
   await writer.close()
   await missing
+
   expect(read('omitted', true)).toBeUndefined()
   expect(read('first', false)).toBe('First view')
+
   delivery.abort()
+
   expect(read('first', false)).toBeUndefined()
 })
 
@@ -43,18 +50,23 @@ test('retiring a document cancels the reader and wakes a suspended component', a
   const cancel = vi.fn()
   const stream = new ReadableStream<ComponentFrame>({ cancel })
   const delivery = new AbortController()
+
   const read = readComponentFrames(stream, delivery.signal, (error) => {
     throw error
   })
+
   let waiting: unknown
   try {
     read('pending', true)
   } catch (work) {
     waiting = work
   }
+
   expect(waiting).toBeInstanceOf(Promise)
+
   delivery.abort()
   await waiting
+
   expect(cancel).toHaveBeenCalledOnce()
   expect(stream.locked).toBe(false)
   expect(read('pending', true)).toBeUndefined()
