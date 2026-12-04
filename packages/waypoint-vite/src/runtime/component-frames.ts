@@ -2,7 +2,20 @@ import type { ReactNode } from 'react'
 
 import type { ComponentFrame } from './model'
 
-/** SSR announces positions as it encounters them. Hydration can ask for a position
+/** A suspended hydration read, woken when its position arrives or the stream ends. */
+type Waiter = { promise: Promise<void>; wake(): void }
+
+function createWaiter(): Waiter {
+  let wake!: () => void
+  const promise = new Promise<void>((resolve) => {
+    wake = resolve
+  })
+
+  return { promise, wake }
+}
+
+/**
+ * SSR announces positions as it encounters them. Hydration can ask for a position
  * before its frame arrives. A finished or retired delivery can never supply a new one.
  */
 export function readComponentFrames(
@@ -12,7 +25,7 @@ export function readComponentFrames(
 ) {
   const reader = stream.getReader()
   const received = new Map<string, ReactNode>()
-  const waiting = new Map<string, { promise: Promise<void>; wake(): void }>()
+  const waiting = new Map<string, Waiter>()
   let closed = false
 
   function abort() {
@@ -40,7 +53,7 @@ export function readComponentFrames(
     } finally {
       closed = true
 
-      for (const pending of waiting.values()) pending.wake()
+      for (const waiter of waiting.values()) waiter.wake()
       waiting.clear()
 
       reader.releaseLock()
@@ -53,22 +66,21 @@ export function readComponentFrames(
 
   void consume().catch(onError)
 
+  /**
+   * Returns a position's content, or undefined when it is unavailable. Hydration instead
+   * suspends on a position that the open stream may still announce.
+   */
   return function read(position: string, hydrating: boolean) {
     if (signal.aborted) return undefined
     if (received.has(position)) return received.get(position)
     if (closed || !hydrating) return undefined
 
-    let pending = waiting.get(position)
-    if (!pending) {
-      let wake!: () => void
-      const promise = new Promise<void>((resolve) => {
-        wake = resolve
-      })
-
-      pending = { promise, wake }
-      waiting.set(position, pending)
+    let waiter = waiting.get(position)
+    if (!waiter) {
+      waiter = createWaiter()
+      waiting.set(position, waiter)
     }
 
-    throw pending.promise
+    throw waiter.promise
   }
 }

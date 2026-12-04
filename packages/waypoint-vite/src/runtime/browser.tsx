@@ -13,37 +13,39 @@ import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
 
 export async function hydrateDocument(createStore: StoreFactory) {
-  const initial = new AbortController()
+  const initialDelivery = new AbortController()
+
   try {
     const { content, updates } = await createFromReadableStream<FlightDelivery>(
-      inlineFlightInput(rscStream, initial.signal),
+      inlineFlightInput(rscStream, initialDelivery.signal),
     )
 
     const model = await createFromReadableStream<DocumentContent>(content)
-    const context = createDocumentContext(createStore, { ...model, updates }, reportError, initial.signal)
+    const context = createDocumentContext(createStore, { ...model, updates }, reportError, initialDelivery.signal)
     const store = await context.store
 
-    const navigation = createNavigationController(store, render, initial)
+    const navigation = createNavigationController(store, render, initialDelivery)
 
-    function Application({ content }: { content: ReactNode }) {
+    function Application({ root }: { root: ReactNode }) {
       useEffect(navigation.mount, [])
 
       return (
         <NavigationProvider controller={navigation.controller}>
           <DocumentProvider context={context} browserStore={store}>
-            {content}
+            {root}
           </DocumentProvider>
         </NavigationProvider>
       )
     }
 
-    function render(content: ReactNode) {
-      root.render(<Application content={content} />)
+    // Navigation renders only after hydration has created the React root below.
+    function render(root: ReactNode) {
+      reactRoot.render(<Application root={root} />)
     }
 
-    const root = hydrateRoot(document, <Application content={model.root} />)
+    const reactRoot = hydrateRoot(document, <Application root={model.root} />)
   } catch (error) {
-    initial.abort(error)
+    initialDelivery.abort(error)
     throw error
   }
 }

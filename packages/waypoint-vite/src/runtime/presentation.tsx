@@ -77,8 +77,8 @@ export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
   const { slots } = useDocument()
 
   if ('children' in props) return props.children
-  slots?.request(props.id, props.slot)
 
+  slots?.request(props.id, props.slot)
   return use(props.result)
 }
 
@@ -87,8 +87,18 @@ export function useRouteInputs(inputs: FlightInputs) {
   return useMemo(() => decodeRouteInputs(inputs, decodeRecord), [inputs, decodeRecord])
 }
 
+/** The props a managed component's caller passed, or undefined for a route module. */
 export function useCallerInputs(caller?: string) {
   return useMemo(() => (caller === undefined ? undefined : parseComponentInputs(caller)), [caller])
+}
+
+const noSubscription = () => () => {}
+const afterHydration = () => false
+const duringHydration = () => true
+
+/** True while React renders on the server or hydrates server HTML. False for any other client render. */
+export function useHydrating() {
+  return useSyncExternalStore(noSubscription, afterHydration, duringHydration)
 }
 
 function useReceivedSlotStore(id: number | undefined, slot: Slot) {
@@ -122,7 +132,7 @@ export function Presented({
   )
 }
 
-type ViewProps = {
+type ModuleViewProps = {
   caller?: string
   id?: number
   file: string
@@ -136,23 +146,35 @@ type ViewProps = {
   children?: ReactNode
 }
 
-export function ModuleView({ id, caller, file, select, component, Error: ErrorView, snapshot, ...props }: ViewProps) {
+export function ModuleView({
+  id,
+  caller,
+  file,
+  select,
+  component,
+  Error: ErrorView,
+  data,
+  loaderData,
+  inputs: encodedInputs,
+  snapshot,
+  children,
+}: ModuleViewProps) {
   const store = useReceivedSlotStore(id, 'view')
   const { reader, decodeRecord } = useDocument()
-  const inputs = useRouteInputs(props.inputs)
-  const propsFromCaller = useCallerInputs(caller)
+  const inputs = useRouteInputs(encodedInputs)
+  const callerProps = useCallerInputs(caller)
 
   const fields = {
-    data: decodeRecord(props.data),
-    loaderData: decodeRecord(props.loaderData),
-    children: props.children,
+    data: decodeRecord(data),
+    loaderData: decodeRecord(loaderData),
+    children,
   }
 
   const view = select ? (
     <SelectedRoute
       {...fields}
       inputs={inputs}
-      caller={propsFromCaller}
+      caller={callerProps}
       file={file}
       select={select}
       component={component}
@@ -161,26 +183,27 @@ export function ModuleView({ id, caller, file, select, component, Error: ErrorVi
       reader={reader}
     />
   ) : (
-    createElement(component, { ...fields, ...propsFromCaller, ...inputs })
+    createElement(component, { ...fields, ...callerProps, ...inputs })
+  )
+
+  // Each delivery brings a new loader record, which releases a failure claimed during the previous one.
+  const content = ErrorView ? (
+    <SelectionErrorBoundary
+      delivery={loaderData}
+      fallback={<ErrorView {...callerProps} {...inputs} error={publicModuleError(caller !== undefined)} />}
+    >
+      {view}
+    </SelectionErrorBoundary>
+  ) : (
+    view
   )
 
   return (
     <Provider store={store} serverState={snapshot ?? store.getState()}>
-      {ErrorView ? (
-        <SelectionErrorBoundary
-          delivery={props.loaderData}
-          fallback={<ErrorView {...propsFromCaller} {...inputs} error={publicModuleError(caller !== undefined)} />}
-        >
-          {view}
-        </SelectionErrorBoundary>
-      ) : (
-        view
-      )}
+      {content}
     </Provider>
   )
 }
-
-const noSubscription = () => () => {}
 
 /** A native use() in a client component can suspend long after SSR discarded its fallback slot. */
 export function PendingSlot({
@@ -192,28 +215,24 @@ export function PendingSlot({
   component: ComponentType<PendingProps<InputSchemas>> | undefined
   inputs: FlightInputs
 }) {
-  const document = useDocument()
-  const parsed = useRouteInputs(inputs)
-  const hydrating = useSyncExternalStore(
-    noSubscription,
-    () => false,
-    () => true,
-  )
+  const context = useDocument()
+  const routeInputs = useRouteInputs(inputs)
+  const hydrating = useHydrating()
 
   if (hydrating) return initial
 
   // A server-only route cannot produce a new Pending view in the browser. Its
   // fallback suspends too, letting React continue to an enclosing live boundary.
-  if (!Pending) throw document.reader.waitFor()
+  if (!Pending) throw context.reader.waitFor()
 
   return (
-    <Provider store={use(document.store)}>
-      <Pending {...parsed} />
+    <Provider store={use(context.store)}>
+      <Pending {...routeInputs} />
     </Provider>
   )
 }
 
-type BoundaryProps = {
+type BoundaryViewProps = {
   id?: number
   caller?: string
   inputs: FlightInputs
@@ -223,14 +242,15 @@ type BoundaryProps = {
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
 )
 
-export function BoundaryView(props: BoundaryProps) {
+export function BoundaryView(props: BoundaryViewProps) {
   const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
   const inputs = useRouteInputs(props.inputs)
-  const caller = useCallerInputs(props.caller)
+  const callerProps = useCallerInputs(props.caller)
 
+  const viewProps = { ...callerProps, ...inputs }
   const view = props.failed
-    ? createElement(props.component, { ...caller, ...inputs, error: publicModuleError(caller !== undefined) })
-    : createElement(props.component, { ...caller, ...inputs })
+    ? createElement(props.component, { ...viewProps, error: publicModuleError(props.caller !== undefined) })
+    : createElement(props.component, viewProps)
 
   return (
     <Provider store={store} serverState={props.snapshot ?? store.getState()}>

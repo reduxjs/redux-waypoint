@@ -29,7 +29,8 @@ export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: Ab
   return input.readable
 }
 
-/** The store is allocated once, after the first route (or its fallback) becomes presentable.
+/**
+ * The store is allocated once, after the first route (or its fallback) becomes presentable.
  * RouteSlot can therefore make progress while the first server snapshot is still pending.
  */
 export function createDocumentContext(
@@ -40,12 +41,13 @@ export function createDocumentContext(
   slots?: ServerSlots,
 ): DocumentContextValue {
   // Initial Redux dispatches belong to the document, outside React's render phase.
-  const store = Promise.resolve(snapshot).then((initial) => {
+  const store = Promise.resolve(snapshot).then((initialState) => {
     signal.throwIfAborted()
 
-    const restored = createStore(initial.waypoint, initial)
+    const restored = createStore(initialState.waypoint, initialState)
+
     // A store has a single initial document. SSR and hydration must agree on its state.
-    const delivery = startDelivery(initial.waypoint, {}, 'document')
+    const delivery = startDelivery(initialState.waypoint, {}, 'document')
     restored.dispatch(delivery)
 
     void receiveStateUpdates(restored, updates, delivery.meta, signal).catch(onError)

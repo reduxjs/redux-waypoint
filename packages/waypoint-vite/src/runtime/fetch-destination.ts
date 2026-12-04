@@ -10,6 +10,17 @@ export interface Destination {
   updates: FlightDelivery['updates']
 }
 
+/** The decoded shell must describe the route at the final URL before it can replace the page. */
+function isDestinationFor(model: FlightDestination, url: URL) {
+  return (
+    model.route?.pathname === url.pathname &&
+    typeof model.route.pattern === 'string' &&
+    !!model.root &&
+    !!model.changes &&
+    Array.isArray(model.modules)
+  )
+}
+
 /** Decode the destination shell first. Deferred content and slice updates still belong to this request. */
 export async function fetchDestination(url: URL, signal: AbortSignal): Promise<Destination> {
   const response = await fetch(url, {
@@ -18,26 +29,19 @@ export async function fetchDestination(url: URL, signal: AbortSignal): Promise<D
     mode: 'same-origin',
     cache: 'no-store',
   })
-  const final = response.redirected ? new URL(response.url) : url
 
-  if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== flightType || !response.body) {
+  const finalUrl = response.redirected ? new URL(response.url) : url
+  const mediaType = response.headers.get('Content-Type')?.split(';')[0]
+
+  if (!response.ok || mediaType !== flightType || !response.body) {
     throw new Error('Expected a Waypoint navigation response.')
   }
 
   const { content, updates } = await createFromReadableStream<FlightDelivery>(response.body)
-
   if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
 
   const model = await createFromReadableStream<FlightDestination>(content)
+  if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')
 
-  if (
-    model.route?.pathname !== final.pathname ||
-    typeof model.route.pattern !== 'string' ||
-    !model.root ||
-    !model.changes ||
-    !Array.isArray(model.modules)
-  ) {
-    throw new Error('Unexpected Waypoint destination.')
-  }
-  return { url: final, model, updates }
+  return { url: finalUrl, model, updates }
 }

@@ -3,22 +3,32 @@ import type { ReactNode } from 'react'
 
 import { createContext, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
-type Failure = { source: RouteSelection } | { fallback: ReactNode }
-const SelectionOwner = createContext<((failure: Failure) => void) | undefined>(undefined)
-const NavigationOwner = createContext<((failure: Failure) => void) | undefined>(undefined)
+/** A reactive selection can recover. A server failure arrives with its owner's fallback and is final. */
+type Failure = { selection: RouteSelection } | { fallback: ReactNode }
+type ReportFailure = (failure: Failure) => void
+
+/** A failure is claimed for the delivery it happened in. A new delivery releases it. */
+type Claim = { failure: Failure; delivery: unknown }
+
+/** The closest boundary with its own fallback. Reactive browser failures need a client-capable Error. */
+const SelectionOwner = createContext<ReportFailure | undefined>(undefined)
+
+/** The closest boundary of any kind. A Server Component can own a server failure. */
+const NavigationOwner = createContext<ReportFailure | undefined>(undefined)
 
 /** Claim an Error presentation only for a selection that actually committed a failure. */
-export function SelectionFailure({ source }: { source: RouteSelection }) {
+export function SelectionFailure({ selection }: { selection: RouteSelection }) {
   const report = useContext(SelectionOwner)
 
   useLayoutEffect(() => {
-    if (source.getSnapshot().status === 'failed') report?.({ source })
-  }, [report, source])
+    if (selection.getSnapshot().status === 'failed') report?.({ selection })
+  }, [report, selection])
 
   return null
 }
 
-/** A streamed server failure replaces its enclosing Error region only if the client
+/**
+ * A streamed server failure replaces its enclosing Error region only if the client
  * layout renders this child. The server supplied the owner's safe fallback.
  */
 export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
@@ -44,29 +54,29 @@ export function SelectionErrorBoundary({
   delivery: unknown
 }) {
   const enclosing = useContext(SelectionOwner)
-  const [claim, setClaim] = useState<{ failure: Failure; delivery: unknown } | null>(null)
+  const [claim, setClaim] = useState<Claim | null>(null)
   const report = useCallback((failure: Failure) => setClaim({ failure, delivery }), [delivery])
-  const current = claim && claim.delivery === delivery ? claim.failure : undefined
-  const source = current && 'source' in current ? current.source : undefined
 
-  const failed = useSyncExternalStore(
-    source?.subscribe ?? noSubscription,
-    () => source?.getSnapshot().status === 'failed',
+  const failure = claim && claim.delivery === delivery ? claim.failure : undefined
+  const selection = failure && 'selection' in failure ? failure.selection : undefined
+
+  const selectionFailed = useSyncExternalStore(
+    selection?.subscribe ?? noSubscription,
+    () => selection?.getSnapshot().status === 'failed',
     noFailure,
   )
 
-  const terminal = current && 'fallback' in current
+  const terminal = failure && 'fallback' in failure
 
+  // Release a claim once its selection recovers or its delivery is replaced.
   useLayoutEffect(() => {
-    if (claim && !terminal && !failed) setClaim((previous) => (previous === claim ? null : previous))
-  }, [claim, terminal, failed])
+    if (claim && !terminal && !selectionFailed) setClaim((previous) => (previous === claim ? null : previous))
+  }, [claim, terminal, selectionFailed])
 
-  // A Server Component can own a server failure. Reactive browser failures still
-  // belong to the closest client-capable Error.
   return (
     <NavigationOwner.Provider value={report}>
       <SelectionOwner.Provider value={fallback === undefined ? enclosing : report}>
-        {terminal ? current.fallback : failed ? fallback : children}
+        {terminal ? failure.fallback : selectionFailed ? fallback : children}
       </SelectionOwner.Provider>
     </NavigationOwner.Provider>
   )

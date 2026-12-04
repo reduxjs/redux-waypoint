@@ -1,5 +1,5 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 
 import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
@@ -16,11 +16,13 @@ import { receiveStateUpdates } from './state-updates'
 interface Visit {
   url: URL
   action: NavigationAction
+  /** The entry a traversal returns to. */
   target: HistoryEntry | undefined
+  /** Cancels the Flight request. Once the visit commits, it bounds the delivery's lifetime instead. */
   request: AbortController
 }
 
-function address(url: URL) {
+function pathAndSearch(url: URL) {
   return url.pathname + url.search
 }
 
@@ -39,23 +41,49 @@ function needsDocument(href: string, url: URL) {
   )
 }
 
-/** Pending requests own no visible content. The committed stream stays live until
+/** Modified and non-primary clicks keep their browser behavior, such as opening a new tab. */
+function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>) {
+  return event.cancelable && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+}
+
+/** Link attributes that only a browser navigation honors, and the conventional rel="external" opt-out. */
+function hasNativeLinkBehavior(link: HTMLAnchorElement) {
+  return (
+    ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
+    link.relList.contains('external') ||
+    link.relList.contains('noreferrer')
+  )
+}
+
+/**
+ * Pending requests own no visible content. The committed stream stays live until
  * its replacement commits, including while the browser prepares a history traversal.
  */
 export function createNavigationController(
   store: DocumentStore,
   show: (root: ReactNode) => void,
-  initial: AbortController,
+  initialDelivery: AbortController,
 ) {
   const history = navigationHistory()
   const listeners = new Set<() => void>()
+
   let state = idleNavigation
   let pending: Visit | undefined
-  let activeDelivery = initial
+  let activeDelivery = initialDelivery
 
   function publish(next: NavigationState) {
     state = next
     for (const notify of listeners) notify()
+  }
+
+  function beginVisit(url: URL, action: NavigationAction, target?: HistoryEntry): Visit {
+    pending?.request.abort()
+
+    const visit = { url, action, target, request: new AbortController() }
+    pending = visit
+    publish({ state: 'loading', destination: pathAndSearch(url) + url.hash, action })
+
+    return visit
   }
 
   function cancelPending(visit = pending) {
@@ -66,21 +94,16 @@ export function createNavigationController(
     publish(idleNavigation)
   }
 
-  function begin(url: URL, action: NavigationAction, target?: HistoryEntry): Visit {
-    pending?.request.abort()
-
-    const visit = { url, action, target, request: new AbortController() }
-    pending = visit
-    publish({ state: 'loading', destination: address(url) + url.hash, action })
-    return visit
-  }
-
+  /**
+   * History, the Redux delivery and the new root commit together in one synchronous React update.
+   * A failed commit falls back to a document navigation unless a newer visit has superseded it.
+   */
   function commitDestination(visit: Visit, { url, model, updates }: Destination) {
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
-    history.remember()
-    const previous = activeDelivery
+    history.rememberScroll()
+    const previousDelivery = activeDelivery
     const delivery = startDelivery(model.route, model.changes)
 
     try {
@@ -105,20 +128,22 @@ export function createNavigationController(
       return
     }
 
-    previous.abort()
+    previousDelivery.abort()
     receiveUpdates()
 
     function recoverFailedCommit() {
+      // The visit only becomes the active delivery after its history entry commits.
       const historyMoved = activeDelivery === request
       const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
 
       request.abort()
       if (pending === visit) pending = undefined
-      if (historyMoved) previous.abort()
+      if (historyMoved) previousDelivery.abort()
 
       // Middleware may have forwarded the Redux action before throwing. The aborted
       // reader releases the stream and finishes that delivery if the store accepted it.
       receiveUpdates()
+
       if (!superseded) {
         publish(idleNavigation)
         openDocument(url, historyMoved || action !== 'push')
@@ -132,25 +157,27 @@ export function createNavigationController(
     }
   }
 
-  function failedToLoad(visit: Visit, startingAddress?: string) {
+  /** Load the visit as a document instead, unless the address has moved on since it started. */
+  function recoverFailedLoad(visit: Visit, startingHref?: string) {
     if (pending !== visit) return
 
     cancelPending(visit)
-    if (startingAddress === undefined || location.href === startingAddress) {
+    if (startingHref === undefined || location.href === startingHref) {
       openDocument(visit.url, visit.action !== 'push')
     }
   }
 
   async function navigateTo(url: URL, action: NavigationAction, target?: HistoryEntry) {
-    const start = location.href
-    const visit = begin(url, action, target)
+    const startingHref = location.href
+    const visit = beginVisit(url, action, target)
 
     try {
       const destination = await fetchDestination(url, visit.request.signal)
-      if (location.href === start) commitDestination(visit, destination)
+
+      if (location.href === startingHref) commitDestination(visit, destination)
       else cancelPending(visit)
     } catch {
-      failedToLoad(visit, start)
+      recoverFailedLoad(visit, startingHref)
     }
   }
 
@@ -168,58 +195,57 @@ export function createNavigationController(
       const url = new URL(href, location.href)
 
       if (needsDocument(href, url)) {
-        history.remember()
+        history.rememberScroll()
         cancelPending()
-
         openDocument(url, replace)
-
         return
       }
+
       void navigateTo(url, replace ? 'replace' : 'push')
     },
 
     follow(event, href, replace) {
-      if (!event.cancelable || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-        return
+      if (!isPlainPrimaryClick(event)) return
 
       const link = event.currentTarget
       const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
 
+      // Downloads and other browsing contexts leave this document as it is.
       if (link.hasAttribute('download') || (target && target.toLowerCase() !== '_self')) return
 
       const url = new URL(link.href)
 
-      if (
-        target != null ||
-        needsDocument(href, url) ||
-        ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
-        link.relList.contains('external') ||
-        link.relList.contains('noreferrer')
-      ) {
-        history.remember()
+      // Explicit targets, document-only destinations and native anchor features stay browser navigations.
+      if (target != null || needsDocument(href, url) || hasNativeLinkBehavior(link)) {
+        history.rememberScroll()
         cancelPending()
         return
       }
 
       event.preventDefault()
-
       void navigateTo(url, replace ? 'replace' : 'push')
     },
   }
 
   function mount() {
-    const listeners = new AbortController()
-    const { signal } = listeners
+    const mounted = new AbortController()
+    const { signal } = mounted
     history.mount(signal)
+
+    // Set from an intercepted traversal's precommit until its handler, which commits it instead of popstate.
     let intercepted: HistoryEntry | undefined
 
     function popstate() {
-      const target = history.traversal()
+      const target = history.traversedEntry()
       const url = new URL(location.href)
+      const { current } = history
 
-      if (intercepted || (url.href === history.current.url.href && target?.key === history.current.key)) return
+      const alreadyCurrent = url.href === current.url.href && target?.key === current.key
+      if (intercepted || alreadyCurrent) return
 
-      if (address(url) === address(history.current.url) && url.hash !== history.current.url.hash) {
+      const fragmentOnly = pathAndSearch(url) === pathAndSearch(current.url) && url.hash !== current.url.hash
+
+      if (fragmentOnly) {
         // hashchange runs after the browser has scrolled to its fragment.
         cancelPending()
       } else if (target) {
@@ -230,13 +256,15 @@ export function createNavigationController(
       }
     }
 
-    // Cancellable traversals can keep the old address and content together until Flight
-    // is ready. Other browsers notify us in popstate after they have moved the address.
+    /**
+     * Cancellable traversals can keep the old address and content together until Flight
+     * is ready. Other browsers notify us in popstate after they have moved the address.
+     */
     function beforeTraversal(event: NavigateEvent) {
       const target = history.interceptableTraversal(event)
       if (!target) return
 
-      const visit = begin(target.url, 'traverse', target)
+      const visit = beginVisit(target.url, 'traverse', target)
       let prepared: Destination | undefined
 
       const abort = () => {
@@ -263,7 +291,7 @@ export function createNavigationController(
           intercepted = undefined
           event.signal.removeEventListener('abort', abort)
           if (prepared) commitDestination(visit, prepared)
-          else failedToLoad(visit)
+          else recoverFailedLoad(visit)
         },
       })
     }
@@ -278,7 +306,7 @@ export function createNavigationController(
     window.addEventListener('pagehide', leave, { signal })
 
     return () => {
-      listeners.abort()
+      mounted.abort()
       leave()
     }
   }
