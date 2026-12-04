@@ -4,6 +4,7 @@
     "allowImportingTsExtensions": true,
     "types": ["node"],
     "jsx": "react-jsx",
+    "jsxImportSource": "@reduxjs/waypoint",
     "skipLibCheck": true
   },
   // This suite imports the browser controller and is checked with its DOM compilation environment.

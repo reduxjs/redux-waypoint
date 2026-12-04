@@ -2,6 +2,10 @@ import { fileURLToPath } from 'node:url'
 
 // Workspace tests run before package builds. The packed-consumer test resolves the same imports via npm exports.
 export const sourceAliases = [
+  ...['jsx-runtime', 'jsx-dev-runtime'].map((entry) => ({
+    find: '@reduxjs/waypoint/' + entry,
+    replacement: fileURLToPath(new URL(`../../waypoint/src/${entry}.ts`, import.meta.url)),
+  })),
   {
     find: '@reduxjs/waypoint/internal/selection',
     replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
