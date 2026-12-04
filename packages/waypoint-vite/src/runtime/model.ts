@@ -41,7 +41,7 @@ export type FlightDelivery = {
 export type Slot = 'view' | 'pending'
 export type DocumentSlot = { id: number; slot: Slot; result: Promise<ReactNode> }
 
-export type ComponentFrame = { position: string; content: ReactNode }
+export type ComponentFrame = { key: string; content: ReactNode }
 export type RenderComponent = (file: string, caller: string) => ReactNode
 
 /** SSR reports which Flight slots React reached. These callbacks stay on the server. */

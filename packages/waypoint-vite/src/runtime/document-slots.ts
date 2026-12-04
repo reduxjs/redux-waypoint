@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 
 import type {
-  ComponentFrame,
   DocumentContent,
   DocumentSlot,
   DocumentState,
@@ -11,6 +10,7 @@ import type {
   Slot,
 } from './model'
 
+import { ComponentFrameWriter } from './component-frames'
 import { StateUpdates } from './state-updates'
 
 interface Deferred<Value> {
@@ -49,40 +49,22 @@ export class DocumentSlots implements ServerSlots {
   /** The key is the route's index in this request's matched chain. */
   private readonly routes = new Map<number, RouteSlots>()
 
-  private readonly reachedPositions = new Set<string>()
-  private componentFrames: ReadableStreamDefaultController<ComponentFrame> | undefined
+  private readonly components?: ComponentFrameWriter
 
   constructor(
     private readonly store: DocumentStore,
-    private readonly renderComponent?: RenderComponent,
-  ) {}
-
-  /** Send a component frame the first time SSR reaches this position. React may visit it again after suspending. */
-  reachComponent(position: string, file: string, caller: string) {
-    if (this.finished || this.reachedPositions.has(position) || !this.renderComponent) return
-
-    this.reachedPositions.add(position)
-    this.componentFrames?.enqueue({ position, content: this.renderComponent(file, caller) })
+    renderComponent?: RenderComponent,
+  ) {
+    if (renderComponent) this.components = new ComponentFrameWriter(renderComponent)
   }
 
-  /**
-   * Give Flight the root and its initial store snapshot. Include a stream for managed components when the app
-   * has any.
-   */
+  reachComponent = (position: string, file: string, caller: string) => {
+    this.components?.reach(position, file, caller)
+  }
+
   content(root: ReactNode): DocumentContent {
     const snapshot = this.initialState.promise
-    if (!this.renderComponent) return { root, snapshot }
-
-    const components = new ReadableStream<ComponentFrame>({
-      start: (controller) => {
-        this.componentFrames = controller
-      },
-      cancel: () => {
-        this.componentFrames = undefined
-      },
-    })
-
-    return { root, components, snapshot }
+    return this.components ? { root, snapshot, components: this.components.stream } : { root, snapshot }
   }
 
   /** Save the render function until SSR asks for this view or its Pending fallback. */
@@ -128,8 +110,7 @@ export class DocumentSlots implements ServerSlots {
     this.finished = true
     this.captureState()
 
-    this.componentFrames?.close()
-    this.reachedPositions.clear()
+    this.components?.close()
 
     for (const routeSlots of this.routes.values()) {
       for (const slot of Object.values(routeSlots)) {
@@ -161,6 +142,6 @@ export class DocumentSlots implements ServerSlots {
     this.initialState.resolve(state)
     this.updates.capture(state)
 
-    if (this.renderComponent) this.updates.follow(this.store)
+    if (this.components) this.updates.follow(this.store)
   }
 }
