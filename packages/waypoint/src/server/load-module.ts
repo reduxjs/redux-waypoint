@@ -2,8 +2,10 @@ import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
 
 import { observeRecord } from '../modules/promise-reader'
 
-/** Invoke the loader immediately. Inspect its record even if the route never renders
- * or the request ends before the outer promise settles.
+/**
+ * Invoke the loader immediately and observe its record, even if the route never renders or
+ * the request ends before an asynchronous loader settles. A missing or synchronous loader
+ * yields its record directly. Every failure is returned as a rejected promise.
  */
 export function startModuleLoader<Args>(
   file: string,
@@ -11,9 +13,8 @@ export function startModuleLoader<Args>(
   args: Args,
   reader: PromiseReader,
 ): ObservedRecord | Promise<ObservedRecord> {
-  function snapshot(value: unknown) {
+  function observeLoaderRecord(value: unknown) {
     const record = observeRecord(value, reader)
-
     if (!record) throw new TypeError(`Loader for "${file}" must return a plain record.`)
 
     return record
@@ -21,9 +22,9 @@ export function startModuleLoader<Args>(
 
   try {
     const result = loader === undefined ? {} : loader(args)
-    const dependency = reader.track(result)
+    const pendingResult = reader.track(result)
 
-    return dependency ? dependency.promise.then(snapshot) : snapshot(result)
+    return pendingResult ? pendingResult.promise.then(observeLoaderRecord) : observeLoaderRecord(result)
   } catch (error) {
     return Promise.reject(error)
   }

@@ -1,14 +1,18 @@
-/** Stop waiting when the request or selection ends. Application-owned validation or
- * loader work can settle later; its rejection stays observed.
+/**
+ * Stop waiting when the request or selection ends. The application's validation or loader
+ * work may still settle later, and its rejection stays observed.
  */
 export function waitForRequestWork<Value>(work: Promise<Value>, signal: AbortSignal) {
-  let abort: () => void
+  let stopWaiting: () => void
+
   const waiting = new Promise<Value>((resolve, reject) => {
-    abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
+    stopWaiting = () => reject(signal.reason)
+    signal.addEventListener('abort', stopWaiting, { once: true })
+
     void work.then(resolve, reject)
-    if (signal.aborted) abort()
+
+    if (signal.aborted) stopWaiting()
   })
 
-  return waiting.finally(() => signal.removeEventListener('abort', abort))
+  return waiting.finally(() => signal.removeEventListener('abort', stopWaiting))
 }
