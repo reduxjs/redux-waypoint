@@ -116,7 +116,7 @@ test('a self-referencing module retains the supplied application store and loade
 
 test('pending and error presentations expose only their available route context', () => {
   expectTypeOf<PendingProps>().toEqualTypeOf<Pick<LoaderArgs<{}>, 'params' | 'search'>>()
-  expectTypeOf<ErrorProps>().toEqualTypeOf<PendingProps & { error: { readonly message: string } }>()
+  expectTypeOf<ErrorProps>().toEqualTypeOf<PendingProps & { error: { readonly message: string }; retry?: () => void }>()
 })
 
 test('a self-referencing selector reads raw loader fields and defines the projected data', () => {

@@ -37,7 +37,11 @@ export type ParsedInputs = ModuleInputs<InputSchemas>
 export type PendingProps<Module = unknown> = ModuleInputs<Module>
 
 /** An inherited Error receives the inputs of the module that exports it. */
-export type ErrorProps<Module = unknown> = ModuleInputs<Module> & { error: { readonly message: string } }
+export type ErrorProps<Module = unknown> = ModuleInputs<Module> & {
+  error: { readonly message: string }
+  /** Run the current page's loaders again when the failed dependency has a known server producer. */
+  retry?: () => void
+}
 
 /** Component loaders and selectors receive the caller's JSX props. Route modules have no caller props. */
 type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
@@ -128,6 +132,7 @@ export type RouteProps<Module> = Module extends unknown
 declare const callerInputs: unique symbol
 
 type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
+type ReservedProp = InjectedProp | 'retry'
 
 /**
  * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
@@ -135,7 +140,7 @@ type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
  * undefined object fields, requires finite numbers, and normalizes `-0` to `0`.
  */
 export type ComponentProps<Module, Inputs extends object> =
-  Extract<keyof Inputs, InjectedProp> extends never
+  Extract<keyof Inputs, ReservedProp> extends never
     ? [Inputs] extends [ComponentInputRecord<Inputs>]
       ? Inputs & Pick<RouteProps<Module>, InjectedProp> & { readonly [callerInputs]: Inputs }
       : never
@@ -143,5 +148,5 @@ export type ComponentProps<Module, Inputs extends object> =
 
 /** Use the caller's inputs for a managed component. Leave React's JSX rules in place for other components. */
 export type ManagedAttributes<Component, Props> = Props extends { readonly [callerInputs]: infer Inputs }
-  ? Inputs & { [Key in InjectedProp]?: never }
+  ? Inputs & { [Key in ReservedProp]?: never }
   : JSX.LibraryManagedAttributes<Component, Props>

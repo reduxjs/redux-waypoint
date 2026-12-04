@@ -18,7 +18,7 @@ type InputValue<Value> = Value extends readonly unknown[]
 /** Only optional fields may be undefined. The encoder leaves those fields out. */
 type UndefinedIfOptional<Inputs, Key extends keyof Inputs> = {} extends Pick<Inputs, Key> ? undefined : never
 
-const injectedProps = ['data', 'loaderData', 'params', 'search']
+const injectedProps = ['data', 'loaderData', 'params', 'search', 'retry']
 
 /** JSON uses the same spelling for `-0` and `0`. Reject non-finite numbers before JSON can turn them into `null`. */
 function isJsonPrimitive(value: unknown) {

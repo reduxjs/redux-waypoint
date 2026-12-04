@@ -7,6 +7,8 @@ type Outcome = { status: 'pending' } | SettledOutcome
  * never settles.
  */
 export class TrackedPromise {
+  /** The first server loader that returned this dependency in this delivery. */
+  producer?: string
   private outcome: Outcome = { status: 'pending' }
   private listeners = new Set<() => void>()
 
@@ -34,9 +36,12 @@ export class TrackedPromise {
   }
 
   /** Return the value if ready. Throw the tracker while waiting, or the original error if the promise rejected. */
-  read(): unknown {
+  read(onReject?: (error: unknown, dependency: TrackedPromise) => void): unknown {
     if (this.outcome.status === 'pending') throw this
-    if (this.outcome.status === 'rejected') throw this.outcome.error
+    if (this.outcome.status === 'rejected') {
+      onReject?.(this.outcome.error, this)
+      throw this.outcome.error
+    }
     return this.outcome.value
   }
 
@@ -79,6 +84,7 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
     const dependency = new TrackedPromise(promise, isNativePromise ? value : promise, onSettle)
 
     cache.set(value, dependency)
+    cache.set(promise, dependency)
 
     return dependency
   }
@@ -87,11 +93,11 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
    * Return plain values immediately. For a thenable, return its resolved value, throw its tracker while pending,
    * or rethrow its error.
    */
-  function read<Value>(value: Value): Awaited<Value> {
+  function read<Value>(value: Value, onReject?: (error: unknown, dependency: TrackedPromise) => void): Awaited<Value> {
     const dependency = track(value)
 
     // Native Promise resolution has already unwrapped a settled thenable to its final value.
-    return (dependency ? dependency.read() : value) as Awaited<Value>
+    return (dependency ? dependency.read(onReject) : value) as Awaited<Value>
   }
 
   return { track, read }
@@ -117,7 +123,7 @@ function isPlainRecord(value: unknown): value is PlainRecord {
  * Read every own field once, including symbol keys. Observe all top-level thenables even if a getter fails or
  * the selector skips a field. The module handles promises nested inside those fields.
  */
-export function observeRecord(value: unknown, reader: PromiseReader): ObservedRecord | undefined {
+export function observeRecord(value: unknown, reader: PromiseReader, producer?: string): ObservedRecord | undefined {
   if (!isPlainRecord(value)) return
 
   const fields = Reflect.ownKeys(value).map((key): RecordField => {
@@ -128,6 +134,12 @@ export function observeRecord(value: unknown, reader: PromiseReader): ObservedRe
       return [key, TrackedPromise.rejected(error)]
     }
   })
+
+  if (producer !== undefined) {
+    for (const [, field] of fields) {
+      if (field instanceof TrackedPromise) field.producer ??= producer
+    }
+  }
 
   return { raw: value, fields }
 }

@@ -78,8 +78,9 @@ export type DocumentReader = ReturnType<typeof createDocumentReader>
 type Fields = Record<string, unknown>
 type ReadySnapshot = { status: 'ready'; data: Fields }
 type PendingSnapshot = { status: 'pending'; dependencies: ReadonlySet<TrackedPromise> }
-type RouteSnapshot = ReadySnapshot | PendingSnapshot | { status: 'failed' }
+type RouteSnapshot = ReadySnapshot | PendingSnapshot | { status: 'failed'; retryable?: true }
 
+const retryableSnapshot = { status: 'failed', retryable: true } as const
 const failedSnapshot = { status: 'failed' } as const
 
 function sameRoute(left: RouteState, right: RouteState) {
@@ -124,7 +125,7 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
   store,
   reader,
 }: ReachedRoute<State, Inputs>) {
-  const record = observeRecord(loaderData, reader)
+  const record = observeRecord(loaderData, reader, file)
   if (!record) throw new Error('Expected a decoded loader record.')
 
   const observer = new SelectionObserver(select, record, { file, store, reader, inputs })
@@ -158,7 +159,7 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
         return lastReady ?? selection
       case 'failed':
         lastReady = undefined
-        return failedSnapshot
+        return selection.producer === undefined ? failedSnapshot : retryableSnapshot
     }
   }
 

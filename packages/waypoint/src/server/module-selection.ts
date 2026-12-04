@@ -6,16 +6,27 @@ import { TrackedPromise } from '../modules/promise-reader'
 import { SelectionObserver } from '../modules/selection'
 import { waitForRequestWork } from './request-work'
 
-type ProjectionContext<State, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & { signal: AbortSignal }
+type ProjectionContext<State, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {
+  signal: AbortSignal
+  producer?: string
+}
 
 /** These fields were selected from this exact Redux snapshot. */
 type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State; record: ObservedRecord }
 
-export type FailedSelection = { status: 'failed'; error: unknown }
+export type FailedSelection = { status: 'failed'; error: unknown; producer?: string | undefined }
 export type SettledSelection<State> = ReadySelection<State> | FailedSelection
 
 /** Repeated reads of a pending projection share its promise. */
 export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleData> } | SettledSelection<State>
+
+/** Keep provenance attached while asynchronous projection runs, then expose the original rejection. */
+class ProjectionFailure {
+  constructor(
+    readonly error: unknown,
+    readonly producer?: string,
+  ) {}
+}
 
 /** Without a selector the required fields never change, so they can resolve together once. */
 function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal): ModuleData | Promise<ModuleData> {
@@ -24,7 +35,12 @@ function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal)
   const resolving = fields.map(([key, value]) => {
     if (!(value instanceof TrackedPromise)) return [key, value] as const
 
-    return waitForRequestWork(value.promise, signal).then((resolved) => [key, resolved] as const)
+    return waitForRequestWork(value.promise, signal).then(
+      (resolved) => [key, resolved] as const,
+      (error: unknown) => {
+        throw new ProjectionFailure(error, value.producer)
+      },
+    )
   })
 
   if (resolving.every((field): field is RecordField => !(field instanceof Promise))) {
@@ -68,11 +84,20 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
     const work = this.project()
 
     if (work instanceof Promise) {
-      this.readiness = { status: 'pending', work }
-      void work.then(
-        (fields) => this.settle(this.ready(fields)),
-        (error: unknown) => this.settle({ status: 'failed', error }),
+      const pending = work.then(
+        (fields) => {
+          this.settle(this.ready(fields))
+          return fields
+        },
+        (reason: unknown) => {
+          const failure = reason instanceof ProjectionFailure ? reason : new ProjectionFailure(reason)
+          this.settle({ status: 'failed', error: failure.error, producer: failure.producer })
+          throw failure.error
+        },
       )
+      // A selection may fail before React reaches the route that reads its work.
+      void pending.catch(() => {})
+      this.readiness = { status: 'pending', work: pending }
     } else {
       this.readiness = this.ready(work)
     }
@@ -98,11 +123,16 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
   private project(): ModuleData | Promise<ModuleData> {
     try {
       if (this.record instanceof Promise) {
-        return waitForRequestWork(this.record, this.context.signal).then((record) => {
-          // Keep the observed raw fields available synchronously for future selections.
-          this.record = record
-          return this.projectRecord(record)
-        })
+        return waitForRequestWork(this.record, this.context.signal).then(
+          (record) => {
+            // Keep the observed raw fields available synchronously for future selections.
+            this.record = record
+            return this.projectRecord(record)
+          },
+          (error: unknown) => {
+            throw new ProjectionFailure(error, this.context.producer ?? this.context.file)
+          },
+        )
       }
 
       return this.projectRecord(this.record)
@@ -124,7 +154,9 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
 
     const initial = observer.getSnapshot()
     if (initial.status === 'ready') return initial.value
-    if (initial.status === 'failed') throw initial.error
+    if (initial.status === 'failed') {
+      throw new ProjectionFailure(initial.error, initial.producer)
+    }
 
     return this.waitForSelection(observer)
   }
@@ -147,7 +179,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
         signal.removeEventListener('abort', onAbort)
 
         if (result.status === 'ready') resolve(result.value)
-        else reject(result.error)
+        else reject(new ProjectionFailure(result.error, result.producer))
       }
 
       function onAbort() {

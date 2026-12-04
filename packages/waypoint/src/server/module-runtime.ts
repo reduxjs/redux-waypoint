@@ -244,5 +244,5 @@ export function prepareRouteModules(
   // failures in descendants that React never reaches.
   for (const selection of selections.values()) selection.current()
 
-  return { routes, waitForChange: changes.wait, rootFailure }
+  return { routes, reader, waitForChange: changes.wait, rootFailure }
 }
