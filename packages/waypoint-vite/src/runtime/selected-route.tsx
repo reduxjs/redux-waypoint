@@ -23,6 +23,7 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   reader: DocumentReader
 }
 
+/** Renders a view with its selector's live data, suspending while pending and reporting failures. */
 export function SelectedRoute({
   component,
   caller,

@@ -18,11 +18,12 @@ type ComponentModule = { data: ComponentDataModule; view: ComponentViews }
 export type ComponentModules = ReadonlyMap<string, ComponentModule>
 export type ComponentRequest = ReturnType<typeof componentRequest>
 
-// React owns this cache for exactly one Flight render, including its suspended retries.
+/** React owns this cache for exactly one Flight render, including its suspended retries. */
 const requestBinding = cache((): { render?: RenderComponent } => ({}))
 
 /** A managed component's server facade. It renders through the request Root bound to the current Flight render. */
 export function serverComponent(file: string) {
+  /** Render this component for its serialized props through the current request's renderer. */
   return function Reached(props: Record<string, unknown>) {
     const render = requestBinding().render
     if (!render) throw new Error('Missing Waypoint component request.')
@@ -49,6 +50,7 @@ export function componentRequest(
   const url = new URL(request.url)
   const scope = { inputs, document: isDocument, href: url.pathname + url.search }
 
+  /** Present the managed component in `file` for one caller, inside its Pending boundary when it has one. */
   function render(file: string, caller: string): ReactNode {
     const module = modules.get(file)
     if (!module) throw new Error(`Unknown managed component "${file}".`)
@@ -57,6 +59,7 @@ export function componentRequest(
     const ErrorView = view.Error ?? DefaultComponentError
     let selection: ReturnType<typeof loadComponent> | undefined
 
+    /** Render the component's view once its selection is ready, or its Error view if the selection failed. */
     function Content(): ReactNode {
       if (selectionSignal.aborted) return null
 

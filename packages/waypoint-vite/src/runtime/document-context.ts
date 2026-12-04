@@ -17,6 +17,7 @@ export interface DocumentContextValue {
   slots?: ServerSlots | undefined
 }
 
+/** The document's inline Flight payload, as a stream the signal can retire without cancelling its source. */
 export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: AbortSignal) {
   const input = new TransformStream<Uint8Array, Uint8Array>()
 

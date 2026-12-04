@@ -28,6 +28,7 @@ export const ComponentProvider = ComponentScope.Provider
 
 const emptyRecord: FlightRecord = { entries: [], nullPrototype: false }
 
+/** Shows the error message for a managed component that exports no Error view. */
 export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
   return <p role="alert">{error.message}</p>
 }
@@ -39,6 +40,7 @@ export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
 export function bindComponent(file: string, view: ComponentViews, hasLoader: boolean) {
   const ErrorView = view.Error ?? DefaultComponentError
 
+  /** Renders this instance's server frame if it has one, else an Error view if it needs loader data, else its view. */
   function Content({ caller, position, scope }: { caller: string; position: string; scope: Scope }) {
     const context = useDocument()
     const hydrating = useHydrating()
@@ -80,6 +82,7 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
     )
   }
 
+  /** The managed component callers render, wrapped in its Pending boundary if it has one. */
   return function BoundComponent(props: Record<string, unknown>) {
     const id = useId()
     const scope = useContext(ComponentScope)

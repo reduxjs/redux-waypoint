@@ -33,6 +33,7 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
     let documentContent: Promise<DocumentContent> | undefined
     let context: DocumentContextValue | undefined
 
+    /** Decode the Flight delivery and render its root inside the document context. */
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
       const { content, updates } = use((delivery ??= createFromReadableStream<FlightDelivery>(ssrFlight)))

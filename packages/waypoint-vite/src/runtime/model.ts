@@ -72,6 +72,7 @@ export type FlightRecord = { entries: FlightRecordEntry[]; nullPrototype: boolea
 type FlightRecordEncoder = ReturnType<typeof createFlightRecordEncoder>
 type FlightRecordDecoder = ReturnType<typeof createFlightRecordDecoder>
 
+/** Every own property of a record, including symbol and non-enumerable keys, as entries. */
 function ownEntries(raw: object): FlightRecordEntry[] {
   return Reflect.ownKeys(raw).map((key) => [key, Reflect.get(raw, key)])
 }
@@ -83,6 +84,7 @@ function ownEntries(raw: object): FlightRecordEntry[] {
 export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
 
+  /** Encode a record's top-level fields once, returning that same encoding whenever the record recurs. */
   return function encodeRecord(raw: object, readEntries: () => FlightRecordEntry[] = () => ownEntries(raw)) {
     let encoded = records.get(raw)
 
@@ -97,6 +99,7 @@ export function createFlightRecordEncoder() {
   }
 }
 
+/** Rebuild encoded records, preserving their shared identities and null prototypes. */
 export function createFlightRecordDecoder() {
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
 
@@ -116,6 +119,7 @@ export function createFlightRecordDecoder() {
 type FlightInput = { record: FlightRecord } | { value: unknown }
 export type FlightInputs = { params: FlightInput; search: FlightInput }
 
+/** Whether a value is an object with a null or `Object.prototype` prototype. */
 function isPlainRecord(value: unknown): value is object {
   if (value === null || typeof value !== 'object') return false
 
@@ -128,12 +132,15 @@ function isPlainRecord(value: unknown): value is object {
  * outputs, including own undefined fields. Other transformed values travel through native Flight.
  */
 export function encodeRouteInputs(inputs: ParsedInputs, encodeRecord: FlightRecordEncoder): FlightInputs {
+  /** Encode a plain record as explicit entries and leave any other value to Flight. */
   const encode = (value: unknown): FlightInput => (isPlainRecord(value) ? { record: encodeRecord(value) } : { value })
 
   return { params: encode(inputs.params), search: encode(inputs.search) }
 }
 
+/** Restore the route params and search inputs that `encodeRouteInputs` sent through Flight. */
 export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightRecordDecoder): ParsedInputs {
+  /** Decode an encoded record, or return a value Flight carried natively. */
   const decode = (input: FlightInput) => ('record' in input ? decodeRecord(input.record) : input.value)
 
   return { params: decode(inputs.params), search: decode(inputs.search) }

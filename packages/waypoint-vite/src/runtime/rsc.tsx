@@ -13,6 +13,7 @@ import { flightType } from './model'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
+/** Serialize a model as a Flight stream, giving every serialized error the same generic digest. */
 function encodeFlight(model: DocumentContent | FlightDestination | FlightDelivery, signal: AbortSignal) {
   // Each serialized error reaches the client with this digest.
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
@@ -30,6 +31,7 @@ function encodeDelivery(
 ) {
   const content = new TransformStream<Uint8Array, Uint8Array>()
 
+  /** Close the state updates and report the content's end, whether it completed, failed, or was aborted. */
   function finish() {
     signal.removeEventListener('abort', finish)
     updates.close()
@@ -106,6 +108,7 @@ async function documentResponse(
   const root = renderRouteChain(document, views, slots)
   const model = slots.content(components ? components.root(root) : root)
 
+  /** Settle every document slot and end selections once React has chosen its views, or on abort or error. */
   function finishSlots() {
     signal.removeEventListener('abort', finishSlots)
     slots.finish()

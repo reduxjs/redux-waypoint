@@ -44,6 +44,7 @@ export function renderRouteChain(
     return slots ? store.getState() : undefined
   }
 
+  /** Render a failed route's owning Error view, or a plain Internal Server Error heading without one. */
   function renderFailure(id: number, route: MatchedRoute) {
     const { boundary } = route.owner
     const snapshot = documentSnapshot()
@@ -73,6 +74,7 @@ export function renderRouteChain(
     )
   }
 
+  /** Render a route's view with its loaded fields or its failure fallback, suspending while it loads. */
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {
     const outcome = route.present(presentationScope)
     if (outcome.status === 'pending') throw waitForChange()
@@ -117,12 +119,14 @@ export function renderRouteChain(
     )
   }
 
+  /** Wrap a route's content in a Suspense boundary showing its Pending view, when it has one. */
   function withPending(id: number, route: MatchedRoute, content: ReactNode) {
     const Pending = route.module.Pending
     if (!Pending) return content
 
     const hasClientView = views.has(route.file)
 
+    /** Render the route's Pending view as a client boundary view or as server-rendered content. */
     const renderPending = () => {
       if (hasClientView) {
         return (
@@ -159,6 +163,7 @@ export function renderRouteChain(
     return <Suspense fallback={fallback}>{content}</Suspense>
   }
 
+  /** Place a route's view in a document slot or in a navigation view that suspends independently. */
   function viewSlot(id: number, renderView: () => ReactNode) {
     if (slots) return <RouteSlot {...slots.register(id, 'view', renderView)} />
 

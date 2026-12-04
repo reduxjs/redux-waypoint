@@ -22,10 +22,12 @@ interface Visit {
   request: AbortController
 }
 
+/** The URL's path and query string, without its origin or fragment. */
 function pathAndSearch(url: URL) {
   return url.pathname + url.search
 }
 
+/** Load the URL as a browser document navigation, optionally replacing the current history entry. */
 function openDocument(url: URL, replace: boolean) {
   if (replace) location.replace(url)
   else location.assign(url)
@@ -71,11 +73,13 @@ export function createNavigationController(
   let pending: Visit | undefined
   let activeDelivery = initialDelivery
 
+  /** Replace the navigation state and notify subscribers. */
   function publish(next: NavigationState) {
     state = next
     for (const notify of listeners) notify()
   }
 
+  /** Start a pending visit and publish its loading state, aborting the previous pending request. */
   function beginVisit(url: URL, action: NavigationAction, target?: HistoryEntry): Visit {
     pending?.request.abort()
 
@@ -86,6 +90,7 @@ export function createNavigationController(
     return visit
   }
 
+  /** Abort the visit and return to idle, unless it is no longer the pending one. */
   function cancelPending(visit = pending) {
     if (!visit || visit !== pending) return
 
@@ -131,6 +136,7 @@ export function createNavigationController(
     previousDelivery.abort()
     receiveUpdates()
 
+    /** Abort the failed visit and load its URL as a document, unless a newer visit superseded it. */
     function recoverFailedCommit() {
       // The visit only becomes the active delivery after its history entry commits.
       const historyMoved = activeDelivery === request
@@ -150,6 +156,7 @@ export function createNavigationController(
       }
     }
 
+    /** Apply the destination's streamed state updates until the visit's request is aborted. */
     function receiveUpdates() {
       void receiveStateUpdates(store, updates, delivery.meta, request.signal).catch((error: unknown) => {
         if (!request.signal.aborted) reportError(error)
@@ -167,6 +174,7 @@ export function createNavigationController(
     }
   }
 
+  /** Fetch the URL's destination and commit it, unless the address has changed in the meantime. */
   async function navigateTo(url: URL, action: NavigationAction, target?: HistoryEntry) {
     const startingHref = location.href
     const visit = beginVisit(url, action, target)
@@ -182,6 +190,7 @@ export function createNavigationController(
   }
 
   const controller: NavigationController = {
+    /** Register a navigation state listener and return its unsubscribe function. */
     subscribe(listener) {
       listeners.add(listener)
       return () => {
@@ -191,6 +200,7 @@ export function createNavigationController(
 
     getSnapshot: () => state,
 
+    /** Navigate to an href on the client, or as a document when the browser must handle it. */
     navigate(href, replace) {
       const url = new URL(href, location.href)
 
@@ -204,6 +214,7 @@ export function createNavigationController(
       void navigateTo(url, replace ? 'replace' : 'push')
     },
 
+    /** Take over a plain Link click to a client destination, leaving all others to the browser. */
     follow(event, href, replace) {
       if (!isPlainPrimaryClick(event)) return
 
@@ -227,6 +238,7 @@ export function createNavigationController(
     },
   }
 
+  /** Attach history, traversal and page-exit handling until the returned cleanup runs. */
   function mount() {
     const mounted = new AbortController()
     const { signal } = mounted
@@ -235,6 +247,7 @@ export function createNavigationController(
     // Set from an intercepted traversal's precommit until its handler, which commits it instead of popstate.
     let intercepted: HistoryEntry | undefined
 
+    /** Follow a traversal the Navigation API did not intercept, after the browser has moved the address. */
     function popstate() {
       const target = history.traversedEntry()
       const url = new URL(location.href)
@@ -267,6 +280,7 @@ export function createNavigationController(
       const visit = beginVisit(target.url, 'traverse', target)
       let prepared: Destination | undefined
 
+      /** Cancel this traversal's visit when the browser abandons the navigation. */
       const abort = () => {
         if (intercepted === target) intercepted = undefined
         cancelPending(visit)
@@ -277,6 +291,7 @@ export function createNavigationController(
       event.intercept({
         scroll: 'manual',
         focusReset: 'manual',
+        /** Fetch the destination before the browser commits the traversal to its entry. */
         async precommitHandler() {
           try {
             prepared = await fetchDestination(visit.url, visit.request.signal)
@@ -287,6 +302,7 @@ export function createNavigationController(
           }
           intercepted = target
         },
+        /** Commit the prepared destination after the traversal, or load the entry as a document. */
         async handler() {
           intercepted = undefined
           event.signal.removeEventListener('abort', abort)
@@ -296,6 +312,7 @@ export function createNavigationController(
       })
     }
 
+    /** Cancel the pending visit and retire the active delivery when the page hides or navigation unmounts. */
     function leave() {
       cancelPending()
       activeDelivery.abort()

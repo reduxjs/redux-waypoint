@@ -33,6 +33,7 @@ import { SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
+/** The current Waypoint document context. Throws outside a DocumentProvider. */
 export function useDocument() {
   const context = useContext(DocumentContext)
 
@@ -41,6 +42,7 @@ export function useDocument() {
   return context
 }
 
+/** Renders the HTML document shell and provides its document context to the route tree. */
 export function DocumentProvider({
   context,
   browserStore,
@@ -82,6 +84,7 @@ export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
   return use(props.result)
 }
 
+/** The route's params and search, decoded from their Flight encoding. */
 export function useRouteInputs(inputs: FlightInputs) {
   const { decodeRecord } = useDocument()
   return useMemo(() => decodeRouteInputs(inputs, decodeRecord), [inputs, decodeRecord])
@@ -101,6 +104,7 @@ export function useHydrating() {
   return useSyncExternalStore(noSubscription, afterHydration, duringHydration)
 }
 
+/** Suspends for the document store and, during SSR, acknowledges that this route slot rendered. */
 function useReceivedSlotStore(id: number | undefined, slot: Slot) {
   const context = useDocument()
   const store = use(context.store)
@@ -110,6 +114,7 @@ function useReceivedSlotStore(id: number | undefined, slot: Slot) {
   return store
 }
 
+/** Wraps server-rendered slot content in the document store, optionally with its own error boundary. */
 export function Presented({
   id,
   slot,
@@ -146,6 +151,7 @@ type ModuleViewProps = {
   children?: ReactNode
 }
 
+/** Renders a route or managed component's client view, applying its selector and Error boundary if any. */
 export function ModuleView({
   id,
   caller,
@@ -242,6 +248,7 @@ type BoundaryViewProps = {
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
 )
 
+/** Renders a client view's Pending fallback or Error view with its decoded inputs. */
 export function BoundaryView(props: BoundaryViewProps) {
   const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
   const inputs = useRouteInputs(props.inputs)

@@ -12,6 +12,7 @@ import { createDocumentContext, inlineFlightInput } from './document-context'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
 
+/** Hydrate the server-rendered document from its inline Flight payload and start client navigation. */
 export async function hydrateDocument(createStore: StoreFactory) {
   const initialDelivery = new AbortController()
 
@@ -26,6 +27,7 @@ export async function hydrateDocument(createStore: StoreFactory) {
 
     const navigation = createNavigationController(store, render, initialDelivery)
 
+    /** Renders a document root inside the navigation and document providers. */
     function Application({ root }: { root: ReactNode }) {
       useEffect(navigation.mount, [])
 
@@ -38,7 +40,7 @@ export async function hydrateDocument(createStore: StoreFactory) {
       )
     }
 
-    // Navigation renders only after hydration has created the React root below.
+    /** Show a committed destination's root. Navigation renders only after hydration creates the React root below. */
     function render(root: ReactNode) {
       reactRoot.render(<Application root={root} />)
     }

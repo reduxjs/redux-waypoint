@@ -18,6 +18,7 @@ interface Deferred<Value> {
   resolve(value: Value): void
 }
 
+/** Create a promise together with the function that resolves it. */
 function deferred<Value>(): Deferred<Value> {
   let resolve!: (value: Value) => void
   const promise = new Promise<Value>((resolvePromise) => {
@@ -57,6 +58,7 @@ export class DocumentSlots implements ServerSlots {
     private readonly renderComponent?: RenderComponent,
   ) {}
 
+  /** Render a managed component SSR reached and send it as a component frame, once per position. */
   reachComponent(position: string, file: string, caller: string) {
     if (this.finished || this.reachedPositions.has(position) || !this.renderComponent) return
 
@@ -64,6 +66,7 @@ export class DocumentSlots implements ServerSlots {
     this.componentFrames?.enqueue({ position, content: this.renderComponent(file, caller) })
   }
 
+  /** The document's Flight model: its root, initial state, and any managed component frames SSR reaches. */
   content(root: ReactNode): DocumentContent {
     const snapshot = this.initialState.promise
     if (!this.renderComponent) return { root, snapshot }
@@ -80,6 +83,7 @@ export class DocumentSlots implements ServerSlots {
     return { root, components, snapshot }
   }
 
+  /** Hold a route's view or Pending renderer as a slot whose content resolves when SSR requests it. */
   register(id: number, kind: Slot, render: () => ReactNode): DocumentSlot {
     const routeSlots = this.routes.get(id) ?? {}
     const content = deferred<ReactNode>()
@@ -90,6 +94,7 @@ export class DocumentSlots implements ServerSlots {
     return { id, slot: kind, result: content.promise }
   }
 
+  /** Render a registered slot that SSR reached and send its content through Flight. */
   request(id: number, kind: Slot) {
     const routeSlots = this.routes.get(id)
     const slot = routeSlots?.[kind]
@@ -105,6 +110,7 @@ export class DocumentSlots implements ServerSlots {
     slot.content.resolve(content)
   }
 
+  /** Record that SSR rendered a sent slot's content, releasing any fallback waiting on it. */
   acknowledge(id: number, kind: Slot) {
     const routeSlots = this.routes.get(id)
     const slot = routeSlots?.[kind]

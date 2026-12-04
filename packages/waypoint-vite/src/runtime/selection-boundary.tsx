@@ -44,6 +44,7 @@ export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
 const noSubscription = () => () => {}
 const noFailure = () => false
 
+/** Replaces its children with an Error fallback while a descendant's failure in this delivery persists. */
 export function SelectionErrorBoundary({
   fallback,
   children,

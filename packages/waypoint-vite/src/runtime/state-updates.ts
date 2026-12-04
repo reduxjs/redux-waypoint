@@ -41,6 +41,7 @@ export class StateUpdates {
     this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
   }
 
+  /** Stop sampling and end the update sequence. */
   close() {
     this.stopFollowing()
 
@@ -48,6 +49,7 @@ export class StateUpdates {
     this.controller = undefined
   }
 
+  /** Stop sampling after each dispatch. */
   private stopFollowing() {
     this.unsubscribe?.()
     this.unsubscribe = undefined
@@ -66,8 +68,11 @@ export async function receiveStateUpdates(
 ) {
   const reader = updates.getReader()
 
+  /** Whether this delivery is still the store's current one. */
   const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
+  /** Whether the store still owns this delivery and the signal has not aborted. */
   const isCurrent = () => ownsDelivery() && !signal?.aborted
+  /** Cancel the update stream's reader, ignoring any cancellation error. */
   const cancelReader = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }

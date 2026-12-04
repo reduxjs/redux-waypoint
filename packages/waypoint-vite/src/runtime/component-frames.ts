@@ -5,6 +5,7 @@ import type { ComponentFrame } from './model'
 /** A suspended hydration read, woken when its position arrives or the stream ends. */
 type Waiter = { promise: Promise<void>; wake(): void }
 
+/** A pending promise paired with the function that resolves it. */
 function createWaiter(): Waiter {
   let wake!: () => void
   const promise = new Promise<void>((resolve) => {
@@ -28,12 +29,14 @@ export function readComponentFrames(
   const waiting = new Map<string, Waiter>()
   let closed = false
 
+  /** Forget received content and cancel the open stream once the delivery is retired. */
   function abort() {
     received.clear()
 
     if (!closed) void reader.cancel(signal.reason).catch(() => {})
   }
 
+  /** Read frames as they arrive, waking hydration reads that wait on their positions. */
   async function consume() {
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
