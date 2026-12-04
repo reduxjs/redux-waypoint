@@ -102,14 +102,17 @@ export function useHydrating() {
   return useSyncExternalStore(noSubscription, afterHydration, duringHydration)
 }
 
-/** Wait for the store before telling SSR that the slot rendered. */
-function useReceivedSlotStore(id: number | undefined, slot: Slot) {
+/**
+ * Document SSR and hydration use the snapshot for this presentation. During discovery a descendant
+ * can retry after a loader dispatch, so omit serverState to let useSelector read the request store.
+ */
+function useSlotProviderProps(id: number | undefined, slot: Slot, snapshot: DocumentState | undefined) {
   const context = useDocument()
   const store = use(context.store)
 
   if (id !== undefined) context.slots?.acknowledge(id, slot)
 
-  return store
+  return context.discoveringComponents ? { store } : { store, serverState: snapshot ?? store.getState() }
 }
 
 /** Give server-rendered content its Redux provider and, when needed, a boundary for descendant failures. */
@@ -126,10 +129,10 @@ export function Presented({
   ownsErrors?: boolean
   children: ReactNode
 }) {
-  const store = useReceivedSlotStore(id, slot)
+  const provider = useSlotProviderProps(id, slot, snapshot)
 
   return (
-    <Provider store={store} serverState={snapshot ?? store.getState()}>
+    <Provider {...provider}>
       {ownsErrors ? <SelectionErrorBoundary delivery={children}>{children}</SelectionErrorBoundary> : children}
     </Provider>
   )
@@ -162,7 +165,7 @@ export function ModuleView({
   snapshot,
   children,
 }: ModuleViewProps) {
-  const store = useReceivedSlotStore(id, 'view')
+  const provider = useSlotProviderProps(id, 'view', snapshot)
   const { reader, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
@@ -181,7 +184,7 @@ export function ModuleView({
       file={file}
       select={select}
       component={component}
-      store={store}
+      store={provider.store}
       snapshot={snapshot}
       reader={reader}
       discoveringComponents={discoveringComponents}
@@ -202,11 +205,7 @@ export function ModuleView({
     view
   )
 
-  return (
-    <Provider store={store} serverState={snapshot ?? store.getState()}>
-      {content}
-    </Provider>
-  )
+  return <Provider {...provider}>{content}</Provider>
 }
 
 /** A native use() in a client component can suspend long after SSR discarded its fallback slot. */
@@ -248,7 +247,7 @@ type BoundaryViewProps = {
 
 /** Render Pending or Error with the module's inputs. Neither view needs resolved loader data. */
 export function BoundaryView(props: BoundaryViewProps) {
-  const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
+  const provider = useSlotProviderProps(props.id, props.failed ? 'view' : 'pending', props.snapshot)
   const inputs = useRouteInputs(props.inputs)
   const callerProps = useCallerInputs(props.caller)
 
@@ -257,9 +256,5 @@ export function BoundaryView(props: BoundaryViewProps) {
     ? createElement(props.component, { ...viewProps, error: publicModuleError(props.caller !== undefined) })
     : createElement(props.component, viewProps)
 
-  return (
-    <Provider store={store} serverState={props.snapshot ?? store.getState()}>
-      {view}
-    </Provider>
-  )
+  return <Provider {...provider}>{view}</Provider>
 }

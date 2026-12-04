@@ -11,11 +11,13 @@ export function loader({ props, request, store }: LoaderArgs<Module, AppStore, I
   const origin = process.env.PROJECT_SERVICE_ORIGIN
   const background =
     origin &&
-    fetch(new URL('/projects/background/update', origin), { signal: request.signal }).then(() => {
-      store.dispatch({ type: 'revised' })
+    fetch(new URL(`/projects/${encodeURIComponent(props.projectId)}/update`, origin), { signal: request.signal }).then(
+      () => {
+        store.dispatch({ type: 'revised' })
 
-      return true
-    })
+        return true
+      },
+    )
 
   return { title: badgeTitle(props.projectId), background }
 }

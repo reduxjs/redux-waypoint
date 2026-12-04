@@ -6,7 +6,6 @@ import type { BrowserSelector, DocumentState, DocumentStore } from './model'
 
 import { createRouteSelection } from '@reduxjs/waypoint/internal/selection'
 import { createElement, useMemo, useSyncExternalStore } from 'react'
-import { Provider } from 'react-redux'
 
 import { SelectionFailure } from './selection-boundary'
 
@@ -64,15 +63,5 @@ export function SelectedRoute({
   if (outcome.status === 'pending') throw reader.waitFor(outcome.dependencies)
   if (outcome.status === 'failed') return <SelectionFailure selection={selection} />
 
-  const view = createElement(component, { children, ...caller, data: outcome.data, loaderData, ...inputs })
-
-  // A native use() can retry this component after another dispatch. Its hooks should read the
-  // same snapshot as the selected props on that retry.
-  return discoveringComponents ? (
-    <Provider store={store} serverState={store.getState()}>
-      {view}
-    </Provider>
-  ) : (
-    view
-  )
+  return createElement(component, { children, ...caller, data: outcome.data, loaderData, ...inputs })
 }
