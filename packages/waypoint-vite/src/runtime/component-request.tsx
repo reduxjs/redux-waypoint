@@ -8,7 +8,7 @@ import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { componentLoaders, originalFields } from '@reduxjs/waypoint/internal/server'
 import { cache, Suspense } from 'react'
 
-import { ComponentProvider } from './component-view'
+import { ComponentProvider, DefaultComponentError } from './component-view'
 import { createFlightRecordEncoder, encodeRouteInputs } from './model'
 import { BoundaryView, ModuleView } from './presentation'
 
@@ -41,6 +41,7 @@ export function componentRequest(
     const module = modules.get(file)
     if (!module) throw new Error(`Unknown managed component "${file}".`)
     const { data, view } = module
+    const ErrorView = view.Error ?? DefaultComponentError
     let selection: ReturnType<typeof load> | undefined
 
     function Content(): ReactNode {
@@ -53,11 +54,7 @@ export function componentRequest(
 
       if (outcome.status === 'failed') {
         console.error(`Component "${file}" failed.`, outcome.error)
-        return view.Error ? (
-          <BoundaryView component={view.Error} inputs={inputs} caller={caller} snapshot={snapshot} failed />
-        ) : (
-          <p role="alert">Unable to load this component.</p>
-        )
+        return <BoundaryView component={ErrorView} inputs={inputs} caller={caller} snapshot={snapshot} failed />
       }
 
       return (
@@ -66,7 +63,7 @@ export function componentRequest(
           caller={caller}
           component={view.default}
           select={view.select}
-          Error={view.Error}
+          Error={ErrorView}
           key={caller}
           data={encode(outcome.fields.data)}
           loaderData={encode(outcome.record.raw, () => originalFields(outcome.record))}

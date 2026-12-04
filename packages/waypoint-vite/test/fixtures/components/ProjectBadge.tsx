@@ -18,7 +18,12 @@ export function loader({ props, request, store }: LoaderArgs<Module, AppStore, I
   return { title: badgeTitle(props.projectId), background }
 }
 
-export function select(state: { revision?: number }, { loaderData }: SelectArgs<Module, Inputs>) {
+export function select(
+  state: { revision?: number; field?: string },
+  { loaderData, search }: SelectArgs<Module, Inputs>,
+) {
+  if (state.field === 'throw' || search.fail === 'initial') throw new Error('Private badge error')
+
   return { title: loaderData.title, revision: state.revision ?? 0 }
 }
 

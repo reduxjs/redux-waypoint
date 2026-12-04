@@ -24,10 +24,16 @@ const ComponentScope = createContext<Scope | undefined>(undefined)
 export const ComponentProvider = ComponentScope.Provider
 const emptyRecord: FlightRecord = { entries: [], nullPrototype: false }
 
+export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
+  return <p role="alert">{error.message}</p>
+}
+
 /** The generated facade owns the boundary. The original function keeps its own
  * React fiber and can use ordinary hooks. Flight navigation has no SSR reach callback.
  */
 export function bindComponent(file: string, view: ComponentViews, hasLoader: boolean) {
+  const ErrorView = view.Error ?? DefaultComponentError
+
   function Content({ caller, position, scope }: { caller: string; position: string; scope: Scope }) {
     const context = useDocument()
     const hydrating = useSyncExternalStore(
@@ -47,7 +53,7 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
       const error = { message: 'No server result is available for these component inputs.' }
       return (
         <>
-          {view.Error ? <view.Error {...props} {...inputs} error={error} /> : <p role="alert">{error.message}</p>}
+          <ErrorView {...props} {...inputs} error={error} />
           {!scope.document && <a href={scope.href}>Open full page</a>}
         </>
       )
@@ -59,7 +65,7 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
         caller={caller}
         component={view.default}
         select={view.select}
-        Error={view.Error}
+        Error={ErrorView}
         data={emptyRecord}
         loaderData={emptyRecord}
         inputs={scope.inputs}
