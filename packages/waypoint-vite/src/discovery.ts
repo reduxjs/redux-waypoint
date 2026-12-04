@@ -4,50 +4,62 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-import { validateModuleDirectory } from './route-paths'
+import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
-type Declaration = Parameters<typeof defineRoutes>[0][number]
+/** Use the entry type from `defineRoutes()` so discovery accepts the same declarations. */
+type RouteDeclaration = Parameters<typeof defineRoutes>[0][number]
 
+/** The route modules and child directories found by a directory scan. */
+interface RouteDirectory {
+  path: string
+  /** Look up a module's manifest filename by its name without the extension, such as `index` or `layout`. */
+  modules: Map<string, string>
+  directories: RouteDirectory[]
+}
+
+/** Only visible JSX and TSX route files count. Companion files belong to their route. */
 export function isRouteFile(name: string) {
   return /\.[jt]sx$/.test(name) && !name.startsWith('.') && !/\.(?:server|client|schema)\./.test(name)
 }
 
-function segment(name: string, file: string, directory: boolean) {
-  const param = directory && /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(name)
-  if (param) return ':' + param[1]
-
+/** Reject names that would turn a literal filename into a different route pattern. */
+function literalSegment(name: string, file: string) {
   if (/[.[\]()*:?#%\\\p{Cc}]/u.test(name)) {
     throw new Error(`Invalid route name "${file}". Use a literal segment or a [param] directory.`)
   }
+
   return name
 }
 
-interface Directory {
-  path: string
-  modules: Map<string, string>
-  directories: Directory[]
+/** A directory like `[id]` adds a named parameter. Other directories add a literal segment. */
+function directorySegment(name: string, path: string) {
+  const param = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(name)
+  if (param) return ':' + param[1]
+
+  return literalSegment(name, path)
 }
 
 /** Keep only directories containing route modules. In particular, companions alone introduce no URL segments. */
-function readDirectory(root: string, path: string): Directory {
+function readDirectory(root: string, path: string): RouteDirectory {
   const modules = new Map<string, string>()
-  const directories: Directory[] = []
+  const directories: RouteDirectory[] = []
 
   const entries = readdirSync(path, { withFileTypes: true })
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+    if (isIgnoredEntry(entry.name)) continue
 
-    const absolute = join(path, entry.name)
+    const entryPath = join(path, entry.name)
 
     if (entry.isDirectory()) {
-      const child = readDirectory(root, absolute)
+      const subdirectory = readDirectory(root, entryPath)
+      const hasRoutes = subdirectory.modules.size > 0 || subdirectory.directories.length > 0
 
-      if (child.modules.size || child.directories.length) directories.push(child)
+      if (hasRoutes) directories.push(subdirectory)
     } else if (entry.isFile() && isRouteFile(entry.name)) {
-      const name = entry.name.slice(0, -4)
-      const file = './' + relative(root, absolute).split(sep).join('/')
+      const name = entry.name.replace(/\.[jt]sx$/, '')
+      const file = './' + relative(root, entryPath).split(sep).join('/')
       const previous = modules.get(name)
 
       if (previous) throw new Error(`Duplicate ${name} route modules "${previous}" and "${file}". Choose one module.`)
@@ -58,51 +70,57 @@ function readDirectory(root: string, path: string): Directory {
   return { path, modules, directories }
 }
 
-/** A directory without a layout passes its prefix to each child. Its index is a leaf
+/**
+ * A directory without a layout passes its prefix to each child. Its index is a leaf
  * at that prefix. A real layout consumes the prefix and starts a new nesting level.
  */
-function declarations(directory: Directory, prefix: string): Declaration[] {
+function routeDeclarations(directory: RouteDirectory, prefix: string): RouteDeclaration[] {
   const layoutFile = directory.modules.get('layout')
   const indexFile = directory.modules.get('index')
   const base = layoutFile ? '' : prefix
-  const children: Declaration[] = []
+  const children: RouteDeclaration[] = []
+
+  /** A layout already adds this directory's prefix. Include the prefix here only when its child still needs it. */
+  function childPath(segment: string) {
+    return base ? base + '/' + segment : segment
+  }
 
   if (indexFile) children.push(base ? route(base, indexFile) : index(indexFile))
 
-  function childPath(part: string) {
-    return base ? base + '/' + part : part
-  }
-
   for (const [name, file] of directory.modules) {
-    if (name !== 'layout' && name !== 'index') children.push(route(childPath(segment(name, file, false)), file))
+    if (name === 'layout' || name === 'index') continue
+
+    children.push(route(childPath(literalSegment(name, file)), file))
   }
 
   let paramDirectory: string | undefined
 
-  for (const child of directory.directories) {
-    const name = relative(directory.path, child.path)
-    const part = segment(name, child.path, true)
+  for (const subdirectory of directory.directories) {
+    const name = relative(directory.path, subdirectory.path)
+    const segment = directorySegment(name, subdirectory.path)
 
-    if (part.startsWith(':')) {
+    if (segment.startsWith(':')) {
       if (paramDirectory) {
         throw new Error(
-          `Ambiguous parameter directories "${paramDirectory}" and "${child.path}". Use one parameter name.`,
+          `Ambiguous parameter directories "${paramDirectory}" and "${subdirectory.path}". Use one parameter name.`,
         )
       }
 
-      paramDirectory = child.path
+      paramDirectory = subdirectory.path
     }
 
-    const page = name === 'index' || name === 'layout' ? undefined : directory.modules.get(name)
-    const destination = child.modules.get('layout') ?? child.modules.get('index')
+    // For example, `about.tsx` conflicts with `about/index.tsx` or `about/layout.tsx` because both would claim
+    // `/about`.
+    const siblingModule = name === 'index' || name === 'layout' ? undefined : directory.modules.get(name)
+    const destination = subdirectory.modules.get('layout') ?? subdirectory.modules.get('index')
 
-    if (page && destination) {
+    if (siblingModule && destination) {
       throw new Error(
-        `Conflicting routes "${page}" and "${destination}" both declare the same URL. Choose one destination.`,
+        `Conflicting routes "${siblingModule}" and "${destination}" both declare the same URL. Choose one destination.`,
       )
     }
 
-    children.push(...declarations(child, childPath(part)))
+    children.push(...routeDeclarations(subdirectory, childPath(segment)))
   }
 
   if (!layoutFile) return children
@@ -113,10 +131,10 @@ function declarations(directory: Directory, prefix: string): Declaration[] {
 export function discoverRoutes(root: string, directory: string, publicDir?: string): RouteManifest {
   validateModuleDirectory(root, directory, publicDir)
 
-  const info = statSync(directory, { throwIfNoEntry: false })
+  const stats = statSync(directory, { throwIfNoEntry: false })
 
-  if (!info) return []
-  if (!info.isDirectory()) throw new Error(`Expected a route directory at "${directory}", found a file.`)
+  if (!stats) return []
+  if (!stats.isDirectory()) throw new Error(`Expected a route directory at "${directory}", found a file.`)
 
-  return defineRoutes(declarations(readDirectory(root, directory), ''))
+  return defineRoutes(routeDeclarations(readDirectory(root, directory), ''))
 }

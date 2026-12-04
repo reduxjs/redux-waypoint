@@ -5,122 +5,151 @@ export interface HistoryEntry {
   url: URL
 }
 
-type Point = { left: number; top: number }
+type ScrollPosition = { left: number; top: number }
 
-function currentKey(): string | undefined {
+const topOfPage: ScrollPosition = { left: 0, top: 0 }
+
+/** Read the Waypoint key from the current history entry, if Waypoint has assigned one. */
+function browserEntryKey(): string | undefined {
   const key: unknown = history.state?.waypointEntry
 
   return typeof key === 'string' ? key : undefined
 }
 
-/** The key identifies a visit, even when several entries have the same URL. Keep
+function newKey() {
+  // randomUUID is unavailable on some HTTP origins. Keys only need to be unique in this document.
+  return crypto.getRandomValues(new Uint32Array(4)).join('-')
+}
+
+/** Back and Forward can wait for Flight if the browser supports a cancelable precommit handler. */
+function canInterceptTraversal(event: NavigateEvent) {
+  return (
+    event.navigationType === 'traverse' &&
+    !event.hashChange &&
+    event.canIntercept &&
+    event.cancelable &&
+    event.destination.sameDocument &&
+    'NavigationPrecommitController' in window
+  )
+}
+
+/**
+ * The key identifies a visit, even when several entries have the same URL. Keep
  * scroll positions local to this document and preserve history state owned by others.
  */
 export function navigationHistory() {
-  const positions = new Map<string, Point>()
-  const nativeKeys = new Map<string, string>()
+  const scrollPositions = new Map<string, ScrollPosition>()
+  /** Use the browser's entry key to find the Waypoint entry during Back and Forward navigation. */
+  const keysByNativeEntry = new Map<string, string>()
 
-  function tag(key: string, url: URL) {
+  let current = trackEntry(browserEntryKey() ?? newKey(), new URL(location.href))
+
+  /** Add our key to the current entry and preserve the rest of `history.state`. */
+  function tagBrowserEntry(key: string, url: URL) {
     history.replaceState({ ...history.state, waypointEntry: key }, '', url)
   }
 
-  function entry(key: string, url: URL): HistoryEntry {
-    const native = window.navigation?.currentEntry
+  /** Associate the browser's current entry with the key Waypoint uses for scroll restoration. */
+  function trackEntry(key: string, url: URL): HistoryEntry {
+    const nativeEntry = window.navigation?.currentEntry
 
-    if (native) nativeKeys.set(native.key, key)
+    if (nativeEntry) keysByNativeEntry.set(nativeEntry.key, key)
 
     return { key, url }
   }
 
-  function newKey() {
-    // randomUUID is unavailable on some HTTP origins. Keys only need to be unique in this document.
-    return crypto.getRandomValues(new Uint32Array(4)).join('-')
+  function rememberScroll() {
+    scrollPositions.set(current.key, { left: scrollX, top: scrollY })
   }
 
-  function remember() {
-    positions.set(current.key, { left: scrollX, top: scrollY })
-  }
-
+  /** A scroll event can arrive after the URL changes. Only save it for the page it came from. */
   function recordScroll() {
-    if (location.href === current.url.href) remember()
+    if (location.href === current.url.href) rememberScroll()
   }
 
+  /**
+   * A fragment gets its own history entry. Restore its saved scroll position if the user has visited that entry
+   * before.
+   */
   function recordFragment() {
     const url = new URL(location.href)
-    if (url.href === current.url.href || url.pathname !== current.url.pathname || url.search !== current.url.search)
-      return
+    const samePage = url.pathname === current.url.pathname && url.search === current.url.search
 
-    const known = window.navigation?.currentEntry?.key
-    const key = (known && nativeKeys.get(known)) || currentKey() || newKey()
-    current = entry(key === current.key ? newKey() : key, url)
+    if (url.href === current.url.href || !samePage) return
 
-    tag(current.key, current.url)
+    const nativeKey = window.navigation?.currentEntry?.key
+    const key = (nativeKey && keysByNativeEntry.get(nativeKey)) || browserEntryKey() || newKey()
 
-    const point = positions.get(current.key)
-    if (point) window.scrollTo({ ...point, behavior: 'instant' })
+    // Browsers can copy history state when the fragment changes. Give the new entry its own key in that case.
+    current = trackEntry(key === current.key ? newKey() : key, url)
+    tagBrowserEntry(current.key, current.url)
+
+    const saved = scrollPositions.get(current.key)
+    if (saved) window.scrollTo({ ...saved, behavior: 'instant' })
   }
-
-  let current = entry(currentKey() ?? newKey(), new URL(location.href))
 
   return {
     get current() {
       return current
     },
 
+    /** Track history and scroll events for as long as this document is mounted. */
     mount(signal: AbortSignal) {
-      tag(current.key, current.url)
+      tagBrowserEntry(current.key, current.url)
 
-      const previous = history.scrollRestoration
+      // Disable the browser's automatic restoration while Waypoint restores scroll positions.
+      const previousRestoration = history.scrollRestoration
       history.scrollRestoration = 'manual'
-      window.addEventListener('scroll', recordScroll, { passive: true, signal })
-      window.addEventListener('hashchange', recordFragment, { signal })
+
       signal.addEventListener(
         'abort',
         () => {
-          history.scrollRestoration = previous
+          history.scrollRestoration = previousRestoration
         },
         { once: true },
       )
+
+      window.addEventListener('scroll', recordScroll, { passive: true, signal })
+      window.addEventListener('hashchange', recordFragment, { signal })
     },
 
-    remember,
+    rememberScroll,
 
-    traversal(): HistoryEntry | undefined {
-      const key = currentKey()
+    /** Read the key after popstate fires so Back and Forward can reuse the entry the browser just selected. */
+    traversedEntry(): HistoryEntry | undefined {
+      const key = browserEntryKey()
 
       if (key) return { key, url: new URL(location.href) }
     },
 
+    /** Find the destination entry while the browser can still delay the traversal. */
     interceptableTraversal(event: NavigateEvent): HistoryEntry | undefined {
-      if (
-        event.navigationType !== 'traverse' ||
-        event.hashChange ||
-        !event.canIntercept ||
-        !event.cancelable ||
-        !event.destination.sameDocument ||
-        !('NavigationPrecommitController' in window)
-      )
-        return
+      if (!canInterceptTraversal(event)) return
 
       const { destination } = event
-      const key = nativeKeys.get(destination.key)
+      const key = keysByNativeEntry.get(destination.key)
 
       if (key && destination.url) return { key, url: new URL(destination.url) }
     },
 
     commit(url: URL, action: NavigationAction, target?: HistoryEntry) {
-      const key = target?.key ?? (action === 'replace' ? (currentKey() ?? current.key) : newKey())
+      // Back and Forward reuse the destination's key. Replace keeps the current key, and push gets a new one.
+      const key = target?.key ?? (action === 'replace' ? (browserEntryKey() ?? current.key) : newKey())
 
-      if (action === 'push') history.pushState({ waypointEntry: key }, '', url)
-      else if (action === 'replace' || location.href !== url.href) tag(key, url)
+      if (action === 'push') {
+        history.pushState({ waypointEntry: key }, '', url)
+      } else if (action === 'replace' || location.href !== url.href) {
+        tagBrowserEntry(key, url)
+      }
 
-      current = entry(key, url)
+      current = trackEntry(key, url)
     },
 
+    /** Return to the saved position on Back or Forward. Start new visits at the top. */
     scroll(action: NavigationAction) {
-      const point = action === 'traverse' ? positions.get(current.key) : undefined
+      const restored = action === 'traverse' ? scrollPositions.get(current.key) : undefined
 
-      window.scrollTo({ ...(point ?? { left: 0, top: 0 }), behavior: 'instant' })
+      window.scrollTo({ ...(restored ?? topOfPage), behavior: 'instant' })
     },
   }
 }

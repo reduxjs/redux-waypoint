@@ -1,53 +1,82 @@
-import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http'
+import type { IncomingHttpHeaders, IncomingMessage, RequestListener, ServerResponse } from 'node:http'
+import type { Socket } from 'node:net'
 
 import { pipeline } from 'node:stream/promises'
 import { TLSSocket } from 'node:tls'
 
-/** Absolute-form carries its own origin. For origin-form, use the connection's scheme and the Host authority. */
+/** Reject characters that would change how a URL parser reads the Host header. */
+const hostDelimiters = /[/\\@?#]/
+
+/**
+ * If an HTTP/1.0 request has no Host header, use the listener's address and port. IPv6 addresses need brackets
+ * here.
+ */
+function listenerAuthority(socket: Socket): string {
+  const address = socket.localAddress ?? 'localhost'
+  const hostname = socket.localFamily === 'IPv6' ? `[${address}]` : address
+
+  return socket.localPort === undefined ? hostname : `${hostname}:${socket.localPort}`
+}
+
+/**
+ * An absolute request URL already has an origin. For a path like `/projects`, use the socket to choose HTTP or
+ * HTTPS and the Host header for the hostname and port.
+ */
 function requestUrl(incoming: IncomingMessage): string {
   const target = incoming.url ?? '/'
   if (/^https?:\/\//i.test(target)) return target
   if (!target.startsWith('/')) throw new TypeError('Expected an absolute URL or an origin-form request target.')
 
-  const socket = incoming.socket
+  const { socket } = incoming
   const scheme = socket instanceof TLSSocket ? 'https' : 'http'
-  let host = incoming.headers.host
+  const host = incoming.headers.host ?? listenerAuthority(socket)
 
-  if (host === undefined) {
-    // HTTP/1.0 clients can omit Host. Use the local listener, bracketing IPv6 before appending its port.
-    const address = socket.localAddress ?? 'localhost'
-    host = socket.localFamily === 'IPv6' ? `[${address}]` : address
-    if (socket.localPort !== undefined) host += `:${socket.localPort}`
-  }
-
-  if (!host || /[/\\@?#]/.test(host)) throw new TypeError('Invalid Host header.')
+  if (!host || hostDelimiters.test(host)) throw new TypeError('Invalid Host header.')
 
   return `${scheme}://${host}${target}`
 }
 
-function toRequest(incoming: IncomingMessage): Request {
+/** Append each value separately when Node gives us an array of headers, as it does for Set-Cookie. */
+function toFetchHeaders(incomingHeaders: IncomingHttpHeaders): Headers {
   const headers = new Headers()
 
-  for (const [name, value] of Object.entries(incoming.headers)) {
+  for (const [name, value] of Object.entries(incomingHeaders)) {
     if (Array.isArray(value)) {
-      for (const item of value) headers.append(name, item)
+      for (const fieldValue of value) headers.append(name, fieldValue)
     } else if (value !== undefined) {
       headers.set(name, value)
     }
   }
 
+  return headers
+}
+
+/**
+ * GET and HEAD have no Fetch body. For other methods, check Transfer-Encoding or a positive Content-Length
+ * before using the incoming stream.
+ */
+function hasRequestBody(incoming: IncomingMessage, method: string): boolean {
+  if (method === 'GET' || method === 'HEAD') return false
+
+  const { headers } = incoming
+  return headers['transfer-encoding'] !== undefined || Number(headers['content-length']) > 0
+}
+
+/** Use the incoming stream and abort signal for the Fetch request. An invalid target or Host results in a 400. */
+function toRequest(incoming: IncomingMessage): Request {
+  const headers = toFetchHeaders(incoming.headers)
   const method = incoming.method ?? 'GET'
-  const hasBody = incoming.headers['transfer-encoding'] !== undefined || Number(incoming.headers['content-length']) > 0
 
   return new Request(requestUrl(incoming), {
     method,
     headers,
-    body: method !== 'GET' && method !== 'HEAD' && hasBody ? incoming : null,
+    body: hasRequestBody(incoming, method) ? incoming : null,
     duplex: 'half',
     signal: incoming.signal,
   })
 }
 
+/** Stream the handler's response to the client. If the client has already disconnected, cancel the body. */
 async function writeResponse(request: Request, response: Response, outgoing: ServerResponse): Promise<void> {
   if (request.signal.aborted) {
     await response.body?.cancel()
@@ -87,6 +116,8 @@ export function createNodeHandler(handle: (request: Request) => Response | Promi
       if (outgoing.destroyed) return
       console.error(error)
 
+      // If the headers went out, it's too late to send a 500. Close the connection so the client sees an
+      // incomplete response.
       if (outgoing.headersSent) outgoing.destroy()
       else outgoing.writeHead(500).end('Internal Server Error')
     }

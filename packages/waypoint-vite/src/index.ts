@@ -30,19 +30,19 @@ export type WaypointOptions = {
 
 /** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
 export function waypoint(options: WaypointOptions = {}): PluginOption[] {
-  const clientRoutes = new Set<string>()
+  // The build plugins share these resolved IDs so they agree on which files need separate view and data exports.
+  // Refresh them whenever Vite resolves the config.
+  const splitModules = new Set<string>()
   const components = new Map<string, ComponentFile>()
 
   return [
-    applicationEntries(options, clientRoutes, components),
-    ...routeModules(clientRoutes, components),
-    clientReferences(clientRoutes),
+    applicationEntries(options, splitModules, components),
+    ...routeModules(splitModules, components),
+    clientReferences(splitModules),
     rsc({
       entries,
-      // A split route's client reference already owns its CSS. Its RSC facade exports
-      // data functions, which must keep their own return values. Leave ordinary RSC
-      // stylesheet handling enabled for explicit Server Components and their dependencies.
-      rscCssTransform: { filter: (file) => !isComponentData(file) && !clientRoutes.has(normalizePath(file)) },
+      // The client view imports its own CSS. Applying the RSC CSS transform here would change what a loader returns.
+      rscCssTransform: { filter: (file) => !isComponentData(file) && !splitModules.has(normalizePath(file)) },
     }),
   ]
 }

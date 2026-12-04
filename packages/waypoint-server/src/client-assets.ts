@@ -4,6 +4,9 @@ import { extname, join } from 'node:path'
 
 type Handler = (request: Request) => Response | Promise<Response>
 
+/** Keys are URL paths with each segment percent-encoded. Values are paths on disk. */
+type AssetIndex = Map<string, string>
+
 const mimeTypes: Record<string, string> = {
   '.avif': 'image/avif',
   '.css': 'text/css; charset=utf-8',
@@ -32,25 +35,31 @@ const mimeTypes: Record<string, string> = {
   '.woff2': 'font/woff2',
 }
 
-/** Build an exact URL allowlist once. A request can only select a regular public file
- * that was present at startup. Hidden build metadata, server bundles and symlinks stay private.
+/**
+ * Build an exact URL allowlist once. A request can only select a regular public file that was
+ * present at startup. Hidden build metadata, server bundles and symlinks stay private.
  */
-async function indexDirectory(directory: string, prefix: string, files: Map<string, string>) {
+async function indexDirectory(directory: string, urlPrefix: string, assets: AssetIndex) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue
 
-    const file = join(directory, entry.name)
-    const url = prefix + '/' + encodeURIComponent(entry.name)
+    const filePath = join(directory, entry.name)
+    const urlPath = urlPrefix + '/' + encodeURIComponent(entry.name)
 
-    if (entry.isDirectory()) await indexDirectory(file, url, files)
-    else if (entry.isFile()) files.set(url, file)
+    // Checking the directory entry lets us skip symlinks without following them.
+    if (entry.isDirectory()) await indexDirectory(filePath, urlPath, assets)
+    else if (entry.isFile()) assets.set(urlPath, filePath)
   }
 }
 
-function assetPath(request: Request) {
-  const pathname = new URL(request.url).pathname
+/**
+ * Decode and re-encode each segment to match the spelling in the asset index. This keeps `%2F` inside a
+ * filename. An invalid escape can't match an asset.
+ */
+function canonicalUrlPath(request: Request): string | undefined {
+  const { pathname } = new URL(request.url)
+
   try {
-    // Normalize spelling within a segment. An encoded slash retains its segment boundary.
     return pathname
       .split('/')
       .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
@@ -60,51 +69,63 @@ function assetPath(request: Request) {
   }
 }
 
-/** A host can put a CDN in front of this directory. The standalone server also
- * serves it directly, so starting the installed CLI is sufficient to hydrate a document.
+/** If-None-Match uses weak comparison, so `W/` doesn't affect whether two tags match. */
+function matchesIfNoneMatch(request: Request, opaqueTag: string): boolean {
+  const requestedTags = request.headers
+    .get('If-None-Match')
+    ?.split(',')
+    .map((tag) => tag.trim().replace(/^W\//, ''))
+
+  return requestedTags?.some((tag) => tag === '*' || tag === opaqueTag) ?? false
+}
+
+/** A cache hit returns 304. A HEAD request gets the same headers as GET and leaves the file unread. */
+async function serveFile(request: Request, filePath: string): Promise<Response> {
+  const file = await open(filePath)
+  let streaming = false
+
+  try {
+    const { size, mtimeMs } = await file.stat()
+    const opaqueTag = `"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`
+    const headers = new Headers({ ETag: `W/${opaqueTag}`, 'Cache-Control': 'no-cache' })
+
+    if (matchesIfNoneMatch(request, opaqueTag)) return new Response(null, { status: 304, headers })
+
+    headers.set('Content-Length', String(size))
+    headers.set('Content-Type', mimeTypes[extname(filePath).toLowerCase()] ?? 'application/octet-stream')
+
+    if (request.method === 'HEAD') return new Response(null, { headers })
+
+    const response = new Response(file.readableWebStream({ autoClose: true }), { headers })
+    streaming = true
+
+    return response
+  } finally {
+    // The stream closes the file automatically. Close it here if we never started streaming.
+    if (!streaming) await file.close()
+  }
+}
+
+/**
+ * Serve the built client's files and pass other requests to the app. This lets the standalone server hydrate the
+ * page without a separate asset host.
  */
 export async function withClientAssets(directory: string, handle: Handler): Promise<Handler> {
   if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return handle
 
-  const files = new Map<string, string>()
-  await indexDirectory(directory, '', files)
+  const assets: AssetIndex = new Map()
+  await indexDirectory(directory, '', assets)
 
   return async (request) => {
-    const url = assetPath(request)
-    const file = url && files.get(url)
+    const urlPath = canonicalUrlPath(request)
+    const filePath = urlPath && assets.get(urlPath)
 
-    if (!file) return handle(request)
+    if (!filePath) return handle(request)
+
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
     }
 
-    const descriptor = await open(file)
-    let streaming = false
-
-    try {
-      const { size, mtimeMs } = await descriptor.stat()
-      const etag = `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`
-      const headers = new Headers({ ETag: etag, 'Cache-Control': 'no-cache' })
-      const matches = request.headers
-        .get('If-None-Match')
-        ?.split(',')
-        .map((tag) => tag.trim().replace(/^W\//, ''))
-
-      if (matches?.some((tag) => tag === '*' || tag === etag.slice(2)))
-        return new Response(null, { status: 304, headers })
-
-      headers.set('Content-Length', String(size))
-      headers.set('Content-Type', mimeTypes[extname(file).toLowerCase()] ?? 'application/octet-stream')
-
-      if (request.method === 'HEAD') return new Response(null, { headers })
-
-      const response = new Response(descriptor.readableWebStream({ autoClose: true }), { headers })
-
-      streaming = true
-
-      return response
-    } finally {
-      if (!streaming) await descriptor.close()
-    }
+    return serveFile(request, filePath)
   }
 }

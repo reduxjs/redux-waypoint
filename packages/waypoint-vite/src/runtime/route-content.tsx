@@ -14,15 +14,18 @@ import { NavigationFailure } from './selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
 
-/** Flight can suspend this server component independently inside a client layout's children.
+/**
+ * Flight can suspend this server component independently inside a client layout's children.
  * Only React in the browser knows whether that layout will actually render the slot.
  */
 function NavigationView({ render }: { render: () => ReactNode }) {
   return render()
 }
 
-/** Slot IDs identify positions in this request's chain. React keys identify the manifest node
- * and its path bindings across visits. Both document and navigation views use the same positions.
+/**
+ * Start with the innermost route and wrap it in each parent. For a document, SSR requests a slot when a layout
+ * renders its children. During navigation, each reached view can suspend on its own. Slot IDs are positions in
+ * this request. React keys use the route node and its matched path so layouts can persist across visits.
  */
 export function renderRouteChain(
   { routes, store, waitForChange }: MatchedDocument,
@@ -31,9 +34,19 @@ export function renderRouteChain(
 ) {
   const encodeRecord = createFlightRecordEncoder()
 
-  function failure(id: number, route: MatchedRoute) {
+  // SSR waits for errors a boundary would need to show before sending its HTML. Navigation can check each module
+  // as it's reached.
+  const presentationScope = slots ? 'region' : 'module'
+
+  /** Use the server's Redux snapshot for hydration. After navigation, the view uses the live browser store. */
+  function documentSnapshot() {
+    return slots ? store.getState() : undefined
+  }
+
+  /** Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. */
+  function renderFailure(id: number, route: MatchedRoute) {
     const { boundary } = route.owner
-    const snapshot = slots ? store.getState() : undefined
+    const snapshot = documentSnapshot()
 
     if (boundary && views.has(boundary.file)) {
       return (
@@ -61,35 +74,37 @@ export function renderRouteChain(
   }
 
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {
-    const client = views.get(route.file)
-    const outcome = route.present(slots ? 'region' : 'module')
-
+    const outcome = route.present(presentationScope)
     if (outcome.status === 'pending') throw waitForChange()
+
     if (outcome.status === 'failed') {
-      const fallback = failure(id, route)
-      return slots || route.module.Error ? fallback : <NavigationFailure fallback={fallback} />
+      const fallback = renderFailure(id, route)
+
+      // On navigation, report an inherited error when the layout actually renders this child. An omitted child
+      // shouldn't replace the layout.
+      if (!slots && !route.module.Error) return <NavigationFailure fallback={fallback} />
+
+      return fallback
     }
 
-    if (!client) {
+    const clientView = views.get(route.file)
+
+    if (!clientView) {
       return (
-        <Presented
-          id={id}
-          slot="view"
-          snapshot={slots ? store.getState() : undefined}
-          ownsErrors={!!route.module.Error}
-        >
+        <Presented id={id} slot="view" snapshot={documentSnapshot()} ownsErrors={!!route.module.Error}>
           {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
         </Presented>
       )
     }
 
-    const snapshot = slots && (route.module.select ? outcome.state : store.getState())
+    // Use the snapshot the selector read so selected props and Redux hooks agree during hydration.
+    const snapshot = slots && route.module.select ? outcome.state : documentSnapshot()
 
     return (
       <ModuleView
         id={id}
         component={route.module.default}
-        select={client.select}
+        select={clientView.select}
         file={route.file}
         Error={route.module.Error}
         data={encodeRecord(outcome.fields.data)}
@@ -106,31 +121,37 @@ export function renderRouteChain(
     const Pending = route.module.Pending
     if (!Pending) return content
 
-    const client = views.has(route.file)
-    const renderPending = () =>
-      client ? (
-        <BoundaryView
-          id={id}
-          component={Pending}
-          snapshot={store.getState()}
-          inputs={encodeRouteInputs(route.inputs, encodeRecord)}
-          failed={false}
-        />
-      ) : (
-        <Presented id={id} slot="pending" snapshot={slots ? store.getState() : undefined}>
+    const hasClientView = views.has(route.file)
+
+    const renderPending = () => {
+      if (hasClientView) {
+        return (
+          <BoundaryView
+            id={id}
+            component={Pending}
+            snapshot={store.getState()}
+            inputs={encodeRouteInputs(route.inputs, encodeRecord)}
+            failed={false}
+          />
+        )
+      }
+
+      return (
+        <Presented id={id} slot="pending" snapshot={documentSnapshot()}>
           {createElement(Pending, route.inputs)}
         </Presented>
       )
+    }
 
-    // A navigation can carry an explicit Server Component's rendered fallback.
-    // Client-capable fallbacks can run locally, including after the stream closes.
+    // For a server-only route, include the rendered fallback in the navigation response. A client-capable route
+    // can still render its own Pending view after the stream closes.
     const fallback =
-      !slots && !client ? (
+      !slots && !hasClientView ? (
         <NavigationView render={renderPending} />
       ) : (
         <PendingSlot
           initial={slots && <RouteSlot {...slots.register(id, 'pending', renderPending)} />}
-          component={client ? Pending : undefined}
+          component={hasClientView ? Pending : undefined}
           inputs={encodeRouteInputs(route.inputs, encodeRecord)}
         />
       )
@@ -138,15 +159,22 @@ export function renderRouteChain(
     return <Suspense fallback={fallback}>{content}</Suspense>
   }
 
-  return routes.reduceRight<ReactNode>((children, route, id) => {
-    const renderView = () => renderModule(id, route, children)
-    const content = slots ? (
-      <RouteSlot {...slots.register(id, 'view', renderView)} />
-    ) : (
+  /**
+   * A document slot waits for SSR to request it. Navigation renders the view directly and lets it suspend where
+   * it appears.
+   */
+  function viewSlot(id: number, renderView: () => ReactNode) {
+    if (slots) return <RouteSlot {...slots.register(id, 'view', renderView)} />
+
+    return (
       <RouteSlot>
         <NavigationView render={renderView} />
       </RouteSlot>
     )
+  }
+
+  return routes.reduceRight<ReactNode>((children, route, id) => {
+    const content = viewSlot(id, () => renderModule(id, route, children))
 
     return (
       <RouteLocationProvider key={route.key} location={route.location}>

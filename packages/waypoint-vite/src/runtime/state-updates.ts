@@ -1,31 +1,32 @@
-import type { DocumentState, DocumentStore } from './model'
+import type { DocumentState, DocumentStore, SliceChanges } from './model'
 
 import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
 
-/** A finite Flight sequence of net reducer changes. Its owner decides when to sample
+/**
+ * A finite Flight sequence of net reducer changes. Its owner decides when to sample
  * the request store and closes the sequence when its rendering work ends.
  */
 export class StateUpdates {
   private unsubscribe: (() => void) | undefined
-  private controller: ReadableStreamDefaultController<Record<string, unknown>> | undefined
+  private controller: ReadableStreamDefaultController<SliceChanges> | undefined
 
-  readonly stream = new ReadableStream<Record<string, unknown>>({
+  readonly stream = new ReadableStream<SliceChanges>({
     start: (controller) => {
       this.controller = controller
     },
     cancel: () => {
-      this.unsubscribe?.()
-      this.unsubscribe = undefined
+      this.stopFollowing()
       this.controller = undefined
     },
   })
 
   constructor(private previous?: DocumentState) {}
 
+  /** Remember the first snapshot. For later snapshots, send only the slices whose values changed. */
   capture(state: DocumentState) {
     if (!this.controller) return
-    const previous = this.previous
 
+    const previous = this.previous
     this.previous = state
     if (!previous || previous === state) return
 
@@ -33,47 +34,60 @@ export class StateUpdates {
     if (Object.keys(changes).length) this.controller.enqueue(changes)
   }
 
+  /** Check for changed slices after each dispatch until the stream closes. */
   follow(store: DocumentStore) {
-    if (this.controller) this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
+    if (!this.controller) return
+
+    this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
   }
 
   close() {
-    this.unsubscribe?.()
-    this.unsubscribe = undefined
+    this.stopFollowing()
 
     this.controller?.close()
     this.controller = undefined
   }
+
+  private stopFollowing() {
+    this.unsubscribe?.()
+    this.unsubscribe = undefined
+  }
 }
 
-/** Retiring a reader settles an outstanding read even if its producer never sends another frame. */
+/**
+ * Apply server updates only while this delivery is current. Cancel the reader on abort so a pending read can
+ * finish even if the server never sends another update.
+ */
 export async function receiveStateUpdates(
   store: DocumentStore,
-  updates: ReadableStream<Record<string, unknown>>,
-  id: string,
+  updates: ReadableStream<SliceChanges>,
+  deliveryId: string,
   signal?: AbortSignal,
 ) {
   const reader = updates.getReader()
-  const current = () => store.getState().waypoint.delivery?.id === id && !signal?.aborted
-  const cancel = () => {
+
+  const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
+  const isCurrent = () => ownsDelivery() && !signal?.aborted
+  const cancelReader = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }
-  signal?.addEventListener('abort', cancel, { once: true })
+
+  signal?.addEventListener('abort', cancelReader, { once: true })
 
   try {
-    while (current()) {
+    while (isCurrent()) {
       const frame = await reader.read()
       if (frame.done) break
 
-      if (current()) store.dispatch(restoreSlices(id, frame.value))
+      if (isCurrent()) store.dispatch(restoreSlices(deliveryId, frame.value))
     }
   } catch (error) {
-    if (current()) throw error
+    if (isCurrent()) throw error
   } finally {
-    signal?.removeEventListener('abort', cancel)
-    cancel()
+    signal?.removeEventListener('abort', cancelReader)
+    cancelReader()
     reader.releaseLock()
 
-    if (store.getState().waypoint.delivery?.id === id) store.dispatch(finishDelivery(id))
+    if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
   }
 }

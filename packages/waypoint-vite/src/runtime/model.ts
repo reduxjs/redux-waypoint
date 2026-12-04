@@ -10,6 +10,12 @@ export type ClientViews = ReadonlyMap<string, { select?: BrowserSelector }>
 
 export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: DocumentState) => DocumentStore
 
+/** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
+export const flightType = 'text/x-component'
+
+/** New values for the application reducer slices that changed on the server. */
+export type SliceChanges = Record<string, unknown>
+
 export type DocumentContent = {
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
@@ -18,12 +24,10 @@ export type DocumentContent = {
 
 export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
-export const flightType = 'text/x-component'
-
 export type FlightDestination = {
   root: ReactNode
   route: DocumentState['waypoint']
-  changes: Record<string, unknown>
+  changes: SliceChanges
   /** Flight resolves the shell's client references before releasing the destination model. */
   modules: readonly unknown[]
 }
@@ -31,7 +35,7 @@ export type FlightDestination = {
 /** Content completion bounds the server store subscription. Both streams travel in one Flight response. */
 export type FlightDelivery = {
   content: ReadableStream<Uint8Array>
-  updates: ReadableStream<Record<string, unknown>>
+  updates: ReadableStream<SliceChanges>
 }
 
 export type Slot = 'view' | 'pending'
@@ -47,29 +51,46 @@ export interface ServerSlots {
   acknowledge(id: number, slot: Slot): void
 }
 
+type RenderHtmlOptions = {
+  slots: ServerSlots
+  signal: AbortSignal
+  onError(error: unknown): void
+  onAllReady(): void
+}
+
 /** The SSR entry consumes Flight and reports when React has finished choosing views. */
 export type RenderHtml = (
   flight: ReadableStream<Uint8Array>,
-  options: { slots: ServerSlots; signal: AbortSignal; onError(error: unknown): void; onAllReady(): void },
+  options: RenderHtmlOptions,
 ) => Promise<ReadableStream<Uint8Array>>
 
-export type FlightRecord = { entries: (readonly [PropertyKey, unknown])[]; nullPrototype: boolean }
+type FlightRecordEntry = readonly [PropertyKey, unknown]
 
-/** Preserve shared record identities within a Flight payload. The producer supplies observed
+/** Send top-level entries explicitly so Flight preserves null prototypes and fields whose value is undefined. */
+export type FlightRecord = { entries: FlightRecordEntry[]; nullPrototype: boolean }
+
+type FlightRecordEncoder = ReturnType<typeof createFlightRecordEncoder>
+type FlightRecordDecoder = ReturnType<typeof createFlightRecordDecoder>
+
+/** Include symbol keys and non-enumerable properties when reading the record. */
+function ownEntries(raw: object): FlightRecordEntry[] {
+  return Reflect.ownKeys(raw).map((key) => [key, Reflect.get(raw, key)])
+}
+
+/**
+ * Preserve shared record identities within a Flight payload. The producer supplies observed
  * loader entries lazily so packing never needs to read a loader getter a second time.
  */
 export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
-  return function encodeRecord(
-    raw: object,
-    fields: () => FlightRecord['entries'] = () => Reflect.ownKeys(raw).map((key) => [key, Reflect.get(raw, key)]),
-  ) {
+
+  return function encodeRecord(raw: object, readEntries: () => FlightRecordEntry[] = () => ownEntries(raw)) {
     let encoded = records.get(raw)
 
     if (!encoded) {
       // Flight drops own __proto__ and undefined properties and rejects null prototypes.
       // Encode only the top-level keys explicitly. Values and their identity belong to Flight.
-      encoded = { entries: fields(), nullPrototype: Object.getPrototypeOf(raw) === null }
+      encoded = { entries: readEntries(), nullPrototype: Object.getPrototypeOf(raw) === null }
       records.set(raw, encoded)
     }
 
@@ -77,6 +98,7 @@ export function createFlightRecordEncoder() {
   }
 }
 
+/** Decode a shared record once so each reference gets the same object. Restore its null prototype if it had one. */
 export function createFlightRecordDecoder() {
   const records = new WeakMap<FlightRecord, Record<string, unknown>>()
 
@@ -96,36 +118,31 @@ export function createFlightRecordDecoder() {
 type FlightInput = { record: FlightRecord } | { value: unknown }
 export type FlightInputs = { params: FlightInput; search: FlightInput }
 
-/** Raw URL dictionaries have no prototype. Use the same record encoding for plain schema
+function isPlainRecord(value: unknown): value is object {
+  if (value === null || typeof value !== 'object') return false
+
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === null || prototype === Object.prototype
+}
+
+/**
+ * Raw URL dictionaries have no prototype. Use the same record encoding for plain schema
  * outputs, including own undefined fields. Other transformed values travel through native Flight.
  */
-export function encodeRouteInputs(
-  inputs: ParsedInputs,
-  encodeRecord: ReturnType<typeof createFlightRecordEncoder>,
-): FlightInputs {
-  function encode(value: unknown): FlightInput {
-    if (value !== null && typeof value === 'object') {
-      const proto = Object.getPrototypeOf(value)
-      if (proto === null || proto === Object.prototype) {
-        return {
-          record: encodeRecord(value),
-        }
-      }
-    }
-    return { value }
-  }
+export function encodeRouteInputs(inputs: ParsedInputs, encodeRecord: FlightRecordEncoder): FlightInputs {
+  const encode = (value: unknown): FlightInput => (isPlainRecord(value) ? { record: encodeRecord(value) } : { value })
+
   return { params: encode(inputs.params), search: encode(inputs.search) }
 }
 
-export function decodeRouteInputs(
-  inputs: FlightInputs,
-  decodeRecord: ReturnType<typeof createFlightRecordDecoder>,
-): ParsedInputs {
+/** Decode the inputs once the server has validated the route's params and search fields. */
+export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightRecordDecoder): ParsedInputs {
   const decode = (input: FlightInput) => ('record' in input ? decodeRecord(input.record) : input.value)
+
   return { params: decode(inputs.params), search: decode(inputs.search) }
 }
 
-/** This is the error payload visible to route components in both rendering environments. */
-export function publicModuleError(component = false): ErrorProps['error'] {
-  return { message: component ? 'Unable to load this component.' : 'Unable to load this route.' }
+/** Show a generic route or component error. Details from the server stay out of the rendered message. */
+export function publicModuleError(forComponent = false): ErrorProps['error'] {
+  return { message: forComponent ? 'Unable to load this component.' : 'Unable to load this route.' }
 }

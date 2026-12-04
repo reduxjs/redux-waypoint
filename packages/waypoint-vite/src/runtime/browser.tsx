@@ -12,38 +12,42 @@ import { createDocumentContext, inlineFlightInput } from './document-context'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
 
+/** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
 export async function hydrateDocument(createStore: StoreFactory) {
-  const initial = new AbortController()
+  const initialDelivery = new AbortController()
+
   try {
     const { content, updates } = await createFromReadableStream<FlightDelivery>(
-      inlineFlightInput(rscStream, initial.signal),
+      inlineFlightInput(rscStream, initialDelivery.signal),
     )
 
     const model = await createFromReadableStream<DocumentContent>(content)
-    const context = createDocumentContext(createStore, { ...model, updates }, reportError, initial.signal)
+    const context = createDocumentContext(createStore, { ...model, updates }, reportError, initialDelivery.signal)
     const store = await context.store
 
-    const navigation = createNavigationController(store, render, initial)
+    const navigation = createNavigationController(store, render, initialDelivery)
 
-    function Application({ content }: { content: ReactNode }) {
+    /** Keep the navigation controller and document store mounted when the destination changes. */
+    function Application({ root }: { root: ReactNode }) {
       useEffect(navigation.mount, [])
 
       return (
         <NavigationProvider controller={navigation.controller}>
           <DocumentProvider context={context} browserStore={store}>
-            {content}
+            {root}
           </DocumentProvider>
         </NavigationProvider>
       )
     }
 
-    function render(content: ReactNode) {
-      root.render(<Application content={content} />)
+    /** Navigation reuses the React root created during hydration. */
+    function render(root: ReactNode) {
+      reactRoot.render(<Application root={root} />)
     }
 
-    const root = hydrateRoot(document, <Application content={model.root} />)
+    const reactRoot = hydrateRoot(document, <Application root={model.root} />)
   } catch (error) {
-    initial.abort(error)
+    initialDelivery.abort(error)
     throw error
   }
 }

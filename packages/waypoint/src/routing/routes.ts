@@ -1,7 +1,10 @@
 import type { Params } from './params'
 import type { RouteDeclaration } from './route-tree'
 
-/** Reuse the absolute path grammar for literal fragments. Composed paths are checked in defineRoutes. */
+/**
+ * Check a literal route path by adding its leading slash and using the normal pattern grammar. If the path is
+ * only known at runtime, `defineRoutes` checks it after combining it with the parent path.
+ */
 type RelativePath<Path extends string> = Path extends '' ? never : Params<`/${Path}`> extends never ? never : Path
 
 /** Declare a module at a path relative to its parent, optionally with nested declarations. */
@@ -23,6 +26,8 @@ export function layout<File extends string, const Children extends readonly Rout
 
 /** Declare the default child at its parent's URL. An index is always a leaf. */
 export function index<File extends string>(file: File) {
+  // Catch a second argument from JavaScript callers too. An index can't have children.
   if (arguments.length > 1) throw new Error('An index cannot have children.')
+
   return { kind: 'index', file } as const
 }

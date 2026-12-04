@@ -6,13 +6,18 @@ import type { ObservedRecord, PromiseReader, RecordField } from './promise-reade
 import { observeRecord, TrackedPromise } from './promise-reader'
 
 export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
+
 type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
-type SelectorContext<Inputs> = Inputs &
+
+/** Selectors see a different record for each loader. The shared runtime uses a record of unknown fields here. */
+type RuntimeSelectArgs<Inputs> = Inputs &
   Pick<SelectArgs<{ loader: () => Record<string, unknown> }>, 'loaderData' | 'read'>
+
 export type ModuleSelector<State, Inputs extends ParsedInputs = ParsedInputs> = (
   state: State,
-  context: SelectorContext<Inputs>,
+  args: RuntimeSelectArgs<Inputs>,
 ) => unknown
+
 export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> = {
   file: string
   store: ReadableStore<State>
@@ -20,51 +25,59 @@ export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> 
   inputs: Inputs
 }
 
-/** When the selector returns a record, available holds the fields already fulfilled.
- * A read that suspends inside the selector has no returned fields to compare yet.
+/**
+ * If a selector has returned a record, `available` has the fields that are already ready. If `read()` suspended
+ * inside the selector, there's no record yet.
  */
 export type SelectionResult =
   | { status: 'ready'; value: ModuleData }
   | { status: 'pending'; dependencies: Set<TrackedPromise>; available?: Record<string, unknown> }
   | { status: 'failed'; error: unknown }
 
-/** Both read() and returning a top-level thenable can introduce a dependency. */
+/**
+ * Run the selector against the current state. It can suspend inside `read()` or return a record with fields that
+ * are still pending.
+ */
 function evaluateSelection(
   file: string,
-  select: () => unknown,
+  runSelector: () => unknown,
   reader: PromiseReader,
-  loader: ObservedRecord,
+  loaderRecord: ObservedRecord,
 ): SelectionResult {
   let selected: unknown
 
   try {
-    selected = select()
+    selected = runSelector()
   } catch (error) {
     if (error instanceof TrackedPromise) return { status: 'pending', dependencies: new Set([error]) }
     throw error
   }
 
-  const record = selected === loader.raw ? loader : observeRecord(selected, reader)
+  // A selector can return `loaderData` directly. Reuse the fields we've already read so getters don't run twice.
+  const selectedRecord = selected === loaderRecord.raw ? loaderRecord : observeRecord(selected, reader)
+  const isThenable = reader.track(selected) !== undefined
 
-  if (reader.track(selected) || !record) {
+  if (isThenable || !selectedRecord) {
     throw new TypeError(`Selector for "${file}" must return a plain record synchronously.`)
   }
 
-  const pending = new Set<TrackedPromise>()
-  const ready: RecordField[] = []
+  const dependencies = new Set<TrackedPromise>()
+  const fulfilledFields: RecordField[] = []
 
-  for (const [key, field] of record.fields) {
+  for (const [key, field] of selectedRecord.fields) {
     try {
-      ready.push([key, field instanceof TrackedPromise ? field.read() : field])
+      fulfilledFields.push([key, field instanceof TrackedPromise ? field.read() : field])
     } catch (error) {
       if (!(error instanceof TrackedPromise)) throw error
-      pending.add(error)
+      dependencies.add(error)
     }
   }
 
-  if (pending.size) return { status: 'pending', dependencies: pending, available: Object.fromEntries(ready) }
+  const fulfilled = Object.fromEntries(fulfilledFields)
 
-  return { status: 'ready', value: { data: Object.fromEntries(ready), loaderData: loader.raw } }
+  if (dependencies.size) return { status: 'pending', dependencies, available: fulfilled }
+
+  return { status: 'ready', value: { data: fulfilled, loaderData: loaderRecord.raw } }
 }
 
 /** Selectors return new records freely. Only changes to their own fields change the projection. */
@@ -79,6 +92,15 @@ export function equalFields(left: Record<PropertyKey, unknown>, right: Record<Pr
   )
 }
 
+/** Recheck a pending result as soon as any of its dependencies settles. */
+function hasSettledDependency(result: SelectionResult) {
+  return result.status === 'pending' && [...result.dependencies].some((dependency) => !dependency.pending)
+}
+
+function isSameProjection(previous: SelectionResult, next: SelectionResult) {
+  return previous.status === 'ready' && next.status === 'ready' && equalFields(previous.value.data, next.value.data)
+}
+
 /**
  * Observe one selection of one loader record. Reading a snapshot never subscribes.
  * Each subscriber follows Redux and just the promises required by its current selection.
@@ -86,8 +108,8 @@ export function equalFields(left: Record<PropertyKey, unknown>, right: Record<Pr
  */
 export class SelectionObserver<State, Inputs extends ParsedInputs> {
   private snapshot?: SelectionResult
-  private state?: State
-  private readonly args: SelectorContext<Inputs>
+  private selectedState?: State
+  private readonly args: RuntimeSelectArgs<Inputs>
 
   constructor(
     private readonly select: ModuleSelector<State, Inputs>,
@@ -97,29 +119,21 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     this.args = { ...context.inputs, loaderData: record.raw, read: context.reader.read }
   }
 
+  /** Reuse the previous result until the store changes or a pending dependency settles. */
   getSnapshot = (): SelectionResult => {
     const { file, store, reader } = this.context
     const state = store.getState()
     const previous = this.snapshot
 
-    if (previous && Object.is(this.state, state)) {
-      if (previous.status !== 'pending' || [...previous.dependencies].every((dependency) => dependency.pending)) {
-        return previous
-      }
-    }
+    if (previous && Object.is(this.selectedState, state) && !hasSettledDependency(previous)) return previous
 
-    this.state = state
+    this.selectedState = state
 
     try {
       const next = evaluateSelection(file, () => this.select(state, this.args), reader, this.record)
 
-      if (
-        previous?.status === 'ready' &&
-        next.status === 'ready' &&
-        equalFields(previous.value.data, next.value.data)
-      ) {
-        return previous
-      }
+      // Returning the same snapshot lets React skip a render when the selected fields haven't changed.
+      if (previous && isSameProjection(previous, next)) return previous
 
       this.snapshot = next
     } catch (error) {
@@ -129,36 +143,46 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     return this.snapshot
   }
 
+  /**
+   * Listen for a change in state or a dependency. Notify the subscriber only if the selection changes, and
+   * return a way to unsubscribe.
+   */
   subscribe = (notify: (snapshot: SelectionResult) => void) => {
-    const read = this.getSnapshot
-    let active = true
-    let current = read()
-    let detach = watch(current)
-    const unsubscribe = this.context.store.subscribe(check)
+    const getSnapshot = this.getSnapshot
+    let subscribed = true
+    let current = getSnapshot()
+    let unwatchDependencies = watchDependencies(current)
+    const unsubscribeStore = this.context.store.subscribe(update)
 
-    function watch(result: SelectionResult) {
-      return result.status === 'pending'
-        ? [...result.dependencies].map((dependency) => dependency.subscribe(check))
-        : []
+    /** Listen to the promises this result is waiting on. Remove those listeners when its dependencies change. */
+    function watchDependencies(result: SelectionResult) {
+      if (result.status !== 'pending') return () => {}
+
+      const listeners = [...result.dependencies].map((dependency) => dependency.subscribe(update))
+
+      return () => {
+        for (const remove of listeners) remove()
+      }
     }
 
-    function check() {
+    function update() {
       // Redux takes a copy of its listeners before notifying. Another listener in
       // that dispatch may already have disposed this observation.
-      if (!active) return
-      const next = read()
+      if (!subscribed) return
+
+      const next = getSnapshot()
       if (Object.is(current, next)) return
 
-      for (const remove of detach) remove()
+      unwatchDependencies()
       current = next
-      detach = watch(next)
+      unwatchDependencies = watchDependencies(next)
       notify(next)
     }
 
     return () => {
-      active = false
-      unsubscribe()
-      for (const remove of detach) remove()
+      subscribed = false
+      unsubscribeStore()
+      unwatchDependencies()
     }
   }
 }

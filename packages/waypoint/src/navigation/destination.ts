@@ -2,18 +2,25 @@ import type { Params } from '../routing/params'
 
 import { interpolatePath } from '../routing/path'
 
-/** Concrete, encoded URL bases of the path-contributing ancestors through this node. */
+/** The current URL and the matched route's base paths for resolving relative links. */
 export interface RouteLocation {
   pathname: string
   search: string
+  /** Concrete, encoded URL bases of the path-contributing ancestors through this node. */
   bases: readonly string[]
 }
 
+/** Keep the whole string if it has no delimiter. */
 type Before<Text extends string, Delimiter extends string> = Text extends `${infer Prefix}${Delimiter}${string}`
   ? Prefix
   : Text
 
 type Pathname<To extends string> = Before<Before<To, '#'>, '?'>
+
+/**
+ * Only an absolute app path like `/projects/:id` declares params. Relative paths and URLs starting with `//`
+ * don't.
+ */
 type RouteParams<Path extends string> = Path extends `//${string}`
   ? never
   : Path extends `/${string}`
@@ -31,6 +38,10 @@ export type DestinationOptions<To extends string> = Options &
       ? { params?: never }
       : { params: RouteParams<Pathname<To>> })
 
+/**
+ * Navigate relative to the route that called the hook. Options are required when the destination has path
+ * parameters.
+ */
 export type Navigate = <const To extends string>(
   to: To,
   ...options: {} extends DestinationOptions<NoInfer<To>>
@@ -39,6 +50,42 @@ export type Navigate = <const To extends string>(
 ) => void
 
 const root: RouteLocation = { pathname: '/', search: '', bases: [] }
+
+/** Keep the delimiter at the start of the suffix so callers can put the URL back together. */
+function splitAtFirst(text: string, delimiter: string): [before: string, rest: string] {
+  const index = text.indexOf(delimiter)
+  return index < 0 ? [text, ''] : [text.slice(0, index), text.slice(index)]
+}
+
+/**
+ * Start at the declaring route. Each leading `..` goes up one route that contributed to the URL. A leading `.`
+ * stays at the same route. Stop at the site root when there are no more parents.
+ */
+function resolveRelativePath(path: string, bases: readonly string[]): string {
+  if (path.includes('//')) throw new TypeError('A relative destination cannot contain empty path segments.')
+
+  let depth = bases.length
+  const segments = path.split('/')
+
+  while (segments[0] === '.' || segments[0] === '..') {
+    const leading = segments.shift()
+    if (leading === '..') depth = Math.max(0, depth - 1)
+  }
+
+  const base = bases[depth - 1] ?? '/'
+  const suffix = segments.join('/')
+
+  return suffix ? `${base.replace(/\/$/, '')}/${suffix}` : base
+}
+
+/** Encode search keys and values separately. Passing an empty object clears the query string. */
+function serializeSearch(search: Search): string {
+  const fields = Object.entries(search).map(
+    ([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
+  )
+
+  return fields.length ? `?${fields.join('&')}` : ''
+}
 
 /**
  * Relative paths start at the declaring route, including in a persistent layout. Each leading
@@ -50,48 +97,34 @@ export function destinationHref(
   options: { params?: Record<string, string> | undefined; search?: Search | undefined },
   location: RouteLocation = root,
 ): string {
+  // Reject whitespace at either end, control characters, and backslashes because URL parsers can discard or
+  // reinterpret them. Also reject schemes that can execute script or embed data.
   if (to !== to.trim() || /[\\\p{Cc}]/u.test(to) || /^(?:javascript|vbscript|data):/i.test(to)) {
     throw new TypeError('Unsupported navigation URL.')
   }
 
+  // URLs with a scheme or a `//` prefix already specify their destination. Leave them as written.
   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(to)) return to
 
-  const hashAt = to.indexOf('#')
-  const hash = hashAt < 0 ? '' : to.slice(hashAt)
-  const beforeHash = hashAt < 0 ? to : to.slice(0, hashAt)
+  const [beforeHash, hash] = splitAtFirst(to, '#')
+  const [path, query] = splitAtFirst(beforeHash, '?')
 
-  const queryAt = beforeHash.indexOf('?')
-  let path = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt)
-  let search = queryAt < 0 ? '' : beforeHash.slice(queryAt)
+  let pathname = path
+  let search = query
 
-  if (!path) {
-    path = location.pathname
-    if (queryAt < 0) search = location.search
+  if (path === '') {
+    // A query-only or fragment-only link stays on the current pathname. A fragment without a new query keeps the
+    // current one.
+    pathname = location.pathname
+    if (query === '') search = location.search
   } else if (path.startsWith('/')) {
-    if (options.params || /\/(?:\*|:)/.test(path)) path = interpolatePath(path, options.params ?? {})
+    // Interpolate templates even when no params were supplied, so a missing `:id` is reported here.
+    if (options.params || /\/(?:\*|:)/.test(path)) pathname = interpolatePath(path, options.params ?? {})
   } else {
-    if (path.includes('//')) throw new TypeError('A relative destination cannot contain empty path segments.')
-
-    let level = location.bases.length
-    const parts = path.split('/')
-
-    while (parts[0] === '.' || parts[0] === '..') {
-      if (parts.shift() === '..') level = Math.max(0, level - 1)
-    }
-
-    const base = location.bases[level - 1] ?? '/'
-    const suffix = parts.join('/')
-
-    path = suffix ? `${base.replace(/\/$/, '')}/${suffix}` : base
+    pathname = resolveRelativePath(path, location.bases)
   }
 
-  if (options.search) {
-    const fields = Object.entries(options.search).map(
-      ([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
-    )
+  if (options.search) search = serializeSearch(options.search)
 
-    search = fields.length ? `?${fields.join('&')}` : ''
-  }
-
-  return path + search + hash
+  return pathname + search + hash
 }

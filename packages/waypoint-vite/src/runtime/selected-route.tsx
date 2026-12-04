@@ -9,9 +9,10 @@ import { createElement, useMemo, useSyncExternalStore } from 'react'
 
 import { SelectionFailure } from './selection-boundary'
 
+/** Route view props after module binding. Each file can have a different loader record. */
 export type ViewFields = RouteProps<InputSchemas & { loader: () => Record<string, unknown> }>
 
-type SelectedProps = Omit<ViewFields, keyof ParsedInputs> & {
+type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   caller?: Record<string, unknown> | undefined
   inputs: ParsedInputs
   component: ComponentType<ViewFields>
@@ -22,6 +23,10 @@ type SelectedProps = Omit<ViewFields, keyof ParsedInputs> & {
   reader: DocumentReader
 }
 
+/**
+ * Subscribe to this view's selection. A pending dependency suspends the view and a failure goes to the nearest
+ * selection boundary.
+ */
 export function SelectedRoute({
   component,
   caller,
@@ -34,8 +39,8 @@ export function SelectedRoute({
   loaderData,
   inputs,
   children,
-}: SelectedProps) {
-  const source = useMemo(
+}: SelectedRouteProps) {
+  const selection = useMemo(
     () =>
       createRouteSelection({
         file,
@@ -50,10 +55,10 @@ export function SelectedRoute({
     [file, select, caller, inputs, loaderData, data, snapshot, store, reader],
   )
 
-  const current = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getServerSnapshot)
+  const outcome = useSyncExternalStore(selection.subscribe, selection.getSnapshot, selection.getServerSnapshot)
 
-  if (current.status === 'pending') throw reader.waitFor(current.dependencies)
-  if (current.status === 'failed') return <SelectionFailure source={source} />
+  if (outcome.status === 'pending') throw reader.waitFor(outcome.dependencies)
+  if (outcome.status === 'failed') return <SelectionFailure selection={selection} />
 
-  return createElement(component, { children, ...caller, data: current.data, loaderData, ...inputs })
+  return createElement(component, { children, ...caller, data: outcome.data, loaderData, ...inputs })
 }

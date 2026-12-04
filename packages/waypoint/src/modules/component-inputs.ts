@@ -1,71 +1,90 @@
-/** Check the declared fields structurally so ordinary interfaces need no index
- * signature. Optional object fields may be omitted. Array elements must have a value.
- * Plain prototypes, finite numbers and cycles can only be checked at runtime.
+/**
+ * Check the declared fields structurally so ordinary interfaces need no index signature.
+ * Optional object fields may be omitted. Array elements must have a value. Plain prototypes,
+ * finite numbers and cycles can only be checked at runtime.
  */
+export type ComponentInputRecord<Inputs> = Inputs extends readonly unknown[] | CallableFunction
+  ? never
+  : {
+      [Key in keyof Inputs]: Key extends symbol ? never : InputValue<Inputs[Key]> | UndefinedIfOptional<Inputs, Key>
+    }
+
 type InputValue<Value> = Value extends readonly unknown[]
   ? { [Index in keyof Value]: InputValue<Value[Index]> }
   : Value extends object
     ? ComponentInputRecord<Value>
     : Extract<Value, string | number | boolean | null>
 
-export type ComponentInputRecord<Inputs> = Inputs extends readonly unknown[] | CallableFunction
-  ? never
-  : {
-      [Key in keyof Inputs]: Key extends symbol
-        ? never
-        : InputValue<Inputs[Key]> | ({} extends Pick<Inputs, Key> ? undefined : never)
-    }
+/** Only optional fields may be undefined. The encoder leaves those fields out. */
+type UndefinedIfOptional<Inputs, Key extends keyof Inputs> = {} extends Pick<Inputs, Key> ? undefined : never
 
-/** The same canonical record keys the loader and supplies its props in every renderer. */
-export function serializeComponentInputs(props: Record<string, unknown>) {
-  const ancestors = new Set<object>()
+const injectedProps = ['data', 'loaderData', 'params', 'search']
 
-  function normalize(value: unknown): unknown {
-    if (value === null || typeof value === 'boolean' || typeof value === 'string') return value
-    if (typeof value === 'number' && Number.isFinite(value)) return value
+/** JSON uses the same spelling for `-0` and `0`. Reject non-finite numbers before JSON can turn them into `null`. */
+function isJsonPrimitive(value: unknown) {
+  return (
+    value === null ||
+    typeof value === 'boolean' ||
+    typeof value === 'string' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  )
+}
 
-    if (value === null || typeof value !== 'object' || ancestors.has(value)) {
-      throw new TypeError('Managed component inputs must be acyclic JSON values.')
-    }
+/** JSON skips symbol keys. Reject enumerable ones so two different inputs can't silently share a loader result. */
+function hasEnumerableSymbolKey(value: object) {
+  return Object.getOwnPropertySymbols(value).some((key) => Object.prototype.propertyIsEnumerable.call(value, key))
+}
 
-    if (Object.getOwnPropertySymbols(value).some((key) => Object.prototype.propertyIsEnumerable.call(value, key))) {
-      throw new TypeError('Component inputs cannot contain symbol keys.')
-    }
+/** Check only the current chain of parents for cycles. Two sibling fields can refer to the same object. */
+function normalizeInput(value: unknown, ancestors: Set<object>): unknown {
+  if (isJsonPrimitive(value)) return value
 
-    ancestors.add(value)
-
-    let result: unknown
-    if (Array.isArray(value)) {
-      if (Object.keys(value).length !== value.length) throw new TypeError('Expected a dense component input array.')
-
-      result = Array.from({ length: value.length }, (_, index) => {
-        if (!Object.hasOwn(value, index)) throw new TypeError('Expected a dense component input array.')
-
-        return normalize(value[index])
-      })
-    } else {
-      const prototype = Object.getPrototypeOf(value)
-      if (prototype !== Object.prototype && prototype !== null) throw new TypeError('Expected a plain component input.')
-
-      const fields: [string, unknown][] = []
-      for (const key of Object.keys(value).sort()) {
-        const field: unknown = Reflect.get(value, key)
-        if (field !== undefined) fields.push([key, normalize(field)])
-      }
-
-      result = Object.fromEntries(fields)
-    }
-
-    ancestors.delete(value)
-
-    return result
+  if (typeof value !== 'object' || value === null || ancestors.has(value)) {
+    throw new TypeError('Managed component inputs must be acyclic JSON values.')
   }
 
-  for (const key of ['data', 'loaderData', 'params', 'search']) {
+  if (hasEnumerableSymbolKey(value)) throw new TypeError('Component inputs cannot contain symbol keys.')
+
+  ancestors.add(value)
+  const normalized = Array.isArray(value) ? normalizeArray(value, ancestors) : normalizeRecord(value, ancestors)
+  ancestors.delete(value)
+
+  return normalized
+}
+
+/** Every array element must be present. Named properties wouldn't survive the JSON round trip. */
+function normalizeArray(array: unknown[], ancestors: Set<object>) {
+  // A named property can make up for a missing index in the key count. Check each index too.
+  if (Object.keys(array).length !== array.length) throw new TypeError('Expected a dense component input array.')
+
+  return Array.from({ length: array.length }, (_, index) => {
+    if (!Object.hasOwn(array, index)) throw new TypeError('Expected a dense component input array.')
+
+    return normalizeInput(array[index], ancestors)
+  })
+}
+
+/** Sorting keys and omitting undefined fields gives equivalent props the same cache key. */
+function normalizeRecord(record: object, ancestors: Set<object>) {
+  const prototype = Object.getPrototypeOf(record)
+  if (prototype !== Object.prototype && prototype !== null) throw new TypeError('Expected a plain component input.')
+
+  const fields: [string, unknown][] = []
+  for (const key of Object.keys(record).sort()) {
+    const field: unknown = Reflect.get(record, key)
+    if (field !== undefined) fields.push([key, normalizeInput(field, ancestors)])
+  }
+
+  return Object.fromEntries(fields)
+}
+
+/** Use the same JSON string to identify shared loader work and to reconstruct the caller props during rendering. */
+export function serializeComponentInputs(props: Record<string, unknown>) {
+  for (const key of injectedProps) {
     if (Object.hasOwn(props, key)) throw new TypeError(`Waypoint supplies the component prop "${key}".`)
   }
 
-  return JSON.stringify(normalize(props))
+  return JSON.stringify(normalizeInput(props, new Set<object>()))
 }
 
 /** Only strings produced by serializeComponentInputs are passed between the renderers. */

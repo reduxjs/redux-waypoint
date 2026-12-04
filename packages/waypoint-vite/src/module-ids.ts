@@ -1,30 +1,37 @@
 import { fileURLToPath } from 'node:url'
 import { normalizePath } from 'vite'
 
-/** The runtime sources ship with the build package so Vite can apply the right React
+/**
+ * The runtime sources ship with the build package so Vite can apply the right React
  * conditions, client-reference transforms, and source maps to each environment.
  */
 export function runtimeModulePath(file: string) {
   return normalizePath(fileURLToPath(new URL(`../src/runtime/${file}`, import.meta.url)))
 }
 
-const viewQuery = 'waypoint-view'
-const dataQuery = 'waypoint-component-data'
+/** Request the client exports from a split route or managed component. */
+const clientViewQuery = 'waypoint-view'
+
+/** Request the server data exports from a managed component. */
+const componentDataQuery = 'waypoint-component-data'
 
 export function clientViewSpecifier(file: string) {
-  return `${file}?${viewQuery}`
+  return `${file}?${clientViewQuery}`
 }
 
-export function isClientView(id: string, files: ReadonlySet<string>) {
+/** Only registered modules can have a Waypoint client view. */
+export function isClientView(id: string, splitModules: ReadonlySet<string>) {
   const [file = '', query] = id.split('?')
 
-  return files.has(file) && new URLSearchParams(query).has(viewQuery)
+  return splitModules.has(file) && new URLSearchParams(query).has(clientViewQuery)
 }
 
 export function componentDataSpecifier(file: string) {
-  return file + '?' + dataQuery
+  return `${file}?${componentDataQuery}`
 }
 
 export function isComponentData(id: string) {
-  return new URLSearchParams(id.split('?')[1]).has(dataQuery)
+  const [, query] = id.split('?')
+
+  return new URLSearchParams(query).has(componentDataQuery)
 }

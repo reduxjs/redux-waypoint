@@ -24,27 +24,35 @@ function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['
   }
 
   // A parent's trailing slash already separates the child. Keep the child's own trailing slash.
-  const pattern: RouteNode['pattern'] = parent.endsWith('/') ? `${parent}${path}` : `${parent}/${path}`
+  const separator = parent.endsWith('/') ? '' : '/'
+  const pattern: RouteNode['pattern'] = `${parent}${separator}${path}`
+
+  // This also catches a child that would add a segment after its parent's splat.
   parsePath(pattern)
+
   return pattern
 }
 
 /**
- * Build an ordered tree from route declarations. Layouts and indexes inherit their parent's
- * URL. Follow parentId to recover their enclosing modules even when several nodes share a pattern.
+ * Build an ordered tree from route declarations. Layouts and indexes inherit their parent's URL.
+ * Follow parentId to recover their enclosing modules even when several nodes share a pattern.
  * Filenames are preserved for build-time resolution.
  */
 export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteManifest {
   if (!Array.isArray(declarations)) throw new TypeError('defineRoutes expects an array of declarations.')
 
   const nodes: RouteNode[] = []
+
+  // Seeing a declaration twice along the current branch means its children contain a cycle.
   const ancestors = new Set<RouteDeclaration>()
 
+  /** Visit parents before children so each new node can use its parent's ID and pattern. */
   function visit(siblings: readonly RouteDeclaration[], parent: RouteNode | null): void {
     const parentPattern = parent?.pattern ?? '/'
-
     let hasIndex = false
+
     for (const declaration of siblings) {
+      // JavaScript callers can pass values TypeScript would reject.
       if (!declaration || typeof declaration !== 'object') {
         throw new TypeError(`Expected a route declaration under "${parentPattern}".`)
       }
@@ -70,12 +78,15 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
       if (kind === 'index') {
         if ('children' in declaration) throw new Error(`An index cannot have children ("${file}").`)
         if (hasIndex) throw new Error(`Only one index is allowed per parent ("${parentPattern}").`)
+
         hasIndex = true
         continue
       }
 
+      // A route may omit its children. A layout must declare them.
       const children = declaration.children
       if (kind === 'route' && children === undefined) continue
+
       if (!Array.isArray(children)) throw new TypeError(`Expected an array of children for ${kind} "${file}".`)
       if (ancestors.has(declaration)) throw new Error(`Circular route declaration at "${file}".`)
 

@@ -1,5 +1,5 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 
 import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
@@ -16,11 +16,13 @@ import { receiveStateUpdates } from './state-updates'
 interface Visit {
   url: URL
   action: NavigationAction
+  /** The existing history entry for a Back or Forward visit. */
   target: HistoryEntry | undefined
+  /** Abort the pending Flight fetch or, after the visit commits, stop reading its stream. */
   request: AbortController
 }
 
-function address(url: URL) {
+function pathAndSearch(url: URL) {
   return url.pathname + url.search
 }
 
@@ -39,25 +41,56 @@ function needsDocument(href: string, url: URL) {
   )
 }
 
-/** Pending requests own no visible content. The committed stream stays live until
+/** Let the browser handle shortcuts such as Ctrl-click to open a new tab. */
+function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>) {
+  return event.cancelable && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+}
+
+/**
+ * Use native navigation for anchor attributes the Flight fetch wouldn't honor, including referrer policy and
+ * link auditing.
+ */
+function hasNativeLinkBehavior(link: HTMLAnchorElement) {
+  return (
+    ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
+    link.relList.contains('external') ||
+    link.relList.contains('noreferrer')
+  )
+}
+
+/**
+ * Pending requests own no visible content. The committed stream stays live until
  * its replacement commits, including while the browser prepares a history traversal.
  */
 export function createNavigationController(
   store: DocumentStore,
   show: (root: ReactNode) => void,
-  initial: AbortController,
+  initialDelivery: AbortController,
 ) {
   const history = navigationHistory()
   const listeners = new Set<() => void>()
+
   let state = idleNavigation
   let pending: Visit | undefined
-  let activeDelivery = initial
+  let activeDelivery = initialDelivery
 
   function publish(next: NavigationState) {
     state = next
     for (const notify of listeners) notify()
   }
 
+  /** Cancel the previous pending fetch as soon as a newer visit starts. The current page stays visible. */
+  function beginVisit(url: URL, action: NavigationAction, target?: HistoryEntry): Visit {
+    pending?.request.abort()
+
+    const visit = { url, action, target, request: new AbortController() }
+    pending = visit
+    publish({ state: 'loading', destination: pathAndSearch(url) + url.hash, action })
+
+    return visit
+  }
+
+  /** Only the current pending visit can return navigation to idle. */
   function cancelPending(visit = pending) {
     if (!visit || visit !== pending) return
 
@@ -66,21 +99,16 @@ export function createNavigationController(
     publish(idleNavigation)
   }
 
-  function begin(url: URL, action: NavigationAction, target?: HistoryEntry): Visit {
-    pending?.request.abort()
-
-    const visit = { url, action, target, request: new AbortController() }
-    pending = visit
-    publish({ state: 'loading', destination: address(url) + url.hash, action })
-    return visit
-  }
-
+  /**
+   * Update the URL, Redux state, and React tree together so the new page sees its own route. If the commit
+   * fails, load the document unless a newer visit has already started.
+   */
   function commitDestination(visit: Visit, { url, model, updates }: Destination) {
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
-    history.remember()
-    const previous = activeDelivery
+    history.rememberScroll()
+    const previousDelivery = activeDelivery
     const delivery = startDelivery(model.route, model.changes)
 
     try {
@@ -105,26 +133,30 @@ export function createNavigationController(
       return
     }
 
-    previous.abort()
+    previousDelivery.abort()
     receiveUpdates()
 
+    /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
+      // If this visit became active, we already updated history. A fallback page load must reuse that entry.
       const historyMoved = activeDelivery === request
       const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
 
       request.abort()
       if (pending === visit) pending = undefined
-      if (historyMoved) previous.abort()
+      if (historyMoved) previousDelivery.abort()
 
       // Middleware may have forwarded the Redux action before throwing. The aborted
       // reader releases the stream and finishes that delivery if the store accepted it.
       receiveUpdates()
+
       if (!superseded) {
         publish(idleNavigation)
         openDocument(url, historyMoved || action !== 'push')
       }
     }
 
+    /** Stop applying server updates when this visit's request ends. */
     function receiveUpdates() {
       void receiveStateUpdates(store, updates, delivery.meta, request.signal).catch((error: unknown) => {
         if (!request.signal.aborted) reportError(error)
@@ -132,25 +164,31 @@ export function createNavigationController(
     }
   }
 
-  function failedToLoad(visit: Visit, startingAddress?: string) {
+  /** Fall back to a full page load only if we're still trying to visit this URL. */
+  function recoverFailedLoad(visit: Visit, startingHref?: string) {
     if (pending !== visit) return
 
     cancelPending(visit)
-    if (startingAddress === undefined || location.href === startingAddress) {
+    if (startingHref === undefined || location.href === startingHref) {
       openDocument(visit.url, visit.action !== 'push')
     }
   }
 
+  /**
+   * Fetch the destination while the old page stays visible. Check the address again before committing the
+   * result.
+   */
   async function navigateTo(url: URL, action: NavigationAction, target?: HistoryEntry) {
-    const start = location.href
-    const visit = begin(url, action, target)
+    const startingHref = location.href
+    const visit = beginVisit(url, action, target)
 
     try {
       const destination = await fetchDestination(url, visit.request.signal)
-      if (location.href === start) commitDestination(visit, destination)
+
+      if (location.href === startingHref) commitDestination(visit, destination)
       else cancelPending(visit)
     } catch {
-      failedToLoad(visit, start)
+      recoverFailedLoad(visit, startingHref)
     }
   }
 
@@ -168,58 +206,60 @@ export function createNavigationController(
       const url = new URL(href, location.href)
 
       if (needsDocument(href, url)) {
-        history.remember()
+        history.rememberScroll()
         cancelPending()
-
         openDocument(url, replace)
-
         return
       }
+
       void navigateTo(url, replace ? 'replace' : 'push')
     },
 
+    /** Intercept an eligible Link click only after the app's click handler has run. */
     follow(event, href, replace) {
-      if (!event.cancelable || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-        return
+      if (!isPlainPrimaryClick(event)) return
 
       const link = event.currentTarget
       const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
 
+      // A download or a link targeting another window leaves the current page open.
       if (link.hasAttribute('download') || (target && target.toLowerCase() !== '_self')) return
 
       const url = new URL(link.href)
 
-      if (
-        target != null ||
-        needsDocument(href, url) ||
-        ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
-        link.relList.contains('external') ||
-        link.relList.contains('noreferrer')
-      ) {
-        history.remember()
+      // The browser handles explicit targets and links that rely on native anchor behavior.
+      if (target != null || needsDocument(href, url) || hasNativeLinkBehavior(link)) {
+        history.rememberScroll()
         cancelPending()
         return
       }
 
       event.preventDefault()
-
       void navigateTo(url, replace ? 'replace' : 'push')
     },
   }
 
+  /** Listen for Back, Forward, and page exit while the document is mounted. */
   function mount() {
-    const listeners = new AbortController()
-    const { signal } = listeners
+    const mounted = new AbortController()
+    const { signal } = mounted
     history.mount(signal)
+
+    // Remember which entry the Navigation API will commit so popstate doesn't start a second visit.
     let intercepted: HistoryEntry | undefined
 
+    /** Without an intercepted traversal, popstate fires after the browser has already changed the URL. */
     function popstate() {
-      const target = history.traversal()
+      const target = history.traversedEntry()
       const url = new URL(location.href)
+      const { current } = history
 
-      if (intercepted || (url.href === history.current.url.href && target?.key === history.current.key)) return
+      const alreadyCurrent = url.href === current.url.href && target?.key === current.key
+      if (intercepted || alreadyCurrent) return
 
-      if (address(url) === address(history.current.url) && url.hash !== history.current.url.hash) {
+      const fragmentOnly = pathAndSearch(url) === pathAndSearch(current.url) && url.hash !== current.url.hash
+
+      if (fragmentOnly) {
         // hashchange runs after the browser has scrolled to its fragment.
         cancelPending()
       } else if (target) {
@@ -230,13 +270,15 @@ export function createNavigationController(
       }
     }
 
-    // Cancellable traversals can keep the old address and content together until Flight
-    // is ready. Other browsers notify us in popstate after they have moved the address.
+    /**
+     * When the browser supports delaying Back or Forward, fetch Flight before the URL changes. Otherwise handle
+     * the new address in popstate.
+     */
     function beforeTraversal(event: NavigateEvent) {
       const target = history.interceptableTraversal(event)
       if (!target) return
 
-      const visit = begin(target.url, 'traverse', target)
+      const visit = beginVisit(target.url, 'traverse', target)
       let prepared: Destination | undefined
 
       const abort = () => {
@@ -249,6 +291,7 @@ export function createNavigationController(
       event.intercept({
         scroll: 'manual',
         focusReset: 'manual',
+        /** Prepare the destination while the browser still shows the previous entry. */
         async precommitHandler() {
           try {
             prepared = await fetchDestination(visit.url, visit.request.signal)
@@ -259,15 +302,17 @@ export function createNavigationController(
           }
           intercepted = target
         },
+        /** Once the URL changes, show the prepared page or load the document if the fetch failed. */
         async handler() {
           intercepted = undefined
           event.signal.removeEventListener('abort', abort)
           if (prepared) commitDestination(visit, prepared)
-          else failedToLoad(visit)
+          else recoverFailedLoad(visit)
         },
       })
     }
 
+    /** Stop both the pending fetch and the current page's stream when the user leaves the document. */
     function leave() {
       cancelPending()
       activeDelivery.abort()
@@ -278,7 +323,7 @@ export function createNavigationController(
     window.addEventListener('pagehide', leave, { signal })
 
     return () => {
-      listeners.abort()
+      mounted.abort()
       leave()
     }
   }

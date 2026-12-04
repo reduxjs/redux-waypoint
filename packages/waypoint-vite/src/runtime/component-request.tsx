@@ -12,11 +12,16 @@ import { ComponentProvider, DefaultComponentError } from './component-view'
 import { createFlightRecordEncoder, encodeRouteInputs } from './model'
 import { BoundaryView, ModuleView } from './presentation'
 
-export type ComponentModules = ReadonlyMap<string, { data: ComponentDataModule; view: ComponentViews }>
+/** The server data exports and client views for one component file. */
+type ComponentModule = { data: ComponentDataModule; view: ComponentViews }
 
-// React owns this cache for exactly one Flight render, including its suspended retries.
+export type ComponentModules = ReadonlyMap<string, ComponentModule>
+export type ComponentRequest = ReturnType<typeof componentRequest>
+
+/** React reuses this binding when a Flight render retries after suspending. Each request gets its own binding. */
 const requestBinding = cache((): { render?: RenderComponent } => ({}))
 
+/** Give the component's RSC import a default export that uses the current request's renderer. */
 export function serverComponent(file: string) {
   return function Reached(props: Record<string, unknown>) {
     const render = requestBinding().render
@@ -26,37 +31,47 @@ export function serverComponent(file: string) {
   }
 }
 
+/**
+ * Bind managed components to this request's Redux store and route inputs. The root provides the renderer, and
+ * each component starts loading when rendering reaches its JSX.
+ */
 export function componentRequest(
   document: MatchedDocument,
   request: Request,
   modules: ComponentModules,
-  initial: boolean,
+  isDocument: boolean,
 ) {
   const { store, rawInputs, selectionSignal } = document
-  const load = componentLoaders(request, store, rawInputs, selectionSignal)
-  const encode = createFlightRecordEncoder()
-  const inputs = encodeRouteInputs(rawInputs, encode)
+  const loadComponent = componentLoaders(request, store, rawInputs, selectionSignal)
+  const encodeRecord = createFlightRecordEncoder()
+  const inputs = encodeRouteInputs(rawInputs, encodeRecord)
 
   const url = new URL(request.url)
-  const scope = { inputs, document: initial, href: url.pathname + url.search }
+  const scope = { inputs, document: isDocument, href: url.pathname + url.search }
 
+  /** Each occurrence gets its own selection and uses its own Pending view while it waits. */
   function render(file: string, caller: string): ReactNode {
     const module = modules.get(file)
     if (!module) throw new Error(`Unknown managed component "${file}".`)
 
     const { data, view } = module
     const ErrorView = view.Error ?? DefaultComponentError
-    let selection: ReturnType<typeof load> | undefined
+    let selection: ReturnType<typeof loadComponent> | undefined
 
+    /**
+     * Retry a pending selection with the same loader work. Once it settles, render the component or its Error
+     * view.
+     */
     function Content(): ReactNode {
       if (selectionSignal.aborted) return null
 
-      selection ??= load(file, data, caller)
+      selection ??= loadComponent(file, data, caller)
       const outcome = selection.current()
       if (outcome.status === 'pending') return outcome.work.then(Content, Content)
 
+      // Hydrate with the Redux state the selector actually read. The store may already have changed.
       const state = outcome.status === 'ready' && data.select ? outcome.state : store.getState()
-      const snapshot = initial ? state : undefined
+      const snapshot = isDocument ? state : undefined
 
       if (outcome.status === 'failed') {
         console.error(`Component "${file}" failed.`, outcome.error)
@@ -66,39 +81,40 @@ export function componentRequest(
 
       return (
         <ModuleView
+          key={caller}
           file={file}
           caller={caller}
           component={view.default}
           select={view.select}
           Error={ErrorView}
-          key={caller}
-          data={encode(outcome.fields.data)}
-          loaderData={encode(outcome.record.raw, () => originalFields(outcome.record))}
+          data={encodeRecord(outcome.fields.data)}
+          loaderData={encodeRecord(outcome.record.raw, () => originalFields(outcome.record))}
           inputs={inputs}
           snapshot={snapshot}
         />
       )
     }
 
-    return view.Pending ? (
-      <Suspense
-        fallback={
-          <BoundaryView
-            component={view.Pending}
-            inputs={inputs}
-            caller={caller}
-            snapshot={initial ? store.getState() : undefined}
-            failed={false}
-          />
-        }
-      >
+    if (!view.Pending) return <Content />
+
+    const fallback = (
+      <BoundaryView
+        component={view.Pending}
+        inputs={inputs}
+        caller={caller}
+        snapshot={isDocument ? store.getState() : undefined}
+        failed={false}
+      />
+    )
+
+    return (
+      <Suspense fallback={fallback}>
         <Content />
       </Suspense>
-    ) : (
-      <Content />
     )
   }
 
+  /** Make this renderer available to components anywhere below the route root for this request. */
   function Root({ children }: { children: ReactNode }) {
     requestBinding().render = render
 

@@ -10,22 +10,31 @@ import { prepareRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 
-const headers = { 'Content-Type': 'text/html; charset=utf-8' }
+const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8' }
+const statusMessages = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Server Error' }
 
+type ErrorStatus = keyof typeof statusMessages
+
+/** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */
 export interface MatchedDocument {
   rawInputs: PendingProps
+  /** Aborts when the renderer finishes selecting views or when the response ends. */
   selectionSignal: AbortSignal
   /** An unowned failure can still choose the HTTP status before the HTML shell is sent. */
   rootFailure: Promise<null>
   initialState: DocumentState
   routes: RoutePresentation[]
   store: DocumentStore
+  /** Wake suspended routes so they can read their current selections. */
   waitForChange(): Promise<void>
 }
 
 export interface RenderLifetime {
+  /** Aborts on disconnect, a rendering failure, or the end of the response body. */
   signal: AbortSignal
+  /** Log the rendering error and stop any work still running for the response. */
   onError(error: unknown): void
+  /** Stop observing selections. Deferred loader fields can keep streaming. */
   finishSelections(): void
 }
 
@@ -35,92 +44,106 @@ export type RenderDocument = (
   request: Request,
 ) => Promise<Response | null>
 
-function statusDocument(status: 400 | 404 | 500, head = false) {
-  if (head) return new Response(null, { status, headers })
-  const message = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Server Error' }[status]
+/** Return a short HTML error page, or just its status and headers for HEAD. */
+function statusDocument(status: ErrorStatus, isHead = false) {
+  if (isHead) return new Response(null, { status, headers: htmlHeaders })
+
+  const message = statusMessages[status]
   const body = `<!DOCTYPE html><html><head><meta charSet="utf-8"/></head><body><h1>${message}</h1></body></html>`
-  return new Response(body, { status, headers })
+
+  return new Response(body, { status, headers: htmlHeaders })
 }
 
-/** The outgoing body owns loader work through its last byte, including deferred Flight data
+/**
+ * The outgoing body owns loader work through its last byte, including deferred Flight data
  * sent after the HTML renderer is ready. End that work on EOF, stream failure or cancellation.
  */
 function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, responseWork: AbortController) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
-  function finish(reason?: unknown) {
+  function endResponseWork(reason?: unknown) {
     reader.releaseLock()
     responseWork.abort(reason)
   }
 
   return new ReadableStream<Uint8Array>({
+    /** Forward each chunk. A read failure or the end of the stream also ends the loader's work for this response. */
     async pull(controller) {
       try {
-        const chunk = await reader.read()
-        if (!chunk.done) {
-          controller.enqueue(chunk.value)
+        const { done, value } = await reader.read()
+        if (!done) {
+          controller.enqueue(value)
           return
         }
 
         controller.close()
-        finish()
+        endResponseWork()
       } catch (error) {
         controller.error(error)
-        finish(error)
+        endResponseWork(error)
       }
     },
 
+    /** Canceling the response body must also abort the loaders, even if the incoming request is still connected. */
     cancel(reason) {
       const canceled = reader.cancel(reason)
-      finish(reason)
+      endResponseWork(reason)
+
       return canceled
     },
   })
 }
 
-/** Loaders can produce bytes after React has finished selecting views. Ending selection
- * leaves the response live. Ending the response or disconnecting ends both scopes.
+/**
+ * Loaders may keep producing Flight data after React finishes choosing views, so they use the response signal.
+ * Selections have a separate signal that can end earlier. A disconnect or the end of the response stops both.
  */
 function startDocumentRequest(incoming: Request) {
   const responseWork = new AbortController()
   const selectionWork = new AbortController()
-  const signal = AbortSignal.any([incoming.signal, responseWork.signal])
-  const selectionSignal = AbortSignal.any([signal, selectionWork.signal])
+  const responseSignal = AbortSignal.any([incoming.signal, responseWork.signal])
+  const selectionSignal = AbortSignal.any([responseSignal, selectionWork.signal])
 
   // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the loader signal.
   const loaderRequest = new Request(incoming.clone(), {
-    signal,
+    signal: responseSignal,
     referrer: incoming.referrer,
     referrerPolicy: incoming.referrerPolicy,
   })
 
-  const rendering: RenderLifetime = {
-    signal,
+  const lifetime: RenderLifetime = {
+    signal: responseSignal,
     finishSelections: () => selectionWork.abort(),
     onError(error) {
-      if (signal.aborted) return
+      if (responseSignal.aborted) return
+
       console.error(error)
       responseWork.abort(new Error('Document rendering failed.'))
     },
   }
 
+  /**
+   * Keep loaders running until the response body ends. A missing response or a fatal render error gets a 500
+   * page.
+   */
   function deliver(response: Response | null) {
-    if (signal.aborted) {
+    if (responseSignal.aborted) {
       // Rendering can return a body after the caller disconnects or React reports a fatal error.
-      void response?.body?.cancel(signal.reason).catch(() => {})
+      void response?.body?.cancel(responseSignal.reason).catch(() => {})
       incoming.signal.throwIfAborted()
       return statusDocument(500)
     }
 
+    // With no body to stream, loader work can end immediately.
     if (!response?.body) {
       responseWork.abort()
       return response ?? statusDocument(500)
     }
 
-    return new Response(responseBody(response.body, signal, responseWork), response)
+    return new Response(responseBody(response.body, responseSignal, responseWork), response)
   }
 
-  return { loaderRequest, selectionSignal, rendering, deliver }
+  return { loaderRequest, selectionSignal, lifetime, deliver }
 }
 
 /** Match before allocating a store. Renderers share module execution, failure ownership and request cleanup. */
@@ -140,8 +163,8 @@ export function createRequestHandler(
 
     const { pathname, search } = new URL(request.url)
     const match = matchRoutes(pathname)
-    const head = request.method === 'HEAD'
-    if (!match) return statusDocument(404, head)
+    const isHead = request.method === 'HEAD'
+    if (!match) return statusDocument(404, isHead)
 
     request.signal.throwIfAborted()
 
@@ -155,26 +178,33 @@ export function createRequestHandler(
       request.signal.throwIfAborted()
     } catch (error) {
       request.signal.throwIfAborted()
-      if (error instanceof InvalidRouteInput) return statusDocument(400, head)
-      console.error(error)
-      return statusDocument(500, head)
-    }
-    if (head) return new Response(null, { status: 200, headers })
+      if (error instanceof InvalidRouteInput) return statusDocument(400, isHead)
 
-    const store = createStore({ pathname, pattern: match.chain.at(-1)!.pattern })
+      console.error(error)
+      return statusDocument(500, isHead)
+    }
+
+    // HEAD still matches the route and validates its inputs. It can return before creating a store or running
+    // loaders.
+    if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
+
+    // Initialize the store with the matched destination's pattern.
+    const { pattern } = match.chain.at(-1)!
+    const store = createStore({ pathname, pattern })
     const initialState = store.getState()
 
-    const { loaderRequest, selectionSignal, rendering, deliver } = startDocumentRequest(request)
-    const args = { request: loaderRequest, params: match.params, store }
-    const presentations = prepareRouteModules(match.chain, bindings, inputs, args, selectionSignal)
-    const document = { ...presentations, initialState, store, rawInputs, selectionSignal }
+    const { loaderRequest, selectionSignal, lifetime, deliver } = startDocumentRequest(request)
+    const loaderArgs = { request: loaderRequest, params: match.params, store }
+    const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
+    const document: MatchedDocument = { ...routeModules, initialState, store, rawInputs, selectionSignal }
 
     try {
-      const response = await render(document, rendering, loaderRequest)
+      const response = await render(document, lifetime, loaderRequest)
       return deliver(response)
     } catch (error) {
       if (request.signal.aborted) throw error
-      rendering.onError(error)
+
+      lifetime.onError(error)
       return statusDocument(500)
     }
   }
