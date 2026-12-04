@@ -4,32 +4,45 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
-import { validateModuleDirectory } from './route-paths'
+import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
-export type ComponentFile = { file: string; loader: boolean }
-
-export function isComponentSource(file: string) {
-  return /\.[jt]sx$/.test(file) && !/\.(?:client|server|schema)\./.test(file.split('/').at(-1)!)
+export type ComponentFile = {
+  /** The root-relative filename that identifies the component across environments. */
+  file: string
+  loader: boolean
 }
 
+/** Alongside a default export, any of these makes a component managed rather than ordinary. */
+const managedExports = ['loader', 'select', 'Pending', 'Error']
+
+export function isComponentSource(file: string) {
+  const filename = file.split('/').at(-1)!
+
+  return /\.[jt]sx$/.test(file) && !/\.(?:client|server|schema)\./.test(filename)
+}
+
+/** Read a component's runtime export names. Returns undefined for an ordinary component. */
 export function componentExports(file: string) {
   const parsed = parseSync(file, readFileSync(file, 'utf8'))
   if (parsed.errors.length) throw new Error(`Cannot inspect component "${file}": ${parsed.errors[0]!.message}`)
 
-  const names = new Set(
-    parsed.module.staticExports.flatMap((statement) =>
-      statement.entries
-        .filter((entry) => !entry.isType)
-        .map(({ exportName }) => (exportName.kind === 'Default' ? 'default' : exportName.name)),
-    ),
+  const exportNames = new Set(
+    parsed.module.staticExports
+      .flatMap((statement) => statement.entries)
+      .filter((entry) => !entry.isType)
+      .map(({ exportName }) => (exportName.kind === 'Default' ? 'default' : exportName.name)),
   )
 
-  if (names.has('default') && ['loader', 'select', 'Pending', 'Error'].some((name) => names.has(name))) {
-    return { loader: names.has('loader') }
-  }
+  const isManaged = exportNames.has('default') && managedExports.some((name) => exportNames.has(name))
+  if (!isManaged) return
+
+  return { loader: exportNames.has('loader') }
 }
 
-/** Inspect runtime export names only. Ordinary JSX files never pass through the route splitter. */
+/**
+ * Find the managed components beneath the root's components/ directory. Only export names
+ * are inspected, so ordinary JSX files never pass through the route splitter.
+ */
 export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlySet<string>) {
   const directory = join(config.root, 'components')
   const files = new Map<string, ComponentFile>()
@@ -42,21 +55,22 @@ export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlyS
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+      if (isIgnoredEntry(entry.name)) continue
 
-      const child = join(path, entry.name)
+      const entryPath = join(path, entry.name)
       if (entry.isDirectory()) {
-        visit(child)
+        visit(entryPath)
         continue
       }
 
       if (!entry.isFile() || !isComponentSource(entry.name)) continue
 
-      const id = normalizePath(config.resolve.preserveSymlinks ? child : realpathSync(child))
+      // A component that is also registered as a route is split as that route instead.
+      const id = normalizePath(config.resolve.preserveSymlinks ? entryPath : realpathSync(entryPath))
       if (routeFiles.has(id)) continue
 
-      const exports = componentExports(child)
-      if (exports) files.set(id, { file: normalizePath(relative(config.root, child)), ...exports })
+      const exports = componentExports(entryPath)
+      if (exports) files.set(id, { file: normalizePath(relative(config.root, entryPath)), ...exports })
     }
   }
 

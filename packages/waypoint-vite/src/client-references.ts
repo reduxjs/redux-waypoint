@@ -4,13 +4,19 @@ import MagicString from 'magic-string'
 
 import { isClientView, runtimeModulePath } from './module-ids'
 
+/** Runtime client components, resolved from route-content.tsx. */
+const runtimeBoundaries = ['./presentation', './selection-boundary', './component-view']
+
+/** Core navigation modules, resolved from the package entry point. */
+const navigationBoundaries = ['link', 'use-navigate', 'use-navigation', 'navigation-context', 'route-location-context']
+
 /**
  * plugin-rsc 0.5 registers module and asset manifest entries when its RSC transform
  * sees a client directive. Its runtime registerClientReference alone cannot do that.
  * Mark the existing modules after export separation so upstream owns their reference
  * IDs and the SSR and browser graphs still import the same context providers.
  */
-export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
+export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
   const boundaries = new Set<string>()
   const importer = runtimeModulePath('route-content.tsx')
 
@@ -25,25 +31,28 @@ export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
       const resolveModule = async (source: string, from: string) => {
         const resolved = await this.resolve(source, from)
 
-        if (!resolved || resolved.external)
+        if (!resolved || resolved.external) {
           this.error(`Could not resolve the Waypoint module "${source}" from "${from}".`)
+        }
+
         return resolved.id
       }
 
-      for (const source of ['./presentation', './selection-boundary', './component-view']) {
+      for (const source of runtimeBoundaries) {
         boundaries.add(await resolveModule(source, importer))
       }
 
       // The core package's unbundled ESM has the same navigation modules as its source.
       // Both the public APIs and the framework providers reach these exact module IDs.
       const core = await resolveModule('@reduxjs/waypoint', importer)
-      for (const name of ['link', 'use-navigate', 'use-navigation', 'navigation-context', 'route-location-context']) {
+
+      for (const name of navigationBoundaries) {
         boundaries.add(await resolveModule(`./navigation/${name}`, core))
       }
     },
 
     transform(code, id) {
-      if (!boundaries.has(id) && !isClientView(id, clientRoutes)) return
+      if (!boundaries.has(id) && !isClientView(id, splitModules)) return
 
       const output = new MagicString(code).prepend("'use client';\n")
       return { code: output.toString(), map: output.generateMap({ hires: true, source: id }) }

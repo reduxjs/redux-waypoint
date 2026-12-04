@@ -30,19 +30,20 @@ export type WaypointOptions = {
 
 /** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
 export function waypoint(options: WaypointOptions = {}): PluginOption[] {
-  const clientRoutes = new Set<string>()
+  // Resolved IDs of the client-capable routes and managed components whose exports are split into a client view
+  // and server data. The application plugin refills this set and the component map whenever the config resolves.
+  const splitModules = new Set<string>()
   const components = new Map<string, ComponentFile>()
 
+  // A split module's client reference already owns its CSS. Its RSC facade exports
+  // data functions, which must keep their own return values. Leave ordinary RSC
+  // stylesheet handling enabled for explicit Server Components and their dependencies.
+  const usesRscCssTransform = (file: string) => !isComponentData(file) && !splitModules.has(normalizePath(file))
+
   return [
-    applicationEntries(options, clientRoutes, components),
-    ...routeModules(clientRoutes, components),
-    clientReferences(clientRoutes),
-    rsc({
-      entries,
-      // A split route's client reference already owns its CSS. Its RSC facade exports
-      // data functions, which must keep their own return values. Leave ordinary RSC
-      // stylesheet handling enabled for explicit Server Components and their dependencies.
-      rscCssTransform: { filter: (file) => !isComponentData(file) && !clientRoutes.has(normalizePath(file)) },
-    }),
+    applicationEntries(options, splitModules, components),
+    ...routeModules(splitModules, components),
+    clientReferences(splitModules),
+    rsc({ entries, rscCssTransform: { filter: usesRscCssTransform } }),
   ]
 }

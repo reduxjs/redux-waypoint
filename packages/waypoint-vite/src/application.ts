@@ -12,19 +12,52 @@ import { generateEntries } from './application-entries'
 import { discoverComponents } from './component-files'
 import { discoverRoutes, isRouteFile } from './discovery'
 import { resolveRouteFiles } from './route-modules'
-import { containsPath } from './route-paths'
+import { containsPath, isBeneath, isIgnoredEntry } from './route-paths'
+
+/** A manifest discovered from routesDir, which development watches for added and removed modules. */
+type RouteDiscovery = { directory: string; routes: RouteManifest }
 
 function routesDirectory(config: ResolvedConfig, name = 'routes') {
   const directory = resolve(config.root, name)
 
-  if (!name.trim() || isAbsolute(name) || !containsPath(config.root, directory) || !relative(config.root, directory)) {
+  if (!name.trim() || isAbsolute(name) || !isBeneath(config.root, directory)) {
     throw new Error(`Expected routesDir to name a directory beneath the Vite root, received "${name}".`)
   }
 
   return directory
 }
 
-/** Rebuild the three environment graphs together when the set of route modules changes.
+/** Use the configured manifest, or discover one from routesDir. */
+function resolveRouteManifest(options: WaypointOptions, config: ResolvedConfig) {
+  if (options.routes === undefined) {
+    const directory = routesDirectory(config, options.routesDir)
+    const routes = discoverRoutes(config.root, directory, config.publicDir)
+
+    return { routes, discovery: { directory, routes } }
+  }
+
+  if (options.routesDir !== undefined) {
+    throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
+  }
+
+  return { routes: options.routes, discovery: undefined }
+}
+
+/** Discovery orders nodes deterministically, so a positional comparison detects any added, removed, or moved module. */
+function sameRouteFiles(next: RouteManifest, current: RouteManifest) {
+  if (next.length !== current.length) return false
+
+  return next.every((node, position) => node.file === current[position]?.file)
+}
+
+function sameComponents(next: ReadonlyMap<string, ComponentFile>, current: ReadonlyMap<string, ComponentFile>) {
+  if (next.size !== current.size) return false
+
+  return [...next].every(([id, component]) => current.get(id)?.loader === component.loader)
+}
+
+/**
+ * Rebuild the three environment graphs together when the set of route modules changes.
  * Ordinary edits (including edits to companions) stay with Vite's module HMR.
  */
 function watchRoutes(server: ViteDevServer, directory: string, routes: RouteManifest) {
@@ -35,7 +68,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
     try {
       const next = discoverRoutes(root, directory, server.config.publicDir)
 
-      if (!invalid && next.length === routes.length && next.every((node, i) => node.file === routes[i]?.file)) return
+      if (!invalid && sameRouteFiles(next, routes)) return
     } catch (error) {
       invalid = true
       const message = error instanceof Error ? error.message : String(error)
@@ -49,47 +82,82 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
     void server.restart().catch((error: Error) => logger.error(error.message))
   }
 
+  function affectsRoutes(event: string, path: string) {
+    // Creating or removing the routes directory, or any directory above it, replaces the whole tree.
+    const replacesDirectory = event === 'addDir' || event === 'unlinkDir'
+    if (replacesDirectory && containsPath(path, directory)) return true
+
+    // Inside the tree, only adding or removing route modules changes the manifest.
+    // A removed directory may take modules with it, while a new empty one adds none.
+    if (event !== 'add' && event !== 'unlink' && event !== 'unlinkDir') return false
+    if (!containsPath(directory, path)) return false
+
+    const segments = relative(directory, path).split(sep)
+    if (segments.some((segment) => isIgnoredEntry(segment))) return false
+
+    return event === 'unlinkDir' || isRouteFile(basename(path))
+  }
+
   server.watcher.on('all', (event, path) => {
-    if (event === 'addDir' || event === 'unlinkDir') {
-      if (containsPath(path, directory)) return refresh()
-    }
-
-    if (event !== 'add' && event !== 'unlink' && event !== 'unlinkDir') return
-    if (!containsPath(directory, path)) return
-    if (
-      relative(directory, path)
-        .split(sep)
-        .some((part) => part.startsWith('.') || part === 'node_modules')
-    )
-      return
-
-    if (event === 'unlinkDir' || isRouteFile(basename(path))) refresh()
+    if (affectsRoutes(event, path)) refresh()
   })
+
   // Include files created between config resolution and the watcher's initial scan.
   server.watcher.once('ready', refresh)
   refresh()
 }
 
+/** Resolve the route manifest and managed components, then serve and emit the generated application entries. */
 export function applicationEntries(
   options: WaypointOptions,
-  clientRoutes: Set<string>,
+  splitModules: Set<string>,
   components: Map<string, ComponentFile>,
 ): Plugin {
-  let sources: ReadonlyMap<string, string>
+  let entrySources: ReadonlyMap<string, string>
   let routeIds: Set<string>
-  let output: string
-  let discovery: { directory: string; routes: RouteManifest } | undefined
+  let outputDirectory: string
+  let discovery: RouteDiscovery | undefined
+
+  /** Restart when a component becomes managed or ordinary, or gains or loses a loader, to regenerate its facades. */
+  function watchComponents(server: ViteDevServer) {
+    const directory = join(server.config.root, 'components')
+    let invalid = false
+
+    function refresh() {
+      try {
+        const next = discoverComponents(server.config, routeIds)
+
+        if (!invalid && sameComponents(next, components)) return
+      } catch (error) {
+        invalid = true
+        server.config.logger.error(String(error))
+        server.environments.client.hot.send({ type: 'error', err: { message: String(error), stack: '' } })
+
+        return
+      }
+
+      void server.restart().catch((error) => server.config.logger.error(String(error)))
+    }
+
+    server.watcher.on('all', (event, path) => {
+      if (!containsPath(directory, path)) return
+      if (event === 'addDir' || event === 'unlinkDir' || /\.[jt]sx$/.test(path)) refresh()
+    })
+
+    server.watcher.once('ready', refresh)
+    refresh()
+  }
 
   return {
     name: 'waypoint:application',
 
     config(config, { command }) {
-      const dir = config.build?.outDir ?? 'dist'
+      const outDir = config.build?.outDir ?? 'dist'
 
       // plugin-rsc loads the other server entry by its .js filename. Vite would
       // otherwise choose .mjs when the application has no type: module manifest.
-      const server = (name: 'rsc' | 'ssr') => ({
-        build: { outDir: join(dir, name), rolldownOptions: { output: { entryFileNames: '[name].js' } } },
+      const serverEnvironment = (name: 'rsc' | 'ssr') => ({
+        build: { outDir: join(outDir, name), rolldownOptions: { output: { entryFileNames: '[name].js' } } },
         resolve: { noExternal: true as const },
       })
 
@@ -101,10 +169,10 @@ export function applicationEntries(
           oxc: { jsx: { development: false } },
         }),
         environments: {
-          rsc: server('rsc'),
-          ssr: server('ssr'),
+          rsc: serverEnvironment('rsc'),
+          ssr: serverEnvironment('ssr'),
           client: {
-            build: { outDir: join(dir, 'client') },
+            build: { outDir: join(outDir, 'client') },
             // A virtual hydration entry can be discovered after the first HTML has streamed.
             // Prebundle its fixed dependencies before Vite can reload that in-flight document.
             optimizeDeps: {
@@ -124,76 +192,38 @@ export function applicationEntries(
     },
 
     configResolved(resolved) {
-      let routes = options.routes
-      if (routes === undefined) {
-        const directory = routesDirectory(resolved, options.routesDir)
-        routes = discoverRoutes(resolved.root, directory, resolved.publicDir)
-        discovery = { directory, routes }
-      } else if (options.routesDir !== undefined) {
-        throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
-      } else {
-        discovery = undefined
-      }
+      const manifest = resolveRouteManifest(options, resolved)
+      discovery = manifest.discovery
 
-      const files = resolveRouteFiles(resolved, routes, clientRoutes)
+      // Refills splitModules with the client-capable routes. Managed components join them below.
+      const files = resolveRouteFiles(resolved, manifest.routes, splitModules)
       routeIds = new Set(files.byFilename.values())
 
       components.clear()
       for (const [id, component] of discoverComponents(resolved, routeIds)) {
         components.set(id, component)
-        clientRoutes.add(id)
+        splitModules.add(id)
       }
 
-      sources = generateEntries(resolved.root, options.store, routes, files, components)
-      output = resolve(resolved.root, resolved.build.outDir)
+      entrySources = generateEntries(resolved.root, options.store, manifest.routes, files, components)
+      outputDirectory = resolve(resolved.root, resolved.build.outDir)
     },
 
     configureServer(server) {
       if (server.config.server.watch === null) return
 
-      const directory = join(server.config.root, 'components')
-      let invalid = false
-
-      function refreshComponents() {
-        try {
-          const next = discoverComponents(server.config, routeIds)
-
-          if (
-            !invalid &&
-            next.size === components.size &&
-            [...next].every(([id, module]) => components.get(id)?.loader === module.loader)
-          )
-            return
-        } catch (error) {
-          invalid = true
-          server.config.logger.error(String(error))
-          server.environments.client.hot.send({ type: 'error', err: { message: String(error), stack: '' } })
-
-          return
-        }
-
-        void server.restart().catch((error) => server.config.logger.error(String(error)))
-      }
-
-      server.watcher.on('all', (event, path) => {
-        if (!containsPath(directory, path)) return
-        if (event === 'addDir' || event === 'unlinkDir' || /\.[jt]sx$/.test(path)) refreshComponents()
-      })
-
-      server.watcher.once('ready', refreshComponents)
-      refreshComponents()
-
+      watchComponents(server)
       if (discovery) watchRoutes(server, discovery.directory, discovery.routes)
     },
 
     resolveId(source) {
       // The development bootstrap may already have the resolved virtual ID.
       const id = source.startsWith('\0') ? source : '\0' + source
-      if (sources.has(id)) return id
+      if (entrySources.has(id)) return id
     },
 
     load(id) {
-      return sources.get(id)
+      return entrySources.get(id)
     },
 
     async writeBundle(result, bundle) {
@@ -204,12 +234,12 @@ export function applicationEntries(
 
       // The standalone server opens this portable Fetch entry. plugin-rsc owns the
       // layout and relative imports of the actual environment bundles underneath it.
-      const target = normalizePath(relative(output, join(result.dir, entry.fileName)))
+      const entryPath = normalizePath(relative(outputDirectory, join(result.dir, entry.fileName)))
 
-      await mkdir(output, { recursive: true })
+      await mkdir(outputDirectory, { recursive: true })
       await Promise.all([
-        writeFile(join(output, 'server.mjs'), `export { default } from ${JSON.stringify('./' + target)}\n`),
-        writeFile(join(output, 'package.json'), '{"type":"module"}\n'),
+        writeFile(join(outputDirectory, 'server.mjs'), `export { default } from ${JSON.stringify('./' + entryPath)}\n`),
+        writeFile(join(outputDirectory, 'package.json'), '{"type":"module"}\n'),
       ])
     },
   }
