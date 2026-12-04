@@ -1,4 +1,11 @@
-export type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from './modules/module-types'
+export type {
+  ComponentProps,
+  ErrorProps,
+  LoaderArgs,
+  PendingProps,
+  RouteProps,
+  SelectArgs,
+} from './modules/module-types'
 export type { Params } from './routing/params'
 export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'

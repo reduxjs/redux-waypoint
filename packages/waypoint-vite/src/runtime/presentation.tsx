@@ -14,6 +14,7 @@ import type {
 } from './model'
 import type { ViewFields } from './selected-route'
 
+import { parseComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import {
   createContext,
   createElement,
@@ -26,13 +27,13 @@ import {
 } from 'react'
 import { Provider } from 'react-redux'
 
-import { decodeRouteInputs, publicRouteError } from './model'
+import { decodeRouteInputs, publicModuleError } from './model'
 import { SelectedRoute } from './selected-route'
 import { SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
-function useDocument() {
+export function useDocument() {
   const context = useContext(DocumentContext)
 
   if (!context) throw new Error('Missing Waypoint document store.')
@@ -81,16 +82,20 @@ export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
   return use(props.result)
 }
 
-function useRouteInputs(inputs: FlightInputs) {
+export function useRouteInputs(inputs: FlightInputs) {
   const { decodeRecord } = useDocument()
   return useMemo(() => decodeRouteInputs(inputs, decodeRecord), [inputs, decodeRecord])
 }
 
-function useReceivedSlotStore(id: number, slot: Slot) {
+export function useCallerInputs(caller?: string) {
+  return useMemo(() => (caller === undefined ? undefined : parseComponentInputs(caller)), [caller])
+}
+
+function useReceivedSlotStore(id: number | undefined, slot: Slot) {
   const context = useDocument()
   const store = use(context.store)
 
-  context.slots?.acknowledge(id, slot)
+  if (id !== undefined) context.slots?.acknowledge(id, slot)
 
   return store
 }
@@ -118,7 +123,8 @@ export function Presented({
 }
 
 type ViewProps = {
-  id: number
+  caller?: string
+  id?: number
   file: string
   select?: BrowserSelector | undefined
   component: ComponentType<ViewFields>
@@ -127,13 +133,14 @@ type ViewProps = {
   loaderData: FlightRecord
   inputs: FlightInputs
   snapshot: DocumentState | undefined
-  children: ReactNode
+  children?: ReactNode
 }
 
-export function RouteView({ id, file, select, component, Error: ErrorView, snapshot, ...props }: ViewProps) {
+export function ModuleView({ id, caller, file, select, component, Error: ErrorView, snapshot, ...props }: ViewProps) {
   const store = useReceivedSlotStore(id, 'view')
   const { reader, decodeRecord } = useDocument()
   const inputs = useRouteInputs(props.inputs)
+  const propsFromCaller = useCallerInputs(caller)
 
   const fields = {
     data: decodeRecord(props.data),
@@ -145,6 +152,7 @@ export function RouteView({ id, file, select, component, Error: ErrorView, snaps
     <SelectedRoute
       {...fields}
       inputs={inputs}
+      caller={propsFromCaller}
       file={file}
       select={select}
       component={component}
@@ -153,7 +161,7 @@ export function RouteView({ id, file, select, component, Error: ErrorView, snaps
       reader={reader}
     />
   ) : (
-    createElement(component, { ...fields, ...inputs })
+    createElement(component, { ...fields, ...propsFromCaller, ...inputs })
   )
 
   return (
@@ -161,7 +169,7 @@ export function RouteView({ id, file, select, component, Error: ErrorView, snaps
       {ErrorView ? (
         <SelectionErrorBoundary
           delivery={props.loaderData}
-          fallback={<ErrorView {...inputs} error={publicRouteError()} />}
+          fallback={<ErrorView {...propsFromCaller} {...inputs} error={publicModuleError(caller !== undefined)} />}
         >
           {view}
         </SelectionErrorBoundary>
@@ -205,7 +213,12 @@ export function PendingSlot({
   )
 }
 
-type BoundaryProps = { id: number; inputs: FlightInputs; snapshot: DocumentState | undefined } & (
+type BoundaryProps = {
+  id?: number
+  caller?: string
+  inputs: FlightInputs
+  snapshot: DocumentState | undefined
+} & (
   | { failed: true; component: ComponentType<ErrorProps<InputSchemas>> }
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
 )
@@ -213,9 +226,11 @@ type BoundaryProps = { id: number; inputs: FlightInputs; snapshot: DocumentState
 export function BoundaryView(props: BoundaryProps) {
   const store = useReceivedSlotStore(props.id, props.failed ? 'view' : 'pending')
   const inputs = useRouteInputs(props.inputs)
+  const caller = useCallerInputs(props.caller)
+
   const view = props.failed
-    ? createElement(props.component, { ...inputs, error: publicRouteError() })
-    : createElement(props.component, inputs)
+    ? createElement(props.component, { ...caller, ...inputs, error: publicModuleError(caller !== undefined) })
+    : createElement(props.component, { ...caller, ...inputs })
 
   return (
     <Provider store={store} serverState={props.snapshot ?? store.getState()}>

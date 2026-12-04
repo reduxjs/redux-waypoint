@@ -10,11 +10,13 @@ export type ClientViews = ReadonlyMap<string, { select?: BrowserSelector }>
 
 export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: DocumentState) => DocumentStore
 
-export type FlightDocument = {
+export type DocumentContent = {
   root: ReactNode
+  components?: ReadableStream<ComponentFrame>
   snapshot: Promise<DocumentState>
-  updates: ReadableStream<Record<string, unknown>>
 }
+
+export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
 export const flightType = 'text/x-component'
 
@@ -27,7 +29,7 @@ export type FlightDestination = {
 }
 
 /** Content completion bounds the server store subscription. Both streams travel in one Flight response. */
-export type FlightNavigation = {
+export type FlightDelivery = {
   content: ReadableStream<Uint8Array>
   updates: ReadableStream<Record<string, unknown>>
 }
@@ -35,8 +37,12 @@ export type FlightNavigation = {
 export type Slot = 'view' | 'pending'
 export type DocumentSlot = { id: number; slot: Slot; result: Promise<ReactNode> }
 
+export type ComponentFrame = { position: string; content: ReactNode }
+export type RenderComponent = (file: string, caller: string) => ReactNode
+
 /** SSR reports which Flight slots React reached. These callbacks stay on the server. */
 export interface ServerSlots {
+  reachComponent(position: string, file: string, caller: string): void
   request(id: number, slot: Slot): void
   acknowledge(id: number, slot: Slot): void
 }
@@ -54,7 +60,10 @@ export type FlightRecord = { entries: (readonly [PropertyKey, unknown])[]; nullP
  */
 export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
-  return function encodeRecord(raw: object, fields: () => FlightRecord['entries']) {
+  return function encodeRecord(
+    raw: object,
+    fields: () => FlightRecord['entries'] = () => Reflect.ownKeys(raw).map((key) => [key, Reflect.get(raw, key)]),
+  ) {
     let encoded = records.get(raw)
 
     if (!encoded) {
@@ -99,7 +108,7 @@ export function encodeRouteInputs(
       const proto = Object.getPrototypeOf(value)
       if (proto === null || proto === Object.prototype) {
         return {
-          record: encodeRecord(value, () => Reflect.ownKeys(value).map((key) => [key, Reflect.get(value, key)])),
+          record: encodeRecord(value),
         }
       }
     }
@@ -117,6 +126,6 @@ export function decodeRouteInputs(
 }
 
 /** This is the error payload visible to route components in both rendering environments. */
-export function publicRouteError(): ErrorProps['error'] {
-  return { message: 'Unable to load this route.' }
+export function publicModuleError(component = false): ErrorProps['error'] {
+  return { message: component ? 'Unable to load this component.' : 'Unable to load this route.' }
 }

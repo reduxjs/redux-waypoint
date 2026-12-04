@@ -1,25 +1,18 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
 
+import type { ComponentFile } from './component-files'
 import type { ResolvedRouteFiles } from './route-modules'
 
 import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { normalizePath } from 'vite'
 
-import { clientViewSpecifier } from './route-modules'
+import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from './module-ids'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
   ssr: 'virtual:waypoint/entry-ssr',
   client: 'virtual:waypoint/entry-browser',
 } as const
-
-/** The runtime sources ship with the build package so Vite can apply the right React
- * conditions, client-reference transforms, and source maps to each environment.
- */
-export function runtimeModulePath(file: string) {
-  return normalizePath(fileURLToPath(new URL(`../src/runtime/${file}`, import.meta.url)))
-}
 
 function storeImport(root: string, file: string | undefined) {
   if (file === undefined) return "import { defineStore } from '@reduxjs/waypoint'; const createStore = defineStore()"
@@ -35,7 +28,12 @@ function storeImport(root: string, file: string | undefined) {
 }
 
 /** Preserve the manifest's route-node identities and bind each distinct module filename once. */
-function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, store: string) {
+function rscEntry(
+  routes: RouteManifest,
+  files: ResolvedRouteFiles,
+  store: string,
+  components: ReadonlyMap<string, ComponentFile>,
+) {
   const imports: string[] = []
   const bindings: string[] = []
   const views: string[] = []
@@ -54,6 +52,16 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, store: strin
     }
   }
 
+  const componentBindings: string[] = []
+
+  for (const [path, { file }] of components) {
+    const i = componentBindings.length
+
+    imports.push(`import * as data${i} from ${JSON.stringify(componentDataSpecifier(path))}`)
+    imports.push(`import * as component${i} from ${JSON.stringify(clientViewSpecifier(path))}`)
+    componentBindings.push(`[${JSON.stringify(file)}, { data: data${i}, view: component${i} }]`)
+  }
+
   return [
     `import { createFlightHandler } from ${JSON.stringify(runtimeModulePath('rsc.tsx'))}`,
     store,
@@ -62,7 +70,8 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, store: strin
     `const modules = Object.fromEntries([${bindings.join(', ')}])`,
     `const views = new Map([${views.join(', ')}])`,
     `const render = async (...args) => (await import.meta.viteRsc.loadModule('ssr', 'index')).renderDocument(...args)`,
-    'export default createFlightHandler(routes, modules, views, createStore, render)',
+    `const components = new Map([${componentBindings.join(', ')}])`,
+    'export default createFlightHandler(routes, modules, views, createStore, render, components)',
   ].join('\n')
 }
 
@@ -72,11 +81,12 @@ export function generateEntries(
   storeFile: string | undefined,
   routes: RouteManifest,
   files: ResolvedRouteFiles,
+  components: ReadonlyMap<string, ComponentFile>,
 ) {
   const store = storeImport(root, storeFile)
 
   return new Map([
-    ['\0' + entries.rsc, rscEntry(routes, files, store)],
+    ['\0' + entries.rsc, rscEntry(routes, files, store, components)],
     [
       '\0' + entries.ssr,
       [

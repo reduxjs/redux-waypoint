@@ -6,12 +6,16 @@ import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/
  * the request store and closes the sequence when its rendering work ends.
  */
 export class StateUpdates {
+  private unsubscribe: (() => void) | undefined
   private controller: ReadableStreamDefaultController<Record<string, unknown>> | undefined
+
   readonly stream = new ReadableStream<Record<string, unknown>>({
     start: (controller) => {
       this.controller = controller
     },
     cancel: () => {
+      this.unsubscribe?.()
+      this.unsubscribe = undefined
       this.controller = undefined
     },
   })
@@ -29,7 +33,14 @@ export class StateUpdates {
     if (Object.keys(changes).length) this.controller.enqueue(changes)
   }
 
+  follow(store: DocumentStore) {
+    if (this.controller) this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
+  }
+
   close() {
+    this.unsubscribe?.()
+    this.unsubscribe = undefined
+
     this.controller?.close()
     this.controller = undefined
   }

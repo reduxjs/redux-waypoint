@@ -1,4 +1,4 @@
-import type { FlightDestination, FlightNavigation } from './model'
+import type { FlightDestination, FlightDelivery } from './model'
 
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
@@ -7,7 +7,7 @@ import { flightType } from './model'
 export interface Destination {
   url: URL
   model: FlightDestination
-  updates: FlightNavigation['updates']
+  updates: FlightDelivery['updates']
 }
 
 /** Decode the destination shell first. Deferred content and slice updates still belong to this request. */
@@ -24,7 +24,7 @@ export async function fetchDestination(url: URL, signal: AbortSignal): Promise<D
     throw new Error('Expected a Waypoint navigation response.')
   }
 
-  const { content, updates } = await createFromReadableStream<FlightNavigation>(response.body)
+  const { content, updates } = await createFromReadableStream<FlightDelivery>(response.body)
 
   if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
 

@@ -1,4 +1,4 @@
-import type { ParsedInputs } from '../modules/module-types'
+import type { ParsedInputs, PendingProps } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
@@ -8,11 +8,13 @@ import { createRouteMatcher } from '../routing/match-routes'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
-import { InvalidRouteInput, resolveRouteInputs } from './route-inputs'
+import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 
 const headers = { 'Content-Type': 'text/html; charset=utf-8' }
 
 export interface MatchedDocument {
+  rawInputs: PendingProps
+  selectionSignal: AbortSignal
   /** An unowned failure can still choose the HTTP status before the HTML shell is sent. */
   rootFailure: Promise<null>
   initialState: DocumentState
@@ -142,9 +144,13 @@ export function createRequestHandler(
     if (!match) return statusDocument(404, head)
 
     request.signal.throwIfAborted()
+
+    let rawInputs: PendingProps
     let inputs: Map<string, ParsedInputs>
+
     try {
-      const validation = resolveRouteInputs(match.chain, bindings, match.params, search)
+      rawInputs = { params: match.params, search: readSearch(search) }
+      const validation = resolveRouteInputs(match.chain, bindings, rawInputs)
       inputs = validation instanceof Promise ? await waitForRequestWork(validation, request.signal) : validation
       request.signal.throwIfAborted()
     } catch (error) {
@@ -161,7 +167,7 @@ export function createRequestHandler(
     const { loaderRequest, selectionSignal, rendering, deliver } = startDocumentRequest(request)
     const args = { request: loaderRequest, params: match.params, store }
     const presentations = prepareRouteModules(match.chain, bindings, inputs, args, selectionSignal)
-    const document = { ...presentations, initialState, store }
+    const document = { ...presentations, initialState, store, rawInputs, selectionSignal }
 
     try {
       const response = await render(document, rendering, loaderRequest)

@@ -4,6 +4,7 @@
     "rootDir": ".",
     "outDir": "../dist/browser",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsxImportSource": "@reduxjs/waypoint",
     "customConditions": ["browser"]
   },
   "include": ["*.ts", "*.tsx"],

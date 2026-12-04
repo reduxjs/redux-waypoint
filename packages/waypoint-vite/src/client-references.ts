@@ -2,8 +2,7 @@ import type { Plugin } from 'vite'
 
 import MagicString from 'magic-string'
 
-import { runtimeModulePath } from './application-entries'
-import { isClientView } from './route-modules'
+import { isClientView, runtimeModulePath } from './module-ids'
 
 /**
  * plugin-rsc 0.5 registers module and asset manifest entries when its RSC transform
@@ -31,7 +30,7 @@ export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
         return resolved.id
       }
 
-      for (const source of ['./presentation', './selection-boundary']) {
+      for (const source of ['./presentation', './selection-boundary', './component-view']) {
         boundaries.add(await resolveModule(source, importer))
       }
 

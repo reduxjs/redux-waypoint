@@ -1,6 +1,7 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
+import type { ComponentFile } from './component-files'
 import type { WaypointOptions } from './index'
 
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -8,6 +9,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { normalizePath } from 'vite'
 
 import { generateEntries } from './application-entries'
+import { discoverComponents } from './component-files'
 import { discoverRoutes, isRouteFile } from './discovery'
 import { resolveRouteFiles } from './route-modules'
 import { containsPath } from './route-paths'
@@ -68,8 +70,13 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
   refresh()
 }
 
-export function applicationEntries(options: WaypointOptions, clientRoutes: Set<string>): Plugin {
+export function applicationEntries(
+  options: WaypointOptions,
+  clientRoutes: Set<string>,
+  components: Map<string, ComponentFile>,
+): Plugin {
   let sources: ReadonlyMap<string, string>
+  let routeIds: Set<string>
   let output: string
   let discovery: { directory: string; routes: RouteManifest } | undefined
 
@@ -129,12 +136,54 @@ export function applicationEntries(options: WaypointOptions, clientRoutes: Set<s
       }
 
       const files = resolveRouteFiles(resolved, routes, clientRoutes)
-      sources = generateEntries(resolved.root, options.store, routes, files)
+      routeIds = new Set(files.byFilename.values())
+
+      components.clear()
+      for (const [id, component] of discoverComponents(resolved, routeIds)) {
+        components.set(id, component)
+        clientRoutes.add(id)
+      }
+
+      sources = generateEntries(resolved.root, options.store, routes, files, components)
       output = resolve(resolved.root, resolved.build.outDir)
     },
 
     configureServer(server) {
-      if (discovery && server.config.server.watch !== null) watchRoutes(server, discovery.directory, discovery.routes)
+      if (server.config.server.watch === null) return
+
+      const directory = join(server.config.root, 'components')
+      let invalid = false
+
+      function refreshComponents() {
+        try {
+          const next = discoverComponents(server.config, routeIds)
+
+          if (
+            !invalid &&
+            next.size === components.size &&
+            [...next].every(([id, module]) => components.get(id)?.loader === module.loader)
+          )
+            return
+        } catch (error) {
+          invalid = true
+          server.config.logger.error(String(error))
+          server.environments.client.hot.send({ type: 'error', err: { message: String(error), stack: '' } })
+
+          return
+        }
+
+        void server.restart().catch((error) => server.config.logger.error(String(error)))
+      }
+
+      server.watcher.on('all', (event, path) => {
+        if (!containsPath(directory, path)) return
+        if (event === 'addDir' || event === 'unlinkDir' || /\.[jt]sx$/.test(path)) refreshComponents()
+      })
+
+      server.watcher.once('ready', refreshComponents)
+      refreshComponents()
+
+      if (discovery) watchRoutes(server, discovery.directory, discovery.routes)
     },
 
     resolveId(source) {

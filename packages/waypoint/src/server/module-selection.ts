@@ -1,3 +1,4 @@
+import type { ParsedInputs } from '../modules/module-types'
 import type { ObservedRecord, RecordField } from '../modules/promise-reader'
 import type { ModuleData, ModuleSelector, SelectionContext, SelectionResult } from '../modules/selection'
 
@@ -19,7 +20,7 @@ function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal)
   return Promise.all(entries).then(finish)
 }
 
-type ProjectionContext<State> = SelectionContext<State> & { signal: AbortSignal }
+type ProjectionContext<State, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & { signal: AbortSignal }
 type ReadySelection<State> = { status: 'ready'; fields: ModuleData; state: State; record: ObservedRecord }
 
 export type FailedSelection = { status: 'failed'; error: unknown }
@@ -33,15 +34,15 @@ export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleDa
  * Once settled, the next consumer rechecks the Redux snapshot. Presenting a result at one
  * route node never freezes the selection for another occurrence of the same file.
  */
-export class ModuleSelection<State> {
+export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> {
   private readiness?: ModuleReadiness<State>
   private selectedState: State
 
   constructor(
     private record: ObservedRecord | Promise<ObservedRecord>,
-    private readonly select: ModuleSelector<State> | undefined,
-    private readonly context: ProjectionContext<State>,
-    private readonly onSettle: (result: SettledSelection<State>) => void,
+    private readonly select: ModuleSelector<State, Inputs> | undefined,
+    private readonly context: ProjectionContext<State, Inputs>,
+    private readonly onSettle?: (result: SettledSelection<State>) => void,
   ) {
     this.selectedState = context.store.getState()
   }
@@ -74,7 +75,7 @@ export class ModuleSelection<State> {
 
   private settle(result: SettledSelection<State>) {
     this.readiness = result
-    this.onSettle(result)
+    this.onSettle?.(result)
   }
 
   private project(): ModuleData | Promise<ModuleData> {

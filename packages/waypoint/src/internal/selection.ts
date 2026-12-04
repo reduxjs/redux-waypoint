@@ -140,3 +140,5 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
 
   return { subscribe: source.subscribe, getSnapshot, getServerSnapshot: () => initial }
 }
+
+export { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'

@@ -31,6 +31,16 @@ async function checkCompiler(directory: string) {
   compile(directory, ['-p', 'browser'], /error TS6305:/)
   compile(directory, ['-b'])
 
+  compile(directory, [
+    '-p',
+    'browser',
+    '--jsx',
+    'react-jsxdev',
+    '--noEmit',
+    '--tsBuildInfoFile',
+    'dist/browser-dev.tsbuildinfo',
+  ])
+
   const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
 
   assert.match(browser, /node_modules\/@reduxjs\/waypoint\/dist\/index\.d\.mts/)
@@ -38,7 +48,7 @@ async function checkCompiler(directory: string) {
   assert.doesNotMatch(browser, /node_modules\/(?:@types\/node|waypoint-probe-db)\//)
 
   const view = await readFile(join(directory, 'dist/browser/project.js'), 'utf8')
-  assert.match(view, /react\/jsx-runtime/)
+  assert.match(view, /@reduxjs\/waypoint\/jsx-runtime/)
   assert.doesNotMatch(view, /\.\.\/server\/|waypoint-probe-db|node:/)
 
   // An ordinary type import of a named driver result can bring its ambient types into every browser file.

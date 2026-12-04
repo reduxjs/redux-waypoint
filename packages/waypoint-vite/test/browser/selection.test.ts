@@ -244,3 +244,35 @@ test('an inherited Pending releases a child that its layout now omits', { timeou
     assert.equal(first.requests, 1)
   })
 })
+
+test('a managed component owns its default error presentation and recovers after a selection change', async () => {
+  const routes = defineRoutes([layout('./selection-layout.tsx', [index('./component-page.tsx')])])
+
+  await withBrowserFixture(routes, {}, async (origin, browser) => {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5_000)
+
+    const fallback = page.getByRole('alert').filter({ hasText: 'Unable to load this component.' })
+    const badge = page.getByText('Badge revision 0')
+
+    await page.goto(origin + '/?fail=initial')
+    await fallback.waitFor()
+
+    assert.equal(await page.getByRole('button', { name: 'Toggle child' }).isVisible(), true)
+
+    await page.goto(origin)
+    await page.locator('main[data-hydrated="true"]').waitFor()
+    await badge.waitFor()
+
+    await page.getByRole('button', { name: 'throw', exact: true }).click()
+    await fallback.waitFor()
+
+    assert.equal(await badge.isVisible(), false)
+    assert.equal(await page.getByRole('button', { name: 'Toggle child' }).isVisible(), true)
+
+    await page.getByRole('button', { name: 'cached', exact: true }).click()
+    await badge.waitFor()
+
+    assert.equal(await fallback.count(), 0)
+  })
+})

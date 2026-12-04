@@ -7,8 +7,14 @@ export type Update = { baseRevision: number; title: string; description: string 
 
 const project = createSlice({
   name: 'project',
-  initialState: { title: '', revision: 0 },
+  initialState: { title: '', revision: 0, notesLoaded: 0, showNoteIds: false },
   reducers: {
+    noteLoaded(state) {
+      state.notesLoaded++
+    },
+    toggleNoteIds(state) {
+      state.showNoteIds = !state.showNoteIds
+    },
     rename(state, { payload }: PayloadAction<string>) {
       state.title = payload
       state.revision++
@@ -21,7 +27,7 @@ const project = createSlice({
   },
 })
 
-export const { rename, applyUpdate } = project.actions
+export const { rename, applyUpdate, noteLoaded, toggleNoteIds } = project.actions
 
 const createStore = defineStore({ reducer: { project: project.reducer } })
 

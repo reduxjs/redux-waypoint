@@ -5,6 +5,8 @@
     "types": [],
     "paths": {
       "@reduxjs/waypoint": ["./packages/waypoint/src/index.ts"],
+      "@reduxjs/waypoint/jsx-runtime": ["./packages/waypoint/src/jsx-runtime.ts"],
+      "@reduxjs/waypoint/jsx-dev-runtime": ["./packages/waypoint/src/jsx-dev-runtime.ts"],
       "@reduxjs/waypoint/internal/hydration": ["./packages/waypoint/src/internal/hydration.ts"],
       "@reduxjs/waypoint/internal/navigation": ["./packages/waypoint/src/internal/navigation.ts"],
       "@reduxjs/waypoint/internal/selection": ["./packages/waypoint/src/internal/selection.ts"],

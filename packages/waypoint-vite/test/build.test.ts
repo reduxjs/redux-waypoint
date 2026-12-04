@@ -1,5 +1,7 @@
 import type { Plugin } from 'vite'
 
+import type { ComponentFile } from '../src/component-files'
+
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -10,7 +12,9 @@ import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { waypoint } from '../src'
 import { entries } from '../src/application-entries'
-import { clientViewSpecifier, resolveRouteFiles, routeModules } from '../src/route-modules'
+import { discoverComponents } from '../src/component-files'
+import { clientViewSpecifier } from '../src/module-ids'
+import { resolveRouteFiles, routeModules } from '../src/route-modules'
 import { sourceAliases } from './source-aliases'
 
 const root = fileURLToPath(new URL('./fixtures/', import.meta.url))
@@ -25,12 +29,18 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
   const entry = 'virtual:test-entry'
   const loaded = new Set<string>()
   const files = new Set<string>()
+  const components = new Map<string, ComponentFile>()
 
   const graph: Plugin = {
     name: 'test-client-graph',
 
     configResolved(config) {
-      resolveRouteFiles(config, routeFiles, files)
+      const routes = resolveRouteFiles(config, routeFiles, files)
+
+      for (const [id, component] of discoverComponents(config, new Set(routes.byFilename.values()))) {
+        components.set(id, component)
+        files.add(id)
+      }
     },
 
     enforce: 'pre',
@@ -47,7 +57,8 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
     root,
     configFile: false,
     logLevel: 'silent',
-    plugins: [graph, ...routeModules(files)],
+    resolve: { alias: sourceAliases },
+    plugins: [graph, ...routeModules(files, components)],
     build: {
       write: false,
       sourcemap: true,
@@ -98,6 +109,27 @@ test('client builds keep route views and selectors without loading the server de
     for (const source of chunk.map?.sourcesContent ?? []) expect(source).not.toContain('waypoint-loader-only')
   }
 })
+
+test('managed component views retain ordinary JSX dependencies and exclude their server code before tree shaking', async () => {
+  const { loaded, chunks, main } = await buildClient(
+    "export * from '/components/ProjectBadge.tsx'; export { default } from '/components/ProjectBadge.tsx'",
+  )
+
+  expect(main.exports.sort()).toEqual(['default', 'select'])
+  expect(loaded.some((id) => id.endsWith('/components/Label.tsx'))).toBe(true)
+  expect(loaded.some((id) => id.includes('badge.server') || id.includes('waypoint-component-data'))).toBe(false)
+
+  for (const chunk of chunks) expect(chunk.code).not.toMatch(/component-loader-only|__vite-browser-external/)
+})
+
+test.each(['raw', 'url', 'waypoint-component-data'])(
+  'a browser import cannot retrieve managed component source through ?%s',
+  async (query) => {
+    await expect(buildClient(`import '/components/ProjectBadge.tsx?${query}'`)).rejects.toThrow(
+      /as an asset|only available on the server/,
+    )
+  },
+)
 
 test('importing the loader from a client entry fails at build time', async () => {
   await expect(buildClient("export { loader } from '/project.tsx'")).rejects.toThrow(/loader.*(export|found)/is)
@@ -450,3 +482,64 @@ test.each(['../pages', root, '', 'public/pages'])('diagnoses an invalid route di
     /routesDir/,
   )
 })
+
+test('development rebinds an ordinary component when it gains or loses a loader', async () => {
+  const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+
+  const app = await mkdtemp(join(artifacts, 'component-edits-'))
+  const components = join(app, 'components')
+  const routes = join(app, 'routes')
+  await Promise.all([mkdir(components), mkdir(routes)])
+
+  const file = join(components, 'Title.tsx')
+  const ordinary = 'export default function Title() { return <h1>Ordinary</h1> }'
+
+  await writeFile(file, ordinary)
+  await writeFile(
+    join(routes, 'index.tsx'),
+    "import Title from '../components/Title'; export default function Page() { return <Title /> }",
+  )
+
+  const server = await createServer({
+    root: app,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint()],
+    server: { host: '127.0.0.1', port: 0 },
+  })
+
+  try {
+    await server.listen()
+
+    const heading = () =>
+      expect.poll(
+        async () => {
+          const origin = server.resolvedUrls?.local[0]
+          if (!origin) return
+
+          const response = await fetch(origin, { signal: AbortSignal.timeout(4000) })
+
+          return (await response.text()).match(/<h1>([^<]+)<\/h1>/)?.[1]
+        },
+        { timeout: 12_000, interval: 100 },
+      )
+
+    await heading().toBe('Ordinary')
+
+    await writeFile(
+      file,
+      "export function loader() { return { title: 'Managed' } }; export default function Title({data}) { return <h1>{data.title}</h1> }",
+    )
+
+    await heading().toBe('Managed')
+
+    await writeFile(file, ordinary)
+
+    await heading().toBe('Ordinary')
+  } finally {
+    await server.close()
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+}, 45_000)

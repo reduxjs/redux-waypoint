@@ -6,6 +6,8 @@ export default defineConfig({
   ...shared,
   entry: [
     'src/index.ts',
+    'src/jsx-runtime.ts',
+    'src/jsx-dev-runtime.ts',
     'src/server/index.ts',
     'src/internal/hydration.ts',
     'src/internal/selection.ts',

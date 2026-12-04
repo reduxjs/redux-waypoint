@@ -93,3 +93,60 @@ for (const accept of ['text/html', 'text/x-component']) {
     })
   })
 }
+
+test(
+  'abandoning a component document cancels its shared and distinct upstream reads',
+  { timeout: 15_000 },
+  async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+
+      const alpha = hold('alpha', 'update')
+      const beta = hold('beta', 'update')
+
+      const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(
+        new URL('../dist/server.mjs', import.meta.url).href
+      )
+
+      const request = new Request('https://example.test/notes/alpha')
+      const response = await handle(request)
+      await Promise.all([alpha.started.promise, beta.started.promise])
+
+      await response.body?.cancel()
+      await Promise.all([alpha.closed.promise, beta.closed.promise])
+
+      assert.equal(alpha.requests, 1)
+      assert.equal(beta.requests, 1)
+      assert.equal(request.signal.aborted, false)
+    })
+  },
+)
+
+test('overlapping Flight requests each execute the same component input', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+
+    const entry = new URL('../dist/server.mjs', import.meta.url)
+    const { default: handle }: { default: (request: Request) => Promise<Response> } = await import(entry.href)
+    const request = () => new Request('https://example.test/note/shared', { headers: { Accept: 'text/x-component' } })
+
+    const first = hold('shared', 'update')
+    const earlier = await handle(request())
+    await first.started.promise
+
+    try {
+      const second = hold('shared', 'update')
+      const later = await handle(request())
+      await second.started.promise
+
+      second.succeed()
+
+      assert.match(await later.text(), /Update for shared/)
+      assert.equal(second.requests, 1)
+      assert.equal(first.requests, 1)
+    } finally {
+      await earlier.body?.cancel()
+      await first.closed.promise
+    }
+  })
+})

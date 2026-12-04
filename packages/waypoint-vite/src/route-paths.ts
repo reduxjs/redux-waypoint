@@ -23,17 +23,17 @@ function overlaps(left: string, right: string) {
 }
 
 /** Validate each scan, including the first scan after a missing directory appears in development. */
-export function validateRouteDirectory(root: string, directory: string, publicDir?: string) {
+export function validateModuleDirectory(root: string, directory: string, publicDir?: string, label = 'routesDir') {
   const actualRoot = physicalPath(root)
   const actualDir = physicalPath(directory)
 
   if (!containsPath(actualRoot, actualDir) || !relative(actualRoot, actualDir)) {
     throw new Error(
-      `Waypoint routesDir "${directory}" must resolve beneath the Vite root. It resolves to "${actualDir}".`,
+      `Waypoint ${label} "${directory}" must resolve beneath the Vite root. It resolves to "${actualDir}".`,
     )
   }
 
   if (publicDir && (overlaps(publicDir, directory) || overlaps(physicalPath(publicDir), actualDir))) {
-    throw new Error(`Waypoint routesDir "${directory}" overlaps Vite's public directory, which copies files verbatim.`)
+    throw new Error(`Waypoint ${label} "${directory}" overlaps Vite's public directory, which copies files verbatim.`)
   }
 }

@@ -1,25 +1,49 @@
 import type { MatchedDocument, ModuleTable, RenderLifetime, RouteNode } from '@reduxjs/waypoint/internal/server'
 
-import type {
-  ClientViews,
-  FlightDestination,
-  FlightDocument,
-  FlightNavigation,
-  RenderHtml,
-  StoreFactory,
-} from './model'
+import type { ComponentModules } from './component-request'
+import type { ClientViews, FlightDestination, DocumentContent, FlightDelivery, RenderHtml, StoreFactory } from './model'
 
 import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
+import { componentRequest } from './component-request'
 import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
-function encodeFlight(model: FlightDocument | FlightDestination | FlightNavigation, signal: AbortSignal) {
+function encodeFlight(model: DocumentContent | FlightDestination | FlightDelivery, signal: AbortSignal) {
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
+}
+
+/** Keep state delivery alive through the last serialized loader field. Flight closes
+ * content independently of the subscription that carries updates alongside it.
+ */
+function encodeDelivery(
+  model: DocumentContent | FlightDestination,
+  updates: StateUpdates,
+  signal: AbortSignal,
+  onContentEnd?: () => void,
+) {
+  const content = new TransformStream<Uint8Array, Uint8Array>()
+
+  function finish() {
+    signal.removeEventListener('abort', finish)
+    updates.close()
+    onContentEnd?.()
+  }
+
+  signal.addEventListener('abort', finish, { once: true })
+
+  try {
+    void encodeFlight(model, signal).pipeTo(content.writable, { signal }).then(finish, finish)
+
+    return encodeFlight({ content: content.readable, updates: updates.stream }, signal)
+  } catch (error) {
+    finish()
+    throw error
+  }
 }
 
 /** Wait for the outer route or a failure it can present. Descendants suspend where React reaches them. */
@@ -27,6 +51,7 @@ async function navigationResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
+  components?: ReturnType<typeof componentRequest>,
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
   const first = document.routes[0]!
@@ -44,40 +69,20 @@ async function navigationResponse(
   const state = store.getState()
   const client = views.get(first.file)
 
+  const root = renderRouteChain(document, views)
   const model: FlightDestination = {
-    root: renderRouteChain(document, views),
+    root: components ? components.root(root) : root,
     route: state.waypoint,
     changes: changedSlices(document.initialState, state),
     modules: client ? [first.module.default, client.select, first.module.Error].filter(Boolean) : [],
   }
 
   const updates = new StateUpdates(state)
-  const unsubscribe = store.subscribe(() => updates.capture(store.getState()))
+  updates.follow(store)
 
-  function finish() {
-    lifetime.signal.removeEventListener('abort', finish)
-    unsubscribe()
-    updates.close()
-    lifetime.finishSelections()
-  }
+  const flight = encodeDelivery(model, updates, lifetime.signal, lifetime.finishSelections)
 
-  // Flight alone knows when all serialized content has settled, including nested
-  // Promises. Carry that byte stream beside the state updates. The content can
-  // finish independently and close the updates without waiting on its own subscriber.
-  lifetime.signal.addEventListener('abort', finish, { once: true })
-
-  try {
-    const content = new TransformStream<Uint8Array, Uint8Array>()
-    void encodeFlight(model, lifetime.signal).pipeTo(content.writable, { signal: lifetime.signal }).then(finish, finish)
-    const streams: FlightNavigation = { content: content.readable, updates: updates.stream }
-
-    return new Response(encodeFlight(streams, lifetime.signal), {
-      headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' },
-    })
-  } catch (error) {
-    finish()
-    throw error
-  }
+  return new Response(flight, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
 }
 
 async function documentResponse(
@@ -85,10 +90,12 @@ async function documentResponse(
   views: ClientViews,
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
+  components?: ReturnType<typeof componentRequest>,
 ) {
   const { signal, onError } = lifetime
-  const slots = new DocumentSlots(document.store.getState)
-  const model = slots.flightDocument(renderRouteChain(document, views, slots))
+  const slots = new DocumentSlots(document.store, components?.render)
+  const root = renderRouteChain(document, views, slots)
+  const model = slots.content(components ? components.root(root) : root)
 
   function finishSlots() {
     signal.removeEventListener('abort', finishSlots)
@@ -99,7 +106,7 @@ async function documentResponse(
   signal.addEventListener('abort', finishSlots, { once: true })
 
   try {
-    const flight = encodeFlight(model, signal)
+    const flight = encodeDelivery(model, slots.updates, signal)
     const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
@@ -117,11 +124,17 @@ export function createFlightHandler(
   views: ClientViews,
   createStore: StoreFactory,
   renderHtml: RenderHtml,
+  componentModules: ComponentModules = new Map(),
 ) {
   const handle = createRequestHandler(routes, modules, createStore, async (document, lifetime, request) => {
-    if (request.headers.get('Accept') === flightType) return navigationResponse(document, views, lifetime)
+    const navigation = request.headers.get('Accept') === flightType
+    const components = componentModules.size
+      ? componentRequest(document, request, componentModules, !navigation)
+      : undefined
 
-    return documentResponse(document, views, lifetime, renderHtml)
+    if (navigation) return navigationResponse(document, views, lifetime, components)
+
+    return documentResponse(document, views, lifetime, renderHtml, components)
   })
 
   return async (request: Request) => {
