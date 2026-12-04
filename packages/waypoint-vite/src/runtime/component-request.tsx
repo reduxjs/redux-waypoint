@@ -12,11 +12,16 @@ import { ComponentProvider, DefaultComponentError } from './component-view'
 import { createFlightRecordEncoder, encodeRouteInputs } from './model'
 import { BoundaryView, ModuleView } from './presentation'
 
-export type ComponentModules = ReadonlyMap<string, { data: ComponentDataModule; view: ComponentViews }>
+/** A managed component's server data module and its client views. */
+type ComponentModule = { data: ComponentDataModule; view: ComponentViews }
+
+export type ComponentModules = ReadonlyMap<string, ComponentModule>
+export type ComponentRequest = ReturnType<typeof componentRequest>
 
 // React owns this cache for exactly one Flight render, including its suspended retries.
 const requestBinding = cache((): { render?: RenderComponent } => ({}))
 
+/** A managed component's server facade. It renders through the request Root bound to the current Flight render. */
 export function serverComponent(file: string) {
   return function Reached(props: Record<string, unknown>) {
     const render = requestBinding().render
@@ -26,19 +31,23 @@ export function serverComponent(file: string) {
   }
 }
 
+/**
+ * Render managed components for one request. `root` binds the request to the route tree, and `render`
+ * presents one reached component with its own loader, selection, and Pending and Error views.
+ */
 export function componentRequest(
   document: MatchedDocument,
   request: Request,
   modules: ComponentModules,
-  initial: boolean,
+  isDocument: boolean,
 ) {
   const { store, rawInputs, selectionSignal } = document
-  const load = componentLoaders(request, store, rawInputs, selectionSignal)
-  const encode = createFlightRecordEncoder()
-  const inputs = encodeRouteInputs(rawInputs, encode)
+  const loadComponent = componentLoaders(request, store, rawInputs, selectionSignal)
+  const encodeRecord = createFlightRecordEncoder()
+  const inputs = encodeRouteInputs(rawInputs, encodeRecord)
 
   const url = new URL(request.url)
-  const scope = { inputs, document: initial, href: url.pathname + url.search }
+  const scope = { inputs, document: isDocument, href: url.pathname + url.search }
 
   function render(file: string, caller: string): ReactNode {
     const module = modules.get(file)
@@ -46,17 +55,18 @@ export function componentRequest(
 
     const { data, view } = module
     const ErrorView = view.Error ?? DefaultComponentError
-    let selection: ReturnType<typeof load> | undefined
+    let selection: ReturnType<typeof loadComponent> | undefined
 
     function Content(): ReactNode {
       if (selectionSignal.aborted) return null
 
-      selection ??= load(file, data, caller)
+      selection ??= loadComponent(file, data, caller)
       const outcome = selection.current()
       if (outcome.status === 'pending') return outcome.work.then(Content, Content)
 
+      // A component with a selector hydrates from the state its selection was computed against.
       const state = outcome.status === 'ready' && data.select ? outcome.state : store.getState()
-      const snapshot = initial ? state : undefined
+      const snapshot = isDocument ? state : undefined
 
       if (outcome.status === 'failed') {
         console.error(`Component "${file}" failed.`, outcome.error)
@@ -66,39 +76,40 @@ export function componentRequest(
 
       return (
         <ModuleView
+          key={caller}
           file={file}
           caller={caller}
           component={view.default}
           select={view.select}
           Error={ErrorView}
-          key={caller}
-          data={encode(outcome.fields.data)}
-          loaderData={encode(outcome.record.raw, () => originalFields(outcome.record))}
+          data={encodeRecord(outcome.fields.data)}
+          loaderData={encodeRecord(outcome.record.raw, () => originalFields(outcome.record))}
           inputs={inputs}
           snapshot={snapshot}
         />
       )
     }
 
-    return view.Pending ? (
-      <Suspense
-        fallback={
-          <BoundaryView
-            component={view.Pending}
-            inputs={inputs}
-            caller={caller}
-            snapshot={initial ? store.getState() : undefined}
-            failed={false}
-          />
-        }
-      >
+    if (!view.Pending) return <Content />
+
+    const fallback = (
+      <BoundaryView
+        component={view.Pending}
+        inputs={inputs}
+        caller={caller}
+        snapshot={isDocument ? store.getState() : undefined}
+        failed={false}
+      />
+    )
+
+    return (
+      <Suspense fallback={fallback}>
         <Content />
       </Suspense>
-    ) : (
-      <Content />
     )
   }
 
+  /** Bind this request's renderer for every component facade reached during this Flight render. */
   function Root({ children }: { children: ReactNode }) {
     requestBinding().render = render
 

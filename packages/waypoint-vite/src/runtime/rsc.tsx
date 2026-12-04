@@ -1,7 +1,7 @@
 import type { MatchedDocument, ModuleTable, RenderLifetime, RouteNode } from '@reduxjs/waypoint/internal/server'
 
-import type { ComponentModules } from './component-request'
-import type { ClientViews, FlightDestination, DocumentContent, FlightDelivery, RenderHtml, StoreFactory } from './model'
+import type { ComponentModules, ComponentRequest } from './component-request'
+import type { ClientViews, DocumentContent, FlightDelivery, FlightDestination, RenderHtml, StoreFactory } from './model'
 
 import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
@@ -14,11 +14,13 @@ import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
 function encodeFlight(model: DocumentContent | FlightDestination | FlightDelivery, signal: AbortSignal) {
+  // Each serialized error reaches the client with this digest.
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
 }
 
-/** Keep state delivery alive through the last serialized loader field. Flight closes
- * content independently of the subscription that carries updates alongside it.
+/**
+ * Encode the model as its own Flight stream, sent alongside state updates in an outer one.
+ * Updates stay open until the model's stream ends, through its last serialized loader field.
  */
 function encodeDelivery(
   model: DocumentContent | FlightDestination,
@@ -51,30 +53,33 @@ async function navigationResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
-  components?: ReturnType<typeof componentRequest>,
+  components?: ComponentRequest,
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
-  const first = document.routes[0]!
+  const outerRoute = document.routes[0]!
 
-  let shell = first.present('module')
-  while (shell.status === 'pending') {
+  let outerOutcome = outerRoute.present('module')
+  while (outerOutcome.status === 'pending') {
     await document.waitForChange()
-    shell = first.present('module')
+    outerOutcome = outerRoute.present('module')
   }
 
   lifetime.signal.throwIfAborted()
-  if (shell.status === 'failed' && !first.owner.boundary) return null
+  if (outerOutcome.status === 'failed' && !outerRoute.owner.boundary) return null
 
   const { store } = document
   const state = store.getState()
-  const client = views.get(first.file)
+
+  // The browser loads these client references before it presents the destination.
+  const clientView = views.get(outerRoute.file)
+  const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
 
   const root = renderRouteChain(document, views)
   const model: FlightDestination = {
     root: components ? components.root(root) : root,
     route: state.waypoint,
     changes: changedSlices(document.initialState, state),
-    modules: client ? [first.module.default, client.select, first.module.Error].filter(Boolean) : [],
+    modules: outerModules.filter(Boolean),
   }
 
   const updates = new StateUpdates(state)
@@ -85,13 +90,17 @@ async function navigationResponse(
   return new Response(flight, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
 }
 
+/**
+ * Stream server-rendered HTML with its Flight delivery inlined for hydration. Slots stay open until React
+ * has chosen every view. An unowned failure that settles before the HTML shell lets the handler pick the status.
+ */
 async function documentResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
-  components?: ReturnType<typeof componentRequest>,
-) {
+  components?: ComponentRequest,
+): Promise<Response | null> {
   const { signal, onError } = lifetime
   const slots = new DocumentSlots(document.store, components?.render)
   const root = renderRouteChain(document, views, slots)
@@ -118,6 +127,10 @@ async function documentResponse(
   }
 }
 
+/**
+ * Serve a document for ordinary requests and a Flight destination for client navigations.
+ * Both responses share a URL, so they vary by the Accept header.
+ */
 export function createFlightHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
@@ -127,12 +140,12 @@ export function createFlightHandler(
   componentModules: ComponentModules = new Map(),
 ) {
   const handle = createRequestHandler(routes, modules, createStore, async (document, lifetime, request) => {
-    const navigation = request.headers.get('Accept') === flightType
+    const isNavigation = request.headers.get('Accept') === flightType
     const components = componentModules.size
-      ? componentRequest(document, request, componentModules, !navigation)
+      ? componentRequest(document, request, componentModules, !isNavigation)
       : undefined
 
-    if (navigation) return navigationResponse(document, views, lifetime, components)
+    if (isNavigation) return navigationResponse(document, views, lifetime, components)
 
     return documentResponse(document, views, lifetime, renderHtml, components)
   })

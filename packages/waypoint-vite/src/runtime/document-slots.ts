@@ -2,10 +2,10 @@ import type { ReactNode } from 'react'
 
 import type {
   ComponentFrame,
+  DocumentContent,
   DocumentSlot,
   DocumentState,
   DocumentStore,
-  DocumentContent,
   RenderComponent,
   ServerSlots,
   Slot,
@@ -20,29 +20,37 @@ interface Deferred<Value> {
 
 function deferred<Value>(): Deferred<Value> {
   let resolve!: (value: Value) => void
-  const promise = new Promise<Value>((yes) => {
-    resolve = yes
+  const promise = new Promise<Value>((resolvePromise) => {
+    resolve = resolvePromise
   })
 
   return { promise, resolve }
 }
 
+/**
+ * RSC registers each slot's renderer. When React reaches the slot during SSR, it requests the content,
+ * which renders and travels through Flight. SSR acknowledges the slot once it renders that content.
+ */
 type SlotState =
   | { status: 'registered'; render(): ReactNode; content: Deferred<ReactNode> }
   | { status: 'sent'; received: Deferred<void> }
 
-/** RSC registers content inside-out. SSR requests only the slots its layouts render.
+type RouteSlots = Partial<Record<Slot, SlotState>>
+
+/**
+ * RSC registers content inside-out. SSR requests only the slots its layouts render.
  * Hydration replays their Flight promises and never calls back into this object.
  */
 export class DocumentSlots implements ServerSlots {
-  private readonly initialState = deferred<DocumentState>()
   readonly updates = new StateUpdates()
-
-  private readonly routes = new Map<number, Partial<Record<Slot, SlotState>>>()
+  private readonly initialState = deferred<DocumentState>()
   private finished = false
 
-  private readonly positions = new Set<string>()
-  private componentStream: ReadableStreamDefaultController<ComponentFrame> | undefined
+  /** Keyed by each route's position in the matched chain. */
+  private readonly routes = new Map<number, RouteSlots>()
+
+  private readonly reachedPositions = new Set<string>()
+  private componentFrames: ReadableStreamDefaultController<ComponentFrame> | undefined
 
   constructor(
     private readonly store: DocumentStore,
@@ -50,45 +58,42 @@ export class DocumentSlots implements ServerSlots {
   ) {}
 
   reachComponent(position: string, file: string, caller: string) {
-    if (this.finished || this.positions.has(position) || !this.renderComponent) return
+    if (this.finished || this.reachedPositions.has(position) || !this.renderComponent) return
 
-    this.positions.add(position)
-    this.componentStream?.enqueue({ position, content: this.renderComponent(file, caller) })
+    this.reachedPositions.add(position)
+    this.componentFrames?.enqueue({ position, content: this.renderComponent(file, caller) })
   }
 
   content(root: ReactNode): DocumentContent {
-    const components =
-      this.renderComponent &&
-      new ReadableStream<ComponentFrame>({
-        start: (controller) => {
-          this.componentStream = controller
-        },
-        cancel: () => {
-          this.componentStream = undefined
-        },
-      })
+    const snapshot = this.initialState.promise
+    if (!this.renderComponent) return { root, snapshot }
 
-    return {
-      root,
-      ...(components && { components }),
-      snapshot: this.initialState.promise,
-    }
+    const components = new ReadableStream<ComponentFrame>({
+      start: (controller) => {
+        this.componentFrames = controller
+      },
+      cancel: () => {
+        this.componentFrames = undefined
+      },
+    })
+
+    return { root, components, snapshot }
   }
 
   register(id: number, kind: Slot, render: () => ReactNode): DocumentSlot {
-    const slots = this.routes.get(id) ?? {}
+    const routeSlots = this.routes.get(id) ?? {}
     const content = deferred<ReactNode>()
 
-    slots[kind] = { status: 'registered', render, content }
-    this.routes.set(id, slots)
+    routeSlots[kind] = { status: 'registered', render, content }
+    this.routes.set(id, routeSlots)
 
     return { id, slot: kind, result: content.promise }
   }
 
   request(id: number, kind: Slot) {
-    const slots = this.routes.get(id)
-    const slot = slots?.[kind]
-    if (!slots || slot?.status !== 'registered') return
+    const routeSlots = this.routes.get(id)
+    const slot = routeSlots?.[kind]
+    if (!routeSlots || slot?.status !== 'registered') return
 
     if (kind === 'pending') this.waitForSentContent(id)
 
@@ -96,30 +101,31 @@ export class DocumentSlots implements ServerSlots {
     const content = slot.render()
     this.captureState()
 
-    slots[kind] = { status: 'sent', received: deferred<void>() }
+    routeSlots[kind] = { status: 'sent', received: deferred<void>() }
     slot.content.resolve(content)
   }
 
   acknowledge(id: number, kind: Slot) {
-    const slots = this.routes.get(id)
-    const slot = slots?.[kind]
-    if (!slots || slot?.status !== 'sent') return
+    const routeSlots = this.routes.get(id)
+    const slot = routeSlots?.[kind]
+    if (!routeSlots || slot?.status !== 'sent') return
 
     slot.received.resolve()
-    delete slots[kind]
-    if (!slots.view && !slots.pending) this.routes.delete(id)
+    delete routeSlots[kind]
+    if (!routeSlots.view && !routeSlots.pending) this.routes.delete(id)
   }
 
+  /** Settle every outstanding slot so Flight can finish. A slot SSR never requested sends no content. */
   finish() {
     if (this.finished) return
     this.finished = true
     this.captureState()
 
-    this.componentStream?.close()
-    this.positions.clear()
+    this.componentFrames?.close()
+    this.reachedPositions.clear()
 
-    for (const slots of this.routes.values()) {
-      for (const slot of Object.values(slots)) {
+    for (const routeSlots of this.routes.values()) {
+      for (const slot of Object.values(routeSlots)) {
         if (slot.status === 'registered') slot.content.resolve(null)
         else slot.received.resolve()
       }
@@ -128,14 +134,18 @@ export class DocumentSlots implements ServerSlots {
     this.routes.clear()
   }
 
-  // Try a view or a deeper fallback already in transit before showing this fallback.
+  /** Before showing a fallback, wait for a view at or below its route, or a deeper fallback, already in transit. */
   private waitForSentContent(id: number) {
-    for (const [depth, slots] of this.routes) {
-      if (depth >= id && slots.view?.status === 'sent') throw slots.view.received.promise
-      if (depth > id && slots.pending?.status === 'sent') throw slots.pending.received.promise
+    for (const [depth, routeSlots] of this.routes) {
+      if (depth >= id && routeSlots.view?.status === 'sent') throw routeSlots.view.received.promise
+      if (depth > id && routeSlots.pending?.status === 'sent') throw routeSlots.pending.received.promise
     }
   }
 
+  /**
+   * The first sample becomes the document's initial state. Later samples stream as updates.
+   * Managed components render outside route slots, so with them every later dispatch streams too.
+   */
   private captureState() {
     const state = this.store.getState()
     this.initialState.resolve(state)
