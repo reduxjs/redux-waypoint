@@ -52,3 +52,13 @@ Within the declaring route, components and selectors consume the parsed inputs. 
 A delivery owns its loader work until the response body completes, fails, or is canceled. Committing a new browser destination retires the previous Flight decoder or fetch and its Redux updates. The browser controls the original HTML download and can continue parsing inline chunks after that handoff.
 
 For navigation, only the browser can tell whether a client layout renders its children. A pending field in an omitted child can therefore keep the current Flight response open until it settles or the request is aborted. Hosts that need a time limit can supply a deadline through the Fetch request's signal. Loaders should pass `request.signal` to their upstream reads.
+
+## Managed reusable components
+
+Place a JSX or TSX file under the application's `components/` directory and export a default component plus a named `loader`, `select`, `Pending`, or `Error`. Import it by its normal filename. Waypoint scans nested directories, skips symlinks within the tree and skips server, client and schema companion files. Ordinary components without these exports use the normal React build. Route modules continue to use their route bindings.
+
+Set `"jsxImportSource": "@reduxjs/waypoint"` in the application's TypeScript config alongside `"jsx": "react-jsx"`. Both JSX runtimes delegate to React. Their types recognize `ComponentProps<Module, Inputs>`, so JSX callers supply the declared inputs and the implementation gets required `data` and `loaderData`. The loader receives those inputs as `props` through `LoaderArgs<Module, AppStore, Inputs>`, and the selector through `SelectArgs<Module, Inputs>`. Components receive the matched URL's raw params and search. Pass a route's parsed values explicitly when needed.
+
+Caller inputs must be plain JSON data. Within a request, the module filename and JSON values identify the loader work. Object key order is insignificant. Each rendered position gets its own selection, React state and optional Suspense fallback. Loader and required-field failures use the component's Error or a safe inline message.
+
+A Server Component reaches its children during Flight rendering on both document requests and client navigation. On a document request SSR can also discover a managed component inside a client-capable parent. Hydration replays each reached position from that document's Flight stream. Select-only components can mount against the live Redux store. A new loader-backed position mounted solely in the browser has no server result. For a Flight destination whose component is hidden inside a client-capable parent, Waypoint offers a full-document link. Use an ordinary anchor to go directly to that document.

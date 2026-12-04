@@ -1,0 +1,32 @@
+import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+
+import { badgeTitle } from './badge.server'
+import Label from './Label'
+
+type Module = typeof import('./ProjectBadge')
+type Inputs = { projectId: string }
+type AppStore = LoaderArgs<Module>['store']
+
+export function loader({ props, request, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  const origin = process.env.PROJECT_SERVICE_ORIGIN
+  const background =
+    origin &&
+    fetch(new URL('/projects/background/update', origin), { signal: request.signal }).then(() => {
+      store.dispatch({ type: 'revised' })
+      return true
+    })
+  return { title: badgeTitle(props.projectId), background }
+}
+
+export function select(state: { revision?: number }, { loaderData }: SelectArgs<Module, Inputs>) {
+  return { title: loaderData.title, revision: state.revision ?? 0 }
+}
+
+export default function ProjectBadge({ data }: ComponentProps<Module, Inputs>) {
+  return (
+    <>
+      <Label title={data.title} />
+      <output>Badge revision {data.revision}</output>
+    </>
+  )
+}

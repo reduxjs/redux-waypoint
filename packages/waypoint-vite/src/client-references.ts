@@ -2,8 +2,7 @@ import type { Plugin } from 'vite'
 
 import MagicString from 'magic-string'
 
-import { runtimeModulePath } from './application-entries'
-import { isClientView } from './route-modules'
+import { isClientView, runtimeModulePath } from './module-ids'
 
 /**
  * plugin-rsc 0.5 registers module and asset manifest entries when its RSC transform

@@ -528,5 +528,12 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     return emitProjection(program, code, file, retained, visible)
   }
 
-  return { viewExports, referenceExports, forwards, viewImports, project }
+  return {
+    viewExports,
+    referenceExports,
+    forwards,
+    viewImports,
+    project,
+    hasInputSchemas: exported.has('params') || exported.has('search'),
+  }
 }

@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 
+import { withProjectService } from '../../../../test/project-service.ts'
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
 import { withBrowserFixture } from './fixture.ts'
 
@@ -148,3 +149,28 @@ for (const delivery of ['document', 'navigation'] as const) {
     },
   )
 }
+
+test(
+  'a reached component can dispatch after its first view hydrates while its raw Flight record is still streaming',
+  { timeout: 30_000 },
+  async () => {
+    await withProjectService(async (service, hold) => {
+      const background = hold('background', 'update')
+      await withBrowserFixture(
+        defineRoutes([index('./component-page.tsx')]),
+        { PROJECT_SERVICE_ORIGIN: service },
+        async (origin, browser) => {
+          const page = await browser.newPage()
+          page.setDefaultTimeout(8_000)
+          await page.goto(origin, { waitUntil: 'commit' })
+          await background.started.promise
+          await page.locator('main[data-hydrated="true"]').waitFor()
+          await page.getByText('Badge revision 0').waitFor()
+          background.succeed()
+          await page.getByText('Badge revision 1').waitFor()
+          assert.equal(background.requests, 1)
+        },
+      )
+    })
+  },
+)

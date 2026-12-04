@@ -4,7 +4,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-import { validateRouteDirectory } from './route-paths'
+import { validateModuleDirectory } from './route-paths'
 
 type Declaration = Parameters<typeof defineRoutes>[0][number]
 
@@ -111,7 +111,7 @@ function declarations(directory: Directory, prefix: string): Declaration[] {
 
 /** Discover a tree at build time and use the same normalization as explicit configuration. */
 export function discoverRoutes(root: string, directory: string, publicDir?: string): RouteManifest {
-  validateRouteDirectory(root, directory, publicDir)
+  validateModuleDirectory(root, directory, publicDir)
 
   const info = statSync(directory, { throwIfNoEntry: false })
 

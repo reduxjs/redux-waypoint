@@ -1,35 +1,62 @@
 import type { Plugin, ResolvedConfig } from 'vite'
 
+import type { ComponentFile } from './component-files'
 import type { ForwardedExport } from './separate'
 
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
-import { basename, resolve } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
+import { componentExports, isComponentSource } from './component-files'
+import {
+  clientViewSpecifier,
+  componentDataSpecifier,
+  isClientView,
+  isComponentData,
+  runtimeModulePath,
+} from './module-ids'
 import { containsPath, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
 
-// The private view module has one identity in the RSC manifest, SSR, and the browser.
-// Application entry points always import the original filename.
-const viewQuery = 'waypoint-view'
 const schemaFile = /\.schema\.[cm]?[jt]sx?$/
 const serverFile = /\.server\.[cm]?[jt]sx?$/
-
-export function clientViewSpecifier(file: string) {
-  return `${file}?${viewQuery}`
-}
-
-export function isClientView(id: string, files: ReadonlySet<string>) {
-  const [file = '', query] = id.split('?')
-
-  return files.has(file) && new URLSearchParams(query).has(viewQuery)
-}
 
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
 
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
+}
+
+function componentFacade(
+  file: string,
+  component: ComponentFile,
+  analysis: ReturnType<typeof analyzeRoute>,
+  server: boolean,
+) {
+  const relative = './' + basename(file)
+  const name = JSON.stringify(component.file)
+  if (server) {
+    return [
+      `import { serverComponent } from ${JSON.stringify(runtimeModulePath('component-request.tsx'))}`,
+      `export * from ${JSON.stringify(componentDataSpecifier(relative))}`,
+      `export default serverComponent(${name})`,
+      exportView(
+        analysis.referenceExports.filter((name) => name !== 'default'),
+        file,
+      ),
+    ].join('\n')
+  }
+
+  return [
+    `import { bindComponent } from ${JSON.stringify(runtimeModulePath('component-view.tsx'))}`,
+    `import * as view from ${JSON.stringify(clientViewSpecifier(relative))}`,
+    `export default bindComponent(${name}, view, ${component.loader})`,
+    exportView(
+      analysis.viewExports.filter((name) => name !== 'default'),
+      file,
+    ),
+  ].join('\n')
 }
 
 /** Vite invokes this transform after lowering TypeScript and JSX. The binding analysis only needs the JavaScript AST. */
@@ -99,7 +126,10 @@ function canForward({ exported, name, nested }: ForwardedExport, target: string,
   return exported !== 'loader' && schemaFile.test(target)
 }
 
-export function routeModules(files: ReadonlySet<string>): Plugin[] {
+export function routeModules(
+  files: ReadonlySet<string>,
+  components: ReadonlyMap<string, ComponentFile> = new Map(),
+): Plugin[] {
   return [
     {
       name: 'waypoint:module-boundaries',
@@ -114,6 +144,25 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
       load(id) {
         const [file = '', query] = id.split('?')
         const environment = this.environment.name
+        // A dev request can beat the manifest restart when an ordinary JSX file
+        // acquires a loader. Never let the unsplit source enter that client graph.
+        if (
+          environment !== 'rsc' &&
+          this.environment.mode === 'dev' &&
+          !files.has(file) &&
+          containsPath(join(this.environment.config.root, 'components'), file) &&
+          isComponentSource(file) &&
+          !normalizePath(relative(this.environment.config.root, file))
+            .split('/')
+            .some((part) => part === 'node_modules' || part.startsWith('.')) &&
+          existsSync(file) &&
+          componentExports(file)
+        ) {
+          this.error(`Waiting for Waypoint to register managed component "${file}".`)
+        }
+        if (environment !== 'rsc' && components.has(file) && isComponentData(id)) {
+          this.error('Managed component data is only available on the server.')
+        }
         const serverHelper = environment === 'ssr' && /\.server\.[cm]?[jt]s$/.test(file)
 
         if (environment !== 'rsc' && !serverHelper && serverFile.test(file)) {
@@ -122,7 +171,7 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
 
         // Vite's asset loaders can otherwise publish the original file before JS transforms run.
         if (query && files.has(file) && /(?:^|&)(?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/.test(query)) {
-          this.error(`Cannot import Waypoint route "${file}" as an asset.`)
+          this.error(`Cannot import Waypoint ${components.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
         }
       },
 
@@ -173,6 +222,18 @@ export function routeModules(files: ReadonlySet<string>): Plugin[] {
           // not include its loader in the inline map sent with a browser module.
           if (!server && this.environment.mode === 'dev') return { code: result.code, map: { mappings: '' } }
           return result
+        }
+
+        const component = components.get(file)
+        if (component) {
+          if (analysis.hasInputSchemas) {
+            this.error(
+              `Reusable component "${component.file}" receives the current URL inputs; declare schemas on a route.`,
+            )
+          }
+          if (isComponentData(id)) return analysis.project('data')
+
+          return { code: componentFacade(file, component, analysis, server), map: { mappings: '' } }
         }
 
         if (!server) {

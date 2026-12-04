@@ -39,6 +39,8 @@ try {
   await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
   await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'routes'), { recursive: true })
 
+  await cp(new URL('./fixtures/components/', import.meta.url), join(app, 'components'), { recursive: true })
+
   // An installed React package still declares its own boundary. The Server Component
   // combines that reference with a public Link that reads its framework-provided route location.
   const widget = join(modules, 'packed-widget')
@@ -131,7 +133,9 @@ try {
       const detail = await fetch('http://127.0.0.1:' + port + '/detail', { signal: AbortSignal.timeout(15000) })
       assert.equal(detail.status, mode === 'explicit' ? 200 : 404)
       if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
-      assert.match(await response.text(), /<h1>Packed application<\\/h1>/)
+      const html = await response.text()
+      assert.ok(html.includes('<strong>Badge 42</strong>'))
+      assert.match(html, /<h1>Packed application<\\/h1>/)
     } finally {
       await server.close()
     }
@@ -163,13 +167,14 @@ try {
     const html = await response.text()
     assert.match(html, /<h1>Packed application<\\/h1>/)
     assert.ok(html.includes('<a href="/">Home</a>'))
+    assert.ok(html.includes('<strong>Badge 42</strong>'))
     const detail = await handle(new Request('https://example.test/detail'))
     const explicit = process.argv[1] === 'explicit'
     assert.equal(detail.status, explicit ? 200 : 404)
     if (explicit) assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
     for (const asset of await readdir('client', { recursive: true })) {
       if (asset.endsWith('.js')) {
-        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|__vite-browser-external/)
+        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|component-loader-only|__vite-browser-external/)
       }
     }
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]
