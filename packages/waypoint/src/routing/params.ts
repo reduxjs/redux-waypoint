@@ -23,7 +23,12 @@ type ParamForName<Name extends string> = string extends Name
     : never
 
 type Dot = '.' | '%2e' | '%2E'
+
+/** URL parsers resolve whole dot segments away, even when their dots are percent-encoded. */
 type DotSegment = Dot | `${Dot}${Dot}`
+
+/** Text that is malformed as a static segment: a dot segment, or text containing `:` or `*`. */
+type MalformedSegment = DotSegment | `${string}:${string}` | `${string}*${string}`
 
 /**
  * Classify one segment for CollectParams. A named segment gets its property
@@ -35,7 +40,7 @@ type SegmentParams<Segment extends string> = string extends Segment
   ? Record<string, string>
   : Segment extends `:${infer Name}`
     ? ParamForName<Name>
-    : Segment extends DotSegment | `${string}:${string}` | `${string}*${string}`
+    : Segment extends MalformedSegment
       ? never
       : unknown
 
@@ -44,7 +49,9 @@ type SegmentParams<Segment extends string> = string extends Segment
  * requirements collected so far in `Found`. An intersection means the
  * caller must supply every named parameter. For `:user/posts/:post`,
  * `Found` starts as `unknown`, gains `{ user: string }`, passes through
- * `posts` unchanged, and finally gains `{ post: string }`.
+ * `posts` unchanged, and finally gains `{ post: string }`. A lone `*` is
+ * accepted only as the final segment. Elsewhere it reaches SegmentParams,
+ * which rejects it.
  */
 type CollectParams<Path extends string, Found = unknown> = Path extends `${infer Segment}/${infer Rest}`
   ? CollectParams<Rest, Found & SegmentParams<Segment>>
@@ -55,24 +62,22 @@ type CollectParams<Path extends string, Found = unknown> = Path extends `${infer
 /** Present the collected intersection as one object, or require an empty object when a static path adds no keys. */
 type ParamObject<Found> = keyof Found extends never ? Record<string, never> : { [Key in keyof Found]: Found[Key] }
 
+/** Text outside the path grammar: empty segments, query and fragment delimiters, backslashes, tabs, and line breaks. */
 type InvalidPathText = '//' | '?' | '#' | '\\' | '\t' | '\r' | '\n'
 
 /**
- * The required string parameters in an absolute URL path pattern. Write a
- * single slash between segments. A trailing slash is preserved. Raw query
- * strings and fragments are outside the path grammar. Static dot
- * segments are invalid, including percent-encoded spellings of `.` and `..`.
+ * The required string parameters in an absolute URL path pattern. Write a single slash between
+ * segments. A trailing slash is preserved. Raw query strings and fragments are outside the path
+ * grammar. Static dot segments are invalid, including percent-encoded spellings of `.` and `..`.
  *
- * Each `:name` occupies a whole segment. Names start with an ASCII letter
- * or underscore and may also contain digits after the first character.
- * A single `*` may occupy the final segment. Its required `'*'` property holds the
- * slash-joined remainder, including an empty string when no segments remain.
+ * Each `:name` occupies a whole segment. Names start with an ASCII letter or underscore and may also
+ * contain digits after the first character. A single `*` may occupy the final segment. Its required
+ * `'*'` property holds the slash-joined remainder, including an empty string when no segments remain.
  *
- * Static paths take an empty object. Literals that violate the segment grammar
- * yield `never`. A path known only as `string` takes a dictionary of string values.
- * The runtime parser validates percent escapes, UTF-8, and raw Unicode in static
- * segments. For example, `Params<'/bad%/:id'>` infers `{ id: string }`, but
- * interpolation and matching both reject that pattern.
+ * Static paths take an empty object. Literals that violate the segment grammar yield `never`. A path
+ * known only as `string` takes a dictionary of string values. The runtime parser validates percent
+ * escapes, UTF-8, and raw Unicode in static segments. For example, `Params<'/bad%/:id'>` infers
+ * `{ id: string }`, but interpolation and matching both reject that pattern.
  *
  * @example
  * type ProjectParams = Params<'/projects/:projectId/edit'>
