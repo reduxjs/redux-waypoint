@@ -17,10 +17,6 @@ export type SettledSelection<State> = ReadySelection<State> | FailedSelection
 /** Repeated reads of a pending projection share its promise. */
 export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleData> } | SettledSelection<State>
 
-function isResolvedField(field: RecordField | Promise<RecordField>): field is RecordField {
-  return !(field instanceof Promise)
-}
-
 /** Without a selector the required fields never change, so they can resolve together once. */
 function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal): ModuleData | Promise<ModuleData> {
   const toModuleData = (resolved: readonly RecordField[]) => ({ data: Object.fromEntries(resolved), loaderData: raw })
@@ -31,7 +27,9 @@ function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal)
     return waitForRequestWork(value.promise, signal).then((resolved) => [key, resolved] as const)
   })
 
-  if (resolving.every(isResolvedField)) return toModuleData(resolving)
+  if (resolving.every((field): field is RecordField => !(field instanceof Promise))) {
+    return toModuleData(resolving)
+  }
 
   return Promise.all(resolving).then(toModuleData)
 }

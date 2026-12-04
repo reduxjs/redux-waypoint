@@ -32,10 +32,6 @@ function exportView(names: string[], file: string) {
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
 }
 
-function isNamedExport(name: string) {
-  return name !== 'default'
-}
-
 /**
  * Generate the module that JSX callers import. In RSC its default component uses the current request's renderer.
  * In SSR and the browser it uses the client view.
@@ -43,13 +39,18 @@ function isNamedExport(name: string) {
 function componentFacade(file: string, component: ComponentFile, analysis: RouteAnalysis, server: boolean) {
   const localFile = './' + basename(file)
   const componentKey = JSON.stringify(component.file)
+  const names = server ? analysis.referenceExports : analysis.viewExports
+  const namedViewExports = exportView(
+    names.filter((name) => name !== 'default'),
+    file,
+  )
 
   if (server) {
     return [
       `import { serverComponent } from ${JSON.stringify(runtimeModulePath('component-request.tsx'))}`,
       `export * from ${JSON.stringify(componentDataSpecifier(localFile))}`,
       `export default serverComponent(${componentKey})`,
-      exportView(analysis.referenceExports.filter(isNamedExport), file),
+      namedViewExports,
     ].join('\n')
   }
 
@@ -57,7 +58,7 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
     `import { bindComponent } from ${JSON.stringify(runtimeModulePath('component-view.tsx'))}`,
     `import * as view from ${JSON.stringify(clientViewSpecifier(localFile))}`,
     `export default bindComponent(${componentKey}, view, ${component.loader})`,
-    exportView(analysis.viewExports.filter(isNamedExport), file),
+    namedViewExports,
   ].join('\n')
 }
 

@@ -35,16 +35,14 @@ export function waypoint(options: WaypointOptions = {}): PluginOption[] {
   const splitModules = new Set<string>()
   const components = new Map<string, ComponentFile>()
 
-  /**
-   * The client view imports its own CSS. Skip the RSC CSS transform for split modules so their data functions
-   * keep their return values. Explicit Server Components and their dependencies still use the transform.
-   */
-  const usesRscCssTransform = (file: string) => !isComponentData(file) && !splitModules.has(normalizePath(file))
-
   return [
     applicationEntries(options, splitModules, components),
     ...routeModules(splitModules, components),
     clientReferences(splitModules),
-    rsc({ entries, rscCssTransform: { filter: usesRscCssTransform } }),
+    rsc({
+      entries,
+      // The client view imports its own CSS. Applying the RSC CSS transform here would change what a loader returns.
+      rscCssTransform: { filter: (file) => !isComponentData(file) && !splitModules.has(normalizePath(file)) },
+    }),
   ]
 }

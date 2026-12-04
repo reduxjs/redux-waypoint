@@ -101,13 +101,16 @@ export function navigationHistory() {
       const previousRestoration = history.scrollRestoration
       history.scrollRestoration = 'manual'
 
-      function releaseScrollRestoration() {
-        history.scrollRestoration = previousRestoration
-      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          history.scrollRestoration = previousRestoration
+        },
+        { once: true },
+      )
 
       window.addEventListener('scroll', recordScroll, { passive: true, signal })
       window.addEventListener('hashchange', recordFragment, { signal })
-      signal.addEventListener('abort', releaseScrollRestoration, { once: true })
     },
 
     rememberScroll,
