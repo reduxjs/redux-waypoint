@@ -17,14 +17,12 @@ export type SettledSelection<State> = ReadySelection<State> | FailedSelection
 /** Repeated reads of a pending projection share its promise. */
 export type ModuleReadiness<State> = { status: 'pending'; work: Promise<ModuleData> } | SettledSelection<State>
 
-/** Plain fields can go straight into `data` without waiting for a promise. */
 function isResolvedField(field: RecordField | Promise<RecordField>): field is RecordField {
   return !(field instanceof Promise)
 }
 
 /** Without a selector the required fields never change, so they can resolve together once. */
 function defaultProjection({ raw, fields }: ObservedRecord, signal: AbortSignal): ModuleData | Promise<ModuleData> {
-  /** Keep `loaderData` as the raw record and put the resolved fields in `data`. */
   const toModuleData = (resolved: readonly RecordField[]) => ({ data: Object.fromEntries(resolved), loaderData: raw })
 
   const resolving = fields.map(([key, value]) => {
@@ -84,14 +82,12 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
     return this.readiness
   }
 
-  /** Save the raw record and the state used to produce these props. */
   private ready(fields: ModuleData): ReadySelection<State> {
     if (this.record instanceof Promise) throw new Error('The loader record must settle before its projection.')
 
     return { status: 'ready', fields, state: this.selectedState, record: this.record }
   }
 
-  /** Save the result before waking anyone waiting for it. */
   private settle(result: SettledSelection<State>) {
     this.readiness = result
     this.onSettle?.(result)
@@ -156,7 +152,6 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
         else reject(result.error)
       }
 
-      /** Reject the wait with the signal's abort reason. */
       function onAbort() {
         finish({ status: 'failed', error: signal.reason })
       }

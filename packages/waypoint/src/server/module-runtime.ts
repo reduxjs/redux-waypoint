@@ -24,7 +24,6 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
   let nextChange: Promise<void> | undefined
   let release: (() => void) | undefined
 
-  /** Wake every view waiting for the next change. */
   function wake() {
     release?.()
   }

@@ -127,7 +127,6 @@ export type RouteProps<Module> = Module extends unknown
 /** The JSX types use this private key to find the props a caller can pass. */
 declare const callerInputs: unique symbol
 
-/** Waypoint supplies these fields when it renders the component. */
 type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
 
 /**

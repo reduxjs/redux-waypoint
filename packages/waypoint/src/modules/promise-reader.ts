@@ -29,7 +29,6 @@ export class TrackedPromise {
     return dependency
   }
 
-  /** Whether the promise has not settled yet. */
   get pending() {
     return this.outcome.status === 'pending'
   }
@@ -62,7 +61,6 @@ export class TrackedPromise {
 export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => void) {
   const cache = new WeakMap<object, TrackedPromise>()
 
-  /** Create a tracker on the first read of a thenable. Plain values don't need one. */
   function track(value: unknown): TrackedPromise | undefined {
     if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return
 
@@ -107,7 +105,6 @@ export type RecordField = readonly [PropertyKey, unknown]
 /** Keep the author's record intact, alongside a single observation of each own field. */
 export type ObservedRecord = { raw: PlainRecord; fields: RecordField[] }
 
-/** Accept plain records, including ones created with `Object.create(null)`. */
 function isPlainRecord(value: unknown): value is PlainRecord {
   if (value === null || typeof value !== 'object') return false
 

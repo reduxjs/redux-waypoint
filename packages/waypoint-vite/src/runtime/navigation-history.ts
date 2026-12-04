@@ -16,7 +16,6 @@ function browserEntryKey(): string | undefined {
   return typeof key === 'string' ? key : undefined
 }
 
-/** A random key for a new history entry, unique within this document. */
 function newKey() {
   // randomUUID is unavailable on some HTTP origins. Keys only need to be unique in this document.
   return crypto.getRandomValues(new Uint32Array(4)).join('-')
@@ -59,7 +58,6 @@ export function navigationHistory() {
     return { key, url }
   }
 
-  /** Remember how far the user scrolled on this visit. */
   function rememberScroll() {
     scrollPositions.set(current.key, { left: scrollX, top: scrollY })
   }
@@ -91,7 +89,6 @@ export function navigationHistory() {
   }
 
   return {
-    /** The history entry this document currently shows. */
     get current() {
       return current
     },
@@ -104,7 +101,6 @@ export function navigationHistory() {
       const previousRestoration = history.scrollRestoration
       history.scrollRestoration = 'manual'
 
-      /** Hand scroll restoration back to its previous setting. */
       function releaseScrollRestoration() {
         history.scrollRestoration = previousRestoration
       }
@@ -133,7 +129,6 @@ export function navigationHistory() {
       if (key && destination.url) return { key, url: new URL(destination.url) }
     },
 
-    /** Update the browser entry when its destination is ready to display. */
     commit(url: URL, action: NavigationAction, target?: HistoryEntry) {
       // Back and Forward reuse the destination's key. Replace keeps the current key, and push gets a new one.
       const key = target?.key ?? (action === 'replace' ? (browserEntryKey() ?? current.key) : newKey())

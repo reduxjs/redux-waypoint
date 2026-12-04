@@ -20,7 +20,6 @@ function decodeSegment(text: string): string | null {
   }
 }
 
-/** Whether a path segment is "." or "..". */
 function isDotSegment(value: string): boolean {
   return value === '.' || value === '..'
 }
@@ -36,7 +35,6 @@ function isValidSplat(components: readonly string[]): boolean {
   })
 }
 
-/** Treat `*` as a splat only when it's the entire final segment. */
 function parseSegment(pattern: string, segment: string, isFinal: boolean): PathSegment {
   if (segment.includes('*')) {
     if (segment !== '*' || !isFinal) {

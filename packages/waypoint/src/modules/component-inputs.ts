@@ -9,10 +9,6 @@ export type ComponentInputRecord<Inputs> = Inputs extends readonly unknown[] | C
       [Key in keyof Inputs]: Key extends symbol ? never : InputValue<Inputs[Key]> | UndefinedIfOptional<Inputs, Key>
     }
 
-/**
- * Check array elements and object fields using the same input rules. Strings, numbers, booleans, and null are
- * valid leaf values.
- */
 type InputValue<Value> = Value extends readonly unknown[]
   ? { [Index in keyof Value]: InputValue<Value[Index]> }
   : Value extends object
@@ -22,7 +18,6 @@ type InputValue<Value> = Value extends readonly unknown[]
 /** Only optional fields may be undefined. The encoder leaves those fields out. */
 type UndefinedIfOptional<Inputs, Key extends keyof Inputs> = {} extends Pick<Inputs, Key> ? undefined : never
 
-/** Waypoint supplies these props when rendering the component. */
 const injectedProps = ['data', 'loaderData', 'params', 'search']
 
 /** JSON uses the same spelling for `-0` and `0`. Reject non-finite numbers before JSON can turn them into `null`. */

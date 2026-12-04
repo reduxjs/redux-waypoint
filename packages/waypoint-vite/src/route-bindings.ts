@@ -29,7 +29,6 @@ export type Binding = {
   /** True for a function declaration or a variable initialized with a function. */
   callable?: boolean
 
-  /** The source module and export name for an import or re-export. */
   imported?: Imported
 
   /** Which namespace members this declaration uses. `*` means it could use any export. */
@@ -41,7 +40,6 @@ export type Unsupported = (reason: string) => never
 
 /** Look up a route's bindings by local name, declaration node, or export name. */
 export type RouteBindings = {
-  /** Includes both imports and names declared in this module. */
   locals: Map<string, Binding>
 
   /**
@@ -50,7 +48,6 @@ export type RouteBindings = {
    */
   bindingsByNode: Map<ESTree.Node, Binding>
 
-  /** Includes names re-exported from another module. */
   exportBindings: Map<string, Binding>
 }
 
@@ -61,7 +58,6 @@ type TopLevelStatement = ESTree.Program['body'][number]
 /** An export can come before its declaration. Save the local name until we've collected all the bindings. */
 type ExportTarget = Binding | string
 
-/** Whether a node is a function declaration, function expression, or arrow function. */
 function isFunction(node: ESTree.Node): node is FunctionNode {
   return (
     node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression'
@@ -151,7 +147,6 @@ export function followAliases(
   }
 }
 
-/** Include updates like `count++` and `delete obj.key` when checking for mutations. */
 function isMutation(node: ESTree.Node) {
   return (
     node.type === 'AssignmentExpression' ||
@@ -207,7 +202,6 @@ function collectReads(
   walk(program, {
     scopeTracker: scope,
 
-    /** Record each top-level binding a declaration reads, and reject code the split cannot follow. */
     enter(node, parent) {
       reader = bindingsByNode.get(node) ?? reader
       if (isFunction(node)) enclosingFunctions.push(node)
@@ -232,7 +226,6 @@ function collectReads(
       if (declaration?.scope === '') recordRead(reader, node, parent)
     },
 
-    /** Stop tracking a function or declaration once the walk leaves it. */
     leave(node) {
       if (isFunction(node)) enclosingFunctions.pop()
       if (bindingsByNode.has(node)) reader = undefined
@@ -290,12 +283,10 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     return binding
   }
 
-  /** Look up a name in this module's declarations and imports. An unknown name makes the split invalid. */
   function localBinding(name: string) {
     return locals.get(name) ?? unsupported(`unknown local export "${name}".`)
   }
 
-  /** Connect each local import name to the export in its source module. */
   function collectImport(statement: ESTree.ImportDeclaration) {
     for (const specifier of statement.specifiers) {
       const binding = importedBinding(statement.source.value, importedName(specifier))
@@ -305,7 +296,6 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
-  /** Record where each name in an export list comes from. Local names may still need to be resolved. */
   function collectExportList(statement: ESTree.ExportNamedDeclaration) {
     for (const specifier of statement.specifiers) {
       const local = exportName(specifier.local)

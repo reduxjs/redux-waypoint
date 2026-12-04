@@ -73,7 +73,6 @@ export function renderRouteChain(
     )
   }
 
-  /** Render the selected data, suspend if the module still needs data, or show the appropriate Error view. */
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {
     const outcome = route.present(presentationScope)
     if (outcome.status === 'pending') throw waitForChange()
@@ -118,14 +117,12 @@ export function renderRouteChain(
     )
   }
 
-  /** Give a route with a Pending export its own Suspense fallback. */
   function withPending(id: number, route: MatchedRoute, content: ReactNode) {
     const Pending = route.module.Pending
     if (!Pending) return content
 
     const hasClientView = views.has(route.file)
 
-    /** A client-capable route can render Pending in either environment. A server-only route must render it here. */
     const renderPending = () => {
       if (hasClientView) {
         return (

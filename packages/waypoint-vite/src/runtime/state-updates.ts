@@ -41,7 +41,6 @@ export class StateUpdates {
     this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
   }
 
-  /** Unsubscribe from Redux and close the stream for its reader. */
   close() {
     this.stopFollowing()
 
@@ -49,7 +48,6 @@ export class StateUpdates {
     this.controller = undefined
   }
 
-  /** Stop sampling after each dispatch. */
   private stopFollowing() {
     this.unsubscribe?.()
     this.unsubscribe = undefined
@@ -68,11 +66,8 @@ export async function receiveStateUpdates(
 ) {
   const reader = updates.getReader()
 
-  /** Ignore late frames after the store switches to a newer delivery. */
   const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
-  /** Whether the store still owns this delivery and the signal has not aborted. */
   const isCurrent = () => ownsDelivery() && !signal?.aborted
-  /** Cancel a pending read even if the stream has already failed. */
   const cancelReader = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }

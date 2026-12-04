@@ -5,7 +5,6 @@ import type { ComponentFrame } from './model'
 /** Hydration can retry this position when its frame arrives or when the stream closes. */
 type Waiter = { promise: Promise<void>; wake(): void }
 
-/** A pending promise paired with the function that resolves it. */
 function createWaiter(): Waiter {
   let wake!: () => void
   const promise = new Promise<void>((resolve) => {

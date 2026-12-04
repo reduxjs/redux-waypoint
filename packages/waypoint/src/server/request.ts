@@ -61,7 +61,6 @@ function statusDocument(status: ErrorStatus, isHead = false) {
 function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, responseWork: AbortController) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
-  /** Release the stream reader and tell loaders the response has ended. */
   function endResponseWork(reason?: unknown) {
     reader.releaseLock()
     responseWork.abort(reason)
@@ -115,7 +114,6 @@ function startDocumentRequest(incoming: Request) {
   const lifetime: RenderLifetime = {
     signal: responseSignal,
     finishSelections: () => selectionWork.abort(),
-    /** Log a rendering failure and end the response, unless it has already ended. */
     onError(error) {
       if (responseSignal.aborted) return
 

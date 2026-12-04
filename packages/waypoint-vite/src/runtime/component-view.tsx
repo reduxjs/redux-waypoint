@@ -28,7 +28,6 @@ export const ComponentProvider = ComponentScope.Provider
 
 const emptyRecord: FlightRecord = { entries: [], nullPrototype: false }
 
-/** Show a safe inline message when the component has no Error export. */
 export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
   return <p role="alert">{error.message}</p>
 }

@@ -16,7 +16,6 @@ export { parseComponentInputs, serializeComponentInputs } from '../modules/compo
 /** One promise for React to retry, shared by the renders waiting on these dependencies. */
 type Retry = { promise: Promise<void>; resolve: () => void; dependencies: WeakSet<TrackedPromise> }
 
-/** A fresh retry promise with its resolver and no awaited reads yet. */
 function createRetry(): Retry {
   let resolve!: () => void
   const promise = new Promise<void>((done) => {
@@ -34,7 +33,6 @@ function createRetry(): Retry {
 export function createDocumentReader() {
   let retry: Retry | undefined
 
-  /** Let React retry the renders waiting on this promise. */
   function wake() {
     retry?.resolve()
     retry = undefined
@@ -84,7 +82,6 @@ type RouteSnapshot = ReadySnapshot | PendingSnapshot | { status: 'failed' }
 
 const failedSnapshot = { status: 'failed' } as const
 
-/** Compare route identity without the delivery metadata. */
 function sameRoute(left: RouteState, right: RouteState) {
   return left.pathname === right.pathname && left.pattern === right.pattern
 }
@@ -145,7 +142,6 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
     }
   }
 
-  /** Reuse a ready snapshot when the selected fields are unchanged, including during a background update. */
   function getSnapshot(): RouteSnapshot {
     const selection = observer.getSnapshot()
 

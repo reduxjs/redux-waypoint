@@ -7,7 +7,6 @@ import type { BoundModule } from './module-binding'
 /** Return HTTP 400 for a malformed query field or inputs that fail a route schema. */
 export class InvalidRouteInput extends Error {}
 
-/** Only files with a params or search schema need a validation step. */
 type FileSchemas = {
   file: string
   params: StandardSchemaV1 | undefined

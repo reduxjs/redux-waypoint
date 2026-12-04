@@ -23,7 +23,6 @@ const requestBinding = cache((): { render?: RenderComponent } => ({}))
 
 /** Give the component's RSC import a default export that uses the current request's renderer. */
 export function serverComponent(file: string) {
-  /** Render this component for its serialized props through the current request's renderer. */
   return function Reached(props: Record<string, unknown>) {
     const render = requestBinding().render
     if (!render) throw new Error('Missing Waypoint component request.')

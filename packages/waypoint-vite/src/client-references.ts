@@ -25,7 +25,6 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
 
   return {
     name: 'waypoint:client-references',
-    /** Only the RSC build needs client references. */
     applyToEnvironment: (environment) => environment.name === 'rsc',
     perEnvironmentStartEndDuringDev: true,
 
@@ -57,7 +56,6 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
       }
     },
 
-    /** Mark the modules plugin-rsc should turn into client references. */
     transform(code, id) {
       if (!boundaries.has(id) && !isClientView(id, splitModules)) return
 

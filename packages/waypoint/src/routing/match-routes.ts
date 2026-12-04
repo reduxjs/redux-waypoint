@@ -8,7 +8,6 @@ type Destination = { node: RouteNode; segments: readonly PathSegment[] }
 type DestinationMatch = Destination & { params: Record<string, string> }
 type RouteMatch = { chain: readonly RouteNode[]; params: Record<string, string> }
 
-/** Compare these ranks at the first segment where two patterns differ. */
 const segmentRank: Record<PathSegment['kind'], number> = { static: 3, param: 2, splat: 1 }
 
 /**

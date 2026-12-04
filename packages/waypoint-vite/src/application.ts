@@ -88,7 +88,6 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
     void server.restart().catch((error: Error) => logger.error(error.message))
   }
 
-  /** Only rescan for filesystem events that could add or remove a route. */
   function affectsRoutes(event: string, path: string) {
     // If the routes directory or one of its parents appears or disappears, rescan the whole tree.
     const replacesDirectory = event === 'addDir' || event === 'unlinkDir'
@@ -220,7 +219,6 @@ export function applicationEntries(
       outputDirectory = resolve(resolved.root, resolved.build.outDir)
     },
 
-    /** Watch module additions and removals while the dev server is running. */
     configureServer(server) {
       if (server.config.server.watch === null) return
 
@@ -235,7 +233,6 @@ export function applicationEntries(
       if (entrySources.has(id)) return id
     },
 
-    /** Return the source we generated for this virtual entry. */
     load(id) {
       return entrySources.get(id)
     },

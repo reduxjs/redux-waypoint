@@ -84,7 +84,6 @@ function ownEntries(raw: object): FlightRecordEntry[] {
 export function createFlightRecordEncoder() {
   const records = new WeakMap<object, FlightRecord>()
 
-  /** If two fields use the same record, reuse its encoded object so Flight can preserve that identity. */
   return function encodeRecord(raw: object, readEntries: () => FlightRecordEntry[] = () => ownEntries(raw)) {
     let encoded = records.get(raw)
 
@@ -119,7 +118,6 @@ export function createFlightRecordDecoder() {
 type FlightInput = { record: FlightRecord } | { value: unknown }
 export type FlightInputs = { params: FlightInput; search: FlightInput }
 
-/** Accept plain objects and objects created with `Object.create(null)`. */
 function isPlainRecord(value: unknown): value is object {
   if (value === null || typeof value !== 'object') return false
 
@@ -132,7 +130,6 @@ function isPlainRecord(value: unknown): value is object {
  * outputs, including own undefined fields. Other transformed values travel through native Flight.
  */
 export function encodeRouteInputs(inputs: ParsedInputs, encodeRecord: FlightRecordEncoder): FlightInputs {
-  /** Encode a plain record as explicit entries and leave any other value to Flight. */
   const encode = (value: unknown): FlightInput => (isPlainRecord(value) ? { record: encodeRecord(value) } : { value })
 
   return { params: encode(inputs.params), search: encode(inputs.search) }
@@ -140,7 +137,6 @@ export function encodeRouteInputs(inputs: ParsedInputs, encodeRecord: FlightReco
 
 /** Decode the inputs once the server has validated the route's params and search fields. */
 export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightRecordDecoder): ParsedInputs {
-  /** Only plain records need our decoder. Flight has already decoded the other values. */
   const decode = (input: FlightInput) => ('record' in input ? decodeRecord(input.record) : input.value)
 
   return { params: decode(inputs.params), search: decode(inputs.search) }

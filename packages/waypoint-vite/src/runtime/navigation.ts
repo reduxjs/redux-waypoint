@@ -22,12 +22,10 @@ interface Visit {
   request: AbortController
 }
 
-/** Leave out the fragment when comparing the path and search string. */
 function pathAndSearch(url: URL) {
   return url.pathname + url.search
 }
 
-/** Use a normal page load when the browser needs to handle the navigation. */
 function openDocument(url: URL, replace: boolean) {
   if (replace) location.replace(url)
   else location.assign(url)
@@ -76,7 +74,6 @@ export function createNavigationController(
   let pending: Visit | undefined
   let activeDelivery = initialDelivery
 
-  /** Notify listeners after the new navigation state is available to read. */
   function publish(next: NavigationState) {
     state = next
     for (const notify of listeners) notify()
@@ -196,7 +193,6 @@ export function createNavigationController(
   }
 
   const controller: NavigationController = {
-    /** Register a navigation state listener and return its unsubscribe function. */
     subscribe(listener) {
       listeners.add(listener)
       return () => {
@@ -206,7 +202,6 @@ export function createNavigationController(
 
     getSnapshot: () => state,
 
-    /** Use Flight for supported destinations. Let the browser load the rest. */
     navigate(href, replace) {
       const url = new URL(href, location.href)
 
@@ -286,7 +281,6 @@ export function createNavigationController(
       const visit = beginVisit(target.url, 'traverse', target)
       let prepared: Destination | undefined
 
-      /** Cancel this traversal's visit when the browser abandons the navigation. */
       const abort = () => {
         if (intercepted === target) intercepted = undefined
         cancelPending(visit)

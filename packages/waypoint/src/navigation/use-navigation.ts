@@ -4,7 +4,6 @@ import { useContext, useSyncExternalStore } from 'react'
 
 import { idleNavigation, NavigationContext } from './navigation-context'
 
-/** There's nothing to subscribe to until the browser has a navigation controller. */
 const subscribeToNothing = () => () => {}
 /** Use idle during SSR and whenever there's no controller. */
 const getIdleSnapshot = () => idleNavigation

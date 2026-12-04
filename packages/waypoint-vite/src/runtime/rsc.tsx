@@ -13,7 +13,6 @@ import { flightType } from './model'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
-/** Encode the response with Flight. Use the same public error digest for every server failure. */
 function encodeFlight(model: DocumentContent | FlightDestination | FlightDelivery, signal: AbortSignal) {
   // Each serialized error reaches the client with this digest.
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
@@ -31,7 +30,6 @@ function encodeDelivery(
 ) {
   const content = new TransformStream<Uint8Array, Uint8Array>()
 
-  /** Stop sending Redux updates when the content stream finishes, fails, or is canceled. */
   function finish() {
     signal.removeEventListener('abort', finish)
     updates.close()

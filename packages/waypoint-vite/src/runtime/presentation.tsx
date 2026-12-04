@@ -33,7 +33,6 @@ import { SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
-/** Read the document context. Calling this outside a DocumentProvider is an error. */
 export function useDocument() {
   const context = useContext(DocumentContext)
 
@@ -84,7 +83,6 @@ export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
   return use(props.result)
 }
 
-/** Decode the params and search fields this module received from the server. */
 export function useRouteInputs(inputs: FlightInputs) {
   const { decodeRecord } = useDocument()
   return useMemo(() => decodeRouteInputs(inputs, decodeRecord), [inputs, decodeRecord])
@@ -151,7 +149,6 @@ type ModuleViewProps = {
   children?: ReactNode
 }
 
-/** Render a route or managed component with its selected props and local Error view, if it has one. */
 export function ModuleView({
   id,
   caller,

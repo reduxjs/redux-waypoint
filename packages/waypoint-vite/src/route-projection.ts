@@ -5,7 +5,6 @@ import MagicString from 'magic-string'
 
 import { exportName } from './route-bindings'
 
-/** Generated module code and its map back to the route source. */
 export type ProjectedModule = { code: string; map: SourceMap }
 
 type Span = { start: number; end: number }
@@ -63,7 +62,6 @@ function pruneImport(
   output.overwrite(statement.start, statement.source.start, `import ${clauses.join(', ')} from `)
 }
 
-/** Remove names this build doesn't export. Drop the statement if none are left. */
 function pruneExportList(output: MagicString, statement: ESTree.ExportNamedDeclaration, exportedNames: Set<string>) {
   const kept = statement.specifiers.filter((specifier) => exportedNames.has(exportName(specifier.exported)))
 

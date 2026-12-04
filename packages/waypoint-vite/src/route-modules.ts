@@ -26,14 +26,12 @@ const serverHelperFile = /\.server\.[cm]?[jt]s$/
 /** These Vite queries can expose the original module before Waypoint splits its exports. */
 const assetQuery = /(?:^|&)(?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/
 
-/** Generate the re-export statement for the names available from the client view. */
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
 
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
 }
 
-/** The generated component module supplies its own default export. */
 function isNamedExport(name: string) {
   return name !== 'default'
 }
@@ -138,7 +136,6 @@ function canForward({ exported, name, nested }: ForwardedExport, target: string,
   return exported !== 'loader' && schemaFile.test(target)
 }
 
-/** Explain which modules can supply this export when reporting an invalid re-export. */
 function allowedForwardSources(exported: ForwardedExport['exported']) {
   return exported === 'loader'
     ? 'a .server module or the loader of another registered route'
@@ -168,7 +165,6 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
 
-    /** Reject Node built-in imports in the client environment. */
     resolveId(source, importer) {
       if (this.environment.name === 'client' && isBuiltin(source)) {
         this.error(`Node built-in "${source}" imported in the client environment by "${importer}".`)
@@ -281,7 +277,6 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
   }
 }
 
-/** Run import checks before splitting the module's exports for each build. */
 export function routeModules(
   splitModules: ReadonlySet<string>,
   components: ReadonlyMap<string, ComponentFile> = new Map(),

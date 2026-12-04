@@ -8,7 +8,6 @@ import { normalizePath } from 'vite'
 
 import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from './module-ids'
 
-/** Vite uses a separate entry module for each environment. */
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
   ssr: 'virtual:waypoint/entry-ssr',
@@ -81,7 +80,6 @@ function rscEntry(
   ].join('\n')
 }
 
-/** The SSR entry uses the app's store factory to render HTML. */
 function ssrEntry(storeImport: string) {
   return [
     `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
@@ -90,7 +88,6 @@ function ssrEntry(storeImport: string) {
   ].join('\n')
 }
 
-/** The browser entry uses the same store factory when it hydrates the page. */
 function browserEntry(storeImport: string) {
   return [
     `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,

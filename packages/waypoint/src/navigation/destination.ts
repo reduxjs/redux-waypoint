@@ -15,7 +15,6 @@ type Before<Text extends string, Delimiter extends string> = Text extends `${inf
   ? Prefix
   : Text
 
-/** Strip the query and fragment before looking for path parameters. */
 type Pathname<To extends string> = Before<Before<To, '#'>, '?'>
 
 /**

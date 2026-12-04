@@ -5,7 +5,6 @@ import type { ObservedRecord, PromiseReader, RecordField } from './promise-reade
 
 import { observeRecord, TrackedPromise } from './promise-reader'
 
-/** The component gets the resolved fields as `data` and the original loader record as `loaderData`. */
 export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 
 type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
@@ -19,7 +18,6 @@ export type ModuleSelector<State, Inputs extends ParsedInputs = ParsedInputs> = 
   args: RuntimeSelectArgs<Inputs>,
 ) => unknown
 
-/** The store, route inputs, and promise reader to use for this selection. */
 export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> = {
   file: string
   store: ReadableStore<State>
@@ -99,7 +97,6 @@ function hasSettledDependency(result: SelectionResult) {
   return result.status === 'pending' && [...result.dependencies].some((dependency) => !dependency.pending)
 }
 
-/** Ready selections can share a snapshot when their selected fields are equal. */
 function isSameProjection(previous: SelectionResult, next: SelectionResult) {
   return previous.status === 'ready' && next.status === 'ready' && equalFields(previous.value.data, next.value.data)
 }
@@ -168,7 +165,6 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
       }
     }
 
-    /** Check the new result before deciding whether to notify the subscriber. */
     function update() {
       // Redux takes a copy of its listeners before notifying. Another listener in
       // that dispatch may already have disposed this observation.

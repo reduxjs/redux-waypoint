@@ -9,7 +9,6 @@ import { emitProjection } from './route-projection'
 /** A route has client view exports and data exports that run in RSC. */
 type Side = 'view' | 'data'
 
-/** The loader and input schemas run on the server. */
 type ServerExport = 'loader' | 'params' | 'search'
 
 /**
@@ -21,7 +20,6 @@ export type ForwardedExport = Imported & { exported: ServerExport; nested: boole
 /** Every name in `aliasChain` refers to the same server export. The client view must not use any of those names. */
 type ResolvedServerExport = { exported: ServerExport; aliasChain: Set<Binding>; forward?: ForwardedExport }
 
-/** Which exports and dependencies each build of this route needs. */
 export interface RouteAnalysis {
   /** Names available to the client, including `select`. */
   viewExports: string[]
@@ -29,7 +27,6 @@ export interface RouteAnalysis {
   /** Views that RSC imports as client references. RSC uses its own callable copy of `select`. */
   referenceExports: string[]
 
-  /** Server exports imported or re-exported from other files. */
   forwards: ForwardedExport[]
 
   /**
@@ -44,7 +41,6 @@ export interface RouteAnalysis {
    */
   project(side: Side, resolvedSources?: ReadonlyMap<string, string>): ProjectedModule
 
-  /** True if the module exports a schema for params or search. */
   hasInputSchemas: boolean
 }
 
@@ -151,7 +147,6 @@ function serverExportReadByView(
   viewImports: Imported[],
   resolvedSources: ReadonlyMap<string, string> | undefined,
 ) {
-  /** Use the import text as a fallback when the caller has no resolved ID. */
   const moduleId = (source: string) => resolvedSources?.get(source) ?? source
 
   return serverExports.find(({ aliasChain, forward }) => {
@@ -173,7 +168,6 @@ function serverExportReadByView(
  * it.
  */
 export function analyzeRoute(program: ESTree.Program, code: string, file: string): RouteAnalysis {
-  /** Include the route filename and the reason its exports can't be split. */
   function unsupported(reason: string): never {
     throw new Error(`Cannot separate route "${file}": ${reason}`)
   }
@@ -199,7 +193,6 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const viewBindings = reachable([...sideEffects, ...viewRoots])
   const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : []
 
-  /** Keep the source nodes for the requested bindings and export the requested names. */
   function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>) {
     const retainedNodes = new Set<ESTree.Node>()
 

@@ -13,7 +13,6 @@ export function startModuleLoader<Args>(
   args: Args,
   reader: PromiseReader,
 ): ObservedRecord | Promise<ObservedRecord> {
-  /** Check for a plain record before observing its fields. A different return type is a loader error. */
   function observeLoaderRecord(value: unknown) {
     const record = observeRecord(value, reader)
     if (!record) throw new TypeError(`Loader for "${file}" must return a plain record.`)

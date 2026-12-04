@@ -15,7 +15,6 @@ const clientViewQuery = 'waypoint-view'
 /** Request the server data exports from a managed component. */
 const componentDataQuery = 'waypoint-component-data'
 
-/** Append the query that requests a module's client view. */
 export function clientViewSpecifier(file: string) {
   return `${file}?${clientViewQuery}`
 }
@@ -27,12 +26,10 @@ export function isClientView(id: string, splitModules: ReadonlySet<string>) {
   return splitModules.has(file) && new URLSearchParams(query).has(clientViewQuery)
 }
 
-/** Append the query that requests a managed component's server data. */
 export function componentDataSpecifier(file: string) {
   return `${file}?${componentDataQuery}`
 }
 
-/** Whether an ID requests a managed component's server data. */
 export function isComponentData(id: string) {
   const [, query] = id.split('?')
 

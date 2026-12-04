@@ -18,7 +18,6 @@ interface Deferred<Value> {
   resolve(value: Value): void
 }
 
-/** Create a promise together with the function that resolves it. */
 function deferred<Value>(): Deferred<Value> {
   let resolve!: (value: Value) => void
   const promise = new Promise<Value>((resolvePromise) => {
@@ -97,7 +96,6 @@ export class DocumentSlots implements ServerSlots {
     return { id, slot: kind, result: content.promise }
   }
 
-  /** Run the slot's renderer when SSR asks for its content. */
   request(id: number, kind: Slot) {
     const routeSlots = this.routes.get(id)
     const slot = routeSlots?.[kind]

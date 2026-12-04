@@ -18,7 +18,6 @@ export type RouteNode = {
 /** The normalized output shared by route declarations and the application build. */
 export type RouteManifest = readonly RouteNode[]
 
-/** Validate the full pattern after adding this route's path to its parent's pattern. */
 function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['pattern'] {
   if (typeof path !== 'string' || path === '' || path.startsWith('/')) {
     throw new Error(`Expected a nonempty relative route path under "${parent}".`)
