@@ -87,5 +87,8 @@ jobs:
       # Install workspace dependencies from the committed lockfile.
       - run: pnpm install --frozen-lockfile
 
+      # Build workspace packages before browser fixtures load their published entry points.
+      - run: pnpm build
+
       # Start browser integration work as soon as dependencies are installed, alongside the regular checks.
       - run: pnpm test:browser
