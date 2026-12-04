@@ -15,6 +15,7 @@ export type ComponentFile = {
 /** Alongside a default export, any of these makes a component managed rather than ordinary. */
 const managedExports = ['loader', 'select', 'Pending', 'Error']
 
+/** Whether a file is a .jsx or .tsx component rather than a .client, .server, or .schema companion. */
 export function isComponentSource(file: string) {
   const filename = file.split('/').at(-1)!
 
@@ -50,6 +51,7 @@ export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlyS
 
   validateModuleDirectory(config.root, directory, config.publicDir, 'components directory')
 
+  /** Record the managed components in a directory and its subdirectories, in name order. */
   function visit(path: string) {
     const entries = readdirSync(path, { withFileTypes: true })
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))

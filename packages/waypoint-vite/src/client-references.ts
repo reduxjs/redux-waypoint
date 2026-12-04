@@ -22,12 +22,15 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
 
   return {
     name: 'waypoint:client-references',
+    /** plugin-rsc only turns client directives into references in the rsc environment. */
     applyToEnvironment: (environment) => environment.name === 'rsc',
     perEnvironmentStartEndDuringDev: true,
 
+    /** Resolve the module IDs of the runtime and navigation client boundaries. */
     async buildStart() {
       boundaries.clear()
 
+      /** Resolve a Waypoint module to its ID, failing when it is unresolved or external. */
       const resolveModule = async (source: string, from: string) => {
         const resolved = await this.resolve(source, from)
 
@@ -51,6 +54,7 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
       }
     },
 
+    /** Prepend a 'use client' directive to boundary modules and client views. */
     transform(code, id) {
       if (!boundaries.has(id) && !isClientView(id, splitModules)) return
 

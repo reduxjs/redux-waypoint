@@ -33,6 +33,7 @@ function exportView(names: string[], file: string) {
   return `export { ${names.map((name) => JSON.stringify(name)).join(', ')} } from ${specifier};\n`
 }
 
+/** Whether an export is named, since a component facade defines its own default export. */
 function isNamedExport(name: string) {
   return name !== 'default'
 }
@@ -164,12 +165,14 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
 
+    /** Reject Node built-in imports in the client environment. */
     resolveId(source, importer) {
       if (this.environment.name === 'client' && isBuiltin(source)) {
         this.error(`Node built-in "${source}" imported in the client environment by "${importer}".`)
       }
     },
 
+    /** Reject loads that would expose server-only code or unsplit module source to the requesting environment. */
     load(id) {
       const [file = '', query] = id.split('?')
       const environment = this.environment.name
@@ -196,6 +199,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
       }
     },
 
+    /** Exclude original source text from client sourcemaps whenever any module is split. */
     outputOptions(output) {
       // A route sourcemap can contain its entire .tsx file, including the removed loader.
       // Keep the browser's filename/position mappings without embedding original source text.
@@ -209,6 +213,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
   return {
     name: 'waypoint:route-exports',
 
+    /** Validate forwarded exports, then replace a split module with its view, data, or facade projection. */
     async transform(code, id) {
       const [file = ''] = id.split('?')
       if (!splitModules.has(file)) return
@@ -273,6 +278,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
   }
 }
 
+/** The plugins that guard environment boundaries and split routes and managed components by export. */
 export function routeModules(
   splitModules: ReadonlySet<string>,
   components: ReadonlyMap<string, ComponentFile> = new Map(),

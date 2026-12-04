@@ -17,10 +17,12 @@ interface RouteDirectory {
   directories: RouteDirectory[]
 }
 
+/** Whether a filename names a route module: a non-hidden .jsx or .tsx file that is not a companion. */
 export function isRouteFile(name: string) {
   return /\.[jt]sx$/.test(name) && !name.startsWith('.') && !/\.(?:server|client|schema)\./.test(name)
 }
 
+/** Return a name as a literal URL segment, rejecting characters that are special in route paths. */
 function literalSegment(name: string, file: string) {
   if (/[.[\]()*:?#%\\\p{Cc}]/u.test(name)) {
     throw new Error(`Invalid route name "${file}". Use a literal segment or a [param] directory.`)
@@ -78,6 +80,7 @@ function routeDeclarations(directory: RouteDirectory, prefix: string): RouteDecl
   const base = layoutFile ? '' : prefix
   const children: RouteDeclaration[] = []
 
+  /** Join a child segment onto this directory's prefix, unless a layout consumed it. */
   function childPath(segment: string) {
     return base ? base + '/' + segment : segment
   }

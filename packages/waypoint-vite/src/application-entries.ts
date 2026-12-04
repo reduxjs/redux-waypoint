@@ -81,6 +81,7 @@ function rscEntry(
   ].join('\n')
 }
 
+/** Generate the SSR entry, which exports a document renderer bound to the store factory. */
 function ssrEntry(storeImport: string) {
   return [
     `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
@@ -89,6 +90,7 @@ function ssrEntry(storeImport: string) {
   ].join('\n')
 }
 
+/** Generate the browser entry, which hydrates the document with the store factory. */
 function browserEntry(storeImport: string) {
   return [
     `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,

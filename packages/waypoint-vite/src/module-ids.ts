@@ -15,20 +15,24 @@ const clientViewQuery = 'waypoint-view'
 /** Marks the server-only data half of a managed component. */
 const componentDataQuery = 'waypoint-component-data'
 
+/** Append the query that requests a module's client view. */
 export function clientViewSpecifier(file: string) {
   return `${file}?${clientViewQuery}`
 }
 
+/** Whether an ID requests the client view of a split module. */
 export function isClientView(id: string, splitModules: ReadonlySet<string>) {
   const [file = '', query] = id.split('?')
 
   return splitModules.has(file) && new URLSearchParams(query).has(clientViewQuery)
 }
 
+/** Append the query that requests a managed component's server data. */
 export function componentDataSpecifier(file: string) {
   return `${file}?${componentDataQuery}`
 }
 
+/** Whether an ID requests a managed component's server data. */
 export function isComponentData(id: string) {
   const [, query] = id.split('?')
 

@@ -67,6 +67,7 @@ type TopLevelStatement = ESTree.Program['body'][number]
  */
 type ExportTarget = Binding | string
 
+/** Whether a node is a function declaration, function expression, or arrow function. */
 function isFunction(node: ESTree.Node): node is FunctionNode {
   return (
     node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression'
@@ -158,6 +159,7 @@ export function followAliases(
   }
 }
 
+/** Whether a node is an assignment, an increment or decrement, or a `delete`. */
 function isMutation(node: ESTree.Node) {
   return (
     node.type === 'AssignmentExpression' ||
@@ -166,6 +168,7 @@ function isMutation(node: ESTree.Node) {
   )
 }
 
+/** Whether a node is a direct `eval(...)` call, which can read any binding in scope. */
 function isDirectEval(node: ESTree.Node) {
   return node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval'
 }
@@ -214,6 +217,7 @@ function collectReads(
   walk(program, {
     scopeTracker: scope,
 
+    /** Record each top-level binding a declaration reads, and reject code the split cannot follow. */
     enter(node, parent) {
       reader = bindingsByNode.get(node) ?? reader
       if (isFunction(node)) enclosingFunctions.push(node)
@@ -238,6 +242,7 @@ function collectReads(
       if (declaration?.scope === '') recordRead(reader, node, parent)
     },
 
+    /** Stop tracking a function or declaration once the walk leaves it. */
     leave(node) {
       if (isFunction(node)) enclosingFunctions.pop()
       if (bindingsByNode.has(node)) reader = undefined
@@ -263,6 +268,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
   const exportTargets = new Map<string, ExportTarget>()
   const importedBindings = new Map<string, Binding & { imported: Imported }>()
 
+  /** Register a top-level name, rejecting a second declaration of the same name. */
   function declareLocal(name: string, binding: Binding) {
     if (locals.has(name)) unsupported(`multiple top-level declarations of "${name}".`)
     locals.set(name, binding)
@@ -294,10 +300,12 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     return binding
   }
 
+  /** The binding of a top-level name, rejecting a name the module does not declare or import. */
   function localBinding(name: string) {
     return locals.get(name) ?? unsupported(`unknown local export "${name}".`)
   }
 
+  /** Declare each import specifier as a local bound to the shared binding of the other module's export. */
   function collectImport(statement: ESTree.ImportDeclaration) {
     for (const specifier of statement.specifiers) {
       const binding = importedBinding(statement.source.value, importedName(specifier))
@@ -307,6 +315,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
+  /** Record the target of each name in an `export { ... }` list, whether a local or a re-export. */
   function collectExportList(statement: ESTree.ExportNamedDeclaration) {
     for (const specifier of statement.specifiers) {
       const local = exportName(specifier.local)
@@ -316,6 +325,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
+  /** Declare a binding for each top-level variable, noting function initializers, aliases, and exports. */
   function collectVariables(declaration: ESTree.VariableDeclaration, isExported: boolean) {
     if (!['var', 'let', 'const'].includes(declaration.kind)) {
       unsupported('top-level using declarations have a module-wide lifetime.')
@@ -347,6 +357,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
+  /** Declare the bindings of a top-level declaration or default export, rejecting other non-inert statements. */
   function collectDeclaration(statement: TopLevelStatement) {
     const isDefault = statement.type === 'ExportDefaultDeclaration'
     const isNamed = statement.type === 'ExportNamedDeclaration'
@@ -376,6 +387,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     }
   }
 
+  /** Record a declaration's read of a top-level binding, including any namespace members it can reach. */
   function recordRead(reader: Binding, reference: Identifier, parent: ESTree.Node | null) {
     const binding = localBinding(reference.name)
     reader.dependencies.add(binding)

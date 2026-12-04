@@ -153,6 +153,7 @@ function serverExportReadByView(
   viewImports: Imported[],
   resolvedSources: ReadonlyMap<string, string> | undefined,
 ) {
+  /** The resolved module ID of an import source, or the source itself when it was not resolved. */
   const moduleId = (source: string) => resolvedSources?.get(source) ?? source
 
   return serverExports.find(({ aliasChain, forward }) => {
@@ -176,6 +177,7 @@ function serverExportReadByView(
  * spelling.
  */
 export function analyzeRoute(program: ESTree.Program, code: string, file: string): RouteAnalysis {
+  /** Throw the "Cannot separate route" error for this file, explaining why with `reason`. */
   function unsupported(reason: string): never {
     throw new Error(`Cannot separate route "${file}": ${reason}`)
   }
@@ -213,6 +215,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     return emitProjection(program, code, file, retainedNodes, exportedNames)
   }
 
+  /** Emit the view or data side of the route, rejecting a view that could read a server export. */
   function project(side: Side, resolvedSources?: ReadonlyMap<string, string>) {
     if (side === 'view') {
       const leaked = serverExportReadByView(serverExports, viewBindings, viewImports, resolvedSources)

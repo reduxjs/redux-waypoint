@@ -32,6 +32,7 @@ export function physicalPath(path: string): string {
   return join(physicalPath(parent), basename(path))
 }
 
+/** Whether either path contains the other. */
 function pathsOverlap(left: string, right: string) {
   return containsPath(left, right) || containsPath(right, left)
 }

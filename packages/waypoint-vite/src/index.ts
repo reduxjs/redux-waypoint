@@ -35,9 +35,11 @@ export function waypoint(options: WaypointOptions = {}): PluginOption[] {
   const splitModules = new Set<string>()
   const components = new Map<string, ComponentFile>()
 
-  // A split module's client reference already owns its CSS. Its RSC facade exports
-  // data functions, which must keep their own return values. Leave ordinary RSC
-  // stylesheet handling enabled for explicit Server Components and their dependencies.
+  /**
+   * A split module's client reference already owns its CSS. Its RSC facade exports
+   * data functions, which must keep their own return values. Leave ordinary RSC
+   * stylesheet handling enabled for explicit Server Components and their dependencies.
+   */
   const usesRscCssTransform = (file: string) => !isComponentData(file) && !splitModules.has(normalizePath(file))
 
   return [
