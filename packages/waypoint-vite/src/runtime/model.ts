@@ -26,6 +26,7 @@ export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
 export type FlightDestination = {
   root: ReactNode
+  components?: ReadableStream<ComponentFrame>
   route: DocumentState['waypoint']
   changes: SliceChanges
   /** Flight resolves the shell's client references before releasing the destination model. */
@@ -51,12 +52,18 @@ export interface ServerSlots {
   acknowledge(id: number, slot: Slot): void
 }
 
-type RenderHtmlOptions = {
-  slots: ServerSlots
+type RenderCallbacks = {
   signal: AbortSignal
   onError(error: unknown): void
   onAllReady(): void
 }
+
+export type ComponentDiscovery = RenderCallbacks & {
+  store: DocumentStore
+  reachComponent: ServerSlots['reachComponent']
+}
+
+type RenderHtmlOptions = (RenderCallbacks & { slots: ServerSlots }) | ComponentDiscovery
 
 /** The SSR entry consumes Flight and reports when React has finished choosing views. */
 export type RenderHtml = (

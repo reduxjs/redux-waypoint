@@ -21,6 +21,7 @@ export default function Menu({ children }: RouteProps<typeof import('./navigatio
         <Link to="/late/detached">Detached loader</Link>
         <Link to="/late/ready">Ready sibling</Link>
         <Link to="/late/hydrating">Delayed layout</Link>
+        <Link to="/badge">Project badge</Link>
       </nav>
       {children}
     </main>

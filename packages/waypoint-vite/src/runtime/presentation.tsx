@@ -53,7 +53,7 @@ export function DocumentProvider({
 }) {
   useEffect(() => {
     if (browserStore) return context.reader.observeStore(browserStore)
-  }, [browserStore, context])
+  }, [browserStore, context.reader])
 
   return (
     <DocumentContext.Provider value={context}>
@@ -163,7 +163,7 @@ export function ModuleView({
   children,
 }: ModuleViewProps) {
   const store = useReceivedSlotStore(id, 'view')
-  const { reader, decodeRecord } = useDocument()
+  const { reader, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
 
@@ -184,6 +184,7 @@ export function ModuleView({
       store={store}
       snapshot={snapshot}
       reader={reader}
+      discoveringComponents={discoveringComponents}
     />
   ) : (
     createElement(component, { ...fields, ...callerProps, ...inputs })

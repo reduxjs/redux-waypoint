@@ -46,11 +46,9 @@ export function componentRequest(
   const encodeRecord = createFlightRecordEncoder()
   const inputs = encodeRouteInputs(rawInputs, encodeRecord)
 
-  const url = new URL(request.url)
-  const scope = { inputs, document: isDocument, href: url.pathname + url.search }
+  const scope = { inputs, document: isDocument }
 
-  /** Each occurrence gets its own selection and uses its own Pending view while it waits. */
-  function render(file: string, caller: string): ReactNode {
+  function render(file: string, caller: string, from: 'frame' | 'server component' = 'frame'): ReactNode {
     const module = modules.get(file)
     if (!module) throw new Error(`Unknown managed component "${file}".`)
 
@@ -95,7 +93,9 @@ export function componentRequest(
       )
     }
 
-    if (!view.Pending) return <Content />
+    // A JSX facade already wraps the frame in its Pending boundary. A Server
+    // Component renders directly through RSC and needs the boundary here.
+    if (from === 'frame' || !view.Pending) return <Content />
 
     const fallback = (
       <BoundaryView
@@ -116,7 +116,7 @@ export function componentRequest(
 
   /** Make this renderer available to components anywhere below the route root for this request. */
   function Root({ children }: { children: ReactNode }) {
-    requestBinding().render = render
+    requestBinding().render = (file, caller) => render(file, caller, 'server component')
 
     return <ComponentProvider value={scope}>{children}</ComponentProvider>
   }

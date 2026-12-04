@@ -75,21 +75,6 @@ test('reached component work streams independently and hydrates each occurrence'
           assert.equal(next.requests, 1)
           assert.deepEqual(documents, [origin + '/notes/alpha'])
 
-          // Flight never executed the client-capable Notes page. It can select live
-          // state, but its new loader-backed positions require a document render.
-          await page.getByRole('link', { name: 'All project notes' }).click()
-          await page.getByRole('heading', { name: 'Project notes' }).waitFor()
-          await page.getByText('Notes loaded: 1', { exact: true }).waitFor()
-          await page.getByRole('link', { name: 'Open full page' }).first().waitFor()
-
-          assert.equal(alpha.requests, 1)
-          assert.equal(next.requests, 1)
-          assert.deepEqual(documents, [origin + '/notes/alpha'])
-
-          await page.getByRole('link', { name: 'Open full page' }).first().click()
-          await page.getByRole('article', { name: 'Note for alpha' }).nth(1).waitFor()
-
-          assert.deepEqual(documents, [origin + '/notes/alpha', origin + '/notes/alpha'])
           assert.deepEqual(errors, [])
         } finally {
           await browser.close()

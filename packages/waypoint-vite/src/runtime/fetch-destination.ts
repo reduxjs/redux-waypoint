@@ -2,12 +2,14 @@ import type { FlightDestination, FlightDelivery } from './model'
 
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
+import { readComponentFrames } from './component-frames'
 import { flightType } from './model'
 
 export interface Destination {
   url: URL
   model: FlightDestination
   updates: FlightDelivery['updates']
+  readComponent: ReturnType<typeof readComponentFrames> | undefined
 }
 
 /** Check that the Flight response describes the destination, including the final pathname after a redirect. */
@@ -43,5 +45,7 @@ export async function fetchDestination(url: URL, signal: AbortSignal): Promise<D
   const model = await createFromReadableStream<FlightDestination>(content)
   if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')
 
-  return { url: finalUrl, model, updates }
+  const readComponent = model.components && readComponentFrames(model.components, signal, reportError)
+
+  return { url: finalUrl, model, updates, readComponent }
 }

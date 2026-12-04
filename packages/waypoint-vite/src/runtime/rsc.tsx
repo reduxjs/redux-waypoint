@@ -7,9 +7,11 @@ import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
+import { ComponentFrameWriter } from './component-frames'
 import { componentRequest } from './component-request'
 import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
+import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
@@ -23,7 +25,7 @@ function encodeFlight(model: DocumentContent | FlightDestination | FlightDeliver
  * finishes encoding the last loader field, since deferred work can still dispatch.
  */
 function encodeDelivery(
-  model: DocumentContent | FlightDestination,
+  renderContent: () => ReadableStream<Uint8Array>,
   updates: StateUpdates,
   signal: AbortSignal,
   onContentEnd?: () => void,
@@ -39,7 +41,7 @@ function encodeDelivery(
   signal.addEventListener('abort', finish, { once: true })
 
   try {
-    void encodeFlight(model, signal).pipeTo(content.writable, { signal }).then(finish, finish)
+    void renderContent().pipeTo(content.writable, { signal }).then(finish, finish)
 
     return encodeFlight({ content: content.readable, updates: updates.stream }, signal)
   } catch (error) {
@@ -53,6 +55,7 @@ async function navigationResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
+  renderHtml: RenderHtml,
   components?: ComponentRequest,
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
@@ -75,7 +78,9 @@ async function navigationResponse(
   const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
 
   const root = renderRouteChain(document, views)
+  const frames = components && new ComponentFrameWriter(components.render)
   const model: FlightDestination = {
+    ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     route: state.waypoint,
     changes: changedSlices(document.initialState, state),
@@ -85,9 +90,13 @@ async function navigationResponse(
   const updates = new StateUpdates(state)
   updates.follow(store)
 
-  const flight = encodeDelivery(model, updates, lifetime.signal, lifetime.finishSelections)
+  function renderContent() {
+    const flight = encodeFlight(model, lifetime.signal)
+    return frames ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml) : flight
+  }
 
-  return new Response(flight, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
+  const body = encodeDelivery(renderContent, updates, lifetime.signal, lifetime.finishSelections)
+  return new Response(body, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
 }
 
 /**
@@ -120,7 +129,7 @@ async function documentResponse(
   signal.addEventListener('abort', finishSlots, { once: true })
 
   try {
-    const flight = encodeDelivery(model, slots.updates, signal)
+    const flight = encodeDelivery(() => encodeFlight(model, signal), slots.updates, signal)
     const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
@@ -150,7 +159,7 @@ export function createFlightHandler(
       ? componentRequest(document, request, componentModules, !isNavigation)
       : undefined
 
-    if (isNavigation) return navigationResponse(document, views, lifetime, components)
+    if (isNavigation) return navigationResponse(document, views, lifetime, renderHtml, components)
 
     return documentResponse(document, views, lifetime, renderHtml, components)
   })

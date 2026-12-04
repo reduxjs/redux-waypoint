@@ -150,31 +150,83 @@ for (const delivery of ['document', 'navigation'] as const) {
   )
 }
 
-test(
-  'a reached component can dispatch after its first view hydrates while its raw Flight record is still streaming',
-  { timeout: 30_000 },
-  async () => {
+for (const delivery of ['document', 'navigation'] as const) {
+  test(`a managed component can update the store after its first ${delivery} view`, { timeout: 30_000 }, async () => {
     await withProjectService(async (service, hold) => {
       const background = hold('background', 'update')
+      const routes = defineRoutes([index('./navigation-menu.tsx'), route('badge', './component-page.tsx')])
+
+      await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        const page = await browser.newPage()
+        page.setDefaultTimeout(8_000)
+
+        if (delivery === 'document') {
+          await page.goto(origin + '/badge', { waitUntil: 'commit' })
+        } else {
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+          await page.getByRole('link', { name: 'Project badge' }).click()
+        }
+
+        await page.getByText('Badge revision 0').waitFor()
+        await page.locator('main[data-hydrated="true"]').waitFor()
+        await background.started.promise
+
+        background.succeed()
+        await page.getByText('Badge revision 1').waitFor()
+
+        assert.equal(background.requests, 1)
+      })
+    })
+  })
+}
+
+test(
+  'navigation discovers the inputs a child selects when its suspended layout reveals it',
+  { timeout: 30_000 },
+  async () => {
+    const release = deferred<void>()
+    const upstream = createServer(async (_request, response) => {
+      await release.promise
+      response.end('continue')
+    })
+
+    const routes = defineRoutes([
+      index('./navigation-menu.tsx'),
+      route('late/:mode', './delayed-layout.tsx', [index('./selected-badge.tsx')]),
+    ])
+
+    try {
+      upstream.listen(0, '127.0.0.1')
+      await once(upstream, 'listening')
+      const address = upstream.address()
+      assert.ok(address && typeof address === 'object')
 
       await withBrowserFixture(
-        defineRoutes([index('./component-page.tsx')]),
-        { PROJECT_SERVICE_ORIGIN: service },
+        routes,
+        { LAYOUT_FIXTURE_ORIGIN: `http://127.0.0.1:${address.port}` },
         async (origin, browser) => {
           const page = await browser.newPage()
           page.setDefaultTimeout(8_000)
 
-          await page.goto(origin, { waitUntil: 'commit' })
-          await background.started.promise
-          await page.locator('main[data-hydrated="true"]').waitFor()
-          await page.getByText('Badge revision 0').waitFor()
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+          await page.getByRole('link', { name: 'Delayed layout' }).click()
+          await page.getByText('Waiting for the child').waitFor()
 
-          background.succeed()
-          await page.getByText('Badge revision 1').waitFor()
+          // The route loader dispatches before resolving the promise that reveals this child.
+          release.resolve()
+          await page.getByText('Badge 1-1', { exact: true }).waitFor()
 
-          assert.equal(background.requests, 1)
+          assert.equal(await page.getByRole('alert').count(), 0)
         },
       )
-    })
+    } finally {
+      release.resolve()
+      const closed = once(upstream, 'close')
+      upstream.close()
+      upstream.closeAllConnections()
+      await closed
+    }
   },
 )
