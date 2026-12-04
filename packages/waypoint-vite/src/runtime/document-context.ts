@@ -5,10 +5,12 @@ import type { DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFac
 import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 
+import { readComponentFrames } from './component-frames'
 import { createFlightRecordDecoder } from './model'
 import { receiveStateUpdates } from './state-updates'
 
 export interface DocumentContextValue {
+  readComponent?: ReturnType<typeof readComponentFrames> | undefined
   reader: DocumentReader
   store: Promise<DocumentStore>
   decodeRecord(encoded: FlightRecord): Record<string, unknown>
@@ -32,7 +34,7 @@ export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: Ab
  */
 export function createDocumentContext(
   createStore: StoreFactory,
-  { snapshot, updates }: FlightDocument,
+  { snapshot, updates, components }: FlightDocument,
   onError: (error: unknown) => void,
   signal: AbortSignal,
   slots?: ServerSlots,
@@ -54,6 +56,7 @@ export function createDocumentContext(
 
   return {
     reader: createDocumentReader(),
+    readComponent: components && readComponentFrames(components, signal, onError),
     slots,
     store,
     decodeRecord: createFlightRecordDecoder(),

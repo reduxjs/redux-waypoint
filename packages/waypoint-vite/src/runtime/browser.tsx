@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { FlightDocument, StoreFactory } from './model'
+import type { DocumentContent, FlightDelivery, StoreFactory } from './model'
 
 import { NavigationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
@@ -15,8 +15,11 @@ import { DocumentProvider } from './presentation'
 export async function hydrateDocument(createStore: StoreFactory) {
   const initial = new AbortController()
   try {
-    const model = await createFromReadableStream<FlightDocument>(inlineFlightInput(rscStream, initial.signal))
-    const context = createDocumentContext(createStore, model, reportError, initial.signal)
+    const { content, updates } = await createFromReadableStream<FlightDelivery>(
+      inlineFlightInput(rscStream, initial.signal),
+    )
+    const model = await createFromReadableStream<DocumentContent>(content)
+    const context = createDocumentContext(createStore, { ...model, updates }, reportError, initial.signal)
     const store = await context.store
 
     const navigation = createNavigationController(store, render, initial)

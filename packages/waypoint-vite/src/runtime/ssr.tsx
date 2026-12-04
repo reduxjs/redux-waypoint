@@ -1,5 +1,5 @@
 import type { DocumentContextValue } from './document-context'
-import type { FlightDocument, RenderHtml, StoreFactory } from './model'
+import type { DocumentContent, FlightDelivery, RenderHtml, StoreFactory } from './model'
 
 import { createFromReadableStream, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
 import { use } from 'react'
@@ -27,14 +27,16 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
 export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
   return async (flight, { slots, signal, onError, onAllReady }) => {
     const [server, browser] = flight.tee()
-    let payload: Promise<FlightDocument> | undefined
+    let envelope: Promise<FlightDelivery> | undefined
+    let payload: Promise<DocumentContent> | undefined
     let context: DocumentContextValue | undefined
 
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
-      const model = use((payload ??= createFromReadableStream<FlightDocument>(server)))
+      const { content, updates } = use((envelope ??= createFromReadableStream<FlightDelivery>(server)))
+      const model = use((payload ??= createFromReadableStream<DocumentContent>(content)))
 
-      context ??= createDocumentContext(createStore, model, onError, signal, slots)
+      context ??= createDocumentContext(createStore, { ...model, updates }, onError, signal, slots)
 
       return <DocumentProvider context={context}>{model.root}</DocumentProvider>
     }

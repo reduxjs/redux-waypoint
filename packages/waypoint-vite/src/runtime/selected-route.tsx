@@ -12,6 +12,7 @@ import { SelectionFailure } from './selection-boundary'
 export type ViewFields = RouteProps<InputSchemas & { loader: () => Record<string, unknown> }>
 
 type SelectedProps = Omit<ViewFields, keyof ParsedInputs> & {
+  caller?: Record<string, unknown> | undefined
   inputs: ParsedInputs
   component: ComponentType<ViewFields>
   file: string
@@ -23,6 +24,7 @@ type SelectedProps = Omit<ViewFields, keyof ParsedInputs> & {
 
 export function SelectedRoute({
   component,
+  caller,
   file,
   select,
   store,
@@ -34,13 +36,23 @@ export function SelectedRoute({
   children,
 }: SelectedProps) {
   const source = useMemo(
-    () => createRouteSelection({ file, select, inputs, loaderData, data, snapshot, store, reader }),
-    [file, select, inputs, loaderData, data, snapshot, store, reader],
+    () =>
+      createRouteSelection({
+        file,
+        select,
+        inputs: caller ? { ...inputs, props: caller } : inputs,
+        loaderData,
+        data,
+        snapshot,
+        store,
+        reader,
+      }),
+    [file, select, caller, inputs, loaderData, data, snapshot, store, reader],
   )
   const current = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getServerSnapshot)
 
   if (current.status === 'pending') throw reader.waitFor(current.dependencies)
   if (current.status === 'failed') return <SelectionFailure source={source} />
 
-  return createElement(component, { data: current.data, loaderData, ...inputs, children })
+  return createElement(component, { children, ...caller, data: current.data, loaderData, ...inputs })
 }

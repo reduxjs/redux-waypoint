@@ -8,8 +8,8 @@ import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { originalFields } from '@reduxjs/waypoint/internal/server'
 import { createElement, Suspense } from 'react'
 
-import { createFlightRecordEncoder, encodeRouteInputs, publicRouteError } from './model'
-import { BoundaryView, PendingSlot, Presented, RouteSlot, RouteView } from './presentation'
+import { createFlightRecordEncoder, encodeRouteInputs, publicModuleError } from './model'
+import { BoundaryView, PendingSlot, Presented, RouteSlot, ModuleView } from './presentation'
 import { NavigationFailure } from './selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
@@ -48,7 +48,7 @@ export function renderRouteChain(
     }
 
     const view = boundary ? (
-      createElement(boundary.component, { ...boundary.inputs, error: publicRouteError() })
+      createElement(boundary.component, { ...boundary.inputs, error: publicModuleError() })
     ) : (
       <h1>Internal Server Error</h1>
     )
@@ -86,21 +86,19 @@ export function renderRouteChain(
     const snapshot = slots && (route.module.select ? outcome.state : store.getState())
 
     return (
-      <RouteView
+      <ModuleView
         id={id}
         component={route.module.default}
         select={client.select}
         file={route.file}
         Error={route.module.Error}
-        data={encodeRecord(outcome.fields.data, () =>
-          Reflect.ownKeys(outcome.fields.data).map((key) => [key, Reflect.get(outcome.fields.data, key)]),
-        )}
+        data={encodeRecord(outcome.fields.data)}
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
         inputs={encodeRouteInputs(route.inputs, encodeRecord)}
         snapshot={snapshot}
       >
         {children}
-      </RouteView>
+      </ModuleView>
     )
   }
 

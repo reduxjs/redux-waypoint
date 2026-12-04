@@ -31,7 +31,7 @@ export function clientReferences(clientRoutes: ReadonlySet<string>): Plugin {
         return resolved.id
       }
 
-      for (const source of ['./presentation', './selection-boundary']) {
+      for (const source of ['./presentation', './selection-boundary', './component-view']) {
         boundaries.add(await resolveModule(source, importer))
       }
 

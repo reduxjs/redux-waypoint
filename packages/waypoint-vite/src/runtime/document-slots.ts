@@ -1,6 +1,15 @@
 import type { ReactNode } from 'react'
 
-import type { DocumentSlot, DocumentState, FlightDocument, ServerSlots, Slot } from './model'
+import type {
+  ComponentFrame,
+  DocumentSlot,
+  DocumentState,
+  DocumentStore,
+  DocumentContent,
+  RenderComponent,
+  ServerSlots,
+  Slot,
+} from './model'
 
 import { StateUpdates } from './state-updates'
 
@@ -27,14 +36,40 @@ type SlotState =
  */
 export class DocumentSlots implements ServerSlots {
   private readonly initialState = deferred<DocumentState>()
-  private readonly updates = new StateUpdates()
+  readonly updates = new StateUpdates()
   private readonly routes = new Map<number, Partial<Record<Slot, SlotState>>>()
   private finished = false
 
-  constructor(private readonly getState: () => DocumentState) {}
+  private readonly positions = new Set<string>()
+  private componentStream: ReadableStreamDefaultController<ComponentFrame> | undefined
 
-  flightDocument(root: ReactNode): FlightDocument {
-    return { root, snapshot: this.initialState.promise, updates: this.updates.stream }
+  constructor(
+    private readonly store: DocumentStore,
+    private readonly renderComponent?: RenderComponent,
+  ) {}
+
+  reachComponent(position: string, file: string, caller: string) {
+    if (this.finished || this.positions.has(position) || !this.renderComponent) return
+    this.positions.add(position)
+    this.componentStream?.enqueue({ position, content: this.renderComponent(file, caller) })
+  }
+
+  content(root: ReactNode): DocumentContent {
+    const components =
+      this.renderComponent &&
+      new ReadableStream<ComponentFrame>({
+        start: (controller) => {
+          this.componentStream = controller
+        },
+        cancel: () => {
+          this.componentStream = undefined
+        },
+      })
+    return {
+      root,
+      ...(components && { components }),
+      snapshot: this.initialState.promise,
+    }
   }
 
   register(id: number, kind: Slot, render: () => ReactNode): DocumentSlot {
@@ -76,7 +111,8 @@ export class DocumentSlots implements ServerSlots {
     if (this.finished) return
     this.finished = true
     this.captureState()
-    this.updates.close()
+    this.componentStream?.close()
+    this.positions.clear()
 
     for (const slots of this.routes.values()) {
       for (const slot of Object.values(slots)) {
@@ -97,8 +133,9 @@ export class DocumentSlots implements ServerSlots {
   }
 
   private captureState() {
-    const state = this.getState()
+    const state = this.store.getState()
     this.initialState.resolve(state)
     this.updates.capture(state)
+    if (this.renderComponent) this.updates.follow(this.store)
   }
 }
