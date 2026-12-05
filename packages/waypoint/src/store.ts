@@ -44,8 +44,10 @@ type GetDefaultMiddleware<State> = Parameters<NonNullable<ConfigureStoreOptions<
 type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = {
   reducer?: Reducers
   /**
-   * RTK's middleware callback. A server request store also receives the request context, for example to pass a
-   * credential as the thunk extra argument. SSR and browser stores receive undefined.
+   * RTK's middleware callback. A server request store also receives the request context. SSR and browser stores
+   * receive undefined. To send a server-only credential with RTK Query requests, pass it as the thunk's
+   * `extraArgument` and read it in `prepareHeaders(headers, { extra })`. Never put a credential in state or query
+   * arguments: Waypoint sends both to the browser.
    */
   middleware?: (
     getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers>>,

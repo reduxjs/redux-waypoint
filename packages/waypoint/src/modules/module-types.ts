@@ -54,8 +54,8 @@ type FetchInstance<Name extends 'Request' | 'Response'> =
 /** Arguments every server operation receives. Future server actions can reuse them. */
 type ServerArgs<Context> = {
   /**
-   * Shared by middleware and the matched loaders. Its signal aborts when the client disconnects, rendering fails,
-   * or the response body ends.
+   * The incoming request. Middleware's signal aborts when the client disconnects or the delivered response body ends.
+   * A loader's signal also aborts when the page's body ends, rendering fails, or middleware discards the page.
    */
   request: FetchInstance<'Request'>
   /** Server-only values that middleware set for this request. */
@@ -91,9 +91,17 @@ type MiddlewareFunction<Inputs> = (
 
 /**
  * Server request middleware for the application middleware module or a route module's `middleware` export. It is
- * distinct from Redux store middleware. Return nothing to continue, or return or throw a Response to answer the
- * request without running loaders. `next()` runs the rest of the chain once and resolves to its response, whose
- * body may still be streaming. Authorize before calling `next()`: the matched loaders start inside it.
+ * distinct from Redux store middleware. Waypoint reads each `middleware` array once, when the server loads its module.
+ *
+ * A request runs the application middleware, matches the URL and validates its inputs, then runs the middleware of
+ * each matched route file from root to leaf. Authorize before calling `next()`: the store and the matched loaders
+ * start together inside it.
+ *
+ * Return nothing to continue, or return or throw a Response to answer the request without running loaders. `next()`
+ * runs the rest of the chain once and resolves when its response headers are ready, while the body may still be
+ * streaming. `request.signal` aborts when the delivered body ends or the client disconnects. If middleware answers
+ * with another response, Waypoint cancels the body from `next()` after delivering that response, unless the
+ * delivered response reads it, as a `pipeThrough()` or `ReadableStream.from()` transform does.
  *
  * Middleware that reads `params` or `search` must be typed for the parsed inputs of the route it joins. Middleware
  * without a `Module` receives no inputs and can join any route.

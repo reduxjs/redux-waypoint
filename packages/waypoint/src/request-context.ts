@@ -1,8 +1,8 @@
 declare const valueType: unique symbol
 
 /**
- * Names one request context value. Create each key once, at module scope. Keys have no value, so shared modules
- * can import them.
+ * Names one request context value. Create each key once, at module scope, and import it wherever the value is set or
+ * read: keys match by identity, not by name. Keys have no value, so shared modules can import them.
  */
 export interface ContextKey<Value> {
   readonly name: string
@@ -10,7 +10,15 @@ export interface ContextKey<Value> {
   readonly [valueType]?: (value: Value) => Value
 }
 
-/** Create a key that middleware sets with `context.set(key, value)` and loaders read with `context.get(key)`. */
+/**
+ * Create a key that middleware sets with `context.set(key, value)` and loaders read with `context.get(key)`. `Value`
+ * types both calls, and `name` identifies the key in error messages. Waypoint never sends the values to the browser.
+ * `get` throws for a key that no middleware set, so set each key on every request, for example to `null` when no
+ * user is signed in.
+ *
+ * @example
+ * export const currentUser = createContextKey<User | null>('current user')
+ */
 /* @__NO_SIDE_EFFECTS__ */
 export function createContextKey<Value>(name: string): ContextKey<Value> {
   return Object.freeze({ name })
