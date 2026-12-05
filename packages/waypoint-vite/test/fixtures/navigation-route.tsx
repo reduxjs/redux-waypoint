@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppStore, State } from './presentation-store'
 
-import { Link, useNavigate, useNavigation } from '@reduxjs/waypoint'
+import { Link, useNavigate, useNavigation, useRevalidate } from '@reduxjs/waypoint'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 
@@ -55,6 +55,7 @@ export function Error() {
 export default function Route({ data, children }: RouteProps<Module>) {
   const navigate = useNavigate()
   const navigation = useNavigation()
+  const revalidate = useRevalidate()
   const store = useStore.withTypes<AppStore>()()
   const original = useRef(store)
   const preventedAnchor = useRef<HTMLAnchorElement>(null)
@@ -111,6 +112,7 @@ export default function Route({ data, children }: RouteProps<Module>) {
         Replace project
       </button>
       <button onClick={() => navigate('/one/:id', { params: { id: 'next' } })}>Push project</button>
+      <button onClick={revalidate}>Refresh page</button>
       <Link to="/one/shared">One</Link>
       <Link to="/two/shared?write">Two</Link>
       <Link to="/two/new">New</Link>

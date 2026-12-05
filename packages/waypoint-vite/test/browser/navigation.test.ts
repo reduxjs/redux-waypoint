@@ -360,6 +360,63 @@ test(
   },
 )
 
+test(
+  'a redirected or denied refresh reloads the page, and a failed refresh keeps it',
+  { timeout: 60_000 },
+  async () => {
+    await withNavigationFixture(async (page, origin, hold) => {
+      hold('shared', 'update').succeed()
+
+      const current = origin + '/one/shared'
+      const documents: string[] = []
+      page.on('request', (request) => {
+        if (request.isNavigationRequest()) documents.push(request.url())
+      })
+
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const redirect = { status: 302, headers: { Location: '/two/shared' } }
+      let refreshAnswer: { status: number; headers?: Record<string, string> } = redirect
+
+      // Answer only the refresh requests. The reloaded document still comes from the server.
+      await page.route(current, (intercept) =>
+        intercept.request().headers()['x-waypoint-revalidate']
+          ? intercept.fulfill(refreshAnswer)
+          : intercept.continue(),
+      )
+
+      await page.goto(current)
+
+      for (const answer of [redirect, { status: 401 }]) {
+        refreshAnswer = answer
+        await button('Layout count 0').click()
+
+        const [reload] = await Promise.all([
+          page.waitForRequest((request) => request.isNavigationRequest()),
+          button('Refresh page').click(),
+        ])
+
+        assert.equal(reload.url(), current)
+        await button('Layout count 0').waitFor()
+      }
+
+      refreshAnswer = { status: 503 }
+      await button('Layout count 0').click()
+
+      await Promise.all([
+        page.waitForResponse((response) => response.request().headers()['x-waypoint-revalidate'] === '1'),
+        button('Refresh page').click(),
+      ])
+
+      await page.locator('#navigation').filter({ hasText: 'Idle' }).waitFor()
+      await button('Layout count 1').click()
+      await button('Layout count 2').waitFor()
+
+      assert.equal(page.url(), current)
+      assert.deepEqual(documents, [current, current, current])
+    })
+  },
+)
+
 for (const historyMode of ['navigation', 'popstate'] as const) {
   test(
     `a superseded Back traversal cannot replace a newer destination (${historyMode})`,

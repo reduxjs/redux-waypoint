@@ -10,6 +10,7 @@ import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
 import { fetchDestination } from './fetch-destination'
+import { DocumentRequired } from './model'
 import { navigationHistory } from './navigation-history'
 
 interface Visit {
@@ -204,13 +205,21 @@ export function createNavigationController(
     }
   }
 
-  /** Fall back to a full page load only if we're still trying to visit this URL. */
-  function recoverFailedLoad(visit: Visit, startingHref?: string) {
+  /**
+   * Fall back to a full page load only if we're still trying to visit this URL. A failed refresh keeps the current
+   * page unless the server redirected or denied it.
+   */
+  function recoverFailedLoad(visit: Visit, startingHref?: string, error?: unknown) {
     if (pending !== visit) return
 
     cancelPending(visit)
-    if (visit.action !== 'revalidate' && (startingHref === undefined || location.href === startingHref)) {
+    if (startingHref !== undefined && location.href !== startingHref) return
+
+    if (visit.action !== 'revalidate') {
       openDocument(visit.url, visit.action !== 'push')
+    } else if (error instanceof DocumentRequired) {
+      // The refresh URL keeps the hash, so replacing the location with it would only scroll to the fragment.
+      location.reload()
     }
   }
 
@@ -227,8 +236,8 @@ export function createNavigationController(
 
       if (location.href === startingHref) commitDestination(visit, destination)
       else cancelPending(visit)
-    } catch {
-      recoverFailedLoad(visit, startingHref)
+    } catch (error) {
+      recoverFailedLoad(visit, startingHref, error)
     }
   }
 

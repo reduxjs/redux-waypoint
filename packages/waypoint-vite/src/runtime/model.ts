@@ -18,6 +18,9 @@ export type StoreFactory = (
 /** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
 export const flightType = 'text/x-component'
 
+/** The server answered with a redirect or a client error, which only a document request can present. */
+export class DocumentRequired extends Error {}
+
 /**
  * The first server state of a document, which initializes the browser store. `state` has no RTK Query API slices.
  * Their settled entries are in `queries`.
