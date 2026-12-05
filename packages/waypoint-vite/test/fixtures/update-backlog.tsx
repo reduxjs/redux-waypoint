@@ -3,7 +3,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { AppStore, State } from './presentation-store'
 
 import { SHOULD_AUTOBATCH } from '@reduxjs/toolkit'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { useStore } from 'react-redux'
 
 type Module = typeof import('./update-backlog')
@@ -36,6 +36,11 @@ export function Pending() {
 export default function UpdateBacklog({ data }: RouteProps<Module>) {
   const store = useStore.withTypes<AppStore>()()
   const [firstReading] = useState(() => store.getState().revision)
+
+  // Observe every browser commit, including one that a reload replaces.
+  useLayoutEffect(() => {
+    console.info('Backlog commit', data.revision, firstReading)
+  }, [data.revision, firstReading])
 
   return <p>{`Selected ${data.revision}, first reading ${firstReading}`}</p>
 }

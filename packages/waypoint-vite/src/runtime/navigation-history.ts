@@ -115,6 +115,18 @@ export function navigationHistory() {
 
     rememberScroll,
 
+    /**
+     * Mark the current entry before a recovery reload, or return false if an earlier recovery already marked it. The
+     * browser keeps the mark in the entry's history state through the reload, so a failure that repeats on every load
+     * reloads only once.
+     */
+    claimReload() {
+      if (history.state?.waypointReloaded === true) return false
+
+      history.replaceState({ ...history.state, waypointReloaded: true }, '')
+      return true
+    },
+
     /** Read the key after popstate fires so Back and Forward can reuse the entry the browser just selected. */
     traversedEntry(): HistoryEntry | undefined {
       const key = browserEntryKey()

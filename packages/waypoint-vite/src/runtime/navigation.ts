@@ -183,12 +183,23 @@ export function createNavigationController(
       }
     }
 
-    /** Apply this visit's updates while its request is live. Read errors after the request ends are expected. */
+    /**
+     * Apply this visit's updates while its request is live. Read errors after the request ends are expected. If the
+     * live delivery fails, the store misses the server's later changes and views may wait for frames that will never
+     * arrive, so reload the page unless a navigation that replaces it is already loading or an earlier failure already
+     * reloaded it.
+     */
     function attachUpdates() {
       void updates
         .attach(store, delivery.meta, (update) => deliverChanges(store, update))
         .catch((error: unknown) => {
-          if (!request.signal.aborted) reportError(error)
+          if (request.signal.aborted) return
+
+          reportError(error)
+          if ((pending && pending.action !== 'revalidate') || !history.claimReload()) return
+
+          cancelPending()
+          location.reload()
         })
     }
   }

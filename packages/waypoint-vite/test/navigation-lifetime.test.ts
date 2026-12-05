@@ -25,7 +25,10 @@ afterEach(() => {
 const home = { pathname: '/', pattern: '/' }
 const createStore = prepareStore({ reducer: { visits: visits.reducer } })
 
-function browser(store = createStore(home, { waypoint: home, visits: 0 })) {
+function browser(
+  store = createStore(home, { waypoint: home, visits: 0 }),
+  entryState: object = { waypointEntry: 'initial' },
+) {
   const url = new URL('https://example.org/')
   const fallback = deferred<URL>()
 
@@ -34,9 +37,18 @@ function browser(store = createStore(home, { waypoint: home, visits: 0 })) {
     origin: url.origin,
     assign: vi.fn(fallback.resolve),
     replace: vi.fn(fallback.resolve),
+    reload: vi.fn(() => fallback.resolve(url)),
   })
+  vi.stubGlobal('reportError', vi.fn())
   vi.stubGlobal('window', { scrollTo: vi.fn() })
-  vi.stubGlobal('history', { state: { waypointEntry: 'initial' }, pushState: vi.fn() })
+  const browserHistory = {
+    state: entryState,
+    pushState: vi.fn(),
+    replaceState: vi.fn((state: object) => {
+      browserHistory.state = state
+    }),
+  }
+  vi.stubGlobal('history', browserHistory)
   vi.stubGlobal('scrollX', 0)
   vi.stubGlobal('scrollY', 0)
 
@@ -53,6 +65,11 @@ const next = new URL('https://example.org/next')
 /** Let readers take the frames already queued on their streams. */
 function nextTask() {
   return new Promise((resolve) => setTimeout(resolve))
+}
+
+/** Resolve with `'waiting'` if the promise is still pending after the next task, or `'settled'` otherwise. */
+function settledYet(promise: Promise<void> | undefined) {
+  return Promise.race([promise?.then(() => 'settled'), nextTask().then(() => 'waiting')])
 }
 
 function finishedUpdates() {
@@ -337,6 +354,134 @@ test('a refresh cannot replace the current page with a different route', async (
   expect(location.assign).not.toHaveBeenCalled()
   expect(initial.signal.aborted).toBe(false)
   expect(controller.getSnapshot().state).toBe('idle')
+})
+
+/** Answer the next fetch with a destination whose update stream the test ends or breaks. */
+function respondWithControlledUpdates() {
+  let controller!: ReadableStreamDefaultController<StateChanges>
+  const stream = new ReadableStream<StateChanges>({
+    start(streamController) {
+      controller = streamController
+    },
+  })
+  const received = deferred<ReceivedUpdates>()
+
+  vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal, revalidate) => {
+    const updates = readStateUpdates(stream, signal)
+    received.resolve(updates)
+
+    return revalidate ? refreshedDestination(url, updates) : destination(url, updates)
+  })
+
+  return {
+    received: received.promise,
+    end: () => controller.close(),
+    fail: () => controller.error(new Error('The update stream failed')),
+  }
+}
+
+test.each([
+  ['navigation', 'fails', 'before', 'fail'],
+  ['navigation', 'fails', 'after', 'fail'],
+  ['navigation', 'ends early', 'after', 'end'],
+  ['refresh', 'fails', 'after', 'fail'],
+  ['refresh', 'ends early', 'after', 'end'],
+] as const)('a %s reloads the page when its update stream %s %s it commits', async (visit, _, when, stop) => {
+  const { controller, show, shown, fallback } = browser()
+  const updates = respondWithControlledUpdates()
+
+  if (when === 'before') updates[stop]()
+  if (visit === 'refresh') controller.revalidate()
+  else controller.navigate('/next', false)
+  await shown.promise
+
+  // A presented view waits for the frame the server sent ahead of it.
+  const waiting = (await updates.received).reached(1)
+  if (when === 'after') updates[stop]()
+  await fallback.promise
+
+  expect(show).toHaveBeenCalledOnce()
+  expect(reportError).toHaveBeenCalledOnce()
+  expect(location.reload).toHaveBeenCalledOnce()
+  expect(location.assign).not.toHaveBeenCalled()
+  expect(location.replace).not.toHaveBeenCalled()
+  expect(await settledYet(waiting)).toBe('waiting')
+})
+
+test('a failure that repeats after its page reloads only reports the error', async () => {
+  const { controller, shown, fallback } = browser()
+  const updates = respondWithControlledUpdates()
+  controller.revalidate()
+  await shown.promise
+  updates.fail()
+  await fallback.promise
+  expect(location.reload).toHaveBeenCalledOnce()
+
+  // The browser keeps the entry's history state through the reload.
+  const reloaded = browser(undefined, history.state)
+  const repeated = respondWithControlledUpdates()
+  reloaded.controller.revalidate()
+  await reloaded.shown.promise
+  repeated.fail()
+  await nextTask()
+
+  expect(reportError).toHaveBeenCalledOnce()
+  expect(location.reload).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['push', false],
+  ['replace', true],
+] as const)('a failed delivery leaves its page to a %s navigation that is already loading', async (action, replace) => {
+  const { controller, shown } = browser()
+  const updates = respondWithControlledUpdates()
+  controller.navigate('/next', false)
+  await shown.promise
+
+  vi.mocked(fetchDestination).mockReturnValueOnce(new Promise(() => {}))
+  controller.navigate('/later', replace)
+  updates.fail()
+  await nextTask()
+
+  expect(reportError).toHaveBeenCalledOnce()
+  expect(location.reload).not.toHaveBeenCalled()
+  expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/later', action })
+})
+
+test('a failed delivery reloads its page in place of a pending refresh', async () => {
+  const { controller, shown, fallback } = browser()
+  const updates = respondWithControlledUpdates()
+  controller.navigate('/next', false)
+  await shown.promise
+
+  vi.mocked(fetchDestination).mockReturnValueOnce(new Promise(() => {}))
+  controller.revalidate()
+  const refresh = vi.mocked(fetchDestination).mock.lastCall![1]
+  updates.fail()
+  await fallback.promise
+
+  expect(location.reload).toHaveBeenCalledOnce()
+  expect(refresh.aborted).toBe(true)
+  expect(controller.getSnapshot().state).toBe('idle')
+})
+
+test('the update stream of a replaced delivery can fail without a report or a reload', async () => {
+  const { controller, show, shown } = browser()
+  const updates = respondWithControlledUpdates()
+  controller.navigate('/next', false)
+  await shown.promise
+
+  const replaced = deferred<void>()
+  show.mockImplementationOnce(() => replaced.resolve())
+  vi.mocked(fetchDestination).mockResolvedValueOnce(destination(new URL('/later', next)))
+  controller.navigate('/later', false)
+  await replaced.promise
+
+  updates.fail()
+  await nextTask()
+
+  expect(reportError).not.toHaveBeenCalled()
+  expect(location.reload).not.toHaveBeenCalled()
 })
 
 const projectsApi = createApi({

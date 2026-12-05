@@ -95,6 +95,7 @@ function controlledDelivery(store: DocumentStore) {
     attach: () => updates.attach(store, delivery.meta, deliverTo(store)),
     send: (frame: StateChanges) => controller.enqueue(frame),
     end: () => controller.close(),
+    fail: () => controller.error(new Error('The update stream failed')),
     abort: () => visit.abort(),
     isCanceled: () => canceled,
   }
@@ -532,7 +533,6 @@ test('a view waiting for update frames resumes once the store has applied them',
 })
 
 test.each([
-  ['the stream ends', 'end'],
   ['the visit is aborted', 'abort'],
   ['another delivery replaces its own', 'replace'],
 ] as const)('views waiting for update frames render with the state they have when %s', async (_, stop) => {
@@ -553,6 +553,38 @@ test.each([
 
   expect(browser.getState().visits).toBe(0)
   expect(delivery.updates.reached(1)).toBeUndefined()
+})
+
+/** Resolve with `'waiting'` if the promise is still pending once queued work has run, or `'settled'` otherwise. */
+function settledYet(promise: Promise<void> | undefined) {
+  return Promise.race([promise?.then(() => 'settled'), setImmediate('waiting')])
+}
+
+test.each([
+  ['ends before sending it', 'end', 'The update stream ended before the frames a view needs.'],
+  ['fails', 'fail', 'The update stream failed'],
+] as const)('a view keeps waiting for an update frame when the stream %s', async (_, stop, message) => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+  const attached = delivery.attach()
+  const secondFrame = delivery.updates.reached(2)
+
+  delivery.send({ slices: { visits: 1 } })
+  await setImmediate()
+  delivery[stop]()
+
+  await expect(attached).rejects.toThrow(message)
+  expect(browser.getState().visits).toBe(1)
+  expect(browser.getState().waypoint).not.toHaveProperty('delivery')
+
+  // Views that render later wait for the missing frame too. The frame the store applied stays ready.
+  expect(delivery.updates.reached(1)).toBeUndefined()
+  expect(delivery.updates.reached(2)).toBe(secondFrame)
+  expect(await settledYet(secondFrame)).toBe('waiting')
+
+  // Leaving the page later doesn't release them either.
+  delivery.abort()
+  expect(await settledYet(secondFrame)).toBe('waiting')
 })
 
 test('hydrating views wait for the document update frames, while SSR renders each view from its snapshot', async () => {
@@ -588,6 +620,36 @@ test('hydrating views wait for the document update frames, while SSR renders eac
 
   await firstFrame
   expect((await browser.store).getState()).toMatchObject({ visits: 1 })
+})
+
+test('a hydrating view keeps waiting, and the document reports the error, when its update stream fails', async () => {
+  const server = createStore(route)
+  const initial = server.getState()
+  const slots = new DocumentSlots(server, initial, new StateUpdates(server))
+  const model = slots.content(null)
+  slots.finish()
+
+  const failure = new Error('The update stream failed')
+  let fail!: () => void
+  const updates = new ReadableStream<StateChanges>({
+    start(controller) {
+      fail = () => controller.error(failure)
+    },
+  })
+
+  const onError = vi.fn()
+  const browser = createDocumentContext(
+    (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+    { ...model, updates },
+    onError,
+    new AbortController().signal,
+  )
+  await browser.store
+  const firstFrame = browser.updates?.reached(1)
+
+  fail()
+  await vi.waitFor(() => expect(onError).toHaveBeenCalledExactlyOnceWith(failure))
+  expect(await settledYet(firstFrame)).toBe('waiting')
 })
 
 test('the first document snapshot records the server slices that a later refresh may reset', async () => {
