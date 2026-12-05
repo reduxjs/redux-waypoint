@@ -6,7 +6,7 @@ import { matchPathSegments, parsePath, parsePathname } from './path'
 /** Parse each destination's pattern once when building the matcher. */
 type Destination = { node: RouteNode; segments: readonly PathSegment[] }
 type DestinationMatch = Destination & { params: Record<string, string> }
-type RouteMatch = { chain: readonly RouteNode[]; params: Record<string, string> }
+export type RouteMatch = { chain: readonly RouteNode[]; params: Record<string, string> }
 
 const segmentRank: Record<PathSegment['kind'], number> = { static: 3, param: 2, splat: 1 }
 

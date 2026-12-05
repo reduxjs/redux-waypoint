@@ -1,21 +1,21 @@
-import type { ParsedInputs, PendingProps } from '../modules/module-types'
+import type { ParsedInputs, PendingProps, RequestMiddleware, RequestMiddlewareArgs } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
+import type { RequestContext } from '../request-context'
+import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
-import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
+import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { releaseQueries } from '../internal/query-cache'
+import { createRequestContext } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
+import { bindMiddleware, checkMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
-
-const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8' }
-const statusMessages = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Server Error' }
-
-type ErrorStatus = keyof typeof statusMessages
+import { htmlHeaders, statusDocument } from './status-document'
 
 /** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */
 export interface MatchedDocument {
@@ -28,6 +28,8 @@ export interface MatchedDocument {
   initialState: DocumentState
   routes: RoutePresentation[]
   store: DocumentStore
+  /** Server-only values that middleware set. Managed component loaders read them too. */
+  context: RequestContext
   /** Wake suspended routes so they can read their current selections. */
   waitForChange(): Promise<void>
 }
@@ -46,16 +48,6 @@ export type RenderDocument = (
   lifetime: RenderLifetime,
   request: Request,
 ) => Promise<Response | null>
-
-/** Return a short HTML error page, or just its status and headers for HEAD. */
-function statusDocument(status: ErrorStatus, isHead = false) {
-  if (isHead) return new Response(null, { status, headers: htmlHeaders })
-
-  const message = statusMessages[status]
-  const body = `<!DOCTYPE html><html><head><meta charSet="utf-8"/></head><body><h1>${message}</h1></body></html>`
-
-  return new Response(body, { status, headers: htmlHeaders })
-}
 
 /**
  * The outgoing body owns loader work through its last byte, including deferred Flight data
@@ -97,18 +89,24 @@ function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, r
   })
 }
 
+/** Keep the status and headers. The copy's headers can change even if the original's are immutable. */
+function withoutBody(response: Response) {
+  void response.body?.cancel().catch(() => {})
+  return new Response(null, response)
+}
+
 /**
  * Loaders may keep producing Flight data after React finishes choosing views, so they use the response signal.
  * Selections have a separate signal that can end earlier. A disconnect or the end of the response stops both.
  */
-function startDocumentRequest(incoming: Request) {
+function startRequest(incoming: Request) {
   const responseWork = new AbortController()
   const selectionWork = new AbortController()
   const responseSignal = AbortSignal.any([incoming.signal, responseWork.signal])
   const selectionSignal = AbortSignal.any([responseSignal, selectionWork.signal])
 
-  // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the loader signal.
-  const loaderRequest = new Request(incoming.clone(), {
+  // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the response signal.
+  const request = new Request(incoming.clone(), {
     signal: responseSignal,
     referrer: incoming.referrer,
     referrerPolicy: incoming.referrerPolicy,
@@ -126,95 +124,163 @@ function startDocumentRequest(incoming: Request) {
   }
 
   /**
-   * Keep loaders running until the response body ends. A missing response or a fatal render error gets a 500
-   * page.
+   * Keep loaders running until the response body ends. HEAD gets the status and headers without a body. If
+   * rendering failed after it returned a response, answer with a 500 page instead.
    */
-  function deliver(response: Response | null) {
+  function deliver(response: Response, isHead: boolean) {
     if (responseSignal.aborted) {
       // Rendering can return a body after the caller disconnects or React reports a fatal error.
-      void response?.body?.cancel(responseSignal.reason).catch(() => {})
+      void response.body?.cancel(responseSignal.reason).catch(() => {})
       incoming.signal.throwIfAborted()
-      return statusDocument(500)
+
+      const failure = statusDocument(500)
+      return isHead ? withoutBody(failure) : failure
     }
 
     // With no body to stream, loader work can end immediately.
-    if (!response?.body) {
+    if (isHead || !response.body) {
       responseWork.abort()
-      return response ?? statusDocument(500)
+      return withoutBody(response)
     }
 
     return new Response(responseBody(response.body, responseSignal, responseWork), response)
   }
 
-  return { loaderRequest, selectionSignal, lifetime, deliver }
+  return { request, selectionSignal, lifetime, deliver, endResponseWork: () => responseWork.abort() }
 }
 
-/** Match before allocating a store. Renderers share module execution, failure ownership and request cleanup. */
+/** Bind each distinct matched file's middleware to that file's validated inputs, from root to leaf. */
+function routeMiddleware(
+  chain: readonly RouteNode[],
+  bindings: ReadonlyMap<string, BoundModule>,
+  inputsByFile: ReadonlyMap<string, ParsedInputs>,
+  args: RequestMiddlewareArgs,
+) {
+  // Like its loader, a file that occurs more than once in the matched chain runs its middleware once.
+  const files = new Set(chain.map(({ file }) => file))
+
+  return [...files].flatMap((file) => {
+    const fileArgs = { ...args, ...inputsByFile.get(file)! }
+    const middleware = bindings.get(file)!.middleware ?? []
+
+    return middleware.map((run) => bindMiddleware(run, fileArgs))
+  })
+}
+
+/**
+ * Serve GET and HEAD requests. Application middleware runs first, then route matching and input validation, then
+ * the middleware of each matched route. The store and loaders start only after every middleware continues.
+ * Renderers share module execution, failure ownership and request cleanup.
+ */
 export function createRequestHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
   createStore: (route: RouteState) => DocumentStore,
   render: RenderDocument,
+  applicationMiddleware: readonly RequestMiddleware[] = [],
 ) {
   const matchRoutes = createRouteMatcher(routes)
   const bindings = bindModules(routes, modules)
+  checkMiddleware(applicationMiddleware, 'The application middleware module')
 
-  return async (request: Request): Promise<Response> => {
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+  return async (incoming: Request): Promise<Response> => {
+    if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
     }
 
-    const { pathname, search } = new URL(request.url)
-    const match = matchRoutes(pathname)
-    const isHead = request.method === 'HEAD'
-    if (!match) return statusDocument(404, isHead)
+    incoming.signal.throwIfAborted()
 
-    request.signal.throwIfAborted()
+    const isHead = incoming.method === 'HEAD'
+    const { pathname, search } = new URL(incoming.url)
+    const { request, selectionSignal, lifetime, deliver, endResponseWork } = startRequest(incoming)
+    const { middleware: middlewareContext, loaders: loaderContext, seal: sealContext } = createRequestContext()
+    const args = { request, context: middlewareContext }
 
-    let rawInputs: PendingProps
-    let inputs: Map<string, ParsedInputs>
+    // Waits race the incoming signal. A render failure also aborts the lifetime signal, but that isn't a
+    // cancellation.
+    const { signal } = incoming
 
-    try {
-      rawInputs = { params: match.params, search: readSearch(search) }
-      const validation = resolveRouteInputs(match.chain, bindings, rawInputs)
-      inputs = validation instanceof Promise ? await waitForRequestWork(validation, request.signal) : validation
-      request.signal.throwIfAborted()
-    } catch (error) {
-      request.signal.throwIfAborted()
-      if (error instanceof InvalidRouteInput) return statusDocument(400, isHead)
+    /** Match and validate the URL, then run the matched routes' middleware around the page. */
+    async function routeStep(): Promise<Response> {
+      const match = matchRoutes(pathname)
+      if (!match) return statusDocument(404)
 
-      console.error(error)
-      return statusDocument(500, isHead)
+      let rawInputs: PendingProps
+      let inputs: Map<string, ParsedInputs>
+
+      try {
+        rawInputs = { params: match.params, search: readSearch(search) }
+        const validation = resolveRouteInputs(match.chain, bindings, rawInputs)
+        inputs = validation instanceof Promise ? await waitForRequestWork(validation, signal) : validation
+        signal.throwIfAborted()
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof InvalidRouteInput) return statusDocument(400)
+
+        console.error(error)
+        return statusDocument(500)
+      }
+
+      // Every schema has finished, so route middleware checks the same parsed inputs its loader receives.
+      const steps = routeMiddleware(match.chain, bindings, inputs, args)
+      return runMiddleware(steps, () => pageStep(match, rawInputs, inputs), signal)
     }
 
-    // HEAD still matches the route and validates its inputs. It can return before creating a store or running
-    // loaders.
-    if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
+    /** Every middleware has continued, so seal the context. Then start the matched loaders together and render. */
+    async function pageStep(match: RouteMatch, rawInputs: PendingProps, inputs: ReadonlyMap<string, ParsedInputs>) {
+      // Middleware answered without waiting for next(), and that response has already ended. This response is never
+      // sent, so start no store or loaders for it.
+      if (lifetime.signal.aborted) return statusDocument(500)
 
-    // Initialize the store with the matched destination's pattern.
-    const { pattern } = match.chain.at(-1)!
-    const store = createStore({ pathname, pattern })
-    const initialState = store.getState()
+      sealContext()
 
-    const { loaderRequest, selectionSignal, lifetime, deliver } = startDocumentRequest(request)
+      // HEAD gets the status a GET would have before rendering. It needs no store or loaders.
+      if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
 
-    // Deferred loader fields can still use RTK Query after selections finish, so its state is reset only when the
-    // response ends. If the renderer samples the store after the reset, the reset adds nothing to send: Waypoint never
-    // delivers removed cache entries or RTK Query bookkeeping.
-    lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
+      // Initialize the store with the matched destination's pattern.
+      const { pattern } = match.chain.at(-1)!
+      const store = createStore({ pathname, pattern })
+      const initialState = store.getState()
 
-    const loaderArgs = { request: loaderRequest, params: match.params, store }
-    const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
-    const document: MatchedDocument = { ...routeModules, initialState, store, rawInputs, selectionSignal }
+      // Deferred loader fields can still use RTK Query after selections finish, so its state is reset only when the
+      // response ends. If the renderer samples the store after the reset, the reset adds nothing to send: Waypoint
+      // never delivers removed cache entries or RTK Query bookkeeping.
+      lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
-    try {
-      const response = await render(document, lifetime, loaderRequest)
-      return deliver(response)
-    } catch (error) {
-      if (request.signal.aborted) throw error
+      const loaderArgs = { request, params: match.params, store, context: loaderContext }
+      const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
+      const document: MatchedDocument = {
+        ...routeModules,
+        initialState,
+        store,
+        rawInputs,
+        selectionSignal,
+        context: loaderContext,
+      }
 
-      lifetime.onError(error)
-      return statusDocument(500)
+      let response: Response | null
+
+      try {
+        response = await render(document, lifetime, request)
+      } catch (error) {
+        if (signal.aborted) throw error
+
+        lifetime.onError(error)
+        return statusDocument(500)
+      }
+
+      // No route can present the failure. End the loaders' work now instead of when the 500 page is sent.
+      if (!response) {
+        endResponseWork()
+        return statusDocument(500)
+      }
+
+      return response
     }
+
+    const steps = applicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
+
+    const response = await runMiddleware(steps, routeStep, signal)
+    return deliver(response, isHead)
   }
 }

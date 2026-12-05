@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { JSX, ReactNode } from 'react'
 
+import type { MiddlewareContext, RequestContext } from '../request-context'
 import type { DefaultStore } from '../store'
 import type { ComponentInputRecord } from './component-inputs'
 
@@ -50,20 +51,58 @@ type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
 type FetchInstance<Name extends 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
+/** Arguments every server operation receives. Future server actions can reuse them. */
+type ServerArgs<Context> = {
+  /**
+   * Shared by middleware and the matched loaders. Its signal aborts when the client disconnects, rendering fails,
+   * or the response body ends.
+   */
+  request: FetchInstance<'Request'>
+  /** Server-only values that middleware set for this request. */
+  context: Context
+}
+
 /**
  * Inputs for a route's server loader. Inferring inputs from schema exports alone lets its return
  * type be inferred even when the argument is typed with LoaderArgs<typeof import('./project')>.
  * Pass the application's inferred store type to access its reducers and dispatch extensions.
  */
 export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
-  ModuleInputs<Module> & {
-    store: AppStore
-    /**
-     * Shared by the matched loaders. Its signal follows the incoming request and cancellation
-     * of the document response.
-     */
-    request: FetchInstance<'Request'>
-  }
+  ModuleInputs<Module> &
+  ServerArgs<RequestContext> & { store: AppStore }
+
+/**
+ * Application middleware runs before matching, so only route middleware receives URL inputs. Spell out the inputs
+ * instead of using `ModuleInputs`, so TypeScript compares them structurally.
+ */
+type MiddlewareInputs<Module> = [Module] extends [never]
+  ? {}
+  : { params: InputOf<Module, 'params', RawParams>; search: InputOf<Module, 'search', RawSearch> }
+
+/** Arguments for `RequestMiddleware`. Omit `Module` for application middleware. */
+export type RequestMiddlewareArgs<Module = never> = MiddlewareInputs<Module> & ServerArgs<MiddlewareContext>
+
+type MiddlewareResult = FetchInstance<'Response'> | void
+
+type MiddlewareFunction<Inputs> = (
+  args: Inputs & ServerArgs<MiddlewareContext>,
+  next: () => Promise<FetchInstance<'Response'>>,
+) => MiddlewareResult | Promise<MiddlewareResult>
+
+/**
+ * Server request middleware for the application middleware module or a route module's `middleware` export. It is
+ * distinct from Redux store middleware. Return nothing to continue, or return or throw a Response to answer the
+ * request without running loaders. `next()` runs the rest of the chain once and resolves to its response, whose
+ * body may still be streaming. Authorize before calling `next()`: the matched loaders start inside it.
+ *
+ * Middleware that reads `params` or `search` must be typed for the parsed inputs of the route it joins. Middleware
+ * without a `Module` receives no inputs and can join any route.
+ */
+export type RequestMiddleware<Module = never> =
+  // Resolve the inputs through `infer` so TypeScript compares them instead of the `Module` arguments. Otherwise route
+  // middleware could join the application chain, and middleware typed for raw strings could join a route whose
+  // schema parses its params.
+  MiddlewareInputs<Module> extends infer Inputs ? MiddlewareFunction<Inputs> : never
 
 /** These are objects in TypeScript, but they aren't valid loader or selector records. */
 type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'> | { then: CallableFunction }

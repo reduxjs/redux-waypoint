@@ -1,0 +1,689 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+
+import type { RequestMiddleware } from '../../src'
+
+import { setImmediate } from 'node:timers/promises'
+import { createElement } from 'react'
+import { expect, test, vi } from 'vitest'
+import { z } from 'zod'
+
+import { defineRoutes, index, layout, route } from '../../src'
+import { serializeComponentInputs } from '../../src/modules/component-inputs'
+import { componentLoaders } from '../../src/server/component-loaders'
+import { createRequestHandler } from '../../src/server/request'
+import { createDefaultStore } from '../../src/store'
+import { createDocumentHandler } from '../fixtures/document'
+import { deferred } from '../helpers/async'
+
+const request = (path: string, init?: RequestInit) => new Request(new URL(path, 'https://example.com'), init)
+const render = async () => new Response('Rendered')
+
+const redirectToSignIn: RequestMiddleware = ({ request }) => Response.redirect(new URL('/sign-in', request.url), 303)
+
+function captureErrorLog() {
+  return vi.spyOn(console, 'error').mockImplementation(() => {})
+}
+
+test('middleware runs from the application to the leaf route before any loader, then unwinds in reverse', async () => {
+  const events: string[] = []
+  const titles = { shell: deferred<string>(), project: deferred<string>() }
+
+  const observe =
+    (name: string): RequestMiddleware =>
+    async (_args, next) => {
+      events.push(`${name} before`)
+      await next()
+      events.push(`${name} after`)
+    }
+
+  const handle = createDocumentHandler(
+    defineRoutes([layout('shell', [route('projects/:id', 'project')])]),
+    {
+      shell: {
+        middleware: [observe('layout')],
+        loader() {
+          events.push('shell loader')
+          return { title: titles.shell.promise }
+        },
+        default: ({ data, children }) => createElement('main', { title: data.title }, children),
+      },
+      project: {
+        middleware: [observe('route 1'), observe('route 2')],
+        loader() {
+          events.push('project loader')
+          return { title: titles.project.promise }
+        },
+        default: ({ data }) => createElement('h1', null, data.title),
+      },
+    },
+    createDefaultStore,
+    [observe('app 1'), observe('app 2')],
+  )
+
+  const responding = handle(request('/projects/alpha'))
+  await vi.waitUntil(() => events.includes('project loader'))
+
+  // Neither loader has finished, so both started together after the last middleware continued.
+  expect(events).toEqual([
+    'app 1 before',
+    'app 2 before',
+    'layout before',
+    'route 1 before',
+    'route 2 before',
+    'shell loader',
+    'project loader',
+  ])
+
+  titles.shell.resolve('Projects')
+  titles.project.resolve('Alpha')
+  const response = await responding
+
+  expect(events.slice(7)).toEqual(['route 2 after', 'route 1 after', 'layout after', 'app 2 after', 'app 1 after'])
+  expect(await response.text()).toContain('<main title="Projects"><h1>Alpha</h1></main>')
+})
+
+test('a repeated file runs its middleware once, and middleware shared by two files runs for each', async () => {
+  const guard = vi.fn()
+  const received: unknown[] = []
+  const recordParams = ({ params }: { params: unknown }) => {
+    received.push(params)
+  }
+
+  const handle = createDocumentHandler(defineRoutes([layout('project', [route(':id', 'project', [index('page')])])]), {
+    project: {
+      params: z.object({ id: z.coerce.number() }),
+      middleware: [guard, recordParams],
+      default: ({ children }) => children,
+    },
+    page: { middleware: [recordParams], default: () => 'ready' },
+  })
+
+  const response = await handle(request('/7'))
+
+  expect(await response.text()).toContain('ready')
+  expect(guard).toHaveBeenCalledOnce()
+  expect(received).toEqual([{ id: 7 }, { id: '7' }])
+})
+
+test('route middleware waits for every matched schema and receives its own module’s parsed inputs', async () => {
+  const pageValidation = deferred<StandardSchemaV1.Result<{ slug: string }>>()
+  const validatePage = vi.fn(() => pageValidation.promise)
+  const pageParams: StandardSchemaV1<unknown, { slug: string }> = {
+    '~standard': { version: 1, vendor: 'test', validate: validatePage },
+  }
+  const received: [string, unknown][] = []
+
+  const handle = createDocumentHandler(defineRoutes([layout('shell', [route(':id', 'page')])]), {
+    shell: {
+      params: z.object({ id: z.coerce.number() }),
+      middleware: [
+        ({ params }) => {
+          received.push(['shell', params])
+        },
+      ],
+      default: ({ children }) => children,
+    },
+    page: {
+      params: pageParams,
+      middleware: [
+        ({ params }) => {
+          received.push(['page', params])
+        },
+      ],
+      default: () => 'ready',
+    },
+  })
+
+  const responding = handle(request('/7'))
+  await vi.waitUntil(() => validatePage.mock.calls.length > 0)
+
+  // The shell's schema has finished, but its middleware waits for the page's schema too.
+  await setImmediate()
+  expect(received).toEqual([])
+
+  pageValidation.resolve({ value: { slug: 'project-7' } })
+  const response = await responding
+
+  expect(await response.text()).toContain('ready')
+  expect(received).toEqual([
+    ['shell', { id: 7 }],
+    ['page', { slug: 'project-7' }],
+  ])
+})
+
+type Answer = { name: string; middleware: RequestMiddleware; status: number; location: string | null }
+
+const answers: Answer[] = [
+  { name: 'returns a 401', middleware: () => new Response(null, { status: 401 }), status: 401, location: null },
+  {
+    name: 'throws a redirect',
+    middleware({ request }) {
+      throw Response.redirect(new URL('/sign-in', request.url), 303)
+    },
+    status: 303,
+    location: 'https://example.com/sign-in',
+  },
+]
+
+test.each(answers)(
+  'middleware that $name answers before the store, loaders or renderer start',
+  async ({ middleware, status, location }) => {
+    const createStore = vi.fn(createDefaultStore)
+    const loader = vi.fn(() => ({}))
+    const renderPage = vi.fn(render)
+    const modules = { members: { middleware: [middleware], loader, default: () => null } }
+    const handle = createRequestHandler(defineRoutes([route('members', 'members')]), modules, createStore, renderPage)
+
+    const response = await handle(request('/members'))
+
+    expect(response.status).toBe(status)
+    expect(response.headers.get('Location')).toBe(location)
+    expect(createStore).not.toHaveBeenCalled()
+    expect(loader).not.toHaveBeenCalled()
+    expect(renderPage).not.toHaveBeenCalled()
+  },
+)
+
+test('outer middleware can change the headers of a redirect that inner middleware returns', async () => {
+  const handle = createDocumentHandler(
+    defineRoutes([route('members', 'members')]),
+    { members: { middleware: [redirectToSignIn], default: () => null } },
+    createDefaultStore,
+    [
+      async (_args, next) => {
+        const response = await next()
+        response.headers.set('Cache-Control', 'private')
+      },
+    ],
+  )
+
+  const response = await handle(request('/members'))
+
+  expect(response.status).toBe(303)
+  expect(response.headers.get('Location')).toBe('https://example.com/sign-in')
+  expect(response.headers.get('Cache-Control')).toBe('private')
+})
+
+test('middleware that returns nothing continues, whether or not it called next()', async () => {
+  const handle = createDocumentHandler(defineRoutes([route('members', 'members')]), {
+    members: {
+      middleware: [
+        () => {},
+        async (_args, next) => {
+          await next()
+        },
+      ],
+      loader: () => ({ title: 'Members' }),
+      default: ({ data }) => createElement('h1', null, data.title),
+    },
+  })
+
+  const response = await handle(request('/members'))
+
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain('<h1>Members</h1>')
+})
+
+type Failure = {
+  name: string
+  middleware: (args: unknown, next: () => Promise<Response>) => unknown
+  startsLoaders: boolean
+}
+
+const failures: Failure[] = [
+  {
+    name: 'throws before next()',
+    middleware() {
+      throw new Error('private session failure')
+    },
+    startsLoaders: false,
+  },
+  {
+    name: 'throws after next()',
+    async middleware(_args, next) {
+      await next()
+      throw new Error('private audit failure')
+    },
+    startsLoaders: true,
+  },
+  { name: 'returns a value that is not a Response', middleware: () => 'private denial', startsLoaders: false },
+  { name: 'returns Response.error()', middleware: () => Response.error(), startsLoaders: false },
+  {
+    name: 'calls next() twice',
+    async middleware(_args, next) {
+      await next()
+      await next()
+    },
+    startsLoaders: true,
+  },
+]
+
+test.each(failures)('middleware that $name answers with a logged 500 page', async ({ middleware, startsLoaders }) => {
+  const report = captureErrorLog()
+
+  try {
+    const loader = vi.fn(() => ({}))
+    const modules = { page: { middleware: [middleware], loader, default: () => null } }
+    const handle = createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render)
+
+    const response = await handle(request('/'))
+    const html = await response.text()
+
+    expect(response.status).toBe(500)
+    expect(html).toContain('<h1>Internal Server Error</h1>')
+    expect(html).not.toContain('private')
+    expect(report).toHaveBeenCalledOnce()
+    expect(loader).toHaveBeenCalledTimes(startsLoaders ? 1 : 0)
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test('next() resolves to a 500 page when downstream middleware throws', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const downstream: number[] = []
+    const handle = createDocumentHandler(
+      defineRoutes([index('home')]),
+      {
+        home: {
+          middleware: [
+            () => {
+              throw new Error('private failure')
+            },
+          ],
+          default: () => null,
+        },
+      },
+      createDefaultStore,
+      [
+        async (_args, next) => {
+          downstream.push((await next()).status)
+        },
+      ],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(downstream).toEqual([500])
+    expect(response.status).toBe(500)
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test('returning the downstream response after reading its body answers with a logged 500 page', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const signals: AbortSignal[] = []
+    const loader = vi.fn(({ request }: { request: Request }) => {
+      signals.push(request.signal)
+      return {}
+    })
+    const modules = { page: { loader, default: () => null } }
+    const handle = createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render, [
+      async (_args, next) => {
+        const response = await next()
+        await response.text()
+        return response
+      },
+    ])
+
+    const response = await handle(request('/'))
+    expect(response.status).toBe(500)
+    expect(report).toHaveBeenCalledOnce()
+
+    // The 500 page ends the loader's work like any other response.
+    await response.text()
+    expect(signals[0]!.aborted).toBe(true)
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test('HEAD runs middleware and answers with the GET status and headers, without a body or loaders', async () => {
+  const createStore = vi.fn(createDefaultStore)
+  const loader = vi.fn(() => ({}))
+  const visited: string[] = []
+
+  const handle = createDocumentHandler(
+    defineRoutes([route('members', 'members'), route('about', 'about')]),
+    {
+      members: { middleware: [redirectToSignIn], loader, default: () => null },
+      about: { loader, default: () => null },
+    },
+    createStore,
+    [
+      ({ request }) => {
+        visited.push(new URL(request.url).pathname)
+      },
+    ],
+  )
+
+  const redirected = await handle(request('/members', { method: 'HEAD' }))
+  expect(redirected.status).toBe(303)
+  expect(redirected.headers.get('Location')).toBe('https://example.com/sign-in')
+  expect(await redirected.text()).toBe('')
+
+  const allowed = await handle(request('/about', { method: 'HEAD' }))
+  expect(allowed.status).toBe(200)
+  expect(allowed.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
+  expect(await allowed.text()).toBe('')
+
+  expect(visited).toEqual(['/members', '/about'])
+  expect(createStore).not.toHaveBeenCalled()
+  expect(loader).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['an unmatched path', 404, '/missing'],
+  ['a request with invalid route inputs', 400, '/projects/alpha'],
+])('%s runs only application middleware, which observes the %i response', async (_, status, path) => {
+  const observed: number[] = []
+  const routeMiddleware = vi.fn()
+
+  const handle = createDocumentHandler(
+    defineRoutes([route('projects/:id', 'project')]),
+    {
+      project: {
+        params: z.object({ id: z.string().regex(/^\d+$/) }),
+        middleware: [routeMiddleware],
+        default: () => null,
+      },
+    },
+    createDefaultStore,
+    [
+      async (_args, next) => {
+        observed.push((await next()).status)
+      },
+    ],
+  )
+
+  const response = await handle(request(path))
+
+  expect(response.status).toBe(status)
+  expect(observed).toEqual([status])
+  expect(routeMiddleware).not.toHaveBeenCalled()
+})
+
+test('unsupported methods answer 405 without running middleware', async () => {
+  const appMiddleware = vi.fn()
+  const routeMiddleware = vi.fn()
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    { home: { middleware: [routeMiddleware], default: () => null } },
+    createDefaultStore,
+    [appMiddleware],
+  )
+
+  const response = await handle(request('/', { method: 'POST' }))
+
+  expect(response.status).toBe(405)
+  expect(appMiddleware).not.toHaveBeenCalled()
+  expect(routeMiddleware).not.toHaveBeenCalled()
+})
+
+test('a disconnect while middleware waits rejects the request, and nothing after it runs', async () => {
+  const session = deferred<Response>()
+  const canceled = vi.fn()
+  const laterMiddleware = vi.fn()
+  const createStore = vi.fn(createDefaultStore)
+  const loader = vi.fn(() => ({}))
+  const disconnect = new AbortController()
+
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    { home: { middleware: [laterMiddleware], loader, default: () => null } },
+    createStore,
+    [() => session.promise, laterMiddleware],
+  )
+
+  const pending = handle(request('/', { signal: disconnect.signal }))
+  disconnect.abort(new Error('Disconnected'))
+  await expect(pending).rejects.toBe(disconnect.signal.reason)
+
+  // The abandoned middleware answers late. Its body is canceled instead of sent.
+  session.resolve(new Response(new ReadableStream({ cancel: canceled })))
+  await vi.waitUntil(() => canceled.mock.calls.length > 0)
+
+  expect(canceled).toHaveBeenCalledWith(disconnect.signal.reason)
+  expect(laterMiddleware).not.toHaveBeenCalled()
+  expect(createStore).not.toHaveBeenCalled()
+  expect(loader).not.toHaveBeenCalled()
+})
+
+test('next() after a disconnect rejects with the abort reason and runs nothing', async () => {
+  const session = deferred<void>()
+  const lateNext = deferred<unknown>()
+  const routeMiddleware = vi.fn()
+  const loader = vi.fn(() => ({}))
+  const disconnect = new AbortController()
+
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    { home: { middleware: [routeMiddleware], loader, default: () => null } },
+    createDefaultStore,
+    [
+      async (_args, next) => {
+        await session.promise
+        lateNext.resolve(next().catch((error: unknown) => error))
+      },
+    ],
+  )
+
+  const pending = handle(request('/', { signal: disconnect.signal }))
+  disconnect.abort(new Error('Disconnected'))
+  await expect(pending).rejects.toBe(disconnect.signal.reason)
+
+  session.resolve()
+
+  await expect(lateNext.promise).resolves.toBe(disconnect.signal.reason)
+  expect(routeMiddleware).not.toHaveBeenCalled()
+  expect(loader).not.toHaveBeenCalled()
+})
+
+test('next() after the middleware returned rejects and runs nothing again', async () => {
+  const keptNext = deferred<() => Promise<Response>>()
+  const routeMiddleware = vi.fn()
+  const createStore = vi.fn(createDefaultStore)
+  const loader = vi.fn(() => ({}))
+
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    { home: { middleware: [routeMiddleware], loader, default: () => null } },
+    createStore,
+    [
+      (_args, next) => {
+        keptNext.resolve(next)
+      },
+    ],
+  )
+
+  await (await handle(request('/'))).text()
+  const next = await keptNext.promise
+
+  await expect(next()).rejects.toThrow('Middleware called next() after it returned.')
+  expect(routeMiddleware).toHaveBeenCalledOnce()
+  expect(createStore).toHaveBeenCalledOnce()
+  expect(loader).toHaveBeenCalledOnce()
+})
+
+test('downstream that middleware abandoned starts no store, loaders or render after the response ends', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const signIn = deferred<void>()
+    const abandoned = deferred<unknown>()
+    const createStore = vi.fn(createDefaultStore)
+    const loader = vi.fn(() => ({}))
+    const renderPage = vi.fn(render)
+
+    const modules = { page: { middleware: [() => signIn.promise], loader, default: () => null } }
+    const handle = createRequestHandler(defineRoutes([index('page')]), modules, createStore, renderPage, [
+      (_args, next) => {
+        const downstream = next()
+        abandoned.resolve(downstream)
+
+        return Promise.race([downstream, setImmediate(new Response('Timed out', { status: 503 }))])
+      },
+    ])
+
+    const response = await handle(request('/'))
+    expect(response.status).toBe(503)
+    expect(await response.text()).toBe('Timed out')
+
+    // The route middleware continues only after the timeout page has ended.
+    signIn.resolve()
+    await abandoned.promise
+
+    expect(createStore).not.toHaveBeenCalled()
+    expect(loader).not.toHaveBeenCalled()
+    expect(renderPage).not.toHaveBeenCalled()
+    expect(report).not.toHaveBeenCalled()
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test.each([
+  [
+    'calls next() without waiting for it',
+    (session: Promise<void>): RequestMiddleware =>
+      async (_args, next) => {
+        await session
+        void next()
+      },
+  ],
+  [
+    'waits for other work before returning the next() promise',
+    (session: Promise<void>): RequestMiddleware =>
+      async (_args, next) => {
+        const response = next()
+        await session
+        return response
+      },
+  ],
+])('a disconnect leaves no unhandled rejection when middleware %s', async (_, createMiddleware) => {
+  const session = deferred<void>()
+  const permissions = deferred<void>()
+  const unhandled = vi.fn()
+  const disconnect = new AbortController()
+
+  process.on('unhandledRejection', unhandled)
+
+  try {
+    const handle = createDocumentHandler(
+      defineRoutes([index('home')]),
+      { home: { middleware: [() => permissions.promise], default: () => null } },
+      createDefaultStore,
+      [createMiddleware(session.promise)],
+    )
+
+    const pending = handle(request('/', { signal: disconnect.signal }))
+    disconnect.abort(new Error('Disconnected'))
+    await expect(pending).rejects.toBe(disconnect.signal.reason)
+
+    // Node reports a rejection that is still unhandled when a task ends, so let the middleware finish in a later task.
+    await setImmediate()
+    session.resolve()
+    permissions.resolve()
+    await setImmediate()
+
+    expect(unhandled).not.toHaveBeenCalled()
+  } finally {
+    process.off('unhandledRejection', unhandled)
+  }
+})
+
+// A redirect has no body to send, so its response is finished as soon as the handler returns it.
+test.each([
+  ['a page', '/', false],
+  ['an unmatched path', '/missing', false],
+  ['a redirect', '/members', true],
+])(
+  'the request signal that middleware receives aborts once the response for %s is finished',
+  async (_, path, bodiless) => {
+    const signals: AbortSignal[] = []
+    const handle = createDocumentHandler(
+      defineRoutes([index('home'), route('members', 'members')]),
+      {
+        home: { default: () => 'Home' },
+        members: { middleware: [redirectToSignIn], default: () => null },
+      },
+      createDefaultStore,
+      [
+        ({ request }) => {
+          signals.push(request.signal)
+        },
+      ],
+    )
+
+    const response = await handle(request(path))
+    const signal = signals[0]!
+
+    expect(signal.aborted).toBe(bodiless)
+
+    await response.text()
+    expect(signal.aborted).toBe(true)
+  },
+)
+
+test('middleware, route loaders and component loaders share one request', async () => {
+  const requests: Request[] = []
+  const recordRequest = ({ request }: { request: Request }) => {
+    requests.push(request)
+    return {}
+  }
+
+  const modules = { home: { loader: recordRequest, default: () => null } }
+  const handle = createRequestHandler(
+    defineRoutes([index('home')]),
+    modules,
+    createDefaultStore,
+    async (document, lifetime, request) => {
+      // Start a managed component's loader the way the RSC renderer does when rendering reaches it.
+      const { store, context, rawInputs, selectionSignal } = document
+      const loadComponent = componentLoaders({ request, store, context }, rawInputs, selectionSignal)
+      loadComponent('Badge', { loader: recordRequest }, serializeComponentInputs({})).current()
+      lifetime.finishSelections()
+
+      return new Response('Rendered')
+    },
+    [
+      ({ request }) => {
+        requests.push(request)
+      },
+    ],
+  )
+
+  await (await handle(request('/'))).text()
+
+  expect(requests).toHaveLength(3)
+  expect(new Set(requests).size).toBe(1)
+})
+
+test.each([
+  ['a single function', () => {}],
+  ['an array with a non-function entry', [() => {}, 'audit']],
+  ['undefined', undefined],
+])('rejects a route module whose middleware export is %s', (_, middleware) => {
+  const modules = { page: { middleware, default: () => null } }
+
+  expect(() => createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render)).toThrow(
+    'Route module "page" must export middleware as an array of functions.',
+  )
+})
+
+test('rejects application middleware with an entry that is not a function', () => {
+  const modules = { page: { default: () => null } }
+
+  expect(() =>
+    createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render, [
+      () => {},
+      // @ts-expect-error Every entry must be a middleware function.
+      'audit',
+    ]),
+  ).toThrow('The application middleware module must export middleware as an array of functions.')
+})

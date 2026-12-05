@@ -10,6 +10,7 @@ import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
+import { createRequestContext } from '../../waypoint/src/request-context'
 import { waypoint } from '../src'
 import { entries } from '../src/application-entries'
 import { discoverComponents } from '../src/component-files'
@@ -287,7 +288,8 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(api.defineRoutes([api.route(':id', './project.tsx')])[0]?.pattern).toBe(location.pattern)
     const store = api.defineStore()(location)
     const inputs = { params: { id: '42' }, search: {} }
-    const args = { ...inputs, request: new Request('https://example.test/42'), store }
+    const request = new Request('https://example.test/42')
+    const args = { ...inputs, request, store, context: createRequestContext().loaders }
     const loaderData = route.loader(args)
 
     expect(loaderData).toEqual({ project: { name: '42' }, label: 'Project loaded' })

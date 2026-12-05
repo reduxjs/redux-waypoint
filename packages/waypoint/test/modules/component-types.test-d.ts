@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, LoaderArgs, RequestContext, SelectArgs } from '@reduxjs/waypoint'
 
 import { expectTypeOf, test } from 'vitest'
 
@@ -17,4 +17,9 @@ test('component inputs stay distinct from the inferred raw and selected data', (
 
   expectTypeOf<ComponentProps<Module, { retry: boolean }>>().toBeNever()
   expectTypeOf<ComponentProps<Module, { data: number }>>().toBeNever()
+})
+
+test('component loaders read the request context of the document that renders them', () => {
+  expectTypeOf<LoaderArgs<Module, unknown, Inputs>['context']>().toEqualTypeOf<RequestContext>()
+  expectTypeOf<ComponentProps<Module, Inputs>>().not.toHaveProperty('context')
 })

@@ -174,7 +174,7 @@ export function prepareRouteModules(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
   inputsByFile: ReadonlyMap<string, ParsedInputs>,
-  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
+  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
   signal: AbortSignal,
 ) {
   const reader = createPromiseReader()
@@ -212,8 +212,8 @@ export function prepareRouteModules(
     if (existing) return existing
 
     const record = startModuleLoader(file, module.loader, { ...loaderArgs, ...inputs }, reader)
-    const context = { file, reader, store: loaderArgs.store, inputs, signal }
-    const selection = new ModuleSelection(record, module.select, context, (result) => onSettle(file, result))
+    const selectionContext = { file, reader, store: loaderArgs.store, inputs, signal }
+    const selection = new ModuleSelection(record, module.select, selectionContext, (result) => onSettle(file, result))
 
     selections.set(file, selection)
     return selection

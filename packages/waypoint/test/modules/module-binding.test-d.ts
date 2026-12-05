@@ -3,6 +3,7 @@ import { expectTypeOf, test } from 'vitest'
 import { prepareStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import * as filtered from '../fixtures/module-types/filtered'
+import * as guarded from '../fixtures/module-types/guarded'
 import * as project from '../fixtures/module-types/project'
 import * as projectSelection from '../fixtures/module-types/project-selection'
 
@@ -19,4 +20,24 @@ test('binding modules retains the loader, selector and component types for each 
 
   // @ts-expect-error The default store does not provide the selector's showActivity state.
   createDocumentHandler([], { projectSelection })
+})
+
+test('binding modules checks route middleware against each file’s own inputs', () => {
+  createDocumentHandler([], { guarded })
+
+  createDocumentHandler([], {
+    filtered: {
+      ...filtered,
+      middleware: [
+        ({ params }) => {
+          expectTypeOf(params).toEqualTypeOf<{ id: number }>()
+        },
+      ],
+    },
+  })
+
+  createDocumentHandler([], {
+    // @ts-expect-error Route middleware is an array of functions.
+    guarded: { ...guarded, middleware: guarded.middleware[0] },
+  })
 })
