@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,8 +36,22 @@ try {
     }
   }
 
+  // Waypoint refers to RTK Query only in declarations, so applications without it load nothing new.
+  const waypointDist = join(modules, '@reduxjs/waypoint/dist')
+  for (const file of await readdir(waypointDist, { recursive: true })) {
+    if (!file.endsWith('.mjs')) continue
+
+    assert.doesNotMatch(await readFile(join(waypointDist, file), 'utf8'), /@reduxjs\/toolkit\/query/, file)
+  }
+
   await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
   await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'routes'), { recursive: true })
+  await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.ts'))
+  await cp(new URL('./fixtures/packed-queries/', import.meta.url), join(app, 'queries'), { recursive: true })
+
+  // This app has no package.json, so NodeNext compiles its `.ts` files as CommonJS, which can't import the ESM-only
+  // packages. An ESM copy checks the store's `apis` declarations as a NodeNext application sees them.
+  await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.nodenext.mts'))
 
   await cp(new URL('./fixtures/components/', import.meta.url), join(app, 'components'), { recursive: true })
 
@@ -90,6 +104,7 @@ try {
       '--module',
       'NodeNext',
       'vite.config.mts',
+      'packed-store.nodenext.mts',
     ],
     {
       cwd: app,
@@ -97,7 +112,7 @@ try {
     },
   )
 
-  // Check the shipped hydration sources as the consumer's browser compiler sees them.
+  // Check the shipped hydration sources and the RTK Query store and route as the consumer's browser compiler sees them.
   // Install normal consumer typings, including Node, so an accidental ambient leak is observable.
   for (const name of ['@types/react-dom', '@types/node']) {
     if (provided.has(name)) continue
@@ -133,6 +148,9 @@ try {
       const detail = await fetch('http://127.0.0.1:' + port + '/detail', { signal: AbortSignal.timeout(15000) })
       assert.equal(detail.status, mode === 'explicit' ? 200 : 404)
       if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
+      const summary = await fetch('http://127.0.0.1:' + port + '/summary', { signal: AbortSignal.timeout(15000) })
+      assert.equal(summary.status, mode === 'explicit' ? 200 : 404)
+      if (mode === 'explicit') assert.match(await summary.text(), /Selected from server, hook from server/)
       const html = await response.text()
       assert.ok(html.includes('<strong>Badge 42</strong>'))
       assert.match(html, /<h1>Packed application<\\/h1>/)
@@ -172,6 +190,9 @@ try {
     const explicit = process.argv[1] === 'explicit'
     assert.equal(detail.status, explicit ? 200 : 404)
     if (explicit) assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
+    const summary = await handle(new Request('https://example.test/summary'))
+    assert.equal(summary.status, explicit ? 200 : 404)
+    if (explicit) assert.match(await summary.text(), /Selected from server, hook from server/)
     for (const asset of await readdir('client', { recursive: true })) {
       if (asset.endsWith('.js')) {
         assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|component-loader-only|__vite-browser-external/)
