@@ -1,3 +1,5 @@
+import type { RequestMiddleware } from '../modules/module-types'
+
 import { waitForRequestWork } from './request-work'
 import { statusDocument } from './status-document'
 
@@ -6,11 +8,19 @@ type Downstream = () => Response | Promise<Response>
 type MiddlewareResult = Response | void | Promise<Response | void>
 
 /** One middleware bound to the arguments for its place in the chain. */
-type MiddlewareStep = (next: Next) => MiddlewareResult
+export type MiddlewareStep = (next: Next) => MiddlewareResult
 
-/** Check a `middleware` export when the handler is created, so a mistake fails before the first request. */
-export function checkMiddleware(value: unknown, owner: string) {
-  if (Array.isArray(value) && value.every((middleware) => typeof middleware === 'function')) return
+/**
+ * Check a `middleware` export when the handler is created, so a mistake fails before the first request. Requests run
+ * the returned copy, so a later change to the exported array can't skip middleware that was checked here.
+ */
+export function readMiddleware(value: unknown, owner: string): readonly RequestMiddleware[] {
+  if (Array.isArray(value)) {
+    // Copy by index. `every` skips the holes of a sparse array and an array's own iterator can skip entries, but an
+    // index reads each of them.
+    const middleware: unknown[] = Array.from({ length: value.length }, (_, index: number) => value[index])
+    if (middleware.every((entry): entry is RequestMiddleware => typeof entry === 'function')) return middleware
+  }
 
   throw new TypeError(`${owner} must export middleware as an array of functions.`)
 }
@@ -132,8 +142,13 @@ export function runMiddleware(
     // Nothing runs after an abort, so no loader starts late.
     signal.throwIfAborted()
 
+    if (index === steps.length) return runLast(last, signal)
+
+    // Only the end of the chain runs `last`. A missing step fails closed, so it can't skip later authorization.
     const step = steps[index]
-    return step ? runStep(step, () => run(index + 1), signal) : runLast(last, signal)
+    if (typeof step !== 'function') return recover(new TypeError(`Middleware step ${index} is not a function.`), signal)
+
+    return runStep(step, () => run(index + 1), signal)
   }
 
   return run(0)

@@ -1,15 +1,17 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { RequestMiddleware } from '../../src'
+import type { MiddlewareStep } from '../../src/server/middleware'
 
 import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
 import { defineRoutes, index, layout, route } from '../../src'
 import { serializeComponentInputs } from '../../src/modules/component-inputs'
 import { componentLoaders } from '../../src/server/component-loaders'
+import { runMiddleware } from '../../src/server/middleware'
 import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
@@ -686,4 +688,107 @@ test('rejects application middleware with an entry that is not a function', () =
       'audit',
     ]),
   ).toThrow('The application middleware module must export middleware as an array of functions.')
+})
+
+// The members page is protected, and these visitors have no session.
+const readSession: RequestMiddleware = () => {}
+const authorize: RequestMiddleware = () => new Response(null, { status: 401 })
+
+type MiddlewareOwner = 'application' | 'route'
+const owners: MiddlewareOwner[] = ['application', 'route']
+
+function membersHandler(owner: MiddlewareOwner, middleware: RequestMiddleware[], loader: () => object) {
+  const modules = { members: { middleware: owner === 'route' ? middleware : [], loader, default: () => null } }
+  const applicationMiddleware = owner === 'application' ? middleware : []
+
+  return createRequestHandler(
+    defineRoutes([route('members', 'members')]),
+    modules,
+    createDefaultStore,
+    render,
+    applicationMiddleware,
+  )
+}
+
+test.each([
+  ['application', 'The application middleware module'],
+  ['route', 'Route module "members"'],
+] as const)(
+  'rejects %s middleware with a missing entry instead of skipping the authorization after it',
+  (owner, name) => {
+    const middleware: RequestMiddleware[] = []
+    middleware[1] = authorize
+
+    expect(() => membersHandler(owner, middleware, () => ({}))).toThrow(
+      `${name} must export middleware as an array of functions.`,
+    )
+  },
+)
+
+const changes: [string, (middleware: unknown[]) => void][] = [
+  [
+    'emptied',
+    (middleware) => {
+      middleware.length = 0
+    },
+  ],
+  [
+    'left with a missing entry',
+    (middleware) => {
+      delete middleware[0]
+    },
+  ],
+  [
+    'given an entry that is not a function',
+    (middleware) => {
+      middleware[0] = 'audit'
+    },
+  ],
+]
+
+describe.each(owners)('%s middleware', (owner) => {
+  test.each(changes)('authorization still denies the request after the exported array is %s', async (_, change) => {
+    const loader = vi.fn(() => ({}))
+    const middleware = [readSession, authorize]
+    const handle = membersHandler(owner, middleware, loader)
+
+    // Requests run the array that was checked when the handler was created.
+    change(middleware)
+    const response = await handle(request('/members'))
+
+    expect(response.status).toBe(401)
+    expect(loader).not.toHaveBeenCalled()
+  })
+
+  test('authorization still denies the request when the exported array’s iterator skips entries', async () => {
+    const loader = vi.fn(() => ({}))
+    const middleware = [readSession, authorize]
+    Object.defineProperty(middleware, Symbol.iterator, { value: function* () {} })
+
+    const response = await membersHandler(owner, middleware, loader)(request('/members'))
+
+    expect(response.status).toBe(401)
+    expect(loader).not.toHaveBeenCalled()
+  })
+})
+
+test('a missing step in a running chain answers a logged 500 page instead of skipping to the page', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const authorizeStep = vi.fn(() => new Response(null, { status: 401 }))
+    const page = vi.fn(() => new Response('Members'))
+    const steps: MiddlewareStep[] = []
+    steps[0] = () => {}
+    steps[2] = authorizeStep
+
+    const response = await runMiddleware(steps, page, new AbortController().signal)
+
+    expect(response.status).toBe(500)
+    expect(report).toHaveBeenCalledOnce()
+    expect(authorizeStep).not.toHaveBeenCalled()
+    expect(page).not.toHaveBeenCalled()
+  } finally {
+    report.mockRestore()
+  }
 })

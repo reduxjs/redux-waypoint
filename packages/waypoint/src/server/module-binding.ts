@@ -13,7 +13,7 @@ import type {
 import type { RouteNode } from '../routing/route-tree'
 import type { DocumentStore } from '../store'
 
-import { checkMiddleware } from './middleware'
+import { readMiddleware } from './middleware'
 
 export type { DocumentState, DocumentStore } from '../store'
 
@@ -72,12 +72,14 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
     if (!module?.default) throw new Error(`Missing default component for route module "${file}".`)
 
     // A declared export that evaluates to undefined, like a forward of a missing binding, fails instead of running no
-    // middleware.
-    if (Object.hasOwn(module, 'middleware')) checkMiddleware(module.middleware, `Route module "${file}"`)
+    // middleware. Requests run the checked copy of the array.
+    const bound = Object.hasOwn(module, 'middleware')
+      ? { ...module, middleware: readMiddleware(module.middleware, `Route module "${file}"`) }
+      : module
 
     // The generated table contains modules with different props. Keep each component
     // paired with its own loader and selector when erasing the file-specific types.
-    bindings.set(file, module as BoundModule)
+    bindings.set(file, bound as BoundModule)
   }
 
   return bindings

@@ -10,7 +10,7 @@ import type { RoutePresentation } from './module-runtime'
 import { releaseQueries } from '../internal/query-cache'
 import { createRequestContext } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
-import { bindMiddleware, checkMiddleware, runMiddleware } from './middleware'
+import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
@@ -181,7 +181,7 @@ export function createRequestHandler(
 ) {
   const matchRoutes = createRouteMatcher(routes)
   const bindings = bindModules(routes, modules)
-  checkMiddleware(applicationMiddleware, 'The application middleware module')
+  const checkedApplicationMiddleware = readMiddleware(applicationMiddleware, 'The application middleware module')
 
   return async (incoming: Request): Promise<Response> => {
     if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
@@ -278,7 +278,7 @@ export function createRequestHandler(
       return response
     }
 
-    const steps = applicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
+    const steps = checkedApplicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
 
     const response = await runMiddleware(steps, routeStep, signal)
     return deliver(response, isHead)
