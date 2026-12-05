@@ -310,7 +310,7 @@ test('a failed summary in a document stays unavailable while the hook retries it
 
     // OpenTasks unwrapped the failure, so it keeps its Error until it retries.
     assert.equal(await page.locator('#summary-failed').count(), 0)
-    assert.equal(await page.locator('#open-tasks-error').isVisible(), true)
+    await page.locator('#open-tasks-error').filter({ visible: true }).waitFor()
     assert.equal(failing.browserRequests, 1)
   })
 })
