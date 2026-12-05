@@ -7,6 +7,7 @@ import type { DocumentState, RouteState } from '../store'
 
 import { createPromiseReader, observeRecord } from '../modules/promise-reader'
 import { equalFields, SelectionObserver } from '../modules/selection'
+import { withoutQuerySlices } from './query-cache'
 
 export type { InputSchemas, ParsedInputs } from '../modules/module-types'
 export type { ModuleSelector } from '../modules/selection'
@@ -90,13 +91,14 @@ function sameRoute(left: RouteState, right: RouteState) {
 /**
  * Check whether the browser store still matches the server snapshot. `defineStore` rebuilds the Waypoint slice
  * from the URL, so compare its pathname and pattern. Other slices keep their decoded identity until a dispatch
- * or a streamed update changes them.
+ * or a streamed update changes them. The comparison leaves out RTK Query API slices, which never keep the server's
+ * identity: the browser receives their entries one at a time, and RTK Query changes them for its own bookkeeping.
  */
 function sameStoreSnapshot(current: DocumentState, server: DocumentState) {
   if (current === server) return true
   if (!sameRoute(current.waypoint, server.waypoint)) return false
 
-  return equalFields({ ...current, waypoint: server.waypoint }, server)
+  return equalFields(withoutQuerySlices({ ...current, waypoint: server.waypoint }), withoutQuerySlices(server))
 }
 
 type ReachedRoute<State extends DocumentState, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {

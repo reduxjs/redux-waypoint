@@ -28,7 +28,7 @@ export class StateUpdates {
 
   constructor(private readonly store: DocumentStore) {}
 
-  /** Remember the first snapshot. For later snapshots, send only the slices whose values changed. */
+  /** Remember the first snapshot. For later snapshots, send the slices and settled cache entries that changed. */
   capture(state = this.store.getState()) {
     if (!this.controller) return
 
@@ -37,7 +37,7 @@ export class StateUpdates {
     if (!previous || previous === state) return
 
     const changes = stateChanges(previous, state)
-    if (!Object.keys(changes.slices).length) return
+    if (!Object.keys(changes.slices).length && !changes.queries) return
 
     this.controller.enqueue(changes)
     this.position++
@@ -54,7 +54,7 @@ export class StateUpdates {
     return this.position
   }
 
-  /** Check for changed slices whenever the store notifies subscribers, until the stream closes. */
+  /** Check for changes whenever the store notifies subscribers, until the stream closes. */
   follow() {
     if (!this.controller || this.unsubscribe) return
 
@@ -80,12 +80,15 @@ export class StateUpdates {
   }
 }
 
+/** Apply one update frame. The browser delivers RTK Query results through their APIs, while SSR only dispatches. */
+export type DeliverUpdate = (update: ReturnType<typeof restoreSlices>) => void
+
 export interface ReceivedUpdates {
   /**
-   * Apply buffered frames immediately and later frames as they arrive, while the store owns the delivery. Later calls
-   * return the first call's promise, so a commit that fails after attaching cannot apply a frame twice.
+   * Deliver buffered frames immediately and later frames as they arrive, while the store owns the delivery. Later
+   * calls return the first call's promise, so a commit that fails after attaching cannot apply a frame twice.
    */
-  attach(store: DocumentStore, deliveryId: string): Promise<void>
+  attach(store: DocumentStore, deliveryId: string, deliver: DeliverUpdate): Promise<void>
 
   /**
    * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the attached
@@ -145,7 +148,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   // A read error waits for attach, which reports it only while the delivery is current.
   void reading.catch(() => {})
 
-  async function apply(store: DocumentStore, deliveryId: string) {
+  async function apply(store: DocumentStore, deliveryId: string, deliver: DeliverUpdate) {
     const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
     const isCurrent = () => ownsDelivery() && !signal?.aborted
 
@@ -156,7 +159,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
         return
       }
 
-      store.dispatch(restoreSlices(deliveryId, frame))
+      deliver(restoreSlices(deliveryId, frame))
       applied++
       release()
     }
@@ -180,8 +183,8 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   let attached: Promise<void> | undefined
 
   return {
-    attach(store, deliveryId) {
-      attached ??= apply(store, deliveryId)
+    attach(store, deliveryId, deliver) {
+      attached ??= apply(store, deliveryId, deliver)
       return attached
     },
 

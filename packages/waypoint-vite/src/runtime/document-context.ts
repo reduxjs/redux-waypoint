@@ -1,9 +1,10 @@
+import type { DeliveryAction } from '@reduxjs/waypoint/internal/hydration'
 import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import type { DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
-import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { deliverChanges, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import { readComponentFrames } from './component-frames'
@@ -54,17 +55,22 @@ export function createDocumentContext(
   const received = readStateUpdates(updates, signal)
 
   // Initial Redux dispatches belong to the document, outside React's render phase.
-  const store = Promise.resolve(snapshot).then(({ state: initialState }) => {
+  const store = Promise.resolve(snapshot).then(({ state: initialState, queries }) => {
     signal.throwIfAborted()
 
     const restored = createStore(initialState.waypoint, initialState)
 
-    // A store has a single initial document. SSR and hydration must agree on its state.
-    const route = initialState.waypoint
-    const delivery = startDelivery(route, { slices: {} }, 'document', route.serverSlices)
-    restored.dispatch(delivery)
+    // A store has a single initial document. SSR and hydration must agree on its application slices. SSR renders
+    // query entries from each view's snapshot, so only the browser delivers them through RTK Query.
+    const deliver = slots
+      ? (action: DeliveryAction) => restored.dispatch(action)
+      : (action: DeliveryAction) => deliverChanges(restored, action)
 
-    void received.attach(restored, delivery.meta).catch(onError)
+    const route = initialState.waypoint
+    const delivery = startDelivery(route, { slices: {}, ...(queries && { queries }) }, 'document', route.serverSlices)
+    deliver(delivery)
+
+    void received.attach(restored, delivery.meta, deliver).catch(onError)
     return restored
   })
 

@@ -1,5 +1,5 @@
 import type { ErrorProps } from '@reduxjs/waypoint'
-import type { DocumentState, DocumentStore, StateChanges } from '@reduxjs/waypoint/internal/hydration'
+import type { DocumentState, DocumentStore, QueryChanges, StateChanges } from '@reduxjs/waypoint/internal/hydration'
 import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 
@@ -13,8 +13,11 @@ export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: Documen
 /** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
 export const flightType = 'text/x-component'
 
-/** The first server state of a document, which initializes the browser store. */
-export type DocumentSnapshot = { state: DocumentState }
+/**
+ * The first server state of a document, which initializes the browser store. `state` has no RTK Query API slices.
+ * Their settled entries are in `queries`.
+ */
+export type DocumentSnapshot = { state: DocumentState; queries?: QueryChanges }
 
 export type DocumentContent = {
   root: ReactNode
@@ -24,7 +27,10 @@ export type DocumentContent = {
 
 export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
-/** A refresh commits the state used to discover its component frames, together with its net loader changes. */
+/**
+ * A refresh commits the state used to discover its component frames, together with its net loader changes. `state`
+ * has no RTK Query API slices, since the browser keeps its own.
+ */
 export type RefreshCheckpoint = { state: DocumentState; changes: StateChanges }
 
 export type FlightDestination = {

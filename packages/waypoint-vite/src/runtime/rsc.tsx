@@ -11,7 +11,7 @@ import type {
   StoreFactory,
 } from './model'
 
-import { stateChanges } from '@reduxjs/waypoint/internal/hydration'
+import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
@@ -115,7 +115,7 @@ async function navigationResponse(
 
     const state = store.getState()
     updates.follow()
-    checkpoint.resolve({ state, changes: stateChanges(document.initialState, state) })
+    checkpoint.resolve({ state: withoutQuerySlices(state), changes: stateChanges(document.initialState, state) })
   }
 
   function renderContent() {

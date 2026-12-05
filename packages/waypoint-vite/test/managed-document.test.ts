@@ -11,14 +11,35 @@ import { deferred, readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { sourceAliases } from './source-aliases'
 
-let handle: (request: Request) => Promise<Response>
-let directory: string
+type Handler = (request: Request) => Promise<Response>
 
-beforeAll(async () => {
+let handle: Handler
+let handleQueries: Handler
+const directories: string[] = []
+
+/** Build the fixture application with these routes and store module, then return its request handler. */
+async function buildFixture(routes: ReturnType<typeof defineRoutes>, store: string): Promise<Handler> {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
-  directory = await mkdtemp(join(artifacts, 'presentation-'))
+  const directory = await mkdtemp(join(artifacts, 'presentation-'))
+  directories.push(directory)
 
+  const builder = await createBuilder({
+    root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint({ routes, store })],
+    build: { outDir: directory },
+  })
+
+  await builder.buildApp()
+
+  const entry = await import(pathToFileURL(join(directory, 'server.mjs')).href)
+  return entry.default
+}
+
+beforeAll(async () => {
   const routes = defineRoutes([
     route(':mode', './delayed-layout.tsx', [index('./delayed-index.tsx')]),
     route('quiet/:id', './quiet-layout.tsx', [index('./hidden.server.tsx')]),
@@ -26,23 +47,12 @@ beforeAll(async () => {
     route('revision/:mode', './delayed-layout.tsx', [index('./revision.server.tsx')]),
   ])
 
-  const builder = await createBuilder({
-    root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
-    configFile: false,
-    logLevel: 'silent',
-    resolve: { alias: sourceAliases },
-    plugins: [waypoint({ routes, store: './presentation-store.ts' })],
-    build: { outDir: directory },
-  })
-
-  await builder.buildApp()
-
-  const entry = await import(pathToFileURL(join(directory, 'server.mjs')).href)
-  handle = entry.default
-}, 30_000)
+  handle = await buildFixture(routes, './presentation-store.ts')
+  handleQueries = await buildFixture(defineRoutes([route('summary/:id', './query-summary.tsx')]), './query-store.ts')
+}, 60_000)
 
 afterAll(async () => {
-  if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+  await Promise.all(directories.map((directory) => rm(directory, { recursive: true, force: true, maxRetries: 3 })))
 })
 
 /** Join the Flight chunks that a document embeds for hydration. */
@@ -59,6 +69,15 @@ function updateFrames(flight: string) {
   const rows = flight.match(new RegExp(`^${updates}:\\{.*$`, 'gm')) ?? []
 
   return rows.map((row) => JSON.parse(row.slice(updates.length + 1)))
+}
+
+/** Parse the Flight row that includes `marker`. A row can begin inside a binary chunk of the enclosing delivery. */
+function flightRow(flight: string, marker: string) {
+  const row = flight.split('\n').find((line) => line.includes(marker))
+  const value = row && /^(?:\w+:o\w+,)?\w+:(.*)$/.exec(row)?.[1]
+  if (!value) throw new Error(`Expected a Flight row with ${marker}`)
+
+  return JSON.parse(value)
 }
 
 /** Read how many update frames the browser applies before it renders the first view with `view` in its Flight props. */
@@ -330,4 +349,76 @@ test('an unowned loader failure before the first presentation still chooses the 
     upstream.closeAllConnections()
     await closed
   }
+})
+
+test('an application without RTK Query sends only slices in its document snapshot and navigation changes', async () => {
+  const document = inlineFlight(await (await handle(new Request('http://localhost/quiet/seed'))).text())
+  expect(flightRow(document, '{"state":')).toEqual({
+    state: { field: 'cached', omitChild: false, revision: 1, title: 'loaded', note: '', waypoint: expect.anything() },
+  })
+
+  // The layout is ready at once, so the navigation commits before the child's loader dispatches.
+  const navigation = await handle(
+    new Request('http://localhost/nested/seed', { headers: { Accept: 'text/x-component' } }),
+  )
+  expect(flightRow(await navigation.text(), '"changes":').changes).toEqual({ slices: {} })
+})
+
+const settledSummaries = ['getSummary("alpha")', 'getSummary("missing")']
+
+test('a document snapshot sends settled RTK Query entries apart from the state that initializes the browser store', async () => {
+  const flight = inlineFlight(await (await handleQueries(new Request('http://localhost/summary/alpha'))).text())
+  const { state, queries } = flightRow(flight, '{"state":')
+
+  expect(state).toEqual({
+    visits: 1,
+    waypoint: { pathname: '/summary/alpha', pattern: '/summary/:id', serverSlices: ['visits'] },
+  })
+  expect(Object.keys(queries.projectsApi)).toEqual(settledSummaries)
+  expect(queries.projectsApi['getSummary("missing")']).toMatchObject({ status: 'rejected', arg: 'missing' })
+
+  // The view's own hydration snapshot is the request store's state, so RTK Query hooks render from its whole API slice.
+  expect(flight).toContain('"status":"pending","endpointName":"getSummary"')
+})
+
+test('navigation changes send settled RTK Query entries, never the API slice', async () => {
+  const response = await handleQueries(
+    new Request('http://localhost/summary/alpha', { headers: { Accept: 'text/x-component' } }),
+  )
+  const { changes } = flightRow(await response.text(), '"changes":')
+
+  expect(changes).toEqual({
+    slices: { visits: 1 },
+    queries: {
+      projectsApi: {
+        'getSummary("alpha")': {
+          status: 'fulfilled',
+          endpointName: 'getSummary',
+          arg: 'alpha',
+          data: { id: 'alpha', openTasks: 3 },
+        },
+        'getSummary("missing")': {
+          status: 'rejected',
+          endpointName: 'getSummary',
+          arg: 'missing',
+          error: { status: 404 },
+          requestId: expect.any(String),
+          startedTimeStamp: expect.any(Number),
+        },
+      },
+    },
+  })
+})
+
+test('a refresh checkpoint sends settled RTK Query entries, and its state has no API slice', async () => {
+  const response = await handleQueries(
+    new Request('http://localhost/summary/alpha', {
+      headers: { Accept: 'text/x-component', 'X-Waypoint-Revalidate': '1' },
+    }),
+  )
+  const checkpoint = flightRow(await response.text(), '{"state":')
+
+  expect(Object.keys(checkpoint.state)).toEqual(['visits', 'waypoint'])
+  expect(checkpoint.changes.slices).toEqual({ visits: 1 })
+  expect(Object.keys(checkpoint.changes.queries.projectsApi)).toEqual(settledSummaries)
 })

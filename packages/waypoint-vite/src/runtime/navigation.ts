@@ -5,7 +5,7 @@ import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
-import { refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { deliverChanges, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
@@ -138,7 +138,10 @@ export function createNavigationController(
         activeDelivery = request
         pending = undefined
 
-        store.dispatch(delivery)
+        // Query results apply before this check so the delivery sends one store notification. If the store rejects
+        // the delivery, a navigation falls back to a document load. A refresh keeps the current page, and the query
+        // results it applied stay cached without retention.
+        deliverChanges(store, delivery)
         if (store.getState().waypoint.delivery?.id !== delivery.meta) {
           throw new Error('The application store did not accept the destination.')
         }
@@ -182,9 +185,11 @@ export function createNavigationController(
 
     /** Apply this visit's updates while its request is live. Read errors after the request ends are expected. */
     function attachUpdates() {
-      void updates.attach(store, delivery.meta).catch((error: unknown) => {
-        if (!request.signal.aborted) reportError(error)
-      })
+      void updates
+        .attach(store, delivery.meta, (update) => deliverChanges(store, update))
+        .catch((error: unknown) => {
+          if (!request.signal.aborted) reportError(error)
+        })
     }
   }
 

@@ -1,7 +1,11 @@
+import type { Middleware } from '@reduxjs/toolkit'
+
 import type { Destination } from '../src/runtime/fetch-destination'
 import type { StateChanges } from '../src/runtime/model'
+import type { ReceivedUpdates } from '../src/runtime/state-updates'
 
-import { finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
+import { finishDelivery, refreshDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { prepareStore } from '../../waypoint/src/store'
@@ -18,9 +22,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const home = { pathname: '/', pattern: '/' }
 const createStore = prepareStore({ reducer: { visits: visits.reducer } })
 
-function browser() {
+function browser(store = createStore(home, { waypoint: home, visits: 0 })) {
   const url = new URL('https://example.org/')
   const fallback = deferred<URL>()
 
@@ -35,8 +40,6 @@ function browser() {
   vi.stubGlobal('scrollX', 0)
   vi.stubGlobal('scrollY', 0)
 
-  const route = { pathname: '/', pattern: '/' }
-  const store = createStore(route, { waypoint: route, visits: 0 })
   const initial = new AbortController()
   const shown = deferred<void>()
   const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
@@ -62,7 +65,7 @@ function finishedUpdates() {
   )
 }
 
-function destination(url = next, updates = finishedUpdates()): Destination {
+function destination(url = next, updates = finishedUpdates(), changes: StateChanges = { slices: {} }): Destination {
   return {
     url,
     readComponent: undefined,
@@ -70,34 +73,40 @@ function destination(url = next, updates = finishedUpdates()): Destination {
       root: url.pathname,
       route: { pathname: url.pathname, pattern: url.pathname },
       modules: [],
-      changes: { slices: {} },
+      changes,
     },
     updates,
   }
 }
 
-/**
- * Answer the next fetch with a destination that has already received these update frames. As in fetchDestination,
- * the visit's signal stops reading them.
- */
-function respondWithUpdates(...frames: StateChanges[]) {
-  vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) => {
-    // The stream stays open, so the delivery is still live after it commits.
-    const stream = new ReadableStream<StateChanges>({
-      start(controller) {
-        for (const frame of frames) controller.enqueue(frame)
-      },
-    })
-    const updates = readStateUpdates(stream, signal)
-    await nextTask()
-
-    return destination(url, updates)
+/** Receive these update frames before the destination commits. As in fetchDestination, the signal stops reading. */
+async function earlyUpdates(signal: AbortSignal, ...frames: StateChanges[]) {
+  // The stream stays open, so the delivery is still live after it commits.
+  const stream = new ReadableStream<StateChanges>({
+    start(controller) {
+      for (const frame of frames) controller.enqueue(frame)
+    },
   })
+  const updates = readStateUpdates(stream, signal)
+  await nextTask()
+
+  return updates
 }
 
-function refreshedDestination(url: URL): Destination {
-  const result = destination(url)
-  return { ...result, refreshCheckpoint: { state: { waypoint: result.model.route }, changes: { slices: {} } } }
+/** Answer the next fetch with a destination that has already received these update frames. */
+function respondWithUpdates(...frames: StateChanges[]) {
+  vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) =>
+    destination(url, await earlyUpdates(signal, ...frames)),
+  )
+}
+
+function refreshedDestination(
+  url: URL,
+  updates?: ReceivedUpdates,
+  changes: StateChanges = { slices: {} },
+): Destination {
+  const result = destination(url, updates)
+  return { ...result, refreshCheckpoint: { state: { waypoint: result.model.route }, changes } }
 }
 
 test('the initial delivery stays live until its replacement commits', async () => {
@@ -328,4 +337,85 @@ test('a refresh cannot replace the current page with a different route', async (
   expect(location.assign).not.toHaveBeenCalled()
   expect(initial.signal.aborted).toBe(false)
   expect(controller.getSnapshot().state).toBe('idle')
+})
+
+const projectsApi = createApi({
+  reducerPath: 'projectsApi',
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({
+    getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 0 }) }),
+  }),
+})
+
+const createQueryStore = prepareStore({
+  reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  apis: [projectsApi],
+})
+
+/** The server's changes after a loader read a project's open task count. */
+function openTasks(id: string, count: number): StateChanges {
+  const key = `getOpenTasks(${JSON.stringify(id)})`
+  return {
+    slices: {},
+    queries: { projectsApi: { [key]: { status: 'fulfilled', endpointName: 'getOpenTasks', arg: id, data: count } } },
+  }
+}
+
+test('a navigation applies the query results in its changes and early updates through RTK Query', async () => {
+  const store = createQueryStore(home)
+  const { controller, shown } = browser(store)
+  vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) =>
+    destination(url, await earlyUpdates(signal, openTasks('beta', 4)), openTasks('alpha', 3)),
+  )
+
+  controller.navigate('/next', false)
+  await shown.promise
+
+  const { select } = projectsApi.endpoints.getOpenTasks
+  expect(select('alpha')(store.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
+  expect(select('beta')(store.getState())).toMatchObject({ status: 'fulfilled', data: 4 })
+})
+
+test('a refresh applies the query results in its checkpoint and early updates through RTK Query', async () => {
+  const store = createQueryStore(home)
+  const { controller, shown } = browser(store)
+  vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) =>
+    refreshedDestination(url, await earlyUpdates(signal, openTasks('beta', 4)), openTasks('alpha', 3)),
+  )
+
+  controller.revalidate()
+  await shown.promise
+
+  const { select } = projectsApi.endpoints.getOpenTasks
+  expect(select('alpha')(store.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
+  expect(select('beta')(store.getState())).toMatchObject({ status: 'fulfilled', data: 4 })
+})
+
+test('a refresh that the store rejects keeps the page, and the query results it applied stay cached', async () => {
+  const dropRefresh: Middleware = () => (next) => (action) => (refreshDelivery.match(action) ? undefined : next(action))
+  const createRejectingStore = prepareStore({
+    reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware, dropRefresh),
+    apis: [projectsApi],
+  })
+  const store = createRejectingStore(home)
+  const { controller, initial, show } = browser(store)
+  const refresh = deferred<Destination>()
+  vi.mocked(fetchDestination).mockReturnValueOnce(refresh.promise)
+
+  controller.revalidate()
+  const changes = { ...openTasks('alpha', 3), slices: { visits: 99 } }
+  refresh.resolve(refreshedDestination(new URL(location.href), undefined, changes))
+  await refresh.promise
+
+  expect(show).not.toHaveBeenCalled()
+  expect(location.assign).not.toHaveBeenCalled()
+  expect(location.replace).not.toHaveBeenCalled()
+  expect(initial.signal.aborted).toBe(false)
+  expect(controller.getSnapshot().state).toBe('idle')
+  expect(store.getState().visits).toBe(0)
+
+  const { select } = projectsApi.endpoints.getOpenTasks
+  expect(select('alpha')(store.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
 })

@@ -2,11 +2,13 @@ import type { Middleware, Store, UnknownAction } from '@reduxjs/toolkit'
 import type { DocumentStore } from '@reduxjs/waypoint/internal/hydration'
 
 import type { StateChanges } from '../src/runtime/model'
+import type { DeliverUpdate } from '../src/runtime/state-updates'
 
 import { isAction, SHOULD_AUTOBATCH } from '@reduxjs/toolkit'
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
 import {
+  deliverChanges,
   finishDelivery,
   refreshDelivery,
   restoreSlices,
@@ -38,10 +40,34 @@ const createStore = defineStore({
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(readVisits),
 })
 
+const projectsApi = createApi({
+  reducerPath: 'projectsApi',
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({
+    getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
+  }),
+})
+
+const createQueryStore = defineStore({
+  reducer: { ...reducers, [projectsApi.reducerPath]: projectsApi.reducer },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  apis: [projectsApi],
+})
+
+const selectAlphaTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
+const alphaTasks = {
+  'getOpenTasks("alpha")': { status: 'fulfilled', endpointName: 'getOpenTasks', arg: 'alpha', data: 3 },
+}
+
+/** The browser delivers each update frame through RTK Query's APIs before Waypoint's own action. */
+function deliverTo(store: DocumentStore): DeliverUpdate {
+  return (update) => deliverChanges(store, update)
+}
+
 function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<StateChanges>) {
   const delivery = startDelivery(store.getState().waypoint, { slices: {} })
   store.dispatch(delivery)
-  return readStateUpdates(ReadableStream.from(updates)).attach(store, delivery.meta)
+  return readStateUpdates(ReadableStream.from(updates)).attach(store, delivery.meta, deliverTo(store))
 }
 
 /** Start a browser delivery whose update frames, stream end, and abort the test controls. */
@@ -61,9 +87,12 @@ function controlledDelivery(store: DocumentStore) {
     },
   })
 
+  const updates = readStateUpdates(stream, visit.signal)
+
   return {
     id: delivery.meta,
-    updates: readStateUpdates(stream, visit.signal),
+    updates,
+    attach: () => updates.attach(store, delivery.meta, deliverTo(store)),
     send: (frame: StateChanges) => controller.enqueue(frame),
     end: () => controller.close(),
     abort: () => visit.abort(),
@@ -109,24 +138,9 @@ test('closing the update stream sends an auto-batched change before RTK notifies
 })
 
 test('closing the update stream sends an RTK Query result that settled just before the response ended', async () => {
-  const projectsApi = createApi({
-    reducerPath: 'projectsApi',
-    baseQuery: fakeBaseQuery(),
-    endpoints: (build) => ({
-      getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
-    }),
-  })
-
-  const createQueryStore = defineStore({
-    reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
-    apis: [projectsApi],
-  })
-
   const store = createQueryStore(route)
   const updates = new StateUpdates(store)
-  const selectOpenTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
-  const seen = vi.fn(() => selectOpenTasks(store.getState()).status)
+  const seen = vi.fn(() => selectAlphaTasks(store.getState()).status)
 
   updates.follow()
   store.subscribe(seen)
@@ -140,9 +154,58 @@ test('closing the update stream sends an RTK Query result that settled just befo
   const frames = []
   for await (const frame of updates.stream) frames.push(frame)
 
-  expect(frames.at(-1)).toMatchObject({
-    slices: { projectsApi: { queries: { 'getOpenTasks("alpha")': { status: 'fulfilled', data: 3 } } } },
+  // The pending entry and RTK Query's middleware registration stay on the server.
+  expect(frames).toStrictEqual([{ slices: {}, queries: { projectsApi: alphaTasks } }])
+})
+
+test('a store without RTK Query sends only slices in its document snapshot and update frames', async () => {
+  const server = createStore(route)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, server.getState(), updates)
+  const { snapshot } = slots.content(null)
+
+  server.dispatch(visits.actions.increment())
+  slots.finish()
+  server.dispatch(visits.actions.increment())
+  updates.close()
+
+  expect(await snapshot).toStrictEqual({
+    state: { visits: 1, draft: '', waypoint: { ...route, serverSlices: ['visits'] } },
   })
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+  expect(JSON.stringify(frames)).toBe('[{"slices":{"visits":2}}]')
+})
+
+test('the document snapshot sends RTK Query entries apart from the state that initializes the browser store', async () => {
+  const server = createQueryStore(route)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, server.getState(), updates)
+  const { snapshot } = slots.content(null)
+
+  await server.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+  server.dispatch(visits.actions.increment())
+  slots.finish()
+
+  // The browser store starts its own API slice, so `serverSlices` never names it.
+  const { state, queries } = await snapshot
+  expect(state).toStrictEqual({ visits: 1, draft: '', waypoint: { ...route, serverSlices: ['visits'] } })
+  expect(queries).toStrictEqual({ projectsApi: alphaTasks })
+})
+
+test('a browser reader applies RTK Query results from update frames through the API', async () => {
+  const server = createQueryStore(route)
+  const updates = new StateUpdates(server)
+
+  updates.capture()
+  await server.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+  updates.close()
+
+  const browser = createQueryStore(route)
+  await receiveDocumentUpdates(browser, updates.stream)
+
+  expect(selectAlphaTasks(browser.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
 })
 
 test('a mark sends the changes made so far and counts the frames sent before it', async () => {
@@ -329,7 +392,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
     yield { slices: { visits: 1 } }
   }
 
-  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta)
+  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store))
   const [oldUpdate] = dispatch.mock.calls.at(-2)!
   const [oldFinish] = dispatch.mock.calls.at(-1)!
 
@@ -348,7 +411,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
     yield { slices: { visits: 3, draft: 'Late server edit' } }
   }
 
-  await readStateUpdates(ReadableStream.from(second())).attach(store, secondVisit.meta)
+  await readStateUpdates(ReadableStream.from(second())).attach(store, secondVisit.meta, deliverTo(store))
   expect(store.getState()).toEqual({
     waypoint: { ...next, localEdits: ['draft'], serverSlices: ['visits'] },
     visits: 3,
@@ -357,7 +420,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
 
   // Even delayed startup of the old consumer must use the identity captured at commit.
   dispatch.mockClear()
-  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta)
+  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store))
   expect(dispatch).not.toHaveBeenCalled()
 })
 
@@ -370,7 +433,7 @@ test('frames that arrive before a delivery attaches are applied synchronously wh
   await setImmediate()
   expect(browser.getState().visits).toBe(0)
 
-  const attached = delivery.updates.attach(browser, delivery.id)
+  const attached = delivery.attach()
   expect(browser.getState().visits).toBe(2)
 
   delivery.send({ slices: { visits: 3 } })
@@ -386,7 +449,7 @@ test.each([
 ] as const)('a reader finishes the delivery its store still owns when %s', async (_, stop) => {
   const browser = createStore(route, createStore(route).getState())
   const delivery = controlledDelivery(browser)
-  const attached = delivery.updates.attach(browser, delivery.id)
+  const attached = delivery.attach()
 
   delivery.send({ slices: { visits: 1 } })
   await setImmediate()
@@ -400,7 +463,7 @@ test.each([
 test('a reader stops at its next frame once another delivery replaces its own', async () => {
   const browser = createStore(route, createStore(route).getState())
   const replaced = controlledDelivery(browser)
-  const attached = replaced.updates.attach(browser, replaced.id)
+  const attached = replaced.attach()
 
   const current = startDelivery(route, { slices: {} })
   browser.dispatch(current)
@@ -420,8 +483,8 @@ test('attaching a reader again returns the first attachment and applies no frame
   delivery.send({ slices: { visits: 1 } })
   await setImmediate()
 
-  const attached = delivery.updates.attach(browser, delivery.id)
-  expect(delivery.updates.attach(browser, delivery.id)).toBe(attached)
+  const attached = delivery.attach()
+  expect(delivery.attach()).toBe(attached)
 
   delivery.send({ slices: { visits: 2 } })
   delivery.end()
@@ -453,7 +516,7 @@ test('a view waiting for update frames resumes once the store has applied them',
   await setImmediate()
   expect(delivery.updates.reached(1)).toBeInstanceOf(Promise)
 
-  const attached = delivery.updates.attach(browser, delivery.id)
+  const attached = delivery.attach()
   expect(delivery.updates.reached(1)).toBeUndefined()
 
   await setImmediate()
@@ -475,7 +538,7 @@ test.each([
 ] as const)('views waiting for update frames render with the state they have when %s', async (_, stop) => {
   const browser = createStore(route, createStore(route).getState())
   const delivery = controlledDelivery(browser)
-  const attached = delivery.updates.attach(browser, delivery.id)
+  const attached = delivery.attach()
   const waiting = delivery.updates.reached(1)
 
   if (stop === 'replace') {

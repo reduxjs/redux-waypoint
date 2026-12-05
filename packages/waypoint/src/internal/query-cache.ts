@@ -1,6 +1,8 @@
 import type { Reducer, ReducersMapObject, Store, UnknownAction } from '@reduxjs/toolkit'
 import type { CombinedState, EndpointDefinitions, UpsertEntriesOptions } from '@reduxjs/toolkit/query'
 
+import type { DocumentState, DocumentStore } from '../store'
+
 /**
  * The parts of an RTK Query API that Waypoint uses. Method syntax keeps APIs with specific endpoint and argument
  * types assignable, including React and injected APIs.
@@ -10,16 +12,34 @@ export interface QueryApi<ReducerPath extends string = string> {
   readonly reducer: Reducer
   readonly endpoints: { readonly [endpointName: string]: { initiate(arg: unknown, options: object): unknown } }
   readonly util: {
-    upsertQueryEntries(
-      entries: readonly { endpointName: string; arg: unknown; value: unknown }[],
-      options: UpsertEntriesOptions,
-    ): UnknownAction
+    upsertQueryEntries(entries: readonly QueryUpsert[], options: UpsertEntriesOptions): UnknownAction
     resetApiState(): UnknownAction
   }
 }
 
+type QueryUpsert = { endpointName: string; arg: unknown; value: unknown }
+
+/** A settled cache entry as the server delivers it. `data` and `error` are the server's own values. */
+export type DeliveredQuery =
+  | { status: 'fulfilled'; endpointName: string; arg: unknown; data: unknown }
+  | {
+      status: 'rejected'
+      endpointName: string
+      arg: unknown
+      error: unknown
+      requestId: string
+      startedTimeStamp: number
+    }
+
+/** Settled cache entries by API reducer path, then by query cache key. */
+export type QueryChanges = Record<string, Record<string, DeliveredQuery>>
+
 /** An API slice as RTK Query keeps it in the store. */
 type QuerySlice = CombinedState<EndpointDefinitions, string, string>
+type QueryEntry = QuerySlice['queries'][string]
+
+// The browser and the server both provide console, but this module compiles without DOM or Node globals.
+declare const console: { error(message: string): void }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -56,6 +76,154 @@ export function assertQueryApisDeclared(state: object, apis: readonly QueryApi[]
       throw new Error(
         `Reducer "${key}" is an RTK Query API. Add it to defineStore's apis option so Waypoint can deliver its cache entries.`,
       )
+    }
+  }
+}
+
+/** The state without RTK Query API slices. A state without them is returned unchanged. */
+export function withoutQuerySlices(state: DocumentState): DocumentState {
+  const slices = Object.entries(state)
+  if (!slices.some(([key, value]) => isQuerySlice(key, value))) return state
+
+  return {
+    ...Object.fromEntries(slices.filter(([key, value]) => !isQuerySlice(key, value))),
+    waypoint: state.waypoint,
+  }
+}
+
+/**
+ * Pick the public fields of a settled entry. Pending entries are never delivered, because RTK Query fetches again
+ * when it finds one without a running request.
+ */
+function deliveredQuery(entry: QueryEntry): DeliveredQuery | undefined {
+  if (entry?.status === 'fulfilled') {
+    return { status: 'fulfilled', endpointName: entry.endpointName, arg: entry.originalArgs, data: entry.data }
+  }
+
+  if (entry?.status === 'rejected') {
+    const { endpointName, originalArgs, error, requestId, startedTimeStamp } = entry
+    return { status: 'rejected', endpointName, arg: originalArgs, error, requestId, startedTimeStamp }
+  }
+}
+
+/**
+ * Compare each API slice's cache entries by identity, and return the settled entries that changed. RTK Query's
+ * subscriptions, configuration, tags and request bookkeeping stay with each store.
+ */
+export function changedQueries(previous: Record<string, unknown>, state: Record<string, unknown>) {
+  let changes: QueryChanges | undefined
+
+  for (const [reducerPath, slice] of Object.entries(state)) {
+    if (!isQuerySlice(reducerPath, slice) || previous[reducerPath] === slice) continue
+
+    const before = previous[reducerPath]
+    const previousQueries = isQuerySlice(reducerPath, before) ? before.queries : {}
+
+    for (const [queryCacheKey, entry] of Object.entries(slice.queries)) {
+      if (entry === previousQueries[queryCacheKey]) continue
+
+      const delivered = deliveredQuery(entry)
+      if (!delivered) continue
+
+      changes ??= {}
+      changes[reducerPath] ??= {}
+      changes[reducerPath][queryCacheKey] = delivered
+    }
+  }
+
+  return changes
+}
+
+type RejectedQuery = Extract<DeliveredQuery, { status: 'rejected' }>
+
+/**
+ * Record a delivered failure as RTK Query records a failed request. An absent entry gets the shape RTK Query restores
+ * from preloaded state. A settled entry keeps its data and tags, as after a failed refetch.
+ */
+function rejectedEntry(current: QueryEntry, { endpointName, arg, requestId, startedTimeStamp, error }: RejectedQuery) {
+  if (!current || current.status === 'uninitialized') {
+    return { status: 'rejected', endpointName, originalArgs: arg, requestId, startedTimeStamp, error }
+  }
+
+  return { ...current, status: 'rejected', error }
+}
+
+/**
+ * Write delivered failures into the browser's API slices. No RTK Query utility writes a rejected entry, so this is the
+ * one place Waypoint writes cache entries itself, using only their public fields. A pending entry is left to the
+ * browser request that is running.
+ */
+export function writeRejectedQueries<State extends Record<string, unknown>>(
+  state: State,
+  queries: QueryChanges | undefined,
+): State {
+  let next = state
+
+  for (const [reducerPath, delivered] of Object.entries(queries ?? {})) {
+    const slice = state[reducerPath]
+    if (!isQuerySlice(reducerPath, slice)) continue
+
+    const rejected: Record<string, unknown> = {}
+    for (const [queryCacheKey, entry] of Object.entries(delivered)) {
+      const current = slice.queries[queryCacheKey]
+      if (entry.status === 'rejected' && current?.status !== 'pending') {
+        rejected[queryCacheKey] = rejectedEntry(current, entry)
+      }
+    }
+
+    if (Object.keys(rejected).length) {
+      next = { ...next, [reducerPath]: { ...slice, queries: { ...slice.queries, ...rejected } } }
+    }
+  }
+
+  return next
+}
+
+/**
+ * Apply delivered results through each API's public upsert, so RTK Query computes their tags and starts their cache
+ * lifecycles. A delivered result wins over browser requests already running for its key, and a request the browser
+ * starts afterward wins over it. A running request keeps its request state, so the entry is still fetching until that
+ * request settles. If that request fails, RTK Query records its error next to the delivered data.
+ */
+export function upsertDeliveredQueries(store: DocumentStore, queries: QueryChanges) {
+  const state: Record<string, unknown> = store.getState()
+
+  for (const api of queryApisOf(store)) {
+    const delivered = queries[api.reducerPath]
+    if (!delivered) continue
+
+    const slice = state[api.reducerPath]
+    const browserQueries = isQuerySlice(api.reducerPath, slice) ? slice.queries : {}
+    const missingEndpoints = new Set<string>()
+    const idle: QueryUpsert[] = []
+    const running: QueryUpsert[] = []
+
+    for (const [queryCacheKey, entry] of Object.entries(delivered)) {
+      // The hydration reducer writes failures, which need no endpoint.
+      if (entry.status !== 'fulfilled') continue
+
+      if (!Object.hasOwn(api.endpoints, entry.endpointName)) {
+        missingEndpoints.add(entry.endpointName)
+        continue
+      }
+
+      const upsert = { endpointName: entry.endpointName, arg: entry.arg, value: entry.data }
+      if (browserQueries[queryCacheKey]?.status === 'pending') running.push(upsert)
+      else idle.push(upsert)
+    }
+
+    // RTK Query skips unknown endpoints too, but it warns only in development builds.
+    if (missingEndpoints.size) {
+      const names = Array.from(missingEndpoints, (name) => `"${name}"`).join(', ')
+      console.error(
+        `RTK Query endpoints ${names} are not defined on the browser API "${api.reducerPath}", so Waypoint skipped ` +
+          'their delivered cache entries. Define or inject endpoints that loaders use in a module the store imports.',
+      )
+    }
+
+    if (idle.length) store.dispatch(api.util.upsertQueryEntries(idle, { ignoreEarlierFetches: true }))
+    if (running.length) {
+      store.dispatch(api.util.upsertQueryEntries(running, { ignoreEarlierFetches: true, keepRequestState: true }))
     }
   }
 }

@@ -1,8 +1,10 @@
 import type { ModuleSelector } from '../../src/modules/selection'
 
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
+import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
 import { createDocumentReader, createRouteSelection } from '../../src/internal/selection'
 import { createPromiseReader } from '../../src/modules/promise-reader'
 import { prepareStore } from '../../src/store'
@@ -126,4 +128,113 @@ test('a Suspense retry observes only required fields from the current Redux stat
   } finally {
     stop()
   }
+})
+
+const projectsApi = createApi({
+  reducerPath: 'projectsApi',
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({
+    getSummary: build.query<{ openTasks: number }, string>({ queryFn: () => ({ data: { openTasks: 3 } }) }),
+  }),
+})
+
+const createQueryStore = prepareStore({
+  reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  apis: [projectsApi],
+})
+
+type QueryState = ReturnType<ReturnType<typeof createQueryStore>['getState']>
+const summaryRoute = { pathname: '/projects/alpha/summary', pattern: '/projects/:id/summary' }
+
+/** Select a project's open task count once the summary request its loader started has settled. */
+const selectOpenTasks: ModuleSelector<QueryState> = (state, { loaderData, read }) => {
+  read(loaderData.summaryLoaded)
+
+  return { openTasks: projectsApi.endpoints.getSummary.select(String(loaderData.id))(state).data?.openTasks }
+}
+
+test('a hydrating route keeps its server data while RTK Query changes only its own bookkeeping', async () => {
+  vi.useFakeTimers()
+
+  try {
+    const server = createQueryStore(summaryRoute)
+    const beforeLoaders = server.getState()
+    await server.dispatch(projectsApi.endpoints.getSummary.initiate('alpha'))
+    const snapshot = server.getState()
+
+    // The browser store starts with its own API slice and receives the cache entries one at a time.
+    const store = createQueryStore(summaryRoute)
+    deliverChanges(store, startDelivery(summaryRoute, stateChanges(beforeLoaders, snapshot)))
+
+    const source = createRouteSelection({
+      file: 'summary.tsx',
+      select: selectOpenTasks,
+      reader: createPromiseReader(),
+      store,
+      snapshot,
+      inputs: { params: { id: 'alpha' }, search: {} },
+      loaderData: { id: 'alpha', summaryLoaded: deferred<void>().promise },
+      data: { openTasks: 3 },
+    })
+
+    expect(source.getSnapshot()).toBe(source.getServerSnapshot())
+
+    // A query hook subscribes, and RTK Query copies the subscription into the store on a timer.
+    store.dispatch(projectsApi.endpoints.getSummary.initiate('alpha'))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(store.getState().projectsApi.subscriptions).toHaveProperty(['getSummary("alpha")'])
+    expect(source.getSnapshot()).toBe(source.getServerSnapshot())
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a background refetch keeps the selected data without suspending or selecting new data', async () => {
+  const store = createQueryStore(summaryRoute)
+  const summaryLoaded = store.dispatch(projectsApi.endpoints.getSummary.initiate('alpha')).then(() => {})
+
+  const source = createRouteSelection({
+    file: 'summary.tsx',
+    select: selectOpenTasks,
+    reader: createPromiseReader(),
+    store,
+    snapshot: undefined,
+    inputs: { params: { id: 'alpha' }, search: {} },
+    loaderData: { id: 'alpha', summaryLoaded },
+    data: { openTasks: 3 },
+  })
+
+  source.getSnapshot()
+  await summaryLoaded
+  await setImmediate()
+
+  const ready = source.getSnapshot()
+  expect(ready).toEqual({ status: 'ready', data: { openTasks: 3 } })
+
+  const refetch = store.dispatch(projectsApi.endpoints.getSummary.initiate('alpha', { forceRefetch: true }))
+  expect(projectsApi.endpoints.getSummary.select('alpha')(store.getState()).status).toBe('pending')
+  expect(source.getSnapshot()).toBe(ready)
+
+  await refetch
+  expect(source.getSnapshot()).toBe(ready)
+})
+
+test('a route for another argument is pending until its own loader is ready, even with other cached results', async () => {
+  const store = createQueryStore(summaryRoute)
+  await store.dispatch(projectsApi.endpoints.getSummary.initiate('alpha'))
+
+  const source = createRouteSelection({
+    file: 'summary.tsx',
+    select: selectOpenTasks,
+    reader: createPromiseReader(),
+    store,
+    snapshot: undefined,
+    inputs: { params: { id: 'beta' }, search: {} },
+    loaderData: { id: 'beta', summaryLoaded: deferred<void>().promise },
+    data: { openTasks: 3 },
+  })
+
+  expect(source.getSnapshot().status).toBe('pending')
 })

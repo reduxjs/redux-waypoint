@@ -12,7 +12,7 @@ import type {
 } from './model'
 import type { StateUpdates } from './state-updates'
 
-import { stateChanges } from '@reduxjs/waypoint/internal/hydration'
+import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 
 import { ComponentFrameWriter } from './component-frames'
 import { deferred } from './deferred'
@@ -55,8 +55,10 @@ export class DocumentSlots implements ServerSlots {
 
   content(root: ReactNode): DocumentContent {
     const snapshot = this.initialState.promise.then((state) => {
-      const serverSlices = Object.keys(stateChanges(this.beforeLoaders, state).slices)
-      return { state: { ...state, waypoint: { ...state.waypoint, serverSlices } } }
+      const { slices, queries } = stateChanges(this.beforeLoaders, state)
+      const waypoint = { ...state.waypoint, serverSlices: Object.keys(slices) }
+
+      return { state: { ...withoutQuerySlices(state), waypoint }, ...(queries && { queries }) }
     })
     return this.components ? { root, snapshot, components: this.components.stream } : { root, snapshot }
   }
