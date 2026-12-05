@@ -5,25 +5,28 @@ import { createServer } from 'node:http'
 
 import { deferred } from '../packages/waypoint/test/helpers/async.ts'
 
-type Field = 'detail' | 'summary' | 'update'
+type Field = 'detail' | 'members' | 'summary' | 'update'
 
 type Reply = { status: number; text: string }
 
 /** One request for a held read, which a test can answer on its own instead of through `succeed()` or `fail()`. */
 export type Arrival = {
   browser: boolean
+  authorization: string | undefined
   closed: Promise<void>
   respond(status: number, text: string): void
 }
 
 const contentTypes: Record<Field, string> = {
   detail: 'text/plain',
+  members: 'application/json',
   summary: 'application/json',
   update: 'text/plain',
 }
 
 function sample(id: string, field: Field) {
   if (field === 'summary') return JSON.stringify({ id, openTasks: 3 })
+  if (field === 'members') return JSON.stringify({ id, members: [`Lead for ${id}`, `Reviewer for ${id}`] })
 
   return field === 'detail' ? `Server detail for ${id}` : `Update for ${id}`
 }
@@ -58,6 +61,7 @@ function projectRead(id: string, field: Field) {
     if (browser) read.browserRequests++
     arrival(read.requests++).resolve({
       browser,
+      authorization: request.headers.authorization,
       closed: requestClosed.promise,
       respond: (status, text) => reply.resolve({ status, text }),
     })
@@ -95,11 +99,24 @@ export async function withProjectService(run: (origin: string, hold: HoldRead) =
       return
     }
 
-    // Tests about other reads can render pages that show a summary without holding it.
+    // Tests about other reads can render pages that show a summary or members without holding them.
     const summaryId = /^\/projects\/([^/]+)\/summary$/.exec(path)?.[1]
     if (summaryId !== undefined) {
       const body = sample(decodeURIComponent(summaryId), 'summary')
       response.writeHead(200, { 'Content-Type': contentTypes.summary }).end(body)
+      return
+    }
+
+    // Only the example's signed-in users have a credential for project members.
+    const membersId = /^\/projects\/([^/]+)\/members$/.exec(path)?.[1]
+    if (membersId !== undefined) {
+      if (!request.headers.authorization?.startsWith('Bearer demo-token-')) {
+        response.writeHead(401).end()
+        return
+      }
+
+      const body = sample(decodeURIComponent(membersId), 'members')
+      response.writeHead(200, { 'Content-Type': contentTypes.members }).end(body)
       return
     }
 
