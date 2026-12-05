@@ -74,10 +74,12 @@ export function SelectedRoute({
   useLayoutEffect(() => {
     if (pageIdentity && outcome.status === 'ready') {
       committed.current = { page: pageIdentity, reader, file, fields: { data: outcome.data, loaderData } }
-    } else if (outcome.status === 'failed' && reader === committed.current?.reader) {
+    } else if (outcome.status === 'failed') {
       committed.current = null
     }
   }, [pageIdentity, outcome, reader, file, loaderData])
+
+  if (outcome.status === 'failed') return <SelectionFailure selection={selection} />
 
   let fields
   if (outcome.status === 'ready') {
@@ -88,10 +90,8 @@ export function SelectedRoute({
     const previous = committed.current
     if (previous && previous.page === pageIdentity && previous.reader !== reader && previous.file === file) {
       fields = previous.fields
-    } else if (outcome.status === 'pending') {
-      throw reader.waitFor(outcome.dependencies)
     } else {
-      return <SelectionFailure selection={selection} />
+      throw reader.waitFor(outcome.dependencies)
     }
   }
 

@@ -285,7 +285,7 @@ test('a managed component owns its default error presentation and recovers after
   })
 })
 
-test('refresh retains a browser-selected field until the new producer settles', { timeout: 60_000 }, async () => {
+test('a late refresh rejection reaches its Error and can retry the loader', { timeout: 60_000 }, async () => {
   const routes = defineRoutes([layout('./selection-layout.tsx', [route('selection', './selection-page.tsx')])])
 
   await withProjectService(async (service, hold) => {
@@ -307,21 +307,20 @@ test('refresh retains a browser-selected field until the new producer settles', 
       await button('Refresh selection').click()
       await failed.started.promise
       await page.getByLabel('Navigation').filter({ hasText: 'idle' }).waitFor()
-      const reread = page.waitForEvent('console', (message) => message.text() === 'Reading the first selection field')
-      failed.fail()
-      await reread
       await button('Count 1').waitFor()
       assert.equal(await value.textContent(), 'Server detail for selection')
 
-      const refreshed = hold('selection', 'detail')
-      await button('Refresh selection').click()
-      await refreshed.started.promise
-      await page.getByLabel('Navigation').filter({ hasText: 'idle' }).waitFor()
-      assert.equal(await value.textContent(), 'Server detail for selection')
-      assert.equal(await button('Count 1').isVisible(), true)
+      failed.fail()
+      await page.getByText('Layout error: Unable to load this route.', { exact: true }).waitFor()
+      assert.equal(await value.count(), 0)
 
+      const refreshed = hold('selection', 'detail')
+      await button('Retry selection').click()
+      await refreshed.started.promise
       refreshed.result.resolve({ status: 200, text: 'Refreshed detail' })
       await value.filter({ hasText: 'Refreshed detail' }).waitFor()
+      assert.equal(refreshed.requests, 1)
+      assert.equal(await button('Retry selection').count(), 0)
 
       const next = hold('selection', 'detail')
       await page.getByRole('link', { name: 'Change inputs' }).click()
