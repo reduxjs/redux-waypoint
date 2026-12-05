@@ -54,14 +54,14 @@ export function createDocumentContext(
   const received = readStateUpdates(updates, signal)
 
   // Initial Redux dispatches belong to the document, outside React's render phase.
-  const store = Promise.resolve(snapshot).then((initialState) => {
+  const store = Promise.resolve(snapshot).then(({ state: initialState }) => {
     signal.throwIfAborted()
 
     const restored = createStore(initialState.waypoint, initialState)
 
     // A store has a single initial document. SSR and hydration must agree on its state.
     const route = initialState.waypoint
-    const delivery = startDelivery(route, {}, 'document', route.serverSlices)
+    const delivery = startDelivery(route, { slices: {} }, 'document', route.serverSlices)
     restored.dispatch(delivery)
 
     void received.attach(restored, delivery.meta).catch(onError)

@@ -1,9 +1,9 @@
 import type { ErrorProps } from '@reduxjs/waypoint'
-import type { DocumentState, DocumentStore } from '@reduxjs/waypoint/internal/hydration'
+import type { DocumentState, DocumentStore, StateChanges } from '@reduxjs/waypoint/internal/hydration'
 import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 
-export type { DocumentState, DocumentStore } from '@reduxjs/waypoint/internal/hydration'
+export type { DocumentState, DocumentStore, StateChanges } from '@reduxjs/waypoint/internal/hydration'
 
 export type BrowserSelector = ModuleSelector<DocumentState>
 export type ClientViews = ReadonlyMap<string, { select?: BrowserSelector }>
@@ -13,19 +13,19 @@ export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: Documen
 /** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
 export const flightType = 'text/x-component'
 
-/** New values for the application reducer slices that changed on the server. */
-export type SliceChanges = Record<string, unknown>
+/** The first server state of a document, which initializes the browser store. */
+export type DocumentSnapshot = { state: DocumentState }
 
 export type DocumentContent = {
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
-  snapshot: Promise<DocumentState>
+  snapshot: Promise<DocumentSnapshot>
 }
 
 export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
 /** A refresh commits the state used to discover its component frames, together with its net loader changes. */
-export type RefreshCheckpoint = { state: DocumentState; changes: SliceChanges }
+export type RefreshCheckpoint = { state: DocumentState; changes: StateChanges }
 
 export type FlightDestination = {
   /** Refreshes wait for the reached tree to render successfully before replacing the current page. */
@@ -33,7 +33,7 @@ export type FlightDestination = {
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
   route: DocumentState['waypoint']
-  changes: SliceChanges
+  changes: StateChanges
   /** Flight resolves the shell's client references before releasing the destination model. */
   modules: readonly unknown[]
 }
@@ -41,7 +41,7 @@ export type FlightDestination = {
 /** Content completion bounds the server store subscription. Both streams travel in one Flight response. */
 export type FlightDelivery = {
   content: ReadableStream<Uint8Array>
-  updates: ReadableStream<SliceChanges>
+  updates: ReadableStream<StateChanges>
 }
 
 export type Slot = 'view' | 'pending'

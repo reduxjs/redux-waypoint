@@ -8,11 +8,18 @@ export type { DocumentState, DocumentStore } from '../store'
 
 type Slices = Record<string, unknown>
 
+/** Redux changes sent from the server. `slices` has the new values of application slices that changed. */
+export type StateChanges = { slices: Slices }
+
 /** Compare application slices by identity. If a loader assigns the existing value, there's no change to send. */
-export function changedSlices(previous: Slices, state: Slices): Slices {
+function changedSlices(previous: Slices, state: Slices): Slices {
   return Object.fromEntries(
     Object.entries(state).filter(([key, value]) => key !== 'waypoint' && !Object.is(previous[key], value)),
   )
+}
+
+export function stateChanges(previous: Slices, state: Slices): StateChanges {
+  return { slices: changedSlices(previous, state) }
 }
 
 /** Read previously delivered slices from this request, including values equal to their reducer defaults. */
@@ -26,20 +33,23 @@ function pickServerSlices(state: Slices, keys: readonly string[] = []): Slices {
  */
 export const startDelivery = createAction(
   '@@waypoint/delivery/start',
-  (route: RouteState, changes: Slices, id = nanoid(), restoredSlices?: readonly string[]) => ({
+  (route: RouteState, changes: StateChanges, id = nanoid(), restoredSlices?: readonly string[]) => ({
     payload: { route, changes, restoredSlices },
     meta: id,
   }),
 )
 
 /** Start a new response for the same page, preserving every slice edited since the page arrived. */
-export const refreshDelivery = createAction('@@waypoint/delivery/refresh', (changes: Slices, checkpoint: Slices) => ({
-  payload: { changes, checkpoint },
-  meta: nanoid(),
-}))
+export const refreshDelivery = createAction(
+  '@@waypoint/delivery/refresh',
+  (changes: StateChanges, checkpoint: Slices) => ({
+    payload: { changes, checkpoint },
+    meta: nanoid(),
+  }),
+)
 
 /** Apply updates from the current delivery only to slices the client hasn't edited. */
-export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: Slices) => ({
+export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: StateChanges) => ({
   payload: changes,
   meta: id,
 }))
@@ -99,18 +109,18 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
         localEdits: [],
         ...(restoredSlices?.length && { serverSlices: restoredSlices }),
       }
-      return applySlices({ ...state, waypoint }, changes)
+      return applySlices({ ...state, waypoint }, changes.slices)
     }
 
     if (refreshDelivery.match(action)) {
       const waypoint = { ...state.waypoint, delivery: { id: action.meta }, localEdits: localEdits ?? [] }
       const { changes, checkpoint } = action.payload
       const previouslyOwned = pickServerSlices(checkpoint, waypoint.serverSlices)
-      return applySlices({ ...state, waypoint }, { ...previouslyOwned, ...changes })
+      return applySlices({ ...state, waypoint }, { ...previouslyOwned, ...changes.slices })
     }
 
     if (restoreSlices.match(action)) {
-      return delivery?.id === action.meta ? applySlices(state, action.payload) : state
+      return delivery?.id === action.meta ? applySlices(state, action.payload.slices) : state
     }
 
     if (finishDelivery.match(action)) {

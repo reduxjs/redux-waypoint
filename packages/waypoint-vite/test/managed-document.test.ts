@@ -194,7 +194,7 @@ test('a document view revealed after a loader dispatch waits for the update fram
     const flight = inlineFlight(shell + (await read()))
 
     // The document snapshot covers the layout. The layout's loader dispatches before it reveals the child.
-    expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }])
+    expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }])
     expect(through(flight, '"file":"./delayed-layout.tsx"')).toBe(0)
     expect(through(flight, '"file":"./delayed-index.tsx"')).toBe(1)
   } finally {
@@ -213,7 +213,7 @@ test('a navigation view presented after a loader dispatch waits for the update f
   const flight = await response.text()
 
   // The layout is ready at once, so the navigation commits before the child's loader dispatches.
-  expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }])
+  expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }])
   expect(through(flight, '"file":"./quiet-layout.tsx"')).toBe(1)
 })
 
@@ -228,7 +228,11 @@ test.each([
       Object.entries(revisionViews).map(([view, props]) => [view, through(flight, props)]),
     )
 
-    expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }, { revision: 2 }, { revision: 3 }])
+    expect(updateFrames(flight)).toEqual([
+      { slices: { revision: 1, title: 'loaded' } },
+      { slices: { revision: 2 } },
+      { slices: { revision: 3 } },
+    ])
 
     // A document renders the route's Pending view after the layout's dispatch reveals it, but a navigation sends it
     // with the layout. The route's view and its component's Pending view follow the route loader's dispatch. The
@@ -242,7 +246,7 @@ test.each(['document', 'navigation'] as const)(
   async (delivery) => {
     const flight = await revisionFlight(delivery, 'failed')
 
-    expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }, { revision: 2 }])
+    expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }, { slices: { revision: 2 } }])
     expect(through(flight, revisionViews.route)).toBe(2)
   },
 )

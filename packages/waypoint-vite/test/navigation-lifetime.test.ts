@@ -1,5 +1,5 @@
 import type { Destination } from '../src/runtime/fetch-destination'
-import type { SliceChanges } from '../src/runtime/model'
+import type { StateChanges } from '../src/runtime/model'
 
 import { finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -54,7 +54,7 @@ function nextTask() {
 
 function finishedUpdates() {
   return readStateUpdates(
-    new ReadableStream<SliceChanges>({
+    new ReadableStream<StateChanges>({
       start(controller) {
         controller.close()
       },
@@ -66,7 +66,12 @@ function destination(url = next, updates = finishedUpdates()): Destination {
   return {
     url,
     readComponent: undefined,
-    model: { root: url.pathname, route: { pathname: url.pathname, pattern: url.pathname }, modules: [], changes: {} },
+    model: {
+      root: url.pathname,
+      route: { pathname: url.pathname, pattern: url.pathname },
+      modules: [],
+      changes: { slices: {} },
+    },
     updates,
   }
 }
@@ -75,10 +80,10 @@ function destination(url = next, updates = finishedUpdates()): Destination {
  * Answer the next fetch with a destination that has already received these update frames. As in fetchDestination,
  * the visit's signal stops reading them.
  */
-function respondWithUpdates(...frames: SliceChanges[]) {
+function respondWithUpdates(...frames: StateChanges[]) {
   vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) => {
     // The stream stays open, so the delivery is still live after it commits.
-    const stream = new ReadableStream<SliceChanges>({
+    const stream = new ReadableStream<StateChanges>({
       start(controller) {
         for (const frame of frames) controller.enqueue(frame)
       },
@@ -92,7 +97,7 @@ function respondWithUpdates(...frames: SliceChanges[]) {
 
 function refreshedDestination(url: URL): Destination {
   const result = destination(url)
-  return { ...result, refreshCheckpoint: { state: { waypoint: result.model.route }, changes: {} } }
+  return { ...result, refreshCheckpoint: { state: { waypoint: result.model.route }, changes: { slices: {} } } }
 }
 
 test('the initial delivery stays live until its replacement commits', async () => {
@@ -115,7 +120,7 @@ test('updates that arrive before a navigation commits are in the state of its fi
     visitsAtRender = store.getState().visits
     shown.resolve()
   })
-  respondWithUpdates({ visits: 1 }, { visits: 2 })
+  respondWithUpdates({ slices: { visits: 1 } }, { slices: { visits: 2 } })
 
   controller.navigate('/next', false)
   await shown.promise
@@ -130,7 +135,7 @@ test('a render failure after the store accepts a navigation applies each early u
   show.mockImplementationOnce(() => {
     throw new Error('The destination failed to render')
   })
-  respondWithUpdates({ visits: 1 }, { visits: 2 })
+  respondWithUpdates({ slices: { visits: 1 } }, { slices: { visits: 2 } })
 
   controller.navigate('/next', false)
   expect(await fallback.promise).toEqual(next)
@@ -140,7 +145,10 @@ test('a render failure after the store accepts a navigation applies each early u
   await nextTask()
 
   const actions = dispatch.mock.calls.map(([action]) => action)
-  expect(actions.filter(restoreSlices.match).map(({ payload }) => payload)).toEqual([{ visits: 1 }, { visits: 2 }])
+  expect(actions.filter(restoreSlices.match).map(({ payload }) => payload)).toEqual([
+    { slices: { visits: 1 } },
+    { slices: { visits: 2 } },
+  ])
   expect(actions.filter(finishDelivery.match)).toHaveLength(1)
   expect(store.getState().waypoint).not.toHaveProperty('delivery')
 })

@@ -1,7 +1,7 @@
 import type { Deferred } from './deferred'
-import type { DocumentState, DocumentStore, SliceChanges } from './model'
+import type { DocumentState, DocumentStore, StateChanges } from './model'
 
-import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
+import { finishDelivery, restoreSlices, stateChanges } from '@reduxjs/waypoint/internal/hydration'
 
 import { deferred } from './deferred'
 
@@ -11,9 +11,9 @@ import { deferred } from './deferred'
  */
 export class StateUpdates {
   private unsubscribe: (() => void) | undefined
-  private controller: ReadableStreamDefaultController<SliceChanges> | undefined
+  private controller: ReadableStreamDefaultController<StateChanges> | undefined
 
-  readonly stream = new ReadableStream<SliceChanges>({
+  readonly stream = new ReadableStream<StateChanges>({
     start: (controller) => {
       this.controller = controller
     },
@@ -36,8 +36,8 @@ export class StateUpdates {
     this.previous = state
     if (!previous || previous === state) return
 
-    const changes = changedSlices(previous, state)
-    if (!Object.keys(changes).length) return
+    const changes = stateChanges(previous, state)
+    if (!Object.keys(changes.slices).length) return
 
     this.controller.enqueue(changes)
     this.position++
@@ -99,10 +99,10 @@ export interface ReceivedUpdates {
  * Read a delivery's update frames from the moment its response is decoded. Frames wait in a buffer until the
  * delivery attaches a store, so a navigation can apply them before its first render.
  */
-export function readStateUpdates(stream: ReadableStream<SliceChanges>, signal?: AbortSignal): ReceivedUpdates {
+export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: AbortSignal): ReceivedUpdates {
   const reader = stream.getReader()
-  const buffered: SliceChanges[] = []
-  let receive = (frame: SliceChanges) => {
+  const buffered: StateChanges[] = []
+  let receive = (frame: StateChanges) => {
     buffered.push(frame)
   }
 

@@ -2,7 +2,7 @@ import type * as FlightServer from '@vitejs/plugin-rsc/rsc/server'
 import type * as FlightConsumer from '@vitejs/plugin-rsc/ssr'
 import type { ViteDevServer } from 'vite'
 
-import type { FlightRecord } from '../src/runtime/model'
+import type { FlightRecord, StateChanges } from '../src/runtime/model'
 
 import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { fileURLToPath } from 'node:url'
@@ -150,14 +150,14 @@ test('aborting the Flight stream rejects its outstanding loader fields', async (
 
 test('an aborted delivery stops a blocked state read before another frame arrives', async () => {
   const store = createDefaultStore({ pathname: '/', pattern: '/' }, { waypoint: { pathname: '/', pattern: '/' } })
-  const delivery = startDelivery(store.getState().waypoint, {})
+  const delivery = startDelivery(store.getState().waypoint, { slices: {} })
   store.dispatch(delivery)
 
   const requested = deferred<void>()
   const resume = deferred<void>()
   const abort = new AbortController()
   let canceled = false
-  const updates = new ReadableStream<Record<string, unknown>>({
+  const updates = new ReadableStream<StateChanges>({
     pull() {
       requested.resolve()
       return resume.promise
@@ -200,10 +200,10 @@ test('retiring inline Flight detaches the decoder and drains later document scri
 })
 
 test('SSR and hydration begin with identical Redux state while document updates are pending', async () => {
-  const snapshot = Promise.resolve({ waypoint: { pathname: '/', pattern: '/' } })
+  const snapshot = Promise.resolve({ state: { waypoint: { pathname: '/', pattern: '/' } } })
   const lifetime = new AbortController()
   function restore() {
-    const model = { root: null, snapshot, updates: new ReadableStream<Record<string, unknown>>() }
+    const model = { root: null, snapshot, updates: new ReadableStream<StateChanges>() }
     return createDocumentContext(createDefaultStore, model, console.error, lifetime.signal).store
   }
 

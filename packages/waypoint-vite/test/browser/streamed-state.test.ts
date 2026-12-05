@@ -366,7 +366,7 @@ function holdRevisionFrames(page: Page, path: string) {
       // Split the Flight response before the update stream closes, then take its frames out of the first part.
       const flight = await response.text()
       const updates = /"updates":"\$(\w+)"/.exec(flight)?.[1]
-      const frame = new RegExp(`^${updates}:\\{"revision".*\\n`, 'gm')
+      const frame = new RegExp(`^${updates}:\\{"slices":\\{"revision".*\\n`, 'gm')
       const end = flight.lastIndexOf(`${updates}:C\n`)
       const views = flight.slice(0, end).replace(frame, '')
       const frames = flight.slice(0, end).match(frame)?.join('') ?? ''

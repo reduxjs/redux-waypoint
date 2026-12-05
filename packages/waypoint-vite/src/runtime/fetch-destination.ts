@@ -21,7 +21,7 @@ function isDestinationFor(model: FlightDestination, url: URL) {
     model.route?.pathname === url.pathname &&
     typeof model.route.pattern === 'string' &&
     !!model.root &&
-    !!model.changes &&
+    !!model.changes?.slices &&
     Array.isArray(model.modules)
   )
 }
@@ -59,7 +59,7 @@ export async function fetchDestination(url: URL, signal: AbortSignal, revalidate
   // Keep the current page visible until SSR has finished visiting the refreshed views
   // and their component frames have reached this browser. Unused loader fields may still stream.
   const checkpoint = await model.refreshCheckpoint
-  if (!checkpoint?.changes || !checkpoint.state) throw new Error('The current page could not be refreshed.')
+  if (!checkpoint?.changes?.slices || !checkpoint.state) throw new Error('The current page could not be refreshed.')
 
   await frames?.complete
   signal.throwIfAborted()

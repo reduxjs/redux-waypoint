@@ -4,11 +4,11 @@ import { combineReducers } from '@reduxjs/toolkit'
 import { expect, test } from 'vitest'
 
 import {
-  changedSlices,
   finishDelivery,
   refreshDelivery,
   restoreSlices,
   startDelivery,
+  stateChanges,
   withDocumentHydration,
 } from '../../src/internal/hydration'
 
@@ -28,17 +28,17 @@ const reduce = withDocumentHydration(
 test('assigning an initial value conveys no slice ownership at commit', () => {
   const initial = reduce(undefined, { type: 'init' })
   const edited = reduce(initial, { type: 'edit' })
-  expect(changedSlices(initial, reduce(edited, { type: 'undo' }))).toEqual({})
+  expect(stateChanges(initial, reduce(edited, { type: 'undo' }))).toEqual({ slices: {} })
 })
 
 test('replays serialized delivery actions from a saved Redux state', () => {
   const initial = reduce(undefined, { type: 'init' })
-  const delivery = startDelivery(route, {})
+  const delivery = startDelivery(route, { slices: {} })
   const actions = [
     delivery,
     { type: 'edit' },
     { type: 'undo' },
-    restoreSlices(delivery.meta, { draft: 'Remote', visits: 1 }),
+    restoreSlices(delivery.meta, { slices: { draft: 'Remote', visits: 1 } }),
     finishDelivery(delivery.meta),
   ]
   const recorded: UnknownAction[] = JSON.parse(JSON.stringify(actions))
@@ -59,13 +59,13 @@ test('replays serialized delivery actions from a saved Redux state', () => {
 })
 
 test('a refresh keeps local edits before, between and during deliveries', () => {
-  const first = startDelivery(route, {})
-  const refresh = refreshDelivery({ draft: 'New draft', visits: 2 }, {})
+  const first = startDelivery(route, { slices: {} })
+  const refresh = refreshDelivery({ slices: { draft: 'New draft', visits: 2 } }, {})
   const initial = reduce(undefined, { type: 'init' })
   const document = reduce(initial, first)
 
   // Server changes do not establish local ownership. The user's later edit does.
-  const fromServer = reduce(document, restoreSlices(first.meta, { visits: 1 }))
+  const fromServer = reduce(document, restoreSlices(first.meta, { slices: { visits: 1 } }))
   const finished = reduce(fromServer, finishDelivery(first.meta))
   const edited = reduce(finished, { type: 'edit' })
   const refreshed = reduce(edited, refresh)
@@ -73,28 +73,28 @@ test('a refresh keeps local edits before, between and during deliveries', () => 
 
   const undone = reduce(refreshed, { type: 'undo' })
   const visited = reduce(undone, { type: 'visit' })
-  const streamed = reduce(visited, restoreSlices(refresh.meta, { draft: 'Late draft', visits: 20 }))
+  const streamed = reduce(visited, restoreSlices(refresh.meta, { slices: { draft: 'Late draft', visits: 20 } }))
   expect(streamed).toBe(visited)
   expect(streamed).toMatchObject({ draft: '', visits: 3 })
 
-  expect(reduce(streamed, restoreSlices(first.meta, { visits: 99 }))).toBe(streamed)
+  expect(reduce(streamed, restoreSlices(first.meta, { slices: { visits: 99 } }))).toBe(streamed)
   expect(reduce(streamed, finishDelivery(first.meta))).toBe(streamed)
 
   // A new visit to the same URL follows ordinary navigation rules.
-  const next = reduce(streamed, startDelivery(route, { draft: 'New page' }))
+  const next = reduce(streamed, startDelivery(route, { slices: { draft: 'New page' } }))
   expect(next).toMatchObject({ draft: 'New page', waypoint: { localEdits: [] } })
 })
 
 test('a refresh reconciles previously delivered slices even when their new value is the reducer default', () => {
   const initial = reduce(undefined, { type: 'init' })
   // An ordinary navigation can carry an untouched browser slice forward from a different page.
-  const previous = reduce(initial, startDelivery(route, { draft: 'Previous page' }))
-  const current = startDelivery(route, {})
+  const previous = reduce(initial, startDelivery(route, { slices: { draft: 'Previous page' } }))
+  const current = startDelivery(route, { slices: {} })
   const navigated = reduce(previous, current)
-  const delivered = reduce(navigated, restoreSlices(current.meta, { visits: 5 }))
+  const delivered = reduce(navigated, restoreSlices(current.meta, { slices: { visits: 5 } }))
   const finished = reduce(delivered, finishDelivery(current.meta))
 
-  const refresh = refreshDelivery({}, initial)
+  const refresh = refreshDelivery({ slices: {} }, initial)
   const refreshed = reduce(finished, refresh)
   expect(refreshed).toMatchObject({ visits: 0, draft: 'Previous page' })
 
@@ -102,5 +102,5 @@ test('a refresh reconciles previously delivered slices even when their new value
   const edited = reduce(finished, { type: 'visit' })
   expect(reduce(edited, refresh)).toMatchObject({ visits: 6, draft: 'Previous page' })
 
-  expect(reduce(refreshed, restoreSlices(current.meta, { visits: 9 }))).toBe(refreshed)
+  expect(reduce(refreshed, restoreSlices(current.meta, { slices: { visits: 9 } }))).toBe(refreshed)
 })

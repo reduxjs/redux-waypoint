@@ -211,12 +211,12 @@ test('a restored store resumes its delivery and preserves previous local edits',
   const createStore = prepareStore({ reducer: { visits: visits.reducer, serverCount: (state = 0) => state } })
   const route = { pathname: '/projects/42', pattern: '/projects/:id' }
   const store = createStore(route)
-  const delivery = startDelivery(route, {})
+  const delivery = startDelivery(route, { slices: {} })
   store.dispatch(delivery)
   store.dispatch(visits.actions.increment())
 
   const restored = createStore(route, structuredClone(store.getState()))
-  restored.dispatch(restoreSlices(delivery.meta, { visits: 10, serverCount: 2 }))
+  restored.dispatch(restoreSlices(delivery.meta, { slices: { visits: 10, serverCount: 2 } }))
   restored.dispatch(finishDelivery(delivery.meta))
 
   expect(restored.getState()).toEqual({
