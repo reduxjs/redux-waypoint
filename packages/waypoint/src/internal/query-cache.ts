@@ -295,3 +295,16 @@ export function retainDeliveredQueries(store: DocumentStore, queries: QueryChang
   // Leaving a page never aborts a request, which other subscribers may share.
   for (const subscription of previous?.values() ?? []) subscription.unsubscribe()
 }
+
+/**
+ * Reset each API when a request's response ends. This releases loader subscriptions without arming their
+ * `keepUnusedDataFor` timers, clears RTK Query's other timers, and aborts upstream requests that are still running.
+ *
+ * The reset settles those requests' `initiate` promises with an `AbortError` result instead of rejecting them, so
+ * loader code chained on one keeps running. A request that code starts afterward is not released. Loaders that request
+ * more after a result arrives should stop once their request signal aborts, or chain on `unwrap()`, which rejects with
+ * that `AbortError`.
+ */
+export function releaseQueries(store: Store) {
+  for (const api of queryApisOf(store)) store.dispatch(api.util.resetApiState())
+}
