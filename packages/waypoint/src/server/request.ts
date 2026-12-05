@@ -175,7 +175,7 @@ function routeMiddleware(
 export function createRequestHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
-  createStore: (route: RouteState) => DocumentStore,
+  createStore: (route: RouteState, snapshot?: undefined, context?: RequestContext) => DocumentStore,
   render: RenderDocument,
   applicationMiddleware: readonly RequestMiddleware[] = [],
 ) {
@@ -239,7 +239,7 @@ export function createRequestHandler(
 
       // Initialize the store with the matched destination's pattern.
       const { pattern } = match.chain.at(-1)!
-      const store = createStore({ pathname, pattern })
+      const store = createStore({ pathname, pattern }, undefined, loaderContext)
       const initialState = store.getState()
 
       // Deferred loader fields can still use RTK Query after selections finish, so its state is reset only when the

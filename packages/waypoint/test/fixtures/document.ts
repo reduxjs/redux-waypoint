@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { RequestMiddleware } from '../../src'
+import type { RequestContext, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentModules, DocumentStore, ModuleTable } from '../../src/server/module-binding'
 import type { RenderDocument } from '../../src/server/request'
@@ -14,7 +14,7 @@ import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore } from '../../src/store'
 import { renderRouteModules } from './module-boundaries'
 
-type StoreFactory<AppStore> = (route: RouteState) => AppStore
+type StoreFactory<AppStore> = (route: RouteState, snapshot?: undefined, context?: RequestContext) => AppStore
 type DocumentHandler = (request: Request) => Promise<Response>
 
 /** The runtime owns the outer document. Route modules supply its body through ordinary React composition. */
