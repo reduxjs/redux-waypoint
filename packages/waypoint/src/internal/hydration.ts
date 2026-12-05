@@ -5,7 +5,13 @@ import type { QueryChanges } from './query-cache'
 
 import { createAction, nanoid } from '@reduxjs/toolkit'
 
-import { changedQueries, isQuerySlice, upsertDeliveredQueries, writeRejectedQueries } from './query-cache'
+import {
+  changedQueries,
+  isQuerySlice,
+  retainDeliveredQueries,
+  upsertDeliveredQueries,
+  writeRejectedQueries,
+} from './query-cache'
 
 export type { DocumentState, DocumentStore } from '../store'
 export type { DeliveredQuery, QueryChanges } from './query-cache'
@@ -170,11 +176,16 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
 
 /**
  * Apply a delivery in the browser. RTK Query results go through their APIs first. RTK auto-batches those upserts, so
- * the unbatched Waypoint action that follows sends the delivery's only store notification.
+ * the unbatched Waypoint action that follows sends the delivery's only immediate store notification. Once the store
+ * accepts the delivery, its entries stay subscribed while their page is shown. RTK Query copies those subscriptions
+ * into the store later, on its own timer.
  */
 export function deliverChanges(store: DocumentStore, action: DeliveryAction) {
   const { queries } = restoreSlices.match(action) ? action.payload : action.payload.changes
   if (queries && isCurrentDelivery(store.getState(), action)) upsertDeliveredQueries(store, queries)
 
   store.dispatch(action)
+
+  if (store.getState().waypoint.delivery?.id !== action.meta) return
+  retainDeliveredQueries(store, queries, startDelivery.match(action))
 }

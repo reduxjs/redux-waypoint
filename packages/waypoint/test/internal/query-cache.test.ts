@@ -2,7 +2,7 @@ import type { StateChanges } from '../../src/internal/hydration'
 
 import { createApi, fakeBaseQuery, setupListeners } from '@reduxjs/toolkit/query'
 import { setTimeout as delay } from 'node:timers/promises'
-import { expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
   deliverChanges,
@@ -28,19 +28,25 @@ type SummaryRequest = {
   fail(status: number): void
 }
 
+/** When an API refetches entries that already have a result. RTK Query refetches none of them by default. */
+type RefetchConfig = { refetchOnMountOrArgChange?: boolean; refetchOnFocus?: boolean; refetchOnReconnect?: boolean }
+
 /**
  * Create a store with an RTK Query API for a project service. The server and the browser each create their own API
  * instance with the same reducer path, as their separate bundles do.
  */
-function createProjectService() {
+function createProjectService(refetch: RefetchConfig = {}) {
   const requests: SummaryRequest[] = []
   const lifecycles: string[] = []
 
   const api = createApi({
     reducerPath: 'projectsApi',
     baseQuery: fakeBaseQuery<ServiceError>(),
+    tagTypes: ['Summary'],
+    ...refetch,
     endpoints: (build) => ({
       getSummary: build.query<Summary, string>({
+        providesTags: ['Summary'],
         queryFn(id, { signal }) {
           const answer = deferred<{ data: Summary } | { error: ServiceError }>()
           requests.push({
@@ -76,6 +82,9 @@ function createProjectService() {
     /** Subscribe to a project's summary, as a query hook does. */
     subscribe: (id: string, options?: RequestOptions) => store.dispatch(api.endpoints.getSummary.initiate(id, options)),
     summary: (id: string) => api.endpoints.getSummary.select(id)(store.getState()),
+    /** Count the subscribers RTK Query's middleware has for a project's summary. */
+    subscriptions: (id: string) =>
+      store.dispatch(api.util.getMiddlewareState())?.getSubscriptionCount(`getSummary("${id}")`),
   }
 }
 
@@ -102,6 +111,10 @@ function navigate(browser: ProjectService, changes: StateChanges) {
   deliverChanges(browser.store, startDelivery(route, changes))
 }
 
+function refresh(browser: ProjectService, changes: StateChanges) {
+  deliverChanges(browser.store, refreshDelivery(changes, {}))
+}
+
 /** A response's changes reach the browser when a page starts, in the page's update frames, or in a refresh. */
 const deliveries: Record<string, (browser: ProjectService, changes: StateChanges) => void> = {
   'a navigation': navigate,
@@ -110,7 +123,7 @@ const deliveries: Record<string, (browser: ProjectService, changes: StateChanges
     deliverChanges(browser.store, page)
     deliverChanges(browser.store, restoreSlices(page.meta, changes))
   },
-  'a refresh': (browser, changes) => deliverChanges(browser.store, refreshDelivery(changes, {})),
+  'a refresh': refresh,
 }
 
 test('changed settled entries are delivered with only their public fields', async () => {
@@ -340,8 +353,15 @@ test('a failure written without browser data starts no cache lifecycle for its k
   expect(browser.lifecycles).toEqual(['gamma'])
 })
 
-test('an update frame from a replaced delivery dispatches no upserts and writes no failures', async () => {
+test('an update frame from a replaced delivery dispatches no upserts, writes no failures and retains nothing', async () => {
   const browser = createProjectService()
+
+  // The browser has a result for alpha that nothing uses, so a page could retain it.
+  const alpha = browser.subscribe('alpha')
+  browser.requests[0]!.respond(2)
+  await alpha
+  alpha.unsubscribe()
+
   const replaced = startDelivery(route, { slices: {} })
   deliverChanges(browser.store, replaced)
   deliverChanges(browser.store, startDelivery(route, { slices: {} }))
@@ -351,7 +371,8 @@ test('an update frame from a replaced delivery dispatches no upserts and writes 
   deliverChanges(browser.store, late)
 
   expect(dispatch.mock.calls).toEqual([[late]])
-  expect(browser.summary('alpha').status).toBe('uninitialized')
+  expect(browser.subscriptions('alpha')).toBe(0)
+  expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 2 } })
   expect(browser.summary('beta').status).toBe('uninitialized')
 })
 
@@ -407,6 +428,12 @@ test('a delivery notifies store subscribers once', async () => {
   await delay(20)
   expect(notified).toHaveBeenCalledOnce()
   expect(browser.summary('beta')).toMatchObject({ status: 'pending', data: { openTasks: 6 } })
+
+  // Subscribing to the next page's results and releasing the previous page's notifies no one at once. RTK Query
+  // copies those subscriptions into the store later, on its own timer.
+  navigate(browser, await serverChanges({ gamma: { openTasks: 1 } }))
+  await delay(20)
+  expect(notified).toHaveBeenCalledTimes(2)
 })
 
 test('a delivery leaves unrelated entries and RTK Query bookkeeping alone', async () => {
@@ -431,4 +458,208 @@ test('a delivery leaves unrelated entries and RTK Query bookkeeping alone', asyn
   expect(after.subscriptions).toBe(before.subscriptions)
   expect(after.config).toBe(before.config)
   expect(after.config).toMatchObject({ focused: false, online: false })
+})
+
+describe('page retention', () => {
+  /** RTK Query's default `keepUnusedDataFor`, in milliseconds. */
+  const keepUnusedDataFor = 60_000
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Report a window event to RTK Query, as its default listeners do in a browser. */
+  function report(browser: ProjectService, event: 'onFocus' | 'onOnline') {
+    setupListeners(browser.store.dispatch, (dispatch, actions) => {
+      dispatch(actions[event]())
+      return () => {}
+    })
+  }
+
+  test('a delivered result stays cached after a query hook for it unmounts', async () => {
+    const browser = createProjectService()
+    navigate(browser, await serverChanges({ alpha: { openTasks: 5 } }))
+
+    browser.subscribe('alpha').unsubscribe()
+    await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+
+    expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 5 } })
+    expect(browser.requests).toHaveLength(0)
+  })
+
+  const deliveredWhileFetching: Record<string, { answer: Answer; openTasks: number }> = {
+    // The delivered result wins over the browser request.
+    'a result': { answer: { openTasks: 5 }, openTasks: 5 },
+    // The browser request settles the entry.
+    'a failure': { answer: { status: 503 }, openTasks: 2 },
+  }
+
+  test.each(Object.entries(deliveredWhileFetching))(
+    '%s delivered while a query hook fetches joins its request and stays cached after the hook unmounts',
+    async (_, { answer, openTasks }) => {
+      const browser = createProjectService()
+      const hook = browser.subscribe('alpha')
+
+      navigate(browser, await serverChanges({ alpha: answer }))
+      expect(browser.subscriptions('alpha')).toBe(2)
+
+      hook.unsubscribe()
+      browser.requests[0]!.respond(2)
+      await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+
+      expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks } })
+      expect(browser.subscriptions('alpha')).toBe(1)
+      expect(browser.requests).toHaveLength(1)
+    },
+  )
+
+  test('the next page keeps the subscription for a result it delivers again and releases the rest', async () => {
+    const browser = createProjectService()
+    const betaSubscribers = () => browser.store.getState().projectsApi.subscriptions['getSummary("beta")']
+    navigate(browser, await serverChanges({ alpha: { openTasks: 1 }, beta: { openTasks: 2 } }))
+
+    // RTK Query copies its subscriptions into the store on a timer, by request ID.
+    await vi.advanceTimersByTimeAsync(500)
+    const retention = betaSubscribers()
+    expect(Object.keys(retention ?? {})).toHaveLength(1)
+
+    navigate(browser, await serverChanges({ beta: { openTasks: 3 }, gamma: { openTasks: 4 } }))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(betaSubscribers()).toEqual(retention)
+    expect(browser.subscriptions('alpha')).toBe(0)
+    expect(browser.subscriptions('gamma')).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+
+    expect(browser.summary('alpha').status).toBe('uninitialized')
+    expect(browser.summary('beta')).toMatchObject({ status: 'fulfilled', data: { openTasks: 3 } })
+    expect(browser.summary('gamma')).toMatchObject({ status: 'fulfilled', data: { openTasks: 4 } })
+    expect(browser.requests).toHaveLength(0)
+  })
+
+  test('a page that receives no results still releases the results of the previous page', async () => {
+    const browser = createProjectService()
+    navigate(browser, await serverChanges({ alpha: { openTasks: 1 } }))
+
+    navigate(browser, { slices: {} })
+    expect(browser.subscriptions('alpha')).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+    expect(browser.summary('alpha').status).toBe('uninitialized')
+  })
+
+  test('a released result delivered again before RTK Query removes it stays cached', async () => {
+    const browser = createProjectService()
+    navigate(browser, await serverChanges({ alpha: { openTasks: 1 } }))
+    navigate(browser, await serverChanges({ beta: { openTasks: 2 } }))
+
+    await vi.advanceTimersByTimeAsync(keepUnusedDataFor / 2)
+    navigate(browser, await serverChanges({ alpha: { openTasks: 3 } }))
+
+    // Delivering alpha again cancels its removal, so only beta is removed.
+    await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+
+    expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 3 } })
+    expect(browser.summary('beta').status).toBe('uninitialized')
+  })
+
+  test('a result delivered again to the same page keeps one subscription, which the next page releases', async () => {
+    const browser = createProjectService()
+    const page = startDelivery(route, await serverChanges({ alpha: { openTasks: 1 } }))
+    deliverChanges(browser.store, page)
+    deliverChanges(browser.store, restoreSlices(page.meta, await serverChanges({ alpha: { openTasks: 2 } })))
+    refresh(browser, await serverChanges({ alpha: { openTasks: 3 } }))
+    refresh(browser, await serverChanges({ alpha: { openTasks: 4 } }))
+
+    expect(browser.subscriptions('alpha')).toBe(1)
+
+    navigate(browser, await serverChanges({ beta: { openTasks: 5 } }))
+    await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+
+    expect(browser.summary('alpha').status).toBe('uninitialized')
+  })
+
+  const removals: Record<string, (browser: ProjectService) => void> = {
+    'the API resets': ({ api, store }) => store.dispatch(api.util.resetApiState()),
+    'its entry is removed': ({ api, store }) => store.dispatch(api.util.removeQueryData('getSummary', 'alpha')),
+  }
+
+  test.each(Object.entries(removals))(
+    'a result delivered again after %s is subscribed again, by a refresh or by the next page',
+    async (_, remove) => {
+      const browser = createProjectService()
+      navigate(browser, await serverChanges({ alpha: { openTasks: 1 } }))
+
+      // RTK Query drops every subscriber for a removed entry, including the page's.
+      remove(browser)
+      refresh(browser, await serverChanges({ alpha: { openTasks: 2 } }))
+      expect(browser.subscriptions('alpha')).toBe(1)
+
+      remove(browser)
+      navigate(browser, await serverChanges({ alpha: { openTasks: 3 } }))
+      expect(browser.subscriptions('alpha')).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(keepUnusedDataFor)
+
+      expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 3 } })
+      expect(browser.requests).toHaveLength(0)
+    },
+  )
+
+  test('a delivered failure is retained only when the browser entry keeps earlier data', async () => {
+    const browser = createProjectService()
+    const alpha = browser.subscribe('alpha')
+    browser.requests[0]!.respond(2)
+    await alpha
+    alpha.unsubscribe()
+
+    navigate(browser, await serverChanges({ alpha: { status: 503 }, beta: { status: 503 } }))
+
+    // Subscribing to beta would retry it, since it has no result to reuse.
+    expect(browser.subscriptions('alpha')).toBe(1)
+    expect(browser.subscriptions('beta')).toBe(0)
+    expect(browser.requests).toHaveLength(1)
+  })
+
+  test('invalidating a retained result refetches it instead of removing it', async () => {
+    const browser = createProjectService()
+    navigate(browser, await serverChanges({ alpha: { openTasks: 5 } }))
+
+    browser.store.dispatch(browser.api.util.invalidateTags(['Summary']))
+    expect(browser.summary('alpha')).toMatchObject({ status: 'pending', data: { openTasks: 5 } })
+    expect(browser.requests.map(({ id }) => id)).toEqual(['alpha'])
+
+    browser.requests[0]!.respond(6)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 6 } })
+  })
+
+  const windowEvents = { 'the window regains focus': 'onFocus', 'the network reconnects': 'onOnline' } as const
+
+  test.each(Object.entries(windowEvents))(
+    'retention never fetches, and when %s, query hooks refetch only the results they use',
+    async (_, event) => {
+      const browser = createProjectService({
+        refetchOnMountOrArgChange: true,
+        refetchOnFocus: true,
+        refetchOnReconnect: true,
+      })
+      navigate(browser, await serverChanges({ alpha: { openTasks: 5 }, beta: { openTasks: 6 } }))
+      expect(browser.requests).toHaveLength(0)
+
+      // This API refetches whenever a query hook mounts.
+      const hook = browser.subscribe('beta')
+      browser.requests[0]!.respond(7)
+      await hook
+
+      report(browser, event)
+      expect(browser.requests.map(({ id }) => id)).toEqual(['beta', 'beta'])
+    },
+  )
 })

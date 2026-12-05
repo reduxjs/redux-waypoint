@@ -227,3 +227,71 @@ export function upsertDeliveredQueries(store: DocumentStore, queries: QueryChang
     }
   }
 }
+
+/** A query subscription as RTK Query's `initiate` returns it. */
+type QuerySubscription = { unsubscribe(): void; isSubscribed(): boolean }
+
+/** Waypoint's subscriptions for the page that is shown, by reducer path and query cache key. */
+type PageQueries = Map<string, QuerySubscription>
+
+const shownPages = new WeakMap<Store, PageQueries>()
+
+/**
+ * Retention only adds lifetime. These options override an API's `refetchOnMountOrArgChange`, and they leave refetching
+ * on focus and reconnect to the query hooks that ask for it.
+ */
+const retentionOptions = {
+  forceRefetch: false,
+  subscriptionOptions: { refetchOnFocus: false, refetchOnReconnect: false },
+}
+
+/** Subscribing never starts a request for these entries: it joins a running request or reuses a result. */
+function isRetainable(entry: QueryEntry) {
+  return entry?.status === 'pending' || entry?.fulfilledTimeStamp !== undefined
+}
+
+/**
+ * Keep delivered entries subscribed while the page that received them is shown, so views that only select them keep
+ * their data. Each page has one subscription per key. A delivery that starts a page moves the previous page's
+ * subscriptions for keys it delivers again, and unsubscribes the rest. RTK Query then collects those entries after
+ * `keepUnusedDataFor`, unless another subscriber still uses them.
+ */
+export function retainDeliveredQueries(store: DocumentStore, queries: QueryChanges | undefined, startsPage: boolean) {
+  const apis = queryApisOf(store)
+  if (!apis.length) return
+
+  const previous = startsPage ? shownPages.get(store) : undefined
+  const page: PageQueries = startsPage ? new Map() : (shownPages.get(store) ?? new Map())
+  shownPages.set(store, page)
+
+  // RTK Query requires the thunk middleware, so this store dispatches `initiate` thunks and returns their result.
+  const subscribe = store.dispatch as (initiation: unknown) => QuerySubscription
+  const state: Record<string, unknown> = store.getState()
+
+  for (const api of apis) {
+    const delivered = queries?.[api.reducerPath]
+    const slice = state[api.reducerPath]
+    if (!delivered || !isQuerySlice(api.reducerPath, slice)) continue
+
+    for (const [queryCacheKey, { endpointName, arg }] of Object.entries(delivered)) {
+      const endpoint = Object.hasOwn(api.endpoints, endpointName) ? api.endpoints[endpointName] : undefined
+      if (!endpoint || !isRetainable(slice.queries[queryCacheKey])) continue
+
+      // RTK Query drops every subscriber when an entry is removed, so a stored subscription may have ended.
+      const id = `${api.reducerPath}\0${queryCacheKey}`
+      if (page.get(id)?.isSubscribed()) continue
+
+      const previousSubscription = previous?.get(id)
+      if (previous && previousSubscription?.isSubscribed()) {
+        page.set(id, previousSubscription)
+        previous.delete(id)
+        continue
+      }
+
+      page.set(id, subscribe(endpoint.initiate(arg, retentionOptions)))
+    }
+  }
+
+  // Leaving a page never aborts a request, which other subscribers may share.
+  for (const subscription of previous?.values() ?? []) subscription.unsubscribe()
+}
