@@ -10,9 +10,12 @@ import type {
   UnknownAction,
 } from '@reduxjs/toolkit'
 
+import type { QueryApi } from './internal/query-cache'
+
 import { combineReducers, configureStore } from '@reduxjs/toolkit'
 
 import { withDocumentHydration } from './internal/hydration'
+import { assertQueryApisDeclared, assertQueryApisInstalled, registerQueryApis } from './internal/query-cache'
 
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
@@ -37,7 +40,11 @@ type DefaultMiddleware<State> = Tuple<[ThunkMiddleware<State, UnknownAction>]>
 type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = Pick<
   ConfigureStoreOptions<RequestState<Reducers>, UnknownAction, Middlewares>,
   'middleware'
-> & { reducer?: Reducers }
+> & {
+  reducer?: Reducers
+  /** RTK Query APIs whose reducer and middleware this store includes, so Waypoint can deliver their cache entries. */
+  apis?: readonly QueryApi<NoInfer<Extract<keyof Reducers, string>>>[]
+}
 
 /** Create a store for this request. SSR and hydration can supply the document snapshot as its initial state. */
 type RequestStoreFactory<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = (
@@ -59,8 +66,16 @@ const combineRequestReducers = combineReducers as <State extends Record<string, 
 export function prepareStore<
   Reducers extends AppReducers = {},
   Middlewares extends MiddlewareTuple<RequestState<Reducers>> = DefaultMiddleware<RequestState<Reducers>>,
->({ reducer, ...options }: StoreOptions<Reducers, Middlewares> = {}): RequestStoreFactory<Reducers, Middlewares> {
+>(storeOptions: StoreOptions<Reducers, Middlewares> = {}): RequestStoreFactory<Reducers, Middlewares> {
+  const { reducer, apis = [], ...options } = storeOptions
+
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
+
+  assertQueryApisInstalled(reducer, apis)
+
+  // Only a store's state shows which reducers belong to RTK Query APIs. Every store uses this reducer map, so
+  // checking the first store is enough.
+  let checkedApis = false
 
   return ({ pathname, pattern }, snapshot) => {
     // Reuse the snapshot's route state, including its delivery ID, only if it describes this document.
@@ -74,11 +89,19 @@ export function prepareStore<
     // as `StateFromReducersMapObject`.
     const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
 
-    return configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
+    const store = configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
       ...options,
       reducer: withDocumentHydration(combineRequestReducers(reducerMap)),
       ...(snapshot && { preloadedState: { ...snapshot, waypoint: initialRoute } }),
     })
+
+    if (!checkedApis) {
+      assertQueryApisDeclared(store.getState(), apis)
+      checkedApis = true
+    }
+    registerQueryApis(store, apis)
+
+    return store
   }
 }
 

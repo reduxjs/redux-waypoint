@@ -120,6 +120,7 @@ test('closing the update stream sends an RTK Query result that settled just befo
   const createQueryStore = defineStore({
     reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+    apis: [projectsApi],
   })
 
   const store = createQueryStore(route)
