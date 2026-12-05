@@ -11,11 +11,13 @@ function readCookie(request: Request, name: string) {
 
 /** Identify the demo user from the session cookie. Anonymous requests set both keys too, so readers never fail. */
 const session: RequestMiddleware = async ({ request, context }, next) => {
+  // Demo only: the cookie is trusted as is. A real application verifies a signed session or token here.
   const id = readCookie(request, sessionCookie)
   const user = demoUsers.find((demoUser) => demoUser.id === id) ?? null
 
   context.set(currentUser, user)
-  // The example's project service accepts this demo credential. A real application would use the user's own token.
+  // Demo only: the example's project service accepts this made-up credential. A real application uses a token issued
+  // to the signed-in user.
   context.set(serviceToken, user && `demo-token-${user.id}`)
 
   if (!user) return

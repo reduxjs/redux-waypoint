@@ -17,7 +17,8 @@ function returnAddress(request: Request, next: string | undefined) {
 const switchUser: RequestMiddleware<Module> = ({ request, search }) => {
   if (typeof search.as !== 'string') return
 
-  // A real application would sign in with a POST action. The demo uses links so it can switch users in one click.
+  // Demo only: a GET link signs in without a password so the demo can switch users in one click. A real application
+  // checks credentials from a POST request and sets a signed session cookie.
   const user = demoUsers.find((demoUser) => demoUser.id === search.as)
   const cookie = user ? `${sessionCookie}=${user.id}` : `${sessionCookie}=; Max-Age=0`
   const next = typeof search.next === 'string' ? search.next : undefined
@@ -45,6 +46,7 @@ export default function SignIn({ data, search }: RouteProps<Module>) {
   return (
     <section aria-label="Sign in">
       <h2>Sign in</h2>
+      <p>This demo signs in with a link and no password.</p>
       <p id="session">{data.userName ? `Signed in as ${data.userName}` : 'Not signed in'}</p>
       <ul>
         {demoUsers.map((user) => (

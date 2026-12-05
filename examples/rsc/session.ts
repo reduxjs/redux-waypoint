@@ -8,7 +8,10 @@ export const demoUsers: readonly User[] = [
   { id: 'grace', name: 'Grace Hopper', projects: ['gamma'] },
 ]
 
-/** The sign-in page stores the demo user's ID in this cookie. */
+/**
+ * The sign-in page stores the demo user's ID in this cookie. It names the user directly, with no password, signature or
+ * expiry, so anyone can set it. A real application stores a signed session or token and verifies it on each request.
+ */
 export const sessionCookie = 'demo-user'
 
 /** The signed-in user, or null for an anonymous request. */
