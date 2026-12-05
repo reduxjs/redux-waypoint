@@ -2,8 +2,9 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { RequestMiddleware } from '../../src'
 import type { MiddlewareStep } from '../../src/server/middleware'
+import type { RenderLifetime } from '../../src/server/request'
 
-import { setImmediate } from 'node:timers/promises'
+import { setTimeout as delay, setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
@@ -549,6 +550,294 @@ test('downstream that middleware abandoned starts no store, loaders or render af
   }
 })
 
+function streamedBody() {
+  const canceled = vi.fn()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const stream = new ReadableStream<Uint8Array>({
+    start(started) {
+      controller = started
+    },
+    cancel: canceled,
+  })
+
+  return {
+    stream,
+    canceled,
+    write: (text: string) => controller.enqueue(new TextEncoder().encode(text)),
+    end: () => controller.close(),
+  }
+}
+
+/** A members page whose body the test writes, with the request signal its loader received. */
+function streamedMembersPage(applicationMiddleware: RequestMiddleware[], routeMiddleware: RequestMiddleware[] = []) {
+  const body = streamedBody()
+  const loaderSignals: AbortSignal[] = []
+  const modules = {
+    members: {
+      middleware: routeMiddleware,
+      loader({ request }: { request: Request }) {
+        loaderSignals.push(request.signal)
+        return {}
+      },
+      default: () => null,
+    },
+  }
+
+  const handle = createRequestHandler(
+    defineRoutes([route('members', 'members')]),
+    modules,
+    createDefaultStore,
+    async () => new Response(body.stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+    applicationMiddleware,
+  )
+
+  return { ...body, respond: () => handle(request('/members')), loaderSignal: () => loaderSignals[0]! }
+}
+
+test('middleware that answers with its own response after next() cancels the page and stops its loaders', async () => {
+  const middlewareSignals: AbortSignal[] = []
+  const page = streamedMembersPage([
+    async ({ request }, next) => {
+      middlewareSignals.push(request.signal)
+      await next()
+      return new Response('Down for maintenance', { status: 503 })
+    },
+  ])
+
+  const response = await page.respond()
+
+  // The page body is never sent, so the page stops without waiting for the replacement to be read.
+  await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
+  expect(page.loaderSignal().aborted).toBe(true)
+  expect(middlewareSignals[0]!.aborted).toBe(false)
+
+  expect(response.status).toBe(503)
+  expect(await response.text()).toBe('Down for maintenance')
+  expect(middlewareSignals[0]!.aborted).toBe(true)
+})
+
+type Replacement = { name: string; middleware: RequestMiddleware; status: number }
+
+const replacements: Replacement[] = [
+  {
+    name: 'throws a Response',
+    async middleware(_args, next) {
+      await next()
+      throw new Response('Sign in to see the members', { status: 401 })
+    },
+    status: 401,
+  },
+  {
+    name: 'throws an error',
+    async middleware(_args, next) {
+      await next()
+      throw new Error('private audit failure')
+    },
+    status: 500,
+  },
+  {
+    name: 'returns a value that is not a Response',
+    // @ts-expect-error Middleware must return a Response or nothing.
+    async middleware(_args, next) {
+      await next()
+      return 'private denial'
+    },
+    status: 500,
+  },
+]
+
+test.each(replacements)(
+  'middleware that $name after next() cancels the page and stops its loaders',
+  async ({ middleware, status }) => {
+    const report = captureErrorLog()
+
+    try {
+      const page = streamedMembersPage([middleware])
+      const response = await page.respond()
+
+      expect(response.status).toBe(status)
+      await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
+      expect(page.loaderSignal().aborted).toBe(true)
+    } finally {
+      report.mockRestore()
+    }
+  },
+)
+
+test('a page that answers after middleware stopped waiting for it is canceled while the replacement streams', async () => {
+  const signIn = deferred<void>()
+  const notice = streamedBody()
+  const middlewareSignals: AbortSignal[] = []
+
+  const page = streamedMembersPage(
+    [
+      ({ request }, next) => {
+        middlewareSignals.push(request.signal)
+        return Promise.race([next(), setImmediate(new Response(notice.stream, { status: 503 }))])
+      },
+    ],
+    [() => signIn.promise],
+  )
+
+  const response = await page.respond()
+  expect(response.status).toBe(503)
+  const text = response.text()
+  notice.write('Back ')
+
+  // Route middleware continues now, so the page starts and answers after the 503 was sent.
+  signIn.resolve()
+  await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
+
+  expect(page.loaderSignal().aborted).toBe(true)
+  expect(middlewareSignals[0]!.aborted).toBe(false)
+
+  notice.write('soon')
+  notice.end()
+  expect(await text).toBe('Back soon')
+  expect(notice.canceled).not.toHaveBeenCalled()
+})
+
+test('a rendering failure while middleware unwinds answers with a logged 500 page', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const lifetimes: RenderLifetime[] = []
+    const handle = createRequestHandler(
+      defineRoutes([index('page')]),
+      { page: { default: () => null } },
+      createDefaultStore,
+      async (_document, lifetime) => {
+        lifetimes.push(lifetime)
+        return new Response('Rendered')
+      },
+      [
+        async (_args, next) => {
+          await next()
+          lifetimes[0]!.onError(new Error('Rendering failed'))
+        },
+      ],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(response.status).toBe(500)
+    expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+    expect(report).toHaveBeenCalledOnce()
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test('a disconnect after next() cancels a downstream response that is never sent', async () => {
+  const answered = deferred<void>()
+  const audit = deferred<void>()
+  const denial = streamedBody()
+  const disconnect = new AbortController()
+
+  const modules = {
+    members: { middleware: [() => new Response(denial.stream, { status: 403 })], default: () => null },
+  }
+  const handle = createRequestHandler(
+    defineRoutes([route('members', 'members')]),
+    modules,
+    createDefaultStore,
+    render,
+    [
+      async (_args, next) => {
+        await next()
+        answered.resolve()
+        await audit.promise
+      },
+    ],
+  )
+
+  const pending = handle(request('/members', { signal: disconnect.signal }))
+  await answered.promise
+  disconnect.abort(new Error('Disconnected'))
+
+  await expect(pending).rejects.toBe(disconnect.signal.reason)
+  await vi.waitUntil(() => denial.canceled.mock.calls.length > 0)
+})
+
+const shout: RequestMiddleware = async (_args, next) => {
+  const response = await next()
+  const upperCase = new TransformStream<string, string>({
+    transform: (text, controller) => controller.enqueue(text.toUpperCase()),
+  })
+  const text = response.body!.pipeThrough(new TextDecoderStream()).pipeThrough(upperCase)
+
+  return new Response(text.pipeThrough(new TextEncoderStream()), response)
+}
+
+test('middleware that transforms the page body keeps the page and its loaders running until the body ends', async () => {
+  const page = streamedMembersPage([shout])
+  const response = await page.respond()
+  const text = response.text()
+
+  page.write('Members')
+  await setImmediate()
+  expect(page.loaderSignal().aborted).toBe(false)
+
+  page.end()
+  expect(await text).toBe('MEMBERS')
+  expect(page.loaderSignal().aborted).toBe(true)
+  expect(page.canceled).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['returns the downstream response', (response: Response) => response],
+  ['copies the downstream response', (response: Response) => new Response(response.body, response)],
+  ['returns a clone of the downstream response', (response: Response) => response.clone()],
+])('middleware that %s after next() delivers the page', async (_, pass) => {
+  const page = streamedMembersPage([async (_args, next) => pass(await next())])
+  const response = await page.respond()
+  const text = response.text()
+
+  await setImmediate()
+  expect(page.loaderSignal().aborted).toBe(false)
+
+  page.write('Members')
+  page.end()
+  expect(await text).toBe('Members')
+  expect(page.loaderSignal().aborted).toBe(true)
+  expect(page.canceled).not.toHaveBeenCalled()
+})
+
+async function* upperCase(body: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder()
+  const encoder = new TextEncoder()
+  for await (const chunk of body) yield encoder.encode(decoder.decode(chunk, { stream: true }).toUpperCase())
+}
+
+// The generator starts reading the page body only when the delivered response is read.
+const lazyShout: RequestMiddleware = async (_args, next) => {
+  const response = await next()
+  return new Response(ReadableStream.from(upperCase(response.body!)), response)
+}
+
+const waitBeforePassing: RequestMiddleware = async (_args, next) => {
+  const response = await next()
+  await delay(10)
+  return response
+}
+
+test.each([
+  ['', [lazyShout]],
+  [' after outer middleware waits before passing it on', [waitBeforePassing, lazyShout]],
+])(
+  'middleware that transforms the page body once the response is delivered keeps the page%s',
+  async (_, middleware) => {
+    const page = streamedMembersPage(middleware)
+    const response = await page.respond()
+    const text = response.text()
+
+    page.write('Members')
+    page.end()
+    expect(await text).toBe('MEMBERS')
+    expect(page.canceled).not.toHaveBeenCalled()
+  },
+)
+
 test.each([
   [
     'calls next() without waiting for it',
@@ -632,7 +921,7 @@ test.each([
   },
 )
 
-test('middleware, route loaders and component loaders share one request', async () => {
+test('route and component loaders share the page’s copy of the request that middleware receives', async () => {
   const requests: Request[] = []
   const recordRequest = ({ request }: { request: Request }) => {
     requests.push(request)
@@ -660,10 +949,18 @@ test('middleware, route loaders and component loaders share one request', async 
     ],
   )
 
-  await (await handle(request('/'))).text()
+  const incoming = request('/', { headers: { Cookie: 'session=ada' }, referrer: 'https://example.com/projects' })
+  await (await handle(incoming)).text()
 
   expect(requests).toHaveLength(3)
-  expect(new Set(requests).size).toBe(1)
+  const [middlewareRequest, loaderRequest, componentRequest] = requests
+
+  expect(componentRequest).toBe(loaderRequest)
+  // The page's copy has the page's signal, so middleware can discard the page and keep its own work running.
+  expect(loaderRequest).not.toBe(middlewareRequest)
+  expect(loaderRequest!.url).toBe('https://example.com/')
+  expect(loaderRequest!.headers.get('Cookie')).toBe('session=ada')
+  expect(loaderRequest!.referrer).toBe('https://example.com/projects')
 })
 
 test.each([
@@ -782,7 +1079,7 @@ test('a missing step in a running chain answers a logged 500 page instead of ski
     steps[0] = () => {}
     steps[2] = authorizeStep
 
-    const response = await runMiddleware(steps, page, new AbortController().signal)
+    const response = await runMiddleware(steps, page, new AbortController().signal, Promise.resolve())
 
     expect(response.status).toBe(500)
     expect(report).toHaveBeenCalledOnce()

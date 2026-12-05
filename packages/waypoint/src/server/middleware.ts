@@ -76,10 +76,37 @@ function markHandled(response: Promise<Response>) {
 }
 
 /**
+ * The downstream response is never sent unless `answer` uses its body, so cancel that body once the response arrives,
+ * even after the answer was sent. Canceling the page's body stops its loaders and rendering.
+ *
+ * Wait until the answer was delivered, and one more task, before deciding. Middleware that wraps the body has started
+ * reading it by then, even through a lazy stream such as `ReadableStream.from()` that reads only when delivery does,
+ * so a locked body is kept. After `clone()`, only the branch that the answer doesn't use is canceled.
+ */
+function discardDownstream(downstream: Promise<Response> | undefined, delivered: Promise<unknown>, answer?: Response) {
+  if (!downstream) return
+
+  void Promise.all([downstream, delivered]).then(
+    ([{ body }]) => {
+      setTimeout(() => {
+        if (body && body !== answer?.body && !body.locked) void body.cancel().catch(() => {})
+      })
+    },
+    // Only an abort rejects the downstream response, and the aborted request ends its work.
+    () => {},
+  )
+}
+
+/**
  * Run one middleware around the rest of the chain. If it returns nothing, continue the chain, or use the
  * downstream response when it already called `next()`.
  */
-async function runStep(step: MiddlewareStep, downstream: Downstream, signal: AbortSignal): Promise<Response> {
+async function runStep(
+  step: MiddlewareStep,
+  downstream: Downstream,
+  signal: AbortSignal,
+  delivered: Promise<unknown>,
+): Promise<Response> {
   let nextResponse: Promise<Response> | undefined
   let settled = false
 
@@ -99,23 +126,30 @@ async function runStep(step: MiddlewareStep, downstream: Downstream, signal: Abo
     return markHandled(nextResponse)
   }
 
+  function answer(response: Response) {
+    discardDownstream(nextResponse, delivered, response)
+    return response
+  }
+
   let result: unknown
 
   try {
     const output: unknown = step(next)
     result = output instanceof Promise ? await waitForStep(output, signal) : output
   } catch (error) {
-    return recover(error, signal)
+    // recover() rethrows an abort. The aborted request sends nothing, so it discards the downstream response too.
+    if (signal.aborted) discardDownstream(nextResponse, delivered)
+    return answer(recover(error, signal))
   } finally {
     settled = true
   }
 
   if (result === undefined) return nextResponse ?? downstream()
   if (!(result instanceof Response)) {
-    return recover(new TypeError('Middleware must return a Response or nothing.'), signal)
+    return answer(recover(new TypeError('Middleware must return a Response or nothing.'), signal))
   }
 
-  return copyResponse(result)
+  return answer(copyResponse(result))
 }
 
 /** The final step answers like middleware does: a thrown Response is used, and other errors become a 500 page. */
@@ -129,14 +163,16 @@ function runLast(last: Downstream, signal: AbortSignal): Response | Promise<Resp
 }
 
 /**
- * Run `steps` in order around `last`. `signal` is the incoming request's signal: every wait races it, because a
- * render failure also aborts the lifetime signal and that isn't a cancellation. Without steps, `last` runs
- * directly, so a synchronous `last` still answers synchronously.
+ * Run `steps` in order around `last`. `signal` is the incoming request's signal: every wait races it, because the
+ * response's signal also aborts when an answer that didn't wait for `next()` ends, and that isn't a cancellation.
+ * Without steps, `last` runs directly, so a synchronous `last` still answers synchronously. `delivered` settles once
+ * the final response was handed to the caller, or the request failed.
  */
 export function runMiddleware(
   steps: readonly MiddlewareStep[],
   last: Downstream,
   signal: AbortSignal,
+  delivered: Promise<unknown>,
 ): Response | Promise<Response> {
   function run(index: number): Response | Promise<Response> {
     // Nothing runs after an abort, so no loader starts late.
@@ -148,7 +184,7 @@ export function runMiddleware(
     const step = steps[index]
     if (typeof step !== 'function') return recover(new TypeError(`Middleware step ${index} is not a function.`), signal)
 
-    return runStep(step, () => run(index + 1), signal)
+    return runStep(step, () => run(index + 1), signal, delivered)
   }
 
   return run(0)
