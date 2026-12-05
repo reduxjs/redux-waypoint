@@ -252,7 +252,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     }
 
     const api = await rsc.runner.import<typeof import('@reduxjs/waypoint')>('@reduxjs/waypoint')
-    for (const clientExport of [api.Link, api.useNavigate, api.useNavigation]) {
+    for (const clientExport of [api.Link, api.useNavigate, api.useNavigation, api.useRevalidate]) {
       expect(clientExport).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
     }
 

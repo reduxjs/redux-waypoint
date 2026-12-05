@@ -15,5 +15,6 @@ test('component inputs stay distinct from the inferred raw and selected data', (
   expectTypeOf<LoaderArgs<Module, unknown, Inputs>['props']>().toEqualTypeOf<Inputs>()
   expectTypeOf<SelectArgs<Module, Inputs>['props']>().toEqualTypeOf<Inputs>()
 
+  expectTypeOf<ComponentProps<Module, { retry: boolean }>>().toBeNever()
   expectTypeOf<ComponentProps<Module, { data: number }>>().toBeNever()
 })

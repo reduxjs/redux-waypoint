@@ -34,10 +34,11 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading note for {projectId}…</p>
 }
 
-export function Error({ projectId, error }: Inputs & ErrorProps) {
+export function Error({ projectId, error, retry }: Inputs & ErrorProps) {
   return (
     <p role="alert">
       Note for {projectId} is unavailable. {error.message}
+      {retry && <button onClick={retry}>Retry note</button>}
     </p>
   )
 }

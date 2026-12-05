@@ -76,9 +76,36 @@ test('component keys preserve JSON value distinctions and reject unsupported inp
     { x: new Date() },
     { x: () => {} },
     { data: {} },
+    { retry: true },
   ]) {
     expect(() => serializeComponentInputs(props)).toThrow()
   }
 
   expect(serializeComponentInputs({ ids: [1, 2] })).not.toBe(serializeComponentInputs({ ids: [2, 1] }))
+})
+
+test('a component selecting an inherited promise reports its original loader as producer', async () => {
+  const request = new Request('https://example.com/')
+  const store = createDefaultStore({ pathname: '/', pattern: '/' })
+  const start = componentLoaders(request, store, { params: {}, search: {} }, request.signal)
+  const gate = deferred<string>()
+  const caller = serializeComponentInputs({ id: 1 })
+  const upstream = { loader: () => ({ value: gate.promise }), select: () => ({}) }
+  start('Upstream', upstream, caller).current()
+
+  const inherited = start('Consumer', { select: (_, { read }) => ({ value: read(gate.promise) }) }, caller)
+  const pending = inherited.current()
+  if (pending.status !== 'pending') throw new Error('Expected a pending selection')
+
+  const error = new Error('Upstream failed')
+  gate.reject(error)
+  await expect(pending.work).rejects.toBe(error)
+  expect(inherited.current()).toMatchObject({ status: 'failed', error, producer: JSON.stringify(['Upstream', caller]) })
+
+  const arbitrary = Promise.reject(error)
+  const unrelated = start('Consumer', { select: () => ({ value: arbitrary }) }, caller)
+  const other = unrelated.current()
+  if (other.status !== 'pending') throw new Error('Expected a pending selection')
+  await expect(other.work).rejects.toBe(error)
+  expect(unrelated.current()).toMatchObject({ status: 'failed', error, producer: undefined })
 })

@@ -12,7 +12,7 @@ export type { RouteState } from './store'
 
 export { Link } from './navigation/link'
 export { useNavigate } from './navigation/use-navigate'
-export { useNavigation } from './navigation/use-navigation'
+export { useNavigation, useRevalidate } from './navigation/use-navigation'
 export { defineRoutes } from './routing/route-tree'
 export { index, layout, route } from './routing/routes'
 export { prepareStore as defineStore } from './store'

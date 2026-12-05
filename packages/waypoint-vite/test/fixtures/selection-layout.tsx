@@ -2,18 +2,24 @@ import type { ErrorProps, RouteProps } from '@reduxjs/waypoint'
 
 import type { State } from './presentation-store'
 
+import { Link, useNavigation, useRevalidate } from '@reduxjs/waypoint'
 import { Suspense, useLayoutEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 
 type Module = typeof import('./selection-layout')
 
 function Controls() {
+  const revalidate = useRevalidate()
+  const navigation = useNavigation()
   const dispatch = useDispatch()
   const selected = useSelector((state: State) => state.field)
 
   return (
     <nav>
-      {['cached', 'renamed', 'background', 'first', 'second', 'local', 'native', 'throw'].map((field) => (
+      <button onClick={revalidate}>Refresh selection</button>
+      <output aria-label="Navigation">{navigation.state}</output>
+      <Link to="/selection?next">Change inputs</Link>
+      {['cached', 'renamed', 'background', 'first', 'second', 'local', 'native', 'rejected', 'throw'].map((field) => (
         <button key={field} aria-pressed={field === selected} onClick={() => dispatch({ type: 'choose/' + field })}>
           {field}
         </button>
@@ -37,10 +43,11 @@ export function Pending() {
   )
 }
 
-export function Error({ error }: ErrorProps) {
+export function Error({ error, retry }: ErrorProps) {
   return (
     <section>
       <p>Layout error: {error.message}</p>
+      {retry && <button onClick={retry}>Retry selection</button>}
       <Controls />
     </section>
   )

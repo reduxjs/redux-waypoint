@@ -1,4 +1,5 @@
 import type { ParsedInputs, PendingProps } from '../modules/module-types'
+import type { PromiseReader } from '../modules/promise-reader'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
@@ -17,6 +18,7 @@ type ErrorStatus = keyof typeof statusMessages
 
 /** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */
 export interface MatchedDocument {
+  reader: PromiseReader
   rawInputs: PendingProps
   /** Aborts when the renderer finishes selecting views or when the response ends. */
   selectionSignal: AbortSignal

@@ -32,7 +32,7 @@ export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> 
 export type SelectionResult =
   | { status: 'ready'; value: ModuleData }
   | { status: 'pending'; dependencies: Set<TrackedPromise>; available?: Record<string, unknown> }
-  | { status: 'failed'; error: unknown }
+  | { status: 'failed'; error: unknown; producer?: string }
 
 /**
  * Run the selector against the current state. It can suspend inside `read()` or return a record with fields that
@@ -43,6 +43,7 @@ function evaluateSelection(
   runSelector: () => unknown,
   reader: PromiseReader,
   loaderRecord: ObservedRecord,
+  onReject: (error: unknown, dependency: TrackedPromise) => void,
 ): SelectionResult {
   let selected: unknown
 
@@ -66,7 +67,7 @@ function evaluateSelection(
 
   for (const [key, field] of selectedRecord.fields) {
     try {
-      fulfilledFields.push([key, field instanceof TrackedPromise ? field.read() : field])
+      fulfilledFields.push([key, field instanceof TrackedPromise ? field.read(onReject) : field])
     } catch (error) {
       if (!(error instanceof TrackedPromise)) throw error
       dependencies.add(error)
@@ -109,6 +110,10 @@ function isSameProjection(previous: SelectionResult, next: SelectionResult) {
 export class SelectionObserver<State, Inputs extends ParsedInputs> {
   private snapshot?: SelectionResult
   private selectedState?: State
+  private rejected: { error: unknown; dependency: TrackedPromise } | undefined
+  private readonly onReject = (error: unknown, dependency: TrackedPromise) => {
+    this.rejected = { error, dependency }
+  }
   private readonly args: RuntimeSelectArgs<Inputs>
 
   constructor(
@@ -116,7 +121,11 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
     private readonly record: ObservedRecord,
     private readonly context: SelectionContext<State, Inputs>,
   ) {
-    this.args = { ...context.inputs, loaderData: record.raw, read: context.reader.read }
+    this.args = {
+      ...context.inputs,
+      loaderData: record.raw,
+      read: (value) => context.reader.read(value, this.onReject),
+    }
   }
 
   /** Reuse the previous result until the store changes or a pending dependency settles. */
@@ -129,18 +138,26 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
 
     this.selectedState = state
 
+    this.rejected = undefined
     try {
-      const next = evaluateSelection(file, () => this.select(state, this.args), reader, this.record)
+      const next = evaluateSelection(file, () => this.select(state, this.args), reader, this.record, this.onReject)
 
       // Returning the same snapshot lets React skip a render when the selected fields haven't changed.
       if (previous && isSameProjection(previous, next)) return previous
 
       this.snapshot = next
     } catch (error) {
-      this.snapshot = { status: 'failed', error }
+      this.snapshot = this.failed(error)
     }
 
     return this.snapshot
+  }
+
+  /** Attribute a selector failure only when the rejected read escaped this evaluation. */
+  private failed(error: unknown): SelectionResult {
+    const rejected = this.rejected
+    const producer = rejected && Object.is(rejected.error, error) ? rejected.dependency.producer : undefined
+    return producer === undefined ? { status: 'failed', error } : { status: 'failed', error, producer }
   }
 
   /**

@@ -302,3 +302,46 @@ test('document SSR keeps the presentation snapshot when the same descendant retr
     })
   })
 })
+
+test('refresh commits the store that discovery used for managed component inputs', { timeout: 30_000 }, async () => {
+  const routes = defineRoutes([layout('./navigation-menu.tsx', [index('./refresh-badge.tsx')])])
+
+  await withProjectService(async (service, hold) => {
+    hold('badge', 'detail').result.resolve({ status: 200, text: 'first' })
+    hold('first', 'update').succeed()
+
+    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(8_000)
+      const commits: string[] = []
+      page.on('console', (message) => {
+        if (message.text().startsWith('Badge commit ')) commits.push(message.text())
+      })
+
+      await page.goto(origin)
+      await page.getByText('Badge first', { exact: true }).waitFor()
+      await page.locator('nav[data-hydrated="true"]').waitFor()
+
+      // The layout can send its Flight shell before the child dispatches. Its component loader also
+      // returns an unused Promise, held open past commit to distinguish readiness from end of stream.
+      for (const name of ['cached', 'second']) {
+        const detail = hold('badge', 'detail')
+        const unused = hold(name, 'update')
+        const shell = page.waitForResponse((response) => response.request().headers()['x-waypoint-revalidate'] === '1')
+        await page.getByRole('button', { name: 'Refresh badge' }).click()
+        await shell
+        detail.result.resolve({ status: 200, text: name })
+
+        await page.getByText('Badge ' + name, { exact: true }).waitFor()
+        await unused.started.promise
+        unused.succeed()
+      }
+
+      assert.deepEqual(commits, [
+        'Badge commit first first',
+        'Badge commit cached cached',
+        'Badge commit second second',
+      ])
+    })
+  })
+})

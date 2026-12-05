@@ -100,9 +100,10 @@ export function readComponentFrames(
     }
   }
 
-  void consume().catch(onError)
+  const complete = consume()
+  void complete.catch(onError)
 
-  return function read(key: string, waitForFrame: boolean) {
+  function read(key: string, waitForFrame: boolean) {
     if (signal.aborted) return undefined
     if (received.has(key)) return received.get(key)
     if (closed || !waitForFrame) return undefined
@@ -115,4 +116,6 @@ export function readComponentFrames(
 
     throw waiter.promise
   }
+
+  return { read, complete }
 }

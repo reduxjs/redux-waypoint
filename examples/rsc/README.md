@@ -15,4 +15,6 @@ For development, run `pnpm --filter waypoint-example-rsc dev`. The example uses 
 
 Open `/notes/alpha?demo=slow` or follow **Project notes** from another page. The layout and its child page both show the current project’s note. These two copies share a loader request and each **Save note** button has its own state. The pinned beta note loads independently. Save it, change **Pinned note first**, and follow **Gamma notes**. The layout keeps both choices while the new project's notes load. **Toggle project IDs** updates the headings through Redux.
 
+Use **Refresh page** to fetch the current project notes again. Saved notes and the layout order persist while the new request runs. A failed server lookup offers **Retry note**, which fetches the page again through the project service.
+
 **Latest note** renders the same managed component from an explicit Server Component. Visit `/notes/archived` for a failed lookup. **Show another note** demonstrates the local error for an input first requested by a browser interaction.

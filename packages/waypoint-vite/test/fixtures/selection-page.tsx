@@ -11,6 +11,7 @@ type Module = typeof import('./selection-page')
 // Browser events release these stable inputs after the Flight response has closed.
 const local = deferred<string>()
 const native = deferred<string>()
+const rejected = deferred<string>()
 
 export function loader({ request, store }: LoaderArgs<Module>) {
   if (new URL(request.url).searchParams.has('wait')) store.dispatch({ type: 'choose/first' })
@@ -42,6 +43,9 @@ export function select(state: State, { loaderData, read }: SelectArgs<Module>) {
       return { text: read(local.promise) }
     case 'native':
       return { text: 'Native' }
+    case 'rejected':
+      rejected.reject(new Error('Local Promise failed'))
+      return { text: read(rejected.promise) }
     case 'throw':
       throw new Error('Private selector failure')
     default:

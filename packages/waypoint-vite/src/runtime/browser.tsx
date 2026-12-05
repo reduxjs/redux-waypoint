@@ -4,6 +4,7 @@ import type { DocumentContextValue } from './document-context'
 import type { DocumentContent, FlightDelivery, StoreFactory } from './model'
 
 import { NavigationProvider } from '@reduxjs/waypoint/internal/navigation'
+import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
@@ -29,6 +30,8 @@ export async function hydrateDocument(createStore: StoreFactory) {
       reportError,
       initialDelivery.signal,
     )
+    let pageIdentity = {}
+    initialContext.pageIdentity = pageIdentity
     const store = await initialContext.store
 
     const navigation = createNavigationController(store, render, initialDelivery)
@@ -47,8 +50,14 @@ export async function hydrateDocument(createStore: StoreFactory) {
     }
 
     /** Navigation reuses the React root created during hydration. */
-    function render(root: ReactNode, readComponent: DocumentContextValue['readComponent']) {
-      reactRoot.render(<Application root={root} context={{ ...initialContext, readComponent }} />)
+    function render(root: ReactNode, readComponent: DocumentContextValue['readComponent'], revalidating: boolean) {
+      if (!revalidating) pageIdentity = {}
+      reactRoot.render(
+        <Application
+          root={root}
+          context={{ ...initialContext, pageIdentity, reader: createDocumentReader(), readComponent }}
+        />,
+      )
     }
 
     const reactRoot = hydrateRoot(document, <Application root={model.root} context={initialContext} />)

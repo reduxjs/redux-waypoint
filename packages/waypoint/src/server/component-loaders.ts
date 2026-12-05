@@ -20,9 +20,14 @@ export interface ComponentDataModule {
  * Cache loader results for this response by filename and normalized caller props. Rendering the same component
  * twice with equivalent props runs the loader once. Each occurrence still has its own selection.
  */
-export function componentLoaders(request: Request, store: DocumentStore, rawInputs: PendingProps, signal: AbortSignal) {
+export function componentLoaders(
+  request: Request,
+  store: DocumentStore,
+  rawInputs: PendingProps,
+  signal: AbortSignal,
+  reader = createPromiseReader(),
+) {
   const records = new Map<string, ObservedRecord | Promise<ObservedRecord>>()
-  const reader = createPromiseReader()
 
   return (file: string, module: ComponentDataModule, caller: string) => {
     signal.throwIfAborted()
@@ -33,7 +38,7 @@ export function componentLoaders(request: Request, store: DocumentStore, rawInpu
 
     let record = records.get(recordKey)
     if (!record) {
-      record = startModuleLoader(file, module.loader, { request, store, ...inputs }, reader)
+      record = startModuleLoader(file, module.loader, { request, store, ...inputs }, reader, recordKey)
 
       // Handle a rejection even if nothing ever renders this component's result.
       if (record instanceof Promise) void record.catch(() => {})
@@ -41,6 +46,6 @@ export function componentLoaders(request: Request, store: DocumentStore, rawInpu
       records.set(recordKey, record)
     }
 
-    return new ModuleSelection(record, module.select, { file, store, inputs, reader, signal })
+    return new ModuleSelection(record, module.select, { file, producer: recordKey, store, inputs, reader, signal })
   }
 }

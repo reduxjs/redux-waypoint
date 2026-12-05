@@ -12,9 +12,10 @@ export function startModuleLoader<Args>(
   loader: ((args: Args) => unknown) | undefined,
   args: Args,
   reader: PromiseReader,
+  producer = file,
 ): ObservedRecord | Promise<ObservedRecord> {
   function observeLoaderRecord(value: unknown) {
-    const record = observeRecord(value, reader)
+    const record = observeRecord(value, reader, producer)
     if (!record) throw new TypeError(`Loader for "${file}" must return a plain record.`)
 
     return record

@@ -1,7 +1,15 @@
 import type { MatchedDocument, ModuleTable, RenderLifetime, RouteNode } from '@reduxjs/waypoint/internal/server'
 
 import type { ComponentModules, ComponentRequest } from './component-request'
-import type { ClientViews, DocumentContent, FlightDelivery, FlightDestination, RenderHtml, StoreFactory } from './model'
+import type {
+  ClientViews,
+  DocumentContent,
+  FlightDelivery,
+  FlightDestination,
+  RefreshCheckpoint,
+  RenderHtml,
+  StoreFactory,
+} from './model'
 
 import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
@@ -9,6 +17,7 @@ import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
 import { componentRequest } from './component-request'
+import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
 import { discoverNavigationComponents } from './navigation-discovery'
@@ -56,6 +65,7 @@ async function navigationResponse(
   views: ClientViews,
   lifetime: RenderLifetime,
   renderHtml: RenderHtml,
+  revalidate: boolean,
   components?: ComponentRequest,
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
@@ -79,20 +89,40 @@ async function navigationResponse(
 
   const root = renderRouteChain(document, views)
   const frames = components && new ComponentFrameWriter(components.render)
+  const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
+    ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     route: state.waypoint,
-    changes: changedSlices(document.initialState, state),
+    changes: checkpoint ? {} : changedSlices(document.initialState, state),
     modules: outerModules.filter(Boolean),
   }
 
-  const updates = new StateUpdates(state)
-  updates.follow(store)
+  const updates = new StateUpdates()
+  if (!checkpoint) updates.follow(store)
+
+  /**
+   * Dispatches during SSR discovery belong to the refreshed tree's initial commit.
+   * Subscribe at that same snapshot so the stream starts with the next dispatch.
+   */
+  function finishRefresh(successful: boolean) {
+    if (!checkpoint) return
+    if (!successful) {
+      checkpoint.resolve(null)
+      return
+    }
+
+    const state = store.getState()
+    updates.follow(store)
+    checkpoint.resolve({ state, changes: changedSlices(document.initialState, state) })
+  }
 
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
-    return frames ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml) : flight
+    return frames || checkpoint
+      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh)
+      : flight
   }
 
   const body = encodeDelivery(renderContent, updates, lifetime.signal, lifetime.finishSelections)
@@ -112,7 +142,7 @@ async function documentResponse(
   components?: ComponentRequest,
 ): Promise<Response | null> {
   const { signal, onError } = lifetime
-  const slots = new DocumentSlots(document.store, components?.render)
+  const slots = new DocumentSlots(document.store, document.initialState, components?.render)
   const root = renderRouteChain(document, views, slots)
   const model = slots.content(components ? components.root(root) : root)
 
@@ -159,7 +189,10 @@ export function createFlightHandler(
       ? componentRequest(document, request, componentModules, !isNavigation)
       : undefined
 
-    if (isNavigation) return navigationResponse(document, views, lifetime, renderHtml, components)
+    if (isNavigation) {
+      const revalidate = request.headers.get('X-Waypoint-Revalidate') === '1'
+      return navigationResponse(document, views, lifetime, renderHtml, revalidate, components)
+    }
 
     return documentResponse(document, views, lifetime, renderHtml, components)
   })

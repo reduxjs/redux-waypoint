@@ -20,7 +20,7 @@ export class StateUpdates {
     },
   })
 
-  constructor(private previous?: DocumentState) {}
+  private previous?: DocumentState
 
   /** Remember the first snapshot. For later snapshots, send only the slices whose values changed. */
   capture(state: DocumentState) {
@@ -36,9 +36,10 @@ export class StateUpdates {
 
   /** Check for changed slices after each dispatch until the stream closes. */
   follow(store: DocumentStore) {
-    if (!this.controller) return
+    if (!this.controller || this.unsubscribe) return
 
-    this.unsubscribe ??= store.subscribe(() => this.capture(store.getState()))
+    this.previous = store.getState()
+    this.unsubscribe = store.subscribe(() => this.capture(store.getState()))
   }
 
   close() {
