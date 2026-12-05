@@ -3,12 +3,14 @@ import type { DocumentStore } from '@reduxjs/waypoint/internal/hydration'
 
 import { isAction } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
-import { changedSlices, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { changedSlices, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { expect, test, vi } from 'vitest'
 
 import { readVisits, visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
-import { receiveStateUpdates } from '../src/runtime/state-updates'
+import { createDocumentContext } from '../src/runtime/document-context'
+import { DocumentSlots } from '../src/runtime/document-slots'
+import { receiveStateUpdates, StateUpdates } from '../src/runtime/state-updates'
 
 const route = { pathname: '/projects/42', pattern: '/projects/:id' }
 
@@ -31,6 +33,25 @@ function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<Rec
   store.dispatch(delivery)
   return receiveStateUpdates(store, ReadableStream.from(updates), delivery.meta)
 }
+
+test('the refresh update stream starts after the discovery snapshot', async () => {
+  const store = createStore(route)
+  const beforeLoaders = store.getState()
+  const updates = new StateUpdates()
+
+  store.dispatch(visits.actions.increment())
+  store.dispatch(visits.actions.increment())
+  const snapshot = store.getState()
+  updates.follow(store)
+
+  store.dispatch(visits.actions.increment())
+  updates.close()
+
+  expect(changedSlices(beforeLoaders, snapshot)).toEqual({ visits: 2 })
+  const reader = updates.stream.getReader()
+  expect(await reader.read()).toEqual({ value: { visits: 3 }, done: false })
+  expect((await reader.read()).done).toBe(true)
+})
 
 test('later document snapshots update untouched slices and preserve a local edit that was undone', async () => {
   const server = createStore(route)
@@ -61,7 +82,11 @@ test('later document snapshots update untouched slices and preserve a local edit
     release.resolve()
     await receiving
 
-    expect(browser.getState()).toEqual({ waypoint: { ...route, localEdits: ['draft'] }, visits: 2, draft: '' })
+    expect(browser.getState()).toEqual({
+      waypoint: { ...route, localEdits: ['draft'], serverSlices: ['visits'] },
+      visits: 2,
+      draft: '',
+    })
     expect(seen.mock.results.map(({ value }) => value)).toContain(2)
     expect(server.getState().visits).toBe(0)
   } finally {
@@ -202,10 +227,37 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
   }
 
   await receiveStateUpdates(store, ReadableStream.from(second()), secondVisit.meta)
-  expect(store.getState()).toEqual({ waypoint: { ...next, localEdits: ['draft'] }, visits: 3, draft: 'Edited locally' })
+  expect(store.getState()).toEqual({
+    waypoint: { ...next, localEdits: ['draft'], serverSlices: ['visits'] },
+    visits: 3,
+    draft: 'Edited locally',
+  })
 
   // Even delayed startup of the old consumer must use the identity captured at commit.
   dispatch.mockClear()
   await receiveStateUpdates(store, ReadableStream.from(first()), firstVisit.meta)
   expect(dispatch).not.toHaveBeenCalled()
+})
+
+test('the first document snapshot records the server slices that a later refresh may reset', async () => {
+  const server = createStore(route)
+  const initial = server.getState()
+  server.dispatch(visits.actions.increment())
+
+  const slots = new DocumentSlots(server, initial)
+  const model = slots.content(null)
+  slots.finish()
+
+  const context = createDocumentContext(
+    (route, snapshot) => createStore(route, { ...initial, ...snapshot }),
+    { ...model, updates: slots.updates.stream },
+    (error) => {
+      throw error
+    },
+    new AbortController().signal,
+  )
+  const browser = await context.store
+  expect(browser.getState()).toMatchObject({ visits: 1, waypoint: { serverSlices: ['visits'] } })
+  browser.dispatch(refreshDelivery({}, initial))
+  expect(browser.getState()).toMatchObject({ visits: 0 })
 })

@@ -1,4 +1,4 @@
-import type { FlightDestination, FlightDelivery } from './model'
+import type { FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
 
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
@@ -7,6 +7,7 @@ import { flightType } from './model'
 
 export interface Destination {
   url: URL
+  refreshCheckpoint?: RefreshCheckpoint
   model: FlightDestination
   updates: FlightDelivery['updates']
   readComponent: ReturnType<typeof readComponentFrames>['read'] | undefined
@@ -48,13 +49,16 @@ export async function fetchDestination(url: URL, signal: AbortSignal, revalidate
 
   const frames = model.components && readComponentFrames(model.components, signal, reportError)
 
+  const destination = { url: finalUrl, model, updates, readComponent: frames?.read }
+  if (!revalidate) return destination
+
   // Keep the current page visible until SSR has finished visiting the refreshed views
   // and their component frames have reached this browser. Unused loader fields may still stream.
-  if (revalidate) {
-    if ((await model.refreshReady) !== true) throw new Error('The current page could not be refreshed.')
-    await frames?.complete
-    signal.throwIfAborted()
-  }
+  const checkpoint = await model.refreshCheckpoint
+  if (!checkpoint?.changes || !checkpoint.state) throw new Error('The current page could not be refreshed.')
 
-  return { url: finalUrl, model, updates, readComponent: frames?.read }
+  await frames?.complete
+  signal.throwIfAborted()
+
+  return { ...destination, refreshCheckpoint: checkpoint }
 }

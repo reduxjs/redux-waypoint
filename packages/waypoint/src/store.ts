@@ -21,6 +21,8 @@ export type RouteState = { pathname: string; pattern: string }
 export type DocumentState = {
   waypoint: RouteState & {
     delivery?: { id: string }
+    /** Reducer slices supplied by the server for this page, including streamed updates. */
+    serverSlices?: readonly string[]
     localEdits?: readonly string[]
   }
 }

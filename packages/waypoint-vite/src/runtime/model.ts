@@ -24,9 +24,12 @@ export type DocumentContent = {
 
 export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 
+/** A refresh commits the state used to discover its component frames, together with its net loader changes. */
+export type RefreshCheckpoint = { state: DocumentState; changes: SliceChanges }
+
 export type FlightDestination = {
   /** Refreshes wait for the reached tree to render successfully before replacing the current page. */
-  refreshReady?: Promise<boolean>
+  refreshCheckpoint?: Promise<RefreshCheckpoint | null>
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
   route: DocumentState['waypoint']

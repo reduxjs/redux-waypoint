@@ -15,21 +15,26 @@ export function changedSlices(previous: Slices, state: Slices): Slices {
   )
 }
 
+/** Read previously delivered slices from this request, including values equal to their reducer defaults. */
+function pickServerSlices(state: Slices, keys: readonly string[] = []): Slices {
+  return Object.fromEntries(keys.filter((key) => Object.hasOwn(state, key)).map((key) => [key, state[key]]))
+}
+
 /**
  * Start this route's delivery with the first set of changes. Generate the ID when creating the action so
  * replaying it uses the original ID.
  */
 export const startDelivery = createAction(
   '@@waypoint/delivery/start',
-  (route: RouteState, changes: Slices, id = nanoid()) => ({
-    payload: { route, changes },
+  (route: RouteState, changes: Slices, id = nanoid(), restoredSlices?: readonly string[]) => ({
+    payload: { route, changes, restoredSlices },
     meta: id,
   }),
 )
 
 /** Start a new response for the same page, preserving every slice edited since the page arrived. */
-export const refreshDelivery = createAction('@@waypoint/delivery/refresh', (changes: Slices) => ({
-  payload: changes,
+export const refreshDelivery = createAction('@@waypoint/delivery/refresh', (changes: Slices, checkpoint: Slices) => ({
+  payload: { changes, checkpoint },
   meta: nanoid(),
 }))
 
@@ -41,14 +46,19 @@ export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: st
 
 export const finishDelivery = createAction<string>('@@waypoint/delivery/finish')
 
-/** Keep the existing state object if there are no applicable changes from the server. */
-function applySlices<State extends Slices>(state: State, changes: Slices, edited: readonly string[] = []) {
-  const updates = Object.entries(changes).filter(([key, value]) => {
-    const isApplicationSlice = key !== 'waypoint' && Object.hasOwn(state, key)
-    return isApplicationSlice && !edited.includes(key) && !Object.is(state[key], value)
-  })
+/** Remember delivered slices even when their values match the browser, so a future refresh can reset them. */
+function applySlices<State extends DocumentState & Slices>(state: State, changes: Slices): State {
+  const { serverSlices = [], localEdits = [] } = state.waypoint
+  const delivered = Object.entries(changes).filter(
+    ([key]) => key !== 'waypoint' && Object.hasOwn(state, key) && !localEdits.includes(key),
+  )
+  const updates = delivered.filter(([key, value]) => !Object.is(state[key], value))
+  const added = delivered.map(([key]) => key).filter((key) => !serverSlices.includes(key))
 
-  return updates.length ? { ...state, ...Object.fromEntries(updates) } : state
+  if (!updates.length && !added.length) return state
+
+  const waypoint = added.length ? { ...state.waypoint, serverSlices: [...serverSlices, ...added] } : state.waypoint
+  return { ...state, ...Object.fromEntries(updates), waypoint }
 }
 
 /**
@@ -81,26 +91,33 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
     const { delivery, localEdits } = state.waypoint
 
     if (startDelivery.match(action)) {
-      const { route, changes } = action.payload
-      return { ...applySlices(state, changes), waypoint: { ...route, delivery: { id: action.meta }, localEdits: [] } }
+      const { route, changes, restoredSlices } = action.payload
+      const waypoint = {
+        pathname: route.pathname,
+        pattern: route.pattern,
+        delivery: { id: action.meta },
+        localEdits: [],
+        ...(restoredSlices?.length && { serverSlices: restoredSlices }),
+      }
+      return applySlices({ ...state, waypoint }, changes)
     }
 
     if (refreshDelivery.match(action)) {
-      return {
-        ...applySlices(state, action.payload, localEdits),
-        waypoint: { ...state.waypoint, delivery: { id: action.meta }, localEdits: localEdits ?? [] },
-      }
+      const waypoint = { ...state.waypoint, delivery: { id: action.meta }, localEdits: localEdits ?? [] }
+      const { changes, checkpoint } = action.payload
+      const previouslyOwned = pickServerSlices(checkpoint, waypoint.serverSlices)
+      return applySlices({ ...state, waypoint }, { ...previouslyOwned, ...changes })
     }
 
     if (restoreSlices.match(action)) {
-      return delivery?.id === action.meta ? applySlices(state, action.payload, localEdits) : state
+      return delivery?.id === action.meta ? applySlices(state, action.payload) : state
     }
 
     if (finishDelivery.match(action)) {
       if (delivery?.id !== action.payload) return state
 
-      const { pathname, pattern } = state.waypoint
-      return { ...state, waypoint: { pathname, pattern, localEdits: localEdits ?? [] } }
+      const { delivery: _finished, ...waypoint } = state.waypoint
+      return { ...state, waypoint }
     }
 
     return recordEdits(state, reduce(state, action))

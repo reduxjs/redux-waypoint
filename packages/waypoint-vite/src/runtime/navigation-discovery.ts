@@ -29,6 +29,7 @@ export function discoverNavigationComponents(
   function finish() {
     frames?.close()
     finishRefresh?.(successful && !signal.aborted)
+    finishRefresh = undefined
   }
 
   function report(error: unknown) {

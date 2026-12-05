@@ -103,14 +103,16 @@ export function createNavigationController(
    * Update the URL, Redux state, and React tree together so the new page sees its own route. If the commit
    * fails, load the document unless a newer visit has already started.
    */
-  function commitDestination(visit: Visit, { url, model, updates, readComponent }: Destination) {
+  function commitDestination(visit: Visit, { url, model, updates, readComponent, refreshCheckpoint }: Destination) {
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
     const revalidating = action === 'revalidate'
+    let delivery: ReturnType<typeof startDelivery | typeof refreshDelivery>
     if (revalidating) {
       const current = store.getState().waypoint
       if (
+        !refreshCheckpoint ||
         current.pathname !== model.route.pathname ||
         current.pattern !== model.route.pattern ||
         url.href !== visit.url.href
@@ -118,12 +120,13 @@ export function createNavigationController(
         cancelPending(visit)
         return
       }
+      delivery = refreshDelivery(refreshCheckpoint.changes, refreshCheckpoint.state)
     } else {
       history.rememberScroll()
+      delivery = startDelivery(model.route, model.changes)
     }
 
     const previousDelivery = activeDelivery
-    const delivery = revalidating ? refreshDelivery(model.changes) : startDelivery(model.route, model.changes)
 
     try {
       flushSync(() => {

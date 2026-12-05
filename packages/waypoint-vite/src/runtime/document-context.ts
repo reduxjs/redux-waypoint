@@ -55,7 +55,8 @@ export function createDocumentContext(
     const restored = createStore(initialState.waypoint, initialState)
 
     // A store has a single initial document. SSR and hydration must agree on its state.
-    const delivery = startDelivery(initialState.waypoint, {}, 'document')
+    const route = initialState.waypoint
+    const delivery = startDelivery(route, {}, 'document', route.serverSlices)
     restored.dispatch(delivery)
 
     void receiveStateUpdates(restored, updates, delivery.meta, signal).catch(onError)

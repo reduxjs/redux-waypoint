@@ -11,6 +11,8 @@ import type {
   Slot,
 } from './model'
 
+import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
+
 import { ComponentFrameWriter } from './component-frames'
 import { deferred } from './deferred'
 import { StateUpdates } from './state-updates'
@@ -41,6 +43,7 @@ export class DocumentSlots implements ServerSlots {
 
   constructor(
     private readonly store: DocumentStore,
+    private readonly beforeLoaders: DocumentState,
     renderComponent?: RenderComponent,
   ) {
     if (renderComponent) this.components = new ComponentFrameWriter(renderComponent)
@@ -51,7 +54,10 @@ export class DocumentSlots implements ServerSlots {
   }
 
   content(root: ReactNode): DocumentContent {
-    const snapshot = this.initialState.promise
+    const snapshot = this.initialState.promise.then((state) => {
+      const serverSlices = Object.keys(changedSlices(this.beforeLoaders, state))
+      return { ...state, waypoint: { ...state.waypoint, serverSlices } }
+    })
     return this.components ? { root, snapshot, components: this.components.stream } : { root, snapshot }
   }
 

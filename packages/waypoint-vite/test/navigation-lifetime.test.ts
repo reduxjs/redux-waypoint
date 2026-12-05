@@ -54,6 +54,11 @@ function destination(url = next): Destination {
   }
 }
 
+function refreshedDestination(url: URL): Destination {
+  const result = destination(url)
+  return { ...result, refreshCheckpoint: { state: { waypoint: result.model.route }, changes: {} } }
+}
+
 test('the initial delivery stays live until its replacement commits', async () => {
   const { initial, controller, shown } = browser()
   const gate = deferred<Destination>()
@@ -170,7 +175,7 @@ test('a refresh keeps the page usable and commits without changing history or sc
 
   const request = vi.mocked(fetchDestination).mock.lastCall![1]
   expect(fetchDestination).toHaveBeenCalledWith(here, request, true)
-  refresh.resolve(destination(here))
+  refresh.resolve(refreshedDestination(here))
   await shown.promise
 
   expect(controller.getSnapshot().state).toBe('idle')
@@ -220,8 +225,8 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
   navigation.resolve(destination())
   await shown.promise
   const here = new URL('https://example.org/')
-  first.resolve(destination(here))
-  second.resolve(destination(here))
+  first.resolve(refreshedDestination(here))
+  second.resolve(refreshedDestination(here))
   await Promise.all([first.promise, second.promise])
 
   expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false)
@@ -230,7 +235,7 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
 
 test('a refresh cannot replace the current page with a different route', async () => {
   const { controller, initial, show } = browser()
-  const changed = destination(new URL(location.href))
+  const changed = refreshedDestination(new URL(location.href))
   changed.model.route = { pathname: '/', pattern: '/*' }
   const gate = deferred<Destination>()
   vi.mocked(fetchDestination).mockReturnValueOnce(gate.promise)

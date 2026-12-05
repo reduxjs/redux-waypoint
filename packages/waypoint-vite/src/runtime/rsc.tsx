@@ -1,7 +1,15 @@
 import type { MatchedDocument, ModuleTable, RenderLifetime, RouteNode } from '@reduxjs/waypoint/internal/server'
 
 import type { ComponentModules, ComponentRequest } from './component-request'
-import type { ClientViews, DocumentContent, FlightDelivery, FlightDestination, RenderHtml, StoreFactory } from './model'
+import type {
+  ClientViews,
+  DocumentContent,
+  FlightDelivery,
+  FlightDestination,
+  RefreshCheckpoint,
+  RenderHtml,
+  StoreFactory,
+} from './model'
 
 import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
@@ -81,23 +89,39 @@ async function navigationResponse(
 
   const root = renderRouteChain(document, views)
   const frames = components && new ComponentFrameWriter(components.render)
-  const readiness = revalidate ? deferred<boolean>() : undefined
+  const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
-    ...(readiness && { refreshReady: readiness.promise }),
+    ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     route: state.waypoint,
-    changes: changedSlices(document.initialState, state),
+    changes: checkpoint ? {} : changedSlices(document.initialState, state),
     modules: outerModules.filter(Boolean),
   }
 
-  const updates = new StateUpdates(state)
-  updates.follow(store)
+  const updates = new StateUpdates()
+  if (!checkpoint) updates.follow(store)
+
+  /**
+   * Dispatches during SSR discovery belong to the refreshed tree's initial commit.
+   * Subscribe at that same snapshot so the stream starts with the next dispatch.
+   */
+  function finishRefresh(successful: boolean) {
+    if (!checkpoint) return
+    if (!successful) {
+      checkpoint.resolve(null)
+      return
+    }
+
+    const state = store.getState()
+    updates.follow(store)
+    checkpoint.resolve({ state, changes: changedSlices(document.initialState, state) })
+  }
 
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
-    return frames || readiness
-      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, readiness?.resolve)
+    return frames || checkpoint
+      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh)
       : flight
   }
 
@@ -118,7 +142,7 @@ async function documentResponse(
   components?: ComponentRequest,
 ): Promise<Response | null> {
   const { signal, onError } = lifetime
-  const slots = new DocumentSlots(document.store, components?.render)
+  const slots = new DocumentSlots(document.store, document.initialState, components?.render)
   const root = renderRouteChain(document, views, slots)
   const model = slots.content(components ? components.root(root) : root)
 

@@ -219,5 +219,9 @@ test('a restored store resumes its delivery and preserves previous local edits',
   restored.dispatch(restoreSlices(delivery.meta, { visits: 10, serverCount: 2 }))
   restored.dispatch(finishDelivery(delivery.meta))
 
-  expect(restored.getState()).toEqual({ waypoint: { ...route, localEdits: ['visits'] }, visits: 1, serverCount: 2 })
+  expect(restored.getState()).toEqual({
+    waypoint: { ...route, localEdits: ['visits'], serverSlices: ['serverCount'] },
+    visits: 1,
+    serverCount: 2,
+  })
 })
