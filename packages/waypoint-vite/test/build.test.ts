@@ -458,6 +458,46 @@ test('a store module must default-export a factory', async () => {
   }
 })
 
+test('the application middleware option must name a module', async () => {
+  // @ts-expect-error The option names a module. A JavaScript configuration could pass the middleware itself.
+  const plugins = waypoint({ routes, middleware: [] })
+
+  await expect(resolveConfig({ root, configFile: false, plugins }, 'build')).rejects.toThrow(
+    'Expected a middleware module filename in the Waypoint configuration.',
+  )
+})
+
+test('the application middleware module must be a .server module', async () => {
+  const plugins = waypoint({ routes, middleware: './shared.ts' })
+
+  await expect(resolveConfig({ root, configFile: false, plugins }, 'build')).rejects.toThrow(
+    'Waypoint middleware module "./shared.ts" must be a .server module, such as middleware.server.ts.',
+  )
+})
+
+test('the application middleware module must export middleware', async () => {
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint({ routes, middleware: './viewer.server.ts' })],
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+
+  try {
+    const rsc = server.environments.rsc
+    if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+
+    // The module exports its middleware under another name.
+    await expect(rsc.runner.import(entries.rsc)).rejects.toThrow(
+      'Waypoint middleware module "./viewer.server.ts" must export middleware as an array of functions.',
+    )
+  } finally {
+    await server.close()
+  }
+})
+
 /** Decode the built RSC entry's reference through the generated SSR manifest. A reference-shaped value alone
  * cannot tell us whether React can find and execute the forwarded view in the production output. */
 test('the production build resolves a view and runs middleware forwarded by another route', async () => {

@@ -15,6 +15,11 @@ import { routeModules } from './route-modules'
 export type WaypointOptions = {
   /** Optional shared module whose default export is a defineStore() factory. */
   store?: string
+  /**
+   * Optional .server module whose `middleware` array runs for every GET and HEAD request before route matching.
+   * Only the server imports it.
+   */
+  middleware?: string
 } & (
   | {
       /** Use this normalized route tree. Module filenames resolve from the Vite root. */

@@ -1,5 +1,7 @@
 import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
+import type { WaypointOptions } from '../src'
+
 import { expectTypeOf, test } from 'vitest'
 
 type Project = typeof import('./fixtures/project')
@@ -28,4 +30,8 @@ test('shared navigation modules infer destination data and raw deferred fields',
 
   expectTypeOf<RouteProps<Module>['data']['path']>().toEqualTypeOf<string>()
   expectTypeOf<RouteProps<Module>['loaderData']['detail']>().toEqualTypeOf<Promise<string>>()
+})
+
+test('the application middleware option names a module', () => {
+  expectTypeOf<WaypointOptions['middleware']>().toEqualTypeOf<string | undefined>()
 })

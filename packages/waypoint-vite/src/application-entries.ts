@@ -1,12 +1,14 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
 
 import type { ComponentFile } from './component-files'
+import type { WaypointOptions } from './index'
 import type { ResolvedRouteFiles } from './route-modules'
 
 import { resolve } from 'node:path'
 import { normalizePath } from 'vite'
 
 import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from './module-ids'
+import { serverHelperFile } from './route-modules'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
@@ -30,11 +32,39 @@ function generateStoreImport(root: string, file: string | undefined) {
   ].join('\n')
 }
 
-/** Preserve the manifest's route-node identities and bind each distinct module filename once. */
+/** Import the app's request middleware, or run none when the app didn't configure a module. */
+function generateMiddlewareImport(root: string, file: string | undefined) {
+  if (file === undefined) return 'const middleware = []'
+
+  if (typeof file !== 'string' || !file.trim()) {
+    throw new Error('Expected a middleware module filename in the Waypoint configuration.')
+  }
+
+  // Waypoint refuses to load .server modules in the browser, so an accidental client import fails the build.
+  if (!serverHelperFile.test(file)) {
+    throw new Error(`Waypoint middleware module "${file}" must be a .server module, such as middleware.server.ts.`)
+  }
+
+  const message = `Waypoint middleware module "${file}" must export middleware as an array of functions.`
+
+  // Vite's development transform turns a missing named import into undefined. Read the namespace and require the
+  // export, so a misnamed export fails in development and in builds instead of running no middleware.
+  return [
+    `import * as application from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
+    'const middleware = application.middleware',
+    `if (!Array.isArray(middleware)) throw new TypeError(${JSON.stringify(message)})`,
+  ].join('\n')
+}
+
+/**
+ * Preserve the manifest's route-node identities and bind each distinct module filename once. Only this entry imports
+ * the application middleware.
+ */
 function rscEntry(
   routes: RouteManifest,
   files: ResolvedRouteFiles,
   storeImport: string,
+  middlewareImport: string,
   components: ReadonlyMap<string, ComponentFile>,
 ) {
   const imports: string[] = []
@@ -70,13 +100,14 @@ function rscEntry(
   return [
     `import { createFlightHandler } from ${JSON.stringify(runtimeModulePath('rsc.tsx'))}`,
     storeImport,
+    middlewareImport,
     ...imports,
     `const routes = ${JSON.stringify(routes)}`,
     `const modules = Object.fromEntries([${moduleEntries.join(', ')}])`,
     `const views = new Map([${viewEntries.join(', ')}])`,
     `const render = async (...args) => (await import.meta.viteRsc.loadModule('ssr', 'index')).renderDocument(...args)`,
     `const components = new Map([${componentEntries.join(', ')}])`,
-    'export default createFlightHandler(routes, modules, views, createStore, render, components)',
+    'export default createFlightHandler(routes, modules, views, createStore, render, components, middleware)',
   ].join('\n')
 }
 
@@ -99,15 +130,16 @@ function browserEntry(storeImport: string) {
 /** Generate all entries from the same validated manifest and store import. */
 export function generateEntries(
   root: string,
-  storeFile: string | undefined,
+  options: Pick<WaypointOptions, 'store' | 'middleware'>,
   routes: RouteManifest,
   files: ResolvedRouteFiles,
   components: ReadonlyMap<string, ComponentFile>,
 ) {
-  const storeImport = generateStoreImport(root, storeFile)
+  const storeImport = generateStoreImport(root, options.store)
+  const middlewareImport = generateMiddlewareImport(root, options.middleware)
 
   return new Map([
-    ['\0' + entries.rsc, rscEntry(routes, files, storeImport, components)],
+    ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport, components)],
     ['\0' + entries.ssr, ssrEntry(storeImport)],
     ['\0' + entries.client, browserEntry(storeImport)],
   ])

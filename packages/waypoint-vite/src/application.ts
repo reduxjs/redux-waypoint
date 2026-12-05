@@ -215,7 +215,7 @@ export function applicationEntries(
         splitModules.add(id)
       }
 
-      entrySources = generateEntries(resolved.root, options.store, manifest.routes, files, components)
+      entrySources = generateEntries(resolved.root, options, manifest.routes, files, components)
       outputDirectory = resolve(resolved.root, resolved.build.outDir)
     },
 

@@ -21,7 +21,7 @@ import { analyzeRoute } from './separate'
 
 const schemaFile = /\.schema\.[cm]?[jt]sx?$/
 const serverFile = /\.server\.[cm]?[jt]sx?$/
-const serverHelperFile = /\.server\.[cm]?[jt]s$/
+export const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
 /** These Vite queries can expose the original module before Waypoint splits its exports. */
 const assetQuery = /(?:^|&)(?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/

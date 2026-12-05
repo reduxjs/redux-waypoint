@@ -1,4 +1,11 @@
-import type { MatchedDocument, ModuleTable, RenderLifetime, RouteNode } from '@reduxjs/waypoint/internal/server'
+import type { RequestMiddleware } from '@reduxjs/waypoint'
+import type {
+  MatchedDocument,
+  ModuleTable,
+  RenderDocument,
+  RenderLifetime,
+  RouteNode,
+} from '@reduxjs/waypoint/internal/server'
 
 import type { ComponentModules, ComponentRequest } from './component-request'
 import type {
@@ -183,8 +190,9 @@ export function createFlightHandler(
   createStore: StoreFactory,
   renderHtml: RenderHtml,
   componentModules: ComponentModules = new Map(),
+  middleware: readonly RequestMiddleware[] = [],
 ) {
-  const handle = createRequestHandler(routes, modules, createStore, async (document, lifetime, request) => {
+  const render: RenderDocument = async (document, lifetime, request) => {
     const isNavigation = request.headers.get('Accept') === flightType
     const updates = new StateUpdates(document.store)
     const components = componentModules.size
@@ -197,7 +205,9 @@ export function createFlightHandler(
     }
 
     return documentResponse(document, views, lifetime, updates, renderHtml, components)
-  })
+  }
+
+  const handle = createRequestHandler(routes, modules, createStore, render, middleware)
 
   return async (request: Request) => {
     const response = await handle(request)
