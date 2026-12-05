@@ -353,7 +353,8 @@ const backlogRoutes = defineRoutes([
 
 /**
  * Deliver the views of a navigation to `path` without the revision frames that the server sent ahead of them. The test
- * releases the frames by calling `sendHeldFrames()` in the page, or breaks the response with `failHeldFrames()`.
+ * releases the frames by calling `sendHeldFrames()` in the page. `failHeldFrames()` breaks the response instead, and
+ * `endWithoutHeldFrames()` closes the update stream without them.
  */
 function holdRevisionFrames(page: Page, path: string) {
   return page.addInitScript((heldPath: string) => {
@@ -388,6 +389,10 @@ function holdRevisionFrames(page: Page, path: string) {
         },
         failHeldFrames() {
           controller.error(new Error('The update stream failed'))
+        },
+        endWithoutHeldFrames() {
+          controller.enqueue(encoder.encode(flight.slice(end)))
+          controller.close()
         },
       })
 
@@ -447,30 +452,47 @@ test('a view that arrives before the update frames sent ahead of it waits for th
   })
 })
 
-test(
-  'a view waiting for update frames renders with the state it has when the update stream fails',
-  { timeout: 30_000 },
-  async () => {
-    await withProjectService(async (service, hold) => {
-      hold('backlog', 'update').succeed()
+for (const [ending, stop, failure] of [
+  ['fails', 'failHeldFrames()', 'The update stream failed'],
+  ['ends early', 'endWithoutHeldFrames()', 'The update stream ended before the frames a view needs.'],
+] as const) {
+  test(
+    `a navigation whose update stream ${ending} reloads its page before a waiting view renders`,
+    { timeout: 30_000 },
+    async () => {
+      await withProjectService(async (service, hold) => {
+        hold('backlog', 'update').succeed()
 
-      await withBrowserFixture(backlogRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
-        const page = await browser.newPage()
-        page.setDefaultTimeout(8_000)
-        const errors: string[] = []
-        page.on('pageerror', (error) => errors.push(error.message))
-        await holdRevisionFrames(page, '/backlog')
+        await withBrowserFixture(backlogRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+          const page = await browser.newPage()
+          page.setDefaultTimeout(8_000)
+          const errors: string[] = []
+          const commits: string[] = []
+          page.on('pageerror', (error) => errors.push(error.message))
+          page.on('console', (message) => {
+            if (message.text().startsWith('Backlog commit')) commits.push(message.text())
+          })
+          await holdRevisionFrames(page, '/backlog')
 
-        await page.goto(origin)
-        await page.locator('nav[data-hydrated="true"]').waitFor()
-        await page.getByRole('link', { name: 'Update backlog' }).click()
-        await page.waitForURL(origin + '/backlog')
-        await page.getByText('Waiting for the backlog').waitFor()
+          await page.goto(origin)
+          await page.locator('nav[data-hydrated="true"]').waitFor()
+          await page.getByRole('link', { name: 'Update backlog' }).click()
+          await page.waitForURL(origin + '/backlog')
+          await page.getByText('Waiting for the backlog').waitFor()
 
-        await page.evaluate('failHeldFrames()')
-        await page.getByText('Selected 0, first reading 0', { exact: true }).waitFor()
-        assert.deepEqual(errors, ['The update stream failed'])
+          const reload = page.waitForRequest((request) => request.isNavigationRequest())
+          const committed = page.waitForEvent('console', (message) => message.text().startsWith('Backlog commit'))
+          await page.evaluate(stop)
+          assert.equal((await reload).url(), origin + '/backlog')
+
+          // The view never rendered without its frames. The reloaded document has all of them, and its server HTML
+          // shows them before hydration commits the view.
+          await committed
+          await page.getByText('Selected 21, first reading 21', { exact: true }).waitFor()
+          assert.deepEqual(commits, ['Backlog commit 21 21'])
+          assert.deepEqual(errors, [failure])
+        })
       })
-    })
-  },
-)
+    },
+  )
+}

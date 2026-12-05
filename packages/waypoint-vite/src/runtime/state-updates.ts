@@ -86,14 +86,16 @@ export type DeliverUpdate = (update: ReturnType<typeof restoreSlices>) => void
 export interface ReceivedUpdates {
   /**
    * Deliver buffered frames immediately and later frames as they arrive, while the store owns the delivery. Later
-   * calls return the first call's promise, so a commit that fails after attaching cannot apply a frame twice.
+   * calls return the first call's promise, so a commit that fails after attaching cannot apply a frame twice. The
+   * promise rejects if the current delivery fails, including when its stream ends while a view still waits for a frame.
    */
   attach(store: DocumentStore, deliveryId: string, deliver: DeliverUpdate): Promise<void>
 
   /**
-   * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the attached
-   * delivery stops applying frames. Otherwise return the same promise for every call with this position, so React
-   * can suspend on it.
+   * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the delivery
+   * retires. Otherwise return the same promise for every call with this position, so React can suspend on it. If the
+   * delivery fails first, that promise never settles: the view must not render without the frames sent before it, and
+   * the delivery's owner recovers from the rejected `attach`.
    */
   reached(position: number): Promise<void> | undefined
 }
@@ -110,12 +112,12 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   }
 
   let applied = 0
-  let stopped = false
+  let retired = false
   const waiting = new Map<number, Deferred<void>>()
 
   function release() {
     for (const [position, { resolve }] of waiting) {
-      if (!stopped && position > applied) continue
+      if (!retired && position > applied) continue
 
       waiting.delete(position)
       resolve()
@@ -167,13 +169,17 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     try {
       for (const frame of buffered.splice(0)) receive(frame)
       if (isCurrent()) await reading
+
+      // The server sends every frame before it closes the stream, so a view still waiting means frames went missing.
+      if (isCurrent() && waiting.size) throw new Error('The update stream ended before the frames a view needs.')
     } catch (error) {
       if (isCurrent()) throw error
     } finally {
       cancel()
 
-      // No more frames will arrive, so views waiting for them render with the state they have.
-      stopped = true
+      // Decide this before finishing the delivery, which ends the store's ownership. A retired delivery's views are
+      // leaving, so they render with the state they have. A failed delivery's views keep waiting.
+      retired = !isCurrent()
       release()
 
       if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
@@ -189,7 +195,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     },
 
     reached(position) {
-      if (stopped || applied >= position) return undefined
+      if (retired || applied >= position) return undefined
 
       let pending = waiting.get(position)
       if (!pending) waiting.set(position, (pending = deferred<void>()))
