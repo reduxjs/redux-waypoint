@@ -697,7 +697,147 @@ test('a page that answers after middleware stopped waiting for it is canceled wh
   expect(notice.canceled).not.toHaveBeenCalled()
 })
 
-test('a rendering failure while middleware unwinds answers with a logged 500 page', async () => {
+const setResponsePolicy: RequestMiddleware = async (_args, next) => {
+  const { headers } = await next()
+
+  headers.append('Set-Cookie', 'session=ada; HttpOnly')
+  headers.append('Set-Cookie', 'theme=dark')
+  headers.set('Vary', 'Cookie')
+  headers.set('Content-Security-Policy', "default-src 'self'")
+  headers.set('Cache-Control', 'private')
+  headers.set('CDN-Cache-Control', 'max-age=60')
+  headers.set('Surrogate-Control', 'max-age=60')
+}
+
+const failRendering = () => {
+  throw new Error('private render failure')
+}
+
+const failLoading = () => {
+  throw new Error('private loader failure')
+}
+
+const earlyFailures = [
+  ['the page shell throws', { default: failRendering }],
+  ['no route can present a loader failure', { loader: failLoading, default: () => null }],
+] as const
+
+test.each(earlyFailures)(
+  'when %s, the 500 page keeps the headers that application middleware set after next()',
+  async (_, page) => {
+    const report = captureErrorLog()
+
+    try {
+      const handle = createDocumentHandler(defineRoutes([index('page')]), { page }, createDefaultStore, [
+        setResponsePolicy,
+      ])
+
+      const response = await handle(request('/'))
+
+      expect(response.status).toBe(500)
+      expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+      expect(report).toHaveBeenCalledOnce()
+
+      // Middleware saw the 500 page, so its response is delivered as it left it.
+      expect([...response.headers]).toEqual([
+        ['cache-control', 'private'],
+        ['cdn-cache-control', 'max-age=60'],
+        ['content-security-policy', "default-src 'self'"],
+        ['content-type', 'text/html; charset=utf-8'],
+        ['set-cookie', 'session=ada; HttpOnly'],
+        ['set-cookie', 'theme=dark'],
+        ['surrogate-control', 'max-age=60'],
+        ['vary', 'Cookie'],
+      ])
+    } finally {
+      report.mockRestore()
+    }
+  },
+)
+
+test('a rendering failure while middleware unwinds answers with a logged 500 page that keeps the middleware’s headers', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const lifetimes: RenderLifetime[] = []
+    const handle = createRequestHandler(
+      defineRoutes([index('page')]),
+      { page: { default: () => null } },
+      createDefaultStore,
+      async (_document, lifetime) => {
+        lifetimes.push(lifetime)
+
+        return new Response('<h1>Members</h1>', {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Language': 'en',
+            'Content-Length': '16',
+            ETag: '"members-1"',
+          },
+        })
+      },
+      [
+        setResponsePolicy,
+        async (_args, next) => {
+          await next()
+          lifetimes[0]!.onError(new Error('Rendering failed'))
+        },
+      ],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(response.status).toBe(500)
+    expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+    expect(report).toHaveBeenCalledOnce()
+
+    // The body headers described the page that failed, and the middleware chose its cache policies for that page.
+    expect([...response.headers]).toEqual([
+      ['cache-control', 'no-store'],
+      ['content-security-policy', "default-src 'self'"],
+      ['content-type', 'text/html; charset=utf-8'],
+      ['set-cookie', 'session=ada; HttpOnly'],
+      ['set-cookie', 'theme=dark'],
+      ['vary', 'Cookie'],
+    ])
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test('a rendering failure before the page responds shows middleware the 500 page', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const statuses: number[] = []
+    const handle = createRequestHandler(
+      defineRoutes([index('page')]),
+      { page: { default: () => null } },
+      createDefaultStore,
+      async (_document, lifetime) => {
+        lifetime.onError(new Error('Rendering failed'))
+        return new Response('Rendered')
+      },
+      [
+        setResponsePolicy,
+        async (_args, next) => {
+          statuses.push((await next()).status)
+        },
+      ],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(statuses).toEqual([500])
+    expect(response.status).toBe(500)
+    expect(response.headers.get('Cache-Control')).toBe('private')
+    expect(report).toHaveBeenCalledOnce()
+  } finally {
+    report.mockRestore()
+  }
+})
+
+test('a response that middleware returns in place of a failed page is delivered unchanged', async () => {
   const report = captureErrorLog()
 
   try {
@@ -714,14 +854,17 @@ test('a rendering failure while middleware unwinds answers with a logged 500 pag
         async (_args, next) => {
           await next()
           lifetimes[0]!.onError(new Error('Rendering failed'))
+
+          return new Response('Down for maintenance', { status: 503, headers: { 'Retry-After': '60' } })
         },
       ],
     )
 
     const response = await handle(request('/'))
 
-    expect(response.status).toBe(500)
-    expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('60')
+    expect(await response.text()).toBe('Down for maintenance')
     expect(report).toHaveBeenCalledOnce()
   } finally {
     report.mockRestore()
@@ -782,6 +925,45 @@ test('middleware that transforms the page body keeps the page and its loaders ru
   expect(await text).toBe('MEMBERS')
   expect(page.loaderSignal().aborted).toBe(true)
   expect(page.canceled).not.toHaveBeenCalled()
+})
+
+test('a rendering failure while middleware transforms the page body answers with a logged 500 page', async () => {
+  const report = captureErrorLog()
+
+  try {
+    const lifetimes: RenderLifetime[] = []
+    const page = streamedBody()
+    const handle = createRequestHandler(
+      defineRoutes([index('page')]),
+      { page: { default: () => null } },
+      createDefaultStore,
+      async (_document, lifetime) => {
+        lifetimes.push(lifetime)
+        return new Response(page.stream)
+      },
+      [
+        async (_args, next) => {
+          const response = await next()
+
+          // The transform has started reading the page body. When the body fails, its pipe lets go of the body.
+          await setImmediate()
+          lifetimes[0]!.onError(new Error('Rendering failed'))
+          await setImmediate()
+
+          return response
+        },
+        shout,
+      ],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(response.status).toBe(500)
+    expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+    expect(report).toHaveBeenCalledOnce()
+  } finally {
+    report.mockRestore()
+  }
 })
 
 test.each([

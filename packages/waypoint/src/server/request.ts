@@ -54,9 +54,14 @@ export type RenderDocument = (
 
 /**
  * A body owns its work through its last byte, including deferred Flight data sent after the HTML renderer is ready.
- * End that work on EOF, stream failure or cancellation.
+ * End that work on EOF, stream failure or cancellation. `onRead` runs when the body's consumer first asks for data.
  */
-function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, work: AbortController) {
+function responseBody(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  work: AbortController,
+  onRead?: () => void,
+) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
   function endWork(reason?: unknown) {
@@ -64,38 +69,87 @@ function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, w
     work.abort(reason)
   }
 
-  return new ReadableStream<Uint8Array>({
-    /** Forward each chunk. A read failure or the end of the stream also ends the body's work. */
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read()
-        if (!done) {
-          controller.enqueue(value)
-          return
+  return new ReadableStream<Uint8Array>(
+    {
+      /** Forward each chunk. A read failure or the end of the stream also ends the body's work. */
+      async pull(controller) {
+        onRead?.()
+
+        try {
+          const { done, value } = await reader.read()
+          if (!done) {
+            controller.enqueue(value)
+            return
+          }
+
+          controller.close()
+          endWork()
+        } catch (error) {
+          controller.error(error)
+          endWork(error)
         }
+      },
 
-        controller.close()
-        endWork()
-      } catch (error) {
-        controller.error(error)
-        endWork(error)
-      }
+      /** Canceling the body must also abort its work, even if the incoming request is still connected. */
+      cancel(reason) {
+        const canceled = reader.cancel(reason)
+        endWork(reason)
+
+        return canceled
+      },
     },
-
-    /** Canceling the body must also abort its work, even if the incoming request is still connected. */
-    cancel(reason) {
-      const canceled = reader.cancel(reason)
-      endWork(reason)
-
-      return canceled
-    },
-  })
+    // Pull only when the consumer reads, so the body never reads ahead and `onRead` reports a real read.
+    { highWaterMark: 0 },
+  )
 }
 
 /** Keep the status and headers. The copy's headers can change even if the original's are immutable. */
 function withoutBody(response: Response) {
   void response.body?.cancel().catch(() => {})
   return new Response(null, response)
+}
+
+/** Headers that describe a response's body. A 500 page that replaces the body sets its own `Content-Type`. */
+const bodyHeaders = new Set([
+  'accept-ranges',
+  'content-digest',
+  'content-disposition',
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-location',
+  'content-range',
+  'content-type',
+  'digest',
+  'etag',
+  'last-modified',
+  'repr-digest',
+  'trailer',
+  'transfer-encoding',
+])
+
+/** Headers that choose how long a cache keeps a response, besides `Cache-Control`. CDNs prefer their own headers. */
+function isCachePolicy(name: string) {
+  return (
+    name === 'expires' || name === 'surrogate-control' || name === 'edge-control' || name.endsWith('cdn-cache-control')
+  )
+}
+
+/**
+ * Answer with a 500 page in place of a response whose body can't finish. Keep the headers middleware set, such as
+ * cookies, security headers and `Vary`, but not those that describe the discarded body. Middleware chose its cache
+ * policy for a successful page, so the 500 page drops that policy and is never stored.
+ */
+function replaceFailedBody(response: Response) {
+  void response.body?.cancel().catch(() => {})
+
+  const failure = statusDocument(500)
+  for (const [name, value] of response.headers) {
+    if (!bodyHeaders.has(name) && !isCachePolicy(name)) failure.headers.append(name, value)
+  }
+  failure.headers.set('Cache-Control', 'no-store')
+
+  return failure
 }
 
 /** Copy a bodyless GET or HEAD request with another signal. A copy with options would otherwise lose the referrer. */
@@ -145,6 +199,8 @@ function startPage(request: Request) {
   const signal = AbortSignal.any([request.signal, pageWork.signal])
   const selectionSignal = AbortSignal.any([signal, selectionWork.signal])
   let failed = false
+  let body: ReadableStream<Uint8Array> | undefined
+  let read = false
 
   const lifetime: RenderLifetime = {
     signal,
@@ -162,17 +218,36 @@ function startPage(request: Request) {
     request: withSignal(request, signal),
     selectionSignal,
     lifetime,
-    failed: () => failed,
     end: () => pageWork.abort(),
 
-    /** The page body owns the page's work. A page response without a body ends it now. */
+    /**
+     * The page body owns the page's work. A page response without a body ends it now. If rendering already failed,
+     * the body can't finish, so middleware sees the 500 page instead.
+     */
     respond(response: Response) {
+      if (failed) {
+        void response.body?.cancel().catch(() => {})
+        return statusDocument(500)
+      }
+
       if (!response.body) {
         pageWork.abort()
         return response
       }
 
-      return new Response(responseBody(response.body, signal, pageWork), response)
+      body = responseBody(response.body, signal, pageWork, () => {
+        read = true
+      })
+      return new Response(body, response)
+    },
+
+    /**
+     * Whether rendering failed after the page answered and `response` sends the page body, which can't finish.
+     * Middleware that wraps the body has already locked or read it. A pipe releases its lock when the body fails, so a
+     * body that was read also counts as sent.
+     */
+    sendsFailedBody(response: Response) {
+      return failed && body !== undefined && (response.body === body || body.locked || read)
     },
   }
 }
@@ -323,11 +398,10 @@ export function createRequestHandler(
     try {
       const response = await runMiddleware(steps, routeStep, signal, delivered)
 
-      // Rendering failed, so the page body can't finish. Answer with a 500 page instead of what middleware made of it.
-      if (page?.failed()) {
-        void response.body?.cancel().catch(() => {})
-        return deliver(statusDocument(500), isHead)
-      }
+      // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
+      // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
+      // fails before the page responds.
+      if (page?.sendsFailedBody(response)) return deliver(replaceFailedBody(response), isHead)
 
       return deliver(response, isHead)
     } finally {
