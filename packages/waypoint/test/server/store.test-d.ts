@@ -1,5 +1,7 @@
 import type { LoaderArgs } from '@reduxjs/waypoint'
 
+import { createApi as createCoreApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
+import { createApi as createReactApi } from '@reduxjs/toolkit/query/react'
 import { defineStore } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
@@ -65,4 +67,60 @@ test('application store factories infer the state accepted during document resto
 
   // @ts-expect-error The visits reducer requires a number in the preload.
   factory(route, { ...snapshot, visits: 'one' })
+})
+
+const coreApi = createCoreApi({
+  reducerPath: 'coreApi',
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({
+    getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
+  }),
+})
+
+const reactApi = createReactApi({
+  reducerPath: 'reactApi',
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({
+    getTitle: build.query<string, { id: number }>({ queryFn: ({ id }) => ({ data: `Project ${id}` }) }),
+  }),
+})
+
+test('apis accepts core, React, and injected RTK Query APIs at their reducer paths', () => {
+  const injectedApi = coreApi.injectEndpoints({
+    endpoints: (build) => ({
+      getOwner: build.query<{ name: string }, string>({ queryFn: () => ({ data: { name: 'Ada' } }) }),
+    }),
+  })
+
+  const createStore = defineStore({
+    reducer: {
+      visits: visits.reducer,
+      [coreApi.reducerPath]: coreApi.reducer,
+      [reactApi.reducerPath]: reactApi.reducer,
+    },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(coreApi.middleware, reactApi.middleware),
+    apis: [injectedApi, reactApi],
+  })
+  const store = createStore({ pathname: '/', pattern: '/' })
+
+  const title = store.dispatch(reactApi.endpoints.getTitle.initiate({ id: 1 }))
+  expectTypeOf(title.unwrap()).toEqualTypeOf<Promise<string>>()
+
+  const owner = injectedApi.endpoints.getOwner.select('alpha')(store.getState())
+  expectTypeOf(owner.data).toEqualTypeOf<{ name: string } | undefined>()
+  expectTypeOf(store.getState().visits).toEqualTypeOf<number>()
+})
+
+test('apis accepts only RTK Query APIs whose reducer path is a reducer key', () => {
+  defineStore({
+    reducer: { visits: visits.reducer },
+    // @ts-expect-error The reducer map has no coreApi key.
+    apis: [coreApi],
+  })
+
+  defineStore({
+    reducer: { visits: visits.reducer },
+    // @ts-expect-error A slice has a matching reducer path, but it is not an RTK Query API.
+    apis: [visits],
+  })
 })

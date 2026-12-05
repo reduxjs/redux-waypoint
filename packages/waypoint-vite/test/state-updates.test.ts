@@ -1,16 +1,28 @@
 import type { Middleware, Store, UnknownAction } from '@reduxjs/toolkit'
 import type { DocumentStore } from '@reduxjs/waypoint/internal/hydration'
 
-import { isAction } from '@reduxjs/toolkit'
+import type { StateChanges } from '../src/runtime/model'
+import type { DeliverUpdate } from '../src/runtime/state-updates'
+
+import { isAction, SHOULD_AUTOBATCH } from '@reduxjs/toolkit'
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
-import { changedSlices, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import {
+  deliverChanges,
+  finishDelivery,
+  refreshDelivery,
+  restoreSlices,
+  startDelivery,
+  stateChanges,
+} from '@reduxjs/waypoint/internal/hydration'
+import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
 import { readVisits, visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { createDocumentContext } from '../src/runtime/document-context'
 import { DocumentSlots } from '../src/runtime/document-slots'
-import { receiveStateUpdates, StateUpdates } from '../src/runtime/state-updates'
+import { readStateUpdates, StateUpdates } from '../src/runtime/state-updates'
 
 const route = { pathname: '/projects/42', pattern: '/projects/:id' }
 
@@ -28,29 +40,205 @@ const createStore = defineStore({
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(readVisits),
 })
 
-function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<Record<string, unknown>>) {
-  const delivery = startDelivery(store.getState().waypoint, {})
+const projectsApi = createApi({
+  reducerPath: 'projectsApi',
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({
+    getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
+  }),
+})
+
+const createQueryStore = defineStore({
+  reducer: { ...reducers, [projectsApi.reducerPath]: projectsApi.reducer },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  apis: [projectsApi],
+})
+
+const selectAlphaTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
+const alphaTasks = {
+  'getOpenTasks("alpha")': { status: 'fulfilled', endpointName: 'getOpenTasks', arg: 'alpha', data: 3 },
+}
+
+/** The browser delivers each update frame through RTK Query's APIs before Waypoint's own action. */
+function deliverTo(store: DocumentStore): DeliverUpdate {
+  return (update) => deliverChanges(store, update)
+}
+
+function rethrow(error: unknown): never {
+  throw error
+}
+
+function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<StateChanges>) {
+  const delivery = startDelivery(store.getState().waypoint, { slices: {} })
   store.dispatch(delivery)
-  return receiveStateUpdates(store, ReadableStream.from(updates), delivery.meta)
+  return readStateUpdates(ReadableStream.from(updates)).attach(store, delivery.meta, deliverTo(store), rethrow)
+}
+
+/** Start a browser delivery whose update frames, stream end, and abort the test controls. */
+function controlledDelivery(store: DocumentStore, recover: (error: unknown) => void = rethrow) {
+  const delivery = startDelivery(store.getState().waypoint, { slices: {} })
+  store.dispatch(delivery)
+
+  const visit = new AbortController()
+  let controller!: ReadableStreamDefaultController<StateChanges>
+  let canceled = false
+  const stream = new ReadableStream<StateChanges>({
+    start(streamController) {
+      controller = streamController
+    },
+    cancel() {
+      canceled = true
+    },
+  })
+
+  const updates = readStateUpdates(stream, visit.signal)
+
+  return {
+    id: delivery.meta,
+    updates,
+    attach: () => updates.attach(store, delivery.meta, deliverTo(store), recover),
+    send: (frame: StateChanges) => controller.enqueue(frame),
+    end: () => controller.close(),
+    fail: () => controller.error(new Error('The update stream failed')),
+    abort: () => visit.abort(),
+    isCanceled: () => canceled,
+  }
 }
 
 test('the refresh update stream starts after the discovery snapshot', async () => {
   const store = createStore(route)
   const beforeLoaders = store.getState()
-  const updates = new StateUpdates()
+  const updates = new StateUpdates(store)
 
   store.dispatch(visits.actions.increment())
   store.dispatch(visits.actions.increment())
   const snapshot = store.getState()
-  updates.follow(store)
+  updates.follow()
 
   store.dispatch(visits.actions.increment())
   updates.close()
 
-  expect(changedSlices(beforeLoaders, snapshot)).toEqual({ visits: 2 })
+  expect(stateChanges(beforeLoaders, snapshot)).toEqual({ slices: { visits: 2 } })
   const reader = updates.stream.getReader()
-  expect(await reader.read()).toEqual({ value: { visits: 3 }, done: false })
+  expect(await reader.read()).toEqual({ value: { slices: { visits: 3 } }, done: false })
   expect((await reader.read()).done).toBe(true)
+})
+
+test('closing the update stream sends an auto-batched change before RTK notifies subscribers', async () => {
+  const store = createStore(route)
+  const updates = new StateUpdates(store)
+  const notified = vi.fn()
+
+  updates.follow()
+  store.subscribe(notified)
+  store.dispatch({ ...visits.actions.increment(), meta: { [SHOULD_AUTOBATCH]: true } })
+
+  // RTK has not notified subscribers yet, so following the store alone would miss this change.
+  expect(notified).not.toHaveBeenCalled()
+  updates.close()
+
+  const reader = updates.stream.getReader()
+  expect(await reader.read()).toEqual({ value: { slices: { visits: 1 } }, done: false })
+  expect((await reader.read()).done).toBe(true)
+})
+
+test('closing the update stream sends an RTK Query result that settled just before the response ended', async () => {
+  const store = createQueryStore(route)
+  const updates = new StateUpdates(store)
+  const seen = vi.fn(() => selectAlphaTasks(store.getState()).status)
+
+  updates.follow()
+  store.subscribe(seen)
+
+  await store.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+
+  // RTK Query auto-batches its pending and fulfilled actions, so following the store alone would miss the result.
+  expect(seen.mock.results.map(({ value }) => value)).not.toContain('fulfilled')
+  updates.close()
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+
+  // The pending entry and RTK Query's middleware registration stay on the server.
+  expect(frames).toStrictEqual([{ slices: {}, queries: { projectsApi: alphaTasks } }])
+})
+
+test('a store without RTK Query sends only slices in its document snapshot and update frames', async () => {
+  const server = createStore(route)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, server.getState(), updates)
+  const { snapshot } = slots.content(null)
+
+  server.dispatch(visits.actions.increment())
+  slots.finish()
+  server.dispatch(visits.actions.increment())
+  updates.close()
+
+  expect(await snapshot).toStrictEqual({
+    state: { visits: 1, draft: '', waypoint: { ...route, serverSlices: ['visits'] } },
+  })
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+  expect(JSON.stringify(frames)).toBe('[{"slices":{"visits":2}}]')
+})
+
+test('the document snapshot sends RTK Query entries apart from the state that initializes the browser store', async () => {
+  const server = createQueryStore(route)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, server.getState(), updates)
+  const { snapshot } = slots.content(null)
+
+  await server.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+  server.dispatch(visits.actions.increment())
+  slots.finish()
+
+  // The browser store starts its own API slice, so `serverSlices` never names it.
+  const { state, queries } = await snapshot
+  expect(state).toStrictEqual({ visits: 1, draft: '', waypoint: { ...route, serverSlices: ['visits'] } })
+  expect(queries).toStrictEqual({ projectsApi: alphaTasks })
+})
+
+test('a browser reader applies RTK Query results from update frames through the API', async () => {
+  const server = createQueryStore(route)
+  const updates = new StateUpdates(server)
+
+  updates.capture()
+  await server.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+  updates.close()
+
+  const browser = createQueryStore(route)
+  await receiveDocumentUpdates(browser, updates.stream)
+
+  expect(selectAlphaTasks(browser.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
+})
+
+test('a mark sends the changes made so far and counts the frames sent before it', async () => {
+  const store = createStore(route)
+  const updates = new StateUpdates(store)
+
+  // The first snapshot, taken later, covers changes made before it.
+  store.dispatch(visits.actions.increment())
+  expect(updates.mark()).toBe(0)
+
+  updates.capture()
+  expect(updates.mark()).toBe(0)
+
+  store.dispatch(visits.actions.increment())
+  expect(updates.mark()).toBe(1)
+  expect(updates.mark()).toBe(1)
+
+  // Following sends the plain dispatch. RTK hasn't notified subscribers about the auto-batched one yet.
+  updates.follow()
+  store.dispatch(visits.actions.increment())
+  store.dispatch({ ...visits.actions.increment(), meta: { [SHOULD_AUTOBATCH]: true } })
+  expect(updates.mark()).toBe(3)
+  updates.close()
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+
+  expect(frames).toEqual([{ slices: { visits: 2 } }, { slices: { visits: 3 } }, { slices: { visits: 4 } }])
 })
 
 test('later document snapshots update untouched slices and preserve a local edit that was undone', async () => {
@@ -64,11 +252,13 @@ test('later document snapshots update untouched slices and preserve a local edit
   const release = deferred<void>()
 
   async function* updates() {
-    yield { visits: 1 }
+    yield { slices: { visits: 1 } }
     firstApplied.resolve()
 
     await release.promise
-    yield { visits: 2, draft: 'Server draft', waypoint: { pathname: '/other', pattern: '/other' }, extra: true }
+    yield {
+      slices: { visits: 2, draft: 'Server draft', waypoint: { pathname: '/other', pattern: '/other' }, extra: true },
+    }
   }
 
   const receiving = receiveDocumentUpdates(browser, updates())
@@ -96,7 +286,7 @@ test('later document snapshots update untouched slices and preserve a local edit
 })
 
 test('a local edit dispatched by middleware during a server update wins for its slice', async () => {
-  const update = { visits: 20 }
+  const update = { slices: { visits: 20 } }
   const editBeforeForward: Middleware =
     ({ dispatch }) =>
     (next) =>
@@ -128,10 +318,10 @@ test.each(['complete', 'fail'] as const)('late document actions are inert after 
   let replayFirst!: () => void
 
   async function* updates() {
-    yield { visits: 1 }
+    yield { slices: { visits: 1 } }
     const [first] = dispatch.mock.calls.at(-1)!
     replayFirst = () => browser.dispatch(first)
-    yield { visits: 2 }
+    yield { slices: { visits: 2 } }
 
     if (end === 'fail') throw failure
   }
@@ -156,7 +346,7 @@ test('navigation commits only destination loader changes and retires late docume
 
   async function* updates() {
     await late.promise
-    yield { visits: 99, draft: 'Obsolete document' }
+    yield { slices: { visits: 99, draft: 'Obsolete document' } }
   }
 
   const dispatch = vi.spyOn<Store, 'dispatch'>(browser, 'dispatch')
@@ -171,8 +361,8 @@ test('navigation commits only destination loader changes and retires late docume
 
     server.dispatch(visits.actions.increment())
 
-    const changes = changedSlices(beforeLoaders, server.getState())
-    expect(changes).toStrictEqual({ visits: 1 })
+    const changes = stateChanges(beforeLoaders, server.getState())
+    expect(changes).toStrictEqual({ slices: { visits: 1 } })
 
     const subscriber = vi.fn(() => browser.getState())
     const stop = browser.subscribe(subscriber)
@@ -199,20 +389,20 @@ test('navigation commits only destination loader changes and retires late docume
 test('queued changes and cleanup from one navigation cannot claim another visit to the same URL', async () => {
   const store = createStore(route, createStore(route).getState())
   const dispatch = vi.spyOn<Store, 'dispatch'>(store, 'dispatch')
-  const firstVisit = startDelivery(route, {})
+  const firstVisit = startDelivery(route, { slices: {} })
 
   store.dispatch(firstVisit)
 
   async function* first() {
-    yield { visits: 1 }
+    yield { slices: { visits: 1 } }
   }
 
-  await receiveStateUpdates(store, ReadableStream.from(first()), firstVisit.meta)
+  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store), rethrow)
   const [oldUpdate] = dispatch.mock.calls.at(-2)!
   const [oldFinish] = dispatch.mock.calls.at(-1)!
 
   const next = { ...route }
-  const secondVisit = startDelivery(next, { visits: 2 })
+  const secondVisit = startDelivery(next, { slices: { visits: 2 } })
   store.dispatch(secondVisit)
 
   // Layout effects can dispatch before the new updates iterator starts.
@@ -223,10 +413,10 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
   expect(store.getState().visits).toBe(2)
 
   async function* second() {
-    yield { visits: 3, draft: 'Late server edit' }
+    yield { slices: { visits: 3, draft: 'Late server edit' } }
   }
 
-  await receiveStateUpdates(store, ReadableStream.from(second()), secondVisit.meta)
+  await readStateUpdates(ReadableStream.from(second())).attach(store, secondVisit.meta, deliverTo(store), rethrow)
   expect(store.getState()).toEqual({
     waypoint: { ...next, localEdits: ['draft'], serverSlices: ['visits'] },
     visits: 3,
@@ -235,8 +425,275 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
 
   // Even delayed startup of the old consumer must use the identity captured at commit.
   dispatch.mockClear()
-  await receiveStateUpdates(store, ReadableStream.from(first()), firstVisit.meta)
+  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store), rethrow)
   expect(dispatch).not.toHaveBeenCalled()
+})
+
+test('frames that arrive before a delivery attaches are applied synchronously when it attaches', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+
+  delivery.send({ slices: { visits: 1 } })
+  delivery.send({ slices: { visits: 2 } })
+  await setImmediate()
+  expect(browser.getState().visits).toBe(0)
+
+  const attached = delivery.attach()
+  expect(browser.getState().visits).toBe(2)
+
+  delivery.send({ slices: { visits: 3 } })
+  delivery.end()
+  await attached
+
+  expect(browser.getState().visits).toBe(3)
+})
+
+test.each([
+  ['the stream ends', 'end'],
+  ['the visit is aborted', 'abort'],
+] as const)('a reader finishes the delivery its store still owns when %s', async (_, stop) => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+  const attached = delivery.attach()
+
+  delivery.send({ slices: { visits: 1 } })
+  await setImmediate()
+  delivery[stop]()
+  await attached
+
+  expect(browser.getState().visits).toBe(1)
+  expect(browser.getState().waypoint).not.toHaveProperty('delivery')
+})
+
+test('a reader stops at its next frame once another delivery replaces its own', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const replaced = controlledDelivery(browser)
+  const attached = replaced.attach()
+
+  const current = startDelivery(route, { slices: {} })
+  browser.dispatch(current)
+  replaced.send({ slices: { visits: 1 } })
+  await attached
+
+  expect(replaced.isCanceled()).toBe(true)
+  expect(browser.getState().visits).toBe(0)
+  expect(browser.getState().waypoint).toMatchObject({ delivery: { id: current.meta } })
+})
+
+test('attaching a reader again returns the first attachment and applies no frame twice', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+  const dispatch = vi.spyOn<Store, 'dispatch'>(browser, 'dispatch')
+
+  delivery.send({ slices: { visits: 1 } })
+  await setImmediate()
+
+  const attached = delivery.attach()
+  expect(delivery.attach()).toBe(attached)
+
+  delivery.send({ slices: { visits: 2 } })
+  delivery.end()
+  await attached
+
+  expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
+    restoreSlices(delivery.id, { slices: { visits: 1 } }),
+    restoreSlices(delivery.id, { slices: { visits: 2 } }),
+    finishDelivery(delivery.id),
+  ])
+})
+
+test('a view waiting for update frames resumes once the store has applied them', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+
+  const secondFrame = delivery.updates.reached(2)
+  expect(secondFrame).toBeInstanceOf(Promise)
+  expect(delivery.updates.reached(2)).toBe(secondFrame)
+  expect(delivery.updates.reached(0)).toBeUndefined()
+
+  let visitsWhenResumed: number | undefined
+  void secondFrame?.then(() => {
+    visitsWhenResumed = browser.getState().visits
+  })
+
+  // A buffered frame counts once the delivery attaches and applies it.
+  delivery.send({ slices: { visits: 1 } })
+  await setImmediate()
+  expect(delivery.updates.reached(1)).toBeInstanceOf(Promise)
+
+  const attached = delivery.attach()
+  expect(delivery.updates.reached(1)).toBeUndefined()
+
+  await setImmediate()
+  expect(visitsWhenResumed).toBeUndefined()
+
+  delivery.send({ slices: { visits: 2 } })
+  await secondFrame
+  expect(visitsWhenResumed).toBe(2)
+  expect(delivery.updates.reached(2)).toBeUndefined()
+
+  delivery.end()
+  await attached
+})
+
+test.each([
+  ['the visit is aborted', 'abort'],
+  ['another delivery replaces its own', 'replace'],
+] as const)('views waiting for update frames render with the state they have when %s', async (_, stop) => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+  const attached = delivery.attach()
+  const waiting = delivery.updates.reached(1)
+
+  if (stop === 'replace') {
+    browser.dispatch(startDelivery(route, { slices: {} }))
+    delivery.send({ slices: { visits: 1 } })
+  } else {
+    delivery[stop]()
+  }
+
+  await expect(waiting).resolves.toBeUndefined()
+  await attached
+
+  expect(browser.getState().visits).toBe(0)
+  expect(delivery.updates.reached(1)).toBeUndefined()
+})
+
+/** Resolve with `'waiting'` if the promise is still pending once queued work has run, or `'settled'` otherwise. */
+function settledYet(promise: Promise<void> | undefined) {
+  return Promise.race([promise?.then(() => 'settled'), setImmediate('waiting')])
+}
+
+test.each([
+  ['ends before sending it', 'end', 'The update stream ended before the frames a view needs.'],
+  ['fails', 'fail', 'The update stream failed'],
+] as const)('a view keeps waiting for an update frame when the stream %s', async (_, stop, message) => {
+  const browser = createStore(route, createStore(route).getState())
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const attached = delivery.attach()
+  const secondFrame = delivery.updates.reached(2)
+
+  delivery.send({ slices: { visits: 1 } })
+  await setImmediate()
+  delivery[stop]()
+
+  await attached
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error(message))
+  expect(browser.getState().visits).toBe(1)
+  expect(browser.getState().waypoint).not.toHaveProperty('delivery')
+
+  // Views that render later wait for the missing frame too. The frame the store applied stays ready.
+  expect(delivery.updates.reached(1)).toBeUndefined()
+  expect(delivery.updates.reached(2)).toBe(secondFrame)
+  expect(await settledYet(secondFrame)).toBe('waiting')
+
+  // Leaving the page later doesn't release them either.
+  delivery.abort()
+  expect(await settledYet(secondFrame)).toBe('waiting')
+})
+
+test('a view that asks for an update frame after the stream ended without it waits while the delivery recovers', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const attached = delivery.attach()
+
+  delivery.send({ slices: { visits: 1 } })
+  delivery.end()
+  await attached
+  expect(delivery.updates.reached(1)).toBeUndefined()
+  await setImmediate()
+  expect(recover).not.toHaveBeenCalled()
+
+  // A deferred view asks for its frames during render. Recovery starts once, after the render.
+  const secondFrame = delivery.updates.reached(2)
+  expect(delivery.updates.reached(2)).toBe(secondFrame)
+  expect(delivery.updates.reached(3)).toBeInstanceOf(Promise)
+  expect(recover).not.toHaveBeenCalled()
+
+  expect(await settledYet(secondFrame)).toBe('waiting')
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error('The update stream ended before the frames a view needs.'))
+})
+
+test('a view that asks for an update frame after its finished delivery retires renders with the state it has', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const attached = delivery.attach()
+
+  delivery.end()
+  await attached
+  delivery.abort()
+
+  expect(delivery.updates.reached(1)).toBeUndefined()
+  await setImmediate()
+  expect(recover).not.toHaveBeenCalled()
+})
+
+test('hydrating views wait for the document update frames, while SSR renders each view from its snapshot', async () => {
+  const server = createStore(route)
+  const initial = server.getState()
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, initial, updates)
+  const model = slots.content(null)
+  const [ssrUpdates, browserUpdates] = updates.stream.tee()
+
+  const restore = (stream: ReadableStream<StateChanges>, serverSlots?: DocumentSlots) =>
+    createDocumentContext(
+      (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+      { ...model, updates: stream },
+      (error) => {
+        throw error
+      },
+      new AbortController().signal,
+      serverSlots,
+    )
+
+  const ssr = restore(ssrUpdates, slots)
+  const browser = restore(browserUpdates)
+  expect(ssr.updates).toBeUndefined()
+
+  // Finishing the slots takes the document snapshot. A later dispatch reaches the browser as an update frame.
+  slots.finish()
+  const firstFrame = browser.updates?.reached(1)
+  expect(firstFrame).toBeInstanceOf(Promise)
+
+  server.dispatch(visits.actions.increment())
+  updates.close()
+
+  await firstFrame
+  expect((await browser.store).getState()).toMatchObject({ visits: 1 })
+})
+
+test('a hydrating view keeps waiting, and the document reports the error, when its update stream fails', async () => {
+  const server = createStore(route)
+  const initial = server.getState()
+  const slots = new DocumentSlots(server, initial, new StateUpdates(server))
+  const model = slots.content(null)
+  slots.finish()
+
+  const failure = new Error('The update stream failed')
+  let fail!: () => void
+  const updates = new ReadableStream<StateChanges>({
+    start(controller) {
+      fail = () => controller.error(failure)
+    },
+  })
+
+  const onError = vi.fn()
+  const browser = createDocumentContext(
+    (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+    { ...model, updates },
+    onError,
+    new AbortController().signal,
+  )
+  await browser.store
+  const firstFrame = browser.updates?.reached(1)
+
+  fail()
+  await vi.waitFor(() => expect(onError).toHaveBeenCalledExactlyOnceWith(failure))
+  expect(await settledYet(firstFrame)).toBe('waiting')
 })
 
 test('the first document snapshot records the server slices that a later refresh may reset', async () => {
@@ -244,13 +701,14 @@ test('the first document snapshot records the server slices that a later refresh
   const initial = server.getState()
   server.dispatch(visits.actions.increment())
 
-  const slots = new DocumentSlots(server, initial)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, initial, updates)
   const model = slots.content(null)
   slots.finish()
 
   const context = createDocumentContext(
     (route, snapshot) => createStore(route, { ...initial, ...snapshot }),
-    { ...model, updates: slots.updates.stream },
+    { ...model, updates: updates.stream },
     (error) => {
       throw error
     },
@@ -258,6 +716,25 @@ test('the first document snapshot records the server slices that a later refresh
   )
   const browser = await context.store
   expect(browser.getState()).toMatchObject({ visits: 1, waypoint: { serverSlices: ['visits'] } })
-  browser.dispatch(refreshDelivery({}, initial))
+  browser.dispatch(refreshDelivery({ slices: {} }, initial))
   expect(browser.getState()).toMatchObject({ visits: 0 })
+})
+
+test('a document without component modules sends changes after its last slot when the stream closes', async () => {
+  const server = createStore(route)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, server.getState(), updates)
+  const { snapshot } = slots.content(null)
+
+  server.dispatch(visits.actions.increment())
+  slots.finish()
+
+  // Flight can still be encoding deferred loader fields after SSR finishes the slots.
+  server.dispatch(visits.actions.increment())
+  updates.close()
+
+  expect(await snapshot).toMatchObject({ state: { visits: 1 } })
+  const reader = updates.stream.getReader()
+  expect(await reader.read()).toEqual({ value: { slices: { visits: 2 } }, done: false })
+  expect((await reader.read()).done).toBe(true)
 })

@@ -11,7 +11,7 @@ import type {
   StoreFactory,
 } from './model'
 
-import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
+import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
@@ -64,6 +64,7 @@ async function navigationResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
+  updates: StateUpdates,
   renderHtml: RenderHtml,
   revalidate: boolean,
   components?: ComponentRequest,
@@ -87,7 +88,7 @@ async function navigationResponse(
   const clientView = views.get(outerRoute.file)
   const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
 
-  const root = renderRouteChain(document, views)
+  const root = renderRouteChain(document, views, updates)
   const frames = components && new ComponentFrameWriter(components.render)
   const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
@@ -95,12 +96,11 @@ async function navigationResponse(
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     route: state.waypoint,
-    changes: checkpoint ? {} : changedSlices(document.initialState, state),
+    changes: checkpoint ? { slices: {} } : stateChanges(document.initialState, state),
     modules: outerModules.filter(Boolean),
   }
 
-  const updates = new StateUpdates()
-  if (!checkpoint) updates.follow(store)
+  if (!checkpoint) updates.follow()
 
   /**
    * Dispatches during SSR discovery belong to the refreshed tree's initial commit.
@@ -114,8 +114,8 @@ async function navigationResponse(
     }
 
     const state = store.getState()
-    updates.follow(store)
-    checkpoint.resolve({ state, changes: changedSlices(document.initialState, state) })
+    updates.follow()
+    checkpoint.resolve({ state: withoutQuerySlices(state), changes: stateChanges(document.initialState, state) })
   }
 
   function renderContent() {
@@ -138,12 +138,13 @@ async function documentResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
+  updates: StateUpdates,
   renderHtml: RenderHtml,
   components?: ComponentRequest,
 ): Promise<Response | null> {
   const { signal, onError } = lifetime
-  const slots = new DocumentSlots(document.store, document.initialState, components?.render)
-  const root = renderRouteChain(document, views, slots)
+  const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
+  const root = renderRouteChain(document, views, updates, slots)
   const model = slots.content(components ? components.root(root) : root)
 
   /**
@@ -159,7 +160,7 @@ async function documentResponse(
   signal.addEventListener('abort', finishSlots, { once: true })
 
   try {
-    const flight = encodeDelivery(() => encodeFlight(model, signal), slots.updates, signal)
+    const flight = encodeDelivery(() => encodeFlight(model, signal), updates, signal)
     const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
@@ -185,16 +186,17 @@ export function createFlightHandler(
 ) {
   const handle = createRequestHandler(routes, modules, createStore, async (document, lifetime, request) => {
     const isNavigation = request.headers.get('Accept') === flightType
+    const updates = new StateUpdates(document.store)
     const components = componentModules.size
-      ? componentRequest(document, request, componentModules, !isNavigation)
+      ? componentRequest(document, request, componentModules, updates, !isNavigation)
       : undefined
 
     if (isNavigation) {
       const revalidate = request.headers.get('X-Waypoint-Revalidate') === '1'
-      return navigationResponse(document, views, lifetime, renderHtml, revalidate, components)
+      return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components)
     }
 
-    return documentResponse(document, views, lifetime, renderHtml, components)
+    return documentResponse(document, views, lifetime, updates, renderHtml, components)
   })
 
   return async (request: Request) => {

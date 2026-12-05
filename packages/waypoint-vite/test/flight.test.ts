@@ -1,10 +1,13 @@
+import type { QueryChanges } from '@reduxjs/waypoint/internal/hydration'
 import type * as FlightServer from '@vitejs/plugin-rsc/rsc/server'
 import type * as FlightConsumer from '@vitejs/plugin-rsc/ssr'
 import type { ViteDevServer } from 'vite'
 
-import type { FlightRecord } from '../src/runtime/model'
+import type { FlightRecord, ServerSlots, StateChanges, StoreFactory } from '../src/runtime/model'
 
-import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
+import { defineStore } from '@reduxjs/waypoint'
+import { deliverChanges, startDelivery, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { fileURLToPath } from 'node:url'
 import { createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -12,6 +15,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createPromiseReader, observeRecord } from '../../waypoint/src/modules/promise-reader'
 import { ModuleSelection } from '../../waypoint/src/server/module-selection'
 import { createDefaultStore } from '../../waypoint/src/store'
+import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { createDocumentContext, inlineFlightInput } from '../src/runtime/document-context'
@@ -21,7 +25,7 @@ import {
   decodeRouteInputs,
   encodeRouteInputs,
 } from '../src/runtime/model'
-import { receiveStateUpdates } from '../src/runtime/state-updates'
+import { readStateUpdates } from '../src/runtime/state-updates'
 import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
@@ -150,14 +154,14 @@ test('aborting the Flight stream rejects its outstanding loader fields', async (
 
 test('an aborted delivery stops a blocked state read before another frame arrives', async () => {
   const store = createDefaultStore({ pathname: '/', pattern: '/' }, { waypoint: { pathname: '/', pattern: '/' } })
-  const delivery = startDelivery(store.getState().waypoint, {})
+  const delivery = startDelivery(store.getState().waypoint, { slices: {} })
   store.dispatch(delivery)
 
   const requested = deferred<void>()
   const resume = deferred<void>()
   const abort = new AbortController()
   let canceled = false
-  const updates = new ReadableStream<Record<string, unknown>>({
+  const updates = new ReadableStream<StateChanges>({
     pull() {
       requested.resolve()
       return resume.promise
@@ -167,7 +171,14 @@ test('an aborted delivery stops a blocked state read before another frame arrive
     },
   })
 
-  const receiving = receiveStateUpdates(store, updates, delivery.meta, abort.signal)
+  const receiving = readStateUpdates(updates, abort.signal).attach(
+    store,
+    delivery.meta,
+    (update) => deliverChanges(store, update),
+    (error) => {
+      throw error
+    },
+  )
   try {
     await requested.promise
     abort.abort()
@@ -200,16 +211,71 @@ test('retiring inline Flight detaches the decoder and drains later document scri
 })
 
 test('SSR and hydration begin with identical Redux state while document updates are pending', async () => {
-  const snapshot = Promise.resolve({ waypoint: { pathname: '/', pattern: '/' } })
+  const snapshot = Promise.resolve({ state: { waypoint: { pathname: '/', pattern: '/' } } })
   const lifetime = new AbortController()
   function restore() {
-    const model = { root: null, snapshot, updates: new ReadableStream<Record<string, unknown>>() }
+    const model = { root: null, snapshot, updates: new ReadableStream<StateChanges>() }
     return createDocumentContext(createDefaultStore, model, console.error, lifetime.signal).store
   }
 
   try {
     const [ssr, browser] = await Promise.all([restore(), restore()])
     expect(browser.getState()).toEqual(ssr.getState())
+  } finally {
+    lifetime.abort()
+  }
+})
+
+test('SSR and hydration begin with identical application slices, and only the browser applies query entries', async () => {
+  const projectsApi = createApi({
+    reducerPath: 'projectsApi',
+    baseQuery: fakeBaseQuery(),
+    endpoints: (build) => ({
+      getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
+    }),
+  })
+  const createStore = defineStore({
+    reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+    apis: [projectsApi],
+  })
+
+  const route = { pathname: '/', pattern: '/', serverSlices: ['visits'] }
+  const queries: QueryChanges = {
+    projectsApi: {
+      'getOpenTasks("alpha")': { status: 'fulfilled', endpointName: 'getOpenTasks', arg: 'alpha', data: 3 },
+    },
+  }
+  const snapshot = Promise.resolve({ state: { waypoint: route, visits: 2 }, queries })
+  const slots: ServerSlots = { reachComponent() {}, request() {}, acknowledge() {} }
+  const lifetime = new AbortController()
+
+  const initial = createStore(route).getState()
+
+  // Return the factory's own store, which RTK Query selectors accept. The factory's snapshot type lists every slice,
+  // so fill the API slice a document snapshot omits with its initial state.
+  async function restore(serverSlots?: ServerSlots) {
+    const restored = deferred<ReturnType<typeof createStore>>()
+    const createDocumentStore: StoreFactory = (location, state) => {
+      const store = createStore(location, { ...initial, ...state })
+      restored.resolve(store)
+      return store
+    }
+
+    const model = { root: null, snapshot, updates: new ReadableStream<StateChanges>() }
+    await createDocumentContext(createDocumentStore, model, console.error, lifetime.signal, serverSlots).store
+    return restored.promise
+  }
+
+  try {
+    const [ssr, browser] = await Promise.all([restore(slots), restore()])
+    const selectAlphaTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
+
+    expect(withoutQuerySlices(browser.getState())).toEqual(withoutQuerySlices(ssr.getState()))
+    expect(selectAlphaTasks(browser.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
+
+    // SSR renders each view from its own snapshot, so its store starts no RTK Query cache work.
+    expect(selectAlphaTasks(ssr.getState()).status).toBe('uninitialized')
   } finally {
     lifetime.abort()
   }

@@ -106,10 +106,19 @@ export function useHydrating() {
 /**
  * Document SSR and hydration use the snapshot for this presentation. During discovery a descendant
  * can retry after a loader dispatch, so omit serverState to let useSelector read the request store.
+ * In the browser, first wait for the store to apply the `through` update frames the server sent before this view.
  */
-function useSlotProviderProps(id: number | undefined, slot: Slot, snapshot: DocumentState | undefined) {
+function useSlotProviderProps(
+  id: number | undefined,
+  slot: Slot,
+  snapshot: DocumentState | undefined,
+  through: number,
+) {
   const context = useDocument()
   const store = use(context.store)
+
+  const updating = context.updates?.reached(through)
+  if (updating) use(updating)
 
   if (id !== undefined) context.slots?.acknowledge(id, slot)
 
@@ -121,6 +130,7 @@ export function Presented({
   id,
   slot,
   snapshot,
+  through,
   children,
   ownsErrors,
   failed,
@@ -128,6 +138,7 @@ export function Presented({
   id: number
   slot: Slot
   snapshot: DocumentState | undefined
+  through: number
   failed?: boolean
   ownsErrors?: boolean
   children: ReactNode
@@ -135,7 +146,7 @@ export function Presented({
   const reportFailure = useContext(DiscoveryFailure)
   if (failed) reportFailure?.()
 
-  const provider = useSlotProviderProps(id, slot, snapshot)
+  const provider = useSlotProviderProps(id, slot, snapshot, through)
 
   return (
     <Provider {...provider}>
@@ -155,6 +166,7 @@ type ModuleViewProps = {
   loaderData: FlightRecord
   inputs: FlightInputs
   snapshot: DocumentState | undefined
+  through: number
   children?: ReactNode
 }
 
@@ -169,10 +181,11 @@ export function ModuleView({
   loaderData,
   inputs: encodedInputs,
   snapshot,
+  through,
   children,
 }: ModuleViewProps) {
   const revalidate = useRevalidate()
-  const provider = useSlotProviderProps(id, 'view', snapshot)
+  const provider = useSlotProviderProps(id, 'view', snapshot, through)
   const { reader, pageIdentity, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
@@ -255,6 +268,7 @@ type BoundaryViewProps = {
   caller?: string
   inputs: FlightInputs
   snapshot: DocumentState | undefined
+  through: number
 } & (
   | { failed: true; retryable?: boolean; component: ComponentType<ErrorProps<InputSchemas>> }
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
@@ -266,7 +280,7 @@ export function BoundaryView(props: BoundaryViewProps) {
   const reportFailure = useContext(DiscoveryFailure)
   if (props.failed) reportFailure?.()
 
-  const provider = useSlotProviderProps(props.id, props.failed ? 'view' : 'pending', props.snapshot)
+  const provider = useSlotProviderProps(props.id, props.failed ? 'view' : 'pending', props.snapshot, props.through)
   const inputs = useRouteInputs(props.inputs)
   const callerProps = useCallerInputs(props.caller)
 

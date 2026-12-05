@@ -1,9 +1,11 @@
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { createElement } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { finishDelivery, restoreSlices, startDelivery } from '../../src/internal/hydration'
+import { queryApisOf } from '../../src/internal/query-cache'
 import { prepareStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
@@ -211,12 +213,12 @@ test('a restored store resumes its delivery and preserves previous local edits',
   const createStore = prepareStore({ reducer: { visits: visits.reducer, serverCount: (state = 0) => state } })
   const route = { pathname: '/projects/42', pattern: '/projects/:id' }
   const store = createStore(route)
-  const delivery = startDelivery(route, {})
+  const delivery = startDelivery(route, { slices: {} })
   store.dispatch(delivery)
   store.dispatch(visits.actions.increment())
 
   const restored = createStore(route, structuredClone(store.getState()))
-  restored.dispatch(restoreSlices(delivery.meta, { visits: 10, serverCount: 2 }))
+  restored.dispatch(restoreSlices(delivery.meta, { slices: { visits: 10, serverCount: 2 } }))
   restored.dispatch(finishDelivery(delivery.meta))
 
   expect(restored.getState()).toEqual({
@@ -224,4 +226,60 @@ test('a restored store resumes its delivery and preserves previous local edits',
     visits: 1,
     serverCount: 2,
   })
+})
+
+function createProjectsApi() {
+  return createApi({
+    reducerPath: 'projectsApi',
+    baseQuery: fakeBaseQuery(),
+    endpoints: (build) => ({
+      getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
+    }),
+  })
+}
+
+const projectsApi = createProjectsApi()
+
+test('each store records the RTK Query APIs it declares and runs them with its middleware', async () => {
+  const createStore = prepareStore({
+    reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+    apis: [projectsApi],
+  })
+  const route = { pathname: '/projects/alpha', pattern: '/projects/:id' }
+  const store = createStore(route)
+
+  await store.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+
+  expect(projectsApi.endpoints.getOpenTasks.select('alpha')(store.getState()).data).toBe(3)
+  expect(queryApisOf(store)).toEqual([projectsApi])
+  expect(queryApisOf(createStore(route))).toEqual([projectsApi])
+})
+
+test('rejects a declared API unless the reducer map uses its reducer at its reducer path', () => {
+  const message = 'RTK Query API "projectsApi" must use its reducer at reducer.projectsApi.'
+  const otherInstance = createProjectsApi()
+
+  expect(() => prepareStore({ reducer: { projectsApi: otherInstance.reducer }, apis: [projectsApi] })).toThrow(message)
+  // @ts-expect-error Untyped configuration can declare an API that the reducer map doesn't include.
+  expect(() => prepareStore({ reducer: { visits: visits.reducer }, apis: [projectsApi] })).toThrow(message)
+})
+
+test('the first store rejects an RTK Query API that apis does not declare', () => {
+  const createStore = prepareStore({
+    reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  })
+
+  expect(() => createStore({ pathname: '/', pattern: '/' })).toThrow(
+    `Reducer "projectsApi" is an RTK Query API. Add it to defineStore's apis option so Waypoint can deliver its cache entries.`,
+  )
+})
+
+test('stores without RTK Query APIs declare none, even with a slice that has queries and config fields', () => {
+  const searches = (state = { queries: { recent: 'waypoint' }, config: { pageSize: 10 } }) => state
+  const store = prepareStore({ reducer: { searches, visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+
+  expect(store.getState().searches.queries.recent).toBe('waypoint')
+  expect(queryApisOf(store)).toEqual([])
 })

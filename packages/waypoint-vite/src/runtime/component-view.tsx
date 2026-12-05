@@ -70,6 +70,7 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
         loaderData={emptyRecord}
         inputs={scope.inputs}
         snapshot={undefined}
+        through={0}
       />
     )
   }
@@ -94,6 +95,7 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
         caller={caller}
         inputs={scope.inputs}
         snapshot={undefined}
+        through={0}
         failed={false}
       />
     )

@@ -4,7 +4,7 @@ import type { AppStore } from './store'
 
 import { setTimeout as delay } from 'node:timers/promises'
 
-import { rename } from './store'
+import { rename, serviceConfigured } from './store'
 
 /** A project service can supply live details and updates. The example also runs with local sample data. */
 export async function readProjectText(id: string, field: 'detail' | 'update', request: Request) {
@@ -20,6 +20,11 @@ export async function readProjectText(id: string, field: 'detail' | 'update', re
   if (new URL(request.url).searchParams.get('demo') === 'slow')
     await delay(2_000, undefined, { signal: request.signal })
   return `Update for ${id}`
+}
+
+/** Put the project service origin in Redux, so loaders and the browser query the same service. */
+export function configureService(store: AppStore) {
+  store.dispatch(serviceConfigured(process.env.PROJECT_SERVICE_ORIGIN ?? ''))
 }
 
 export function loadProject({ params, request, store }: LoaderArgs<unknown, AppStore>) {

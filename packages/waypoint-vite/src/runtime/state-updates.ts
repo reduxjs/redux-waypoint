@@ -1,6 +1,9 @@
-import type { DocumentState, DocumentStore, SliceChanges } from './model'
+import type { Deferred } from './deferred'
+import type { DocumentState, DocumentStore, StateChanges } from './model'
 
-import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
+import { finishDelivery, restoreSlices, stateChanges } from '@reduxjs/waypoint/internal/hydration'
+
+import { deferred } from './deferred'
 
 /**
  * A finite Flight sequence of net reducer changes. Its owner decides when to sample
@@ -8,9 +11,9 @@ import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/
  */
 export class StateUpdates {
   private unsubscribe: (() => void) | undefined
-  private controller: ReadableStreamDefaultController<SliceChanges> | undefined
+  private controller: ReadableStreamDefaultController<StateChanges> | undefined
 
-  readonly stream = new ReadableStream<SliceChanges>({
+  readonly stream = new ReadableStream<StateChanges>({
     start: (controller) => {
       this.controller = controller
     },
@@ -21,29 +24,51 @@ export class StateUpdates {
   })
 
   private previous?: DocumentState
+  private position = 0
 
-  /** Remember the first snapshot. For later snapshots, send only the slices whose values changed. */
-  capture(state: DocumentState) {
+  constructor(private readonly store: DocumentStore) {}
+
+  /** Remember the first snapshot. For later snapshots, send the slices and settled cache entries that changed. */
+  capture(state = this.store.getState()) {
     if (!this.controller) return
 
     const previous = this.previous
     this.previous = state
     if (!previous || previous === state) return
 
-    const changes = changedSlices(previous, state)
-    if (Object.keys(changes).length) this.controller.enqueue(changes)
+    const changes = stateChanges(previous, state)
+    if (!Object.keys(changes.slices).length && !changes.queries) return
+
+    this.controller.enqueue(changes)
+    this.position++
   }
 
-  /** Check for changed slices after each dispatch until the stream closes. */
-  follow(store: DocumentStore) {
+  /**
+   * Send the changes made so far and return how many frames precede this point. The browser renders a view stamped
+   * with this count only after applying that many frames. Before the first snapshot there is nothing to send: the
+   * document snapshot or refresh checkpoint taken later covers that state.
+   */
+  mark() {
+    if (this.previous) this.capture()
+
+    return this.position
+  }
+
+  /** Check for changes whenever the store notifies subscribers, until the stream closes. */
+  follow() {
     if (!this.controller || this.unsubscribe) return
 
-    this.previous = store.getState()
-    this.unsubscribe = store.subscribe(() => this.capture(store.getState()))
+    this.previous = this.store.getState()
+    this.unsubscribe = this.store.subscribe(() => this.capture())
   }
 
+  /**
+   * Sample the store once more so changes since the last sample are not lost. The owner may never follow the store,
+   * and RTK delays subscriber notifications for auto-batched actions, including RTK Query results.
+   */
   close() {
     this.stopFollowing()
+    this.capture()
 
     this.controller?.close()
     this.controller = undefined
@@ -55,40 +80,154 @@ export class StateUpdates {
   }
 }
 
-/**
- * Apply server updates only while this delivery is current. Cancel the reader on abort so a pending read can
- * finish even if the server never sends another update.
- */
-export async function receiveStateUpdates(
-  store: DocumentStore,
-  updates: ReadableStream<SliceChanges>,
-  deliveryId: string,
-  signal?: AbortSignal,
-) {
-  const reader = updates.getReader()
+/** Apply one update frame. The browser delivers RTK Query results through their APIs, while SSR only dispatches. */
+export type DeliverUpdate = (update: ReturnType<typeof restoreSlices>) => void
 
-  const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
-  const isCurrent = () => ownsDelivery() && !signal?.aborted
-  const cancelReader = () => {
+export interface ReceivedUpdates {
+  /**
+   * Deliver buffered frames immediately and later frames as they arrive, while the store owns the delivery. Later
+   * calls return the first call's promise, so a commit that fails after attaching cannot apply a frame twice. The
+   * promise settles once reading stops. If the current delivery fails, call `recover` once with the error. That
+   * includes a stream that ends without a frame that a view waits for, or that a view asks for later.
+   */
+  attach(
+    store: DocumentStore,
+    deliveryId: string,
+    deliver: DeliverUpdate,
+    recover: (error: unknown) => void,
+  ): Promise<void>
+
+  /**
+   * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the delivery
+   * retires. Otherwise return the same promise for every call with this position, so React can suspend on it. If the
+   * delivery fails, that promise never settles: the view must not render without the frames sent before it, and the
+   * delivery's owner recovers. Asking a complete delivery for a frame it never sent fails it.
+   */
+  reached(position: number): Promise<void> | undefined
+}
+
+const missingFrames = 'The update stream ended before the frames a view needs.'
+
+/**
+ * Read a delivery's update frames from the moment its response is decoded. Frames wait in a buffer until the
+ * delivery attaches a store, so a navigation can apply them before its first render.
+ */
+export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: AbortSignal): ReceivedUpdates {
+  const reader = stream.getReader()
+  const buffered: StateChanges[] = []
+  let receive = (frame: StateChanges) => {
+    buffered.push(frame)
+  }
+
+  let applied = 0
+  let status: 'reading' | 'complete' | 'failed' | 'retired' = 'reading'
+  const waiting = new Map<number, Deferred<void>>()
+
+  function release() {
+    for (const [position, { resolve }] of waiting) {
+      if (status !== 'retired' && position > applied) continue
+
+      waiting.delete(position)
+      resolve()
+    }
+  }
+
+  // Canceling also settles a pending read, even if the server never sends another update.
+  const cancel = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }
 
-  signal?.addEventListener('abort', cancelReader, { once: true })
+  async function read() {
+    signal?.addEventListener('abort', cancel, { once: true })
 
-  try {
-    while (isCurrent()) {
-      const frame = await reader.read()
-      if (frame.done) break
+    try {
+      while (!signal?.aborted) {
+        const frame = await reader.read()
+        if (frame.done) return
 
-      if (isCurrent()) store.dispatch(restoreSlices(deliveryId, frame.value))
+        receive(frame.value)
+      }
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      cancel()
+      reader.releaseLock()
     }
-  } catch (error) {
-    if (isCurrent()) throw error
-  } finally {
-    signal?.removeEventListener('abort', cancelReader)
-    cancelReader()
-    reader.releaseLock()
+  }
 
-    if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+  const reading = read()
+  // A read error waits for attach, which reports it only while the delivery is current.
+  void reading.catch(() => {})
+
+  async function apply(store: DocumentStore, deliveryId: string, deliver: DeliverUpdate) {
+    const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
+    const isCurrent = () => ownsDelivery() && !signal?.aborted
+
+    // Later frames skip the buffer. A frame for a replaced or aborted delivery stops reading.
+    receive = (frame) => {
+      if (!isCurrent()) {
+        cancel()
+        return
+      }
+
+      deliver(restoreSlices(deliveryId, frame))
+      applied++
+      release()
+    }
+
+    try {
+      for (const frame of buffered.splice(0)) receive(frame)
+      if (isCurrent()) await reading
+
+      // The server sends every frame before it closes the stream, so a view still waiting means frames went missing.
+      if (isCurrent() && waiting.size) throw new Error(missingFrames)
+    } catch (error) {
+      if (isCurrent()) {
+        status = 'failed'
+        throw error
+      }
+    } finally {
+      cancel()
+
+      // Decide this before finishing the delivery, which ends the store's ownership. A retired delivery's views are
+      // leaving, so they render with the state they have. A failed delivery's views keep waiting.
+      if (!isCurrent()) status = 'retired'
+      release()
+
+      if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+    }
+
+    if (status === 'reading') status = 'complete'
+  }
+
+  let attached: Promise<void> | undefined
+  let recoverDelivery: ((error: unknown) => void) | undefined
+
+  return {
+    attach(store, deliveryId, deliver, recover) {
+      if (!attached) {
+        recoverDelivery = recover
+        attached = apply(store, deliveryId, deliver).catch(recover)
+      }
+
+      return attached
+    },
+
+    reached(position) {
+      if (status === 'retired' || applied >= position) return undefined
+      // The visit ended after its stream completed, so this view is leaving.
+      if (status === 'complete' && signal?.aborted) return undefined
+
+      let pending = waiting.get(position)
+      if (!pending) waiting.set(position, (pending = deferred<void>()))
+
+      // A complete stream sent every frame before it ended, so a view that asks for another one shows that frames went
+      // missing. Recover outside React's render.
+      if (status === 'complete') {
+        status = 'failed'
+        queueMicrotask(() => recoverDelivery?.(new Error(missingFrames)))
+      }
+
+      return pending.promise
+    },
   }
 }

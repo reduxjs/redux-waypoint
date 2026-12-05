@@ -23,6 +23,7 @@ export default function Menu({ children }: RouteProps<typeof import('./navigatio
         <Link to="/late/hydrating">Delayed layout</Link>
         <Link to="/badge">Project badge</Link>
         <Link to="/badge/selected">Badge with a selector</Link>
+        <Link to="/backlog">Update backlog</Link>
       </nav>
       {children}
     </main>

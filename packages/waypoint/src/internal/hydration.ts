@@ -1,18 +1,49 @@
 import type { Reducer } from '@reduxjs/toolkit'
 
-import type { DocumentState, RouteState } from '../store'
+import type { DocumentState, DocumentStore, RouteState } from '../store'
+import type { QueryChanges } from './query-cache'
 
 import { createAction, nanoid } from '@reduxjs/toolkit'
 
+import {
+  changedQueries,
+  isQuerySlice,
+  retainDeliveredQueries,
+  upsertDeliveredQueries,
+  writeRejectedQueries,
+} from './query-cache'
+
 export type { DocumentState, DocumentStore } from '../store'
+export type { DeliveredQuery, QueryChanges } from './query-cache'
+
+export { withoutQuerySlices } from './query-cache'
 
 type Slices = Record<string, unknown>
 
-/** Compare application slices by identity. If a loader assigns the existing value, there's no change to send. */
-export function changedSlices(previous: Slices, state: Slices): Slices {
+/**
+ * Redux changes sent from the server. `slices` has the new values of changed slices, which the browser replaces
+ * whole. `queries` has changed RTK Query cache entries, which the browser applies one at a time. Without them,
+ * `queries` is omitted.
+ */
+export type StateChanges = { slices: Slices; queries?: QueryChanges }
+
+/** Waypoint owns its own slice and applies RTK Query API slices by entry. It replaces every other slice whole. */
+function isWholeSlice(key: string, value: unknown) {
+  return key !== 'waypoint' && !isQuerySlice(key, value)
+}
+
+/** Compare whole slices by identity. If a loader assigns the existing value, there's no change to send. */
+function changedSlices(previous: Slices, state: Slices): Slices {
   return Object.fromEntries(
-    Object.entries(state).filter(([key, value]) => key !== 'waypoint' && !Object.is(previous[key], value)),
+    Object.entries(state).filter(([key, value]) => isWholeSlice(key, value) && !Object.is(previous[key], value)),
   )
+}
+
+export function stateChanges(previous: Slices, state: Slices): StateChanges {
+  const slices = changedSlices(previous, state)
+  const queries = changedQueries(previous, state)
+
+  return queries ? { slices, queries } : { slices }
 }
 
 /** Read previously delivered slices from this request, including values equal to their reducer defaults. */
@@ -26,31 +57,44 @@ function pickServerSlices(state: Slices, keys: readonly string[] = []): Slices {
  */
 export const startDelivery = createAction(
   '@@waypoint/delivery/start',
-  (route: RouteState, changes: Slices, id = nanoid(), restoredSlices?: readonly string[]) => ({
+  (route: RouteState, changes: StateChanges, id = nanoid(), restoredSlices?: readonly string[]) => ({
     payload: { route, changes, restoredSlices },
     meta: id,
   }),
 )
 
 /** Start a new response for the same page, preserving every slice edited since the page arrived. */
-export const refreshDelivery = createAction('@@waypoint/delivery/refresh', (changes: Slices, checkpoint: Slices) => ({
-  payload: { changes, checkpoint },
-  meta: nanoid(),
-}))
+export const refreshDelivery = createAction(
+  '@@waypoint/delivery/refresh',
+  (changes: StateChanges, checkpoint: Slices) => ({
+    payload: { changes, checkpoint },
+    meta: nanoid(),
+  }),
+)
 
-/** Apply updates from the current delivery only to slices the client hasn't edited. */
-export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: Slices) => ({
+/** Apply updates from the current delivery. Whole slices the client has edited keep the client's values. */
+export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: StateChanges) => ({
   payload: changes,
   meta: id,
 }))
 
 export const finishDelivery = createAction<string>('@@waypoint/delivery/finish')
 
+export type DeliveryAction =
+  | ReturnType<typeof startDelivery>
+  | ReturnType<typeof refreshDelivery>
+  | ReturnType<typeof restoreSlices>
+
+/** Starting or refreshing a delivery always applies. Its later updates apply only while it is the current delivery. */
+function isCurrentDelivery(state: DocumentState, action: DeliveryAction) {
+  return !restoreSlices.match(action) || state.waypoint.delivery?.id === action.meta
+}
+
 /** Remember delivered slices even when their values match the browser, so a future refresh can reset them. */
 function applySlices<State extends DocumentState & Slices>(state: State, changes: Slices): State {
   const { serverSlices = [], localEdits = [] } = state.waypoint
   const delivered = Object.entries(changes).filter(
-    ([key]) => key !== 'waypoint' && Object.hasOwn(state, key) && !localEdits.includes(key),
+    ([key]) => Object.hasOwn(state, key) && isWholeSlice(key, state[key]) && !localEdits.includes(key),
   )
   const updates = delivered.filter(([key, value]) => !Object.is(state[key], value))
   const added = delivered.map(([key]) => key).filter((key) => !serverSlices.includes(key))
@@ -61,16 +105,22 @@ function applySlices<State extends DocumentState & Slices>(state: State, changes
   return { ...state, ...Object.fromEntries(updates), waypoint }
 }
 
+/** The reducer applies changed slices and rejected cache entries. The browser upserts fulfilled entries beforehand. */
+function applyChanges<State extends DocumentState & Slices>(state: State, { slices, queries }: StateChanges): State {
+  return writeRejectedQueries(applySlices(state, slices), queries)
+}
+
 /**
  * Mark a slice as edited in the same reducer call that changes it, including actions dispatched by middleware. A
- * later edit back to the original value still counts as a client edit.
+ * later edit back to the original value still counts as a client edit. RTK Query changes its API slices for its own
+ * bookkeeping, and deliveries apply their entries individually, so they are never edits.
  */
 function recordEdits<State extends DocumentState & Slices>(previous: State, next: State): State {
   const { localEdits } = previous.waypoint
   if (!localEdits || next === previous) return next
 
   const newlyEdited = Object.keys(next).filter(
-    (key) => key !== 'waypoint' && !Object.is(next[key], previous[key]) && !localEdits.includes(key),
+    (key) => isWholeSlice(key, next[key]) && !Object.is(next[key], previous[key]) && !localEdits.includes(key),
   )
   if (!newlyEdited.length) return next
 
@@ -99,18 +149,18 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
         localEdits: [],
         ...(restoredSlices?.length && { serverSlices: restoredSlices }),
       }
-      return applySlices({ ...state, waypoint }, changes)
+      return applyChanges({ ...state, waypoint }, changes)
     }
 
     if (refreshDelivery.match(action)) {
       const waypoint = { ...state.waypoint, delivery: { id: action.meta }, localEdits: localEdits ?? [] }
       const { changes, checkpoint } = action.payload
       const previouslyOwned = pickServerSlices(checkpoint, waypoint.serverSlices)
-      return applySlices({ ...state, waypoint }, { ...previouslyOwned, ...changes })
+      return applyChanges({ ...state, waypoint }, { ...changes, slices: { ...previouslyOwned, ...changes.slices } })
     }
 
     if (restoreSlices.match(action)) {
-      return delivery?.id === action.meta ? applySlices(state, action.payload) : state
+      return isCurrentDelivery(state, action) ? applyChanges(state, action.payload) : state
     }
 
     if (finishDelivery.match(action)) {
@@ -122,4 +172,20 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
 
     return recordEdits(state, reduce(state, action))
   }
+}
+
+/**
+ * Apply a delivery in the browser. RTK Query results go through their APIs first. RTK auto-batches those upserts, so
+ * the unbatched Waypoint action that follows sends the delivery's only immediate store notification. Once the store
+ * accepts the delivery, its entries stay subscribed while their page is shown. RTK Query copies those subscriptions
+ * into the store later, on its own timer.
+ */
+export function deliverChanges(store: DocumentStore, action: DeliveryAction) {
+  const { queries } = restoreSlices.match(action) ? action.payload : action.payload.changes
+  if (queries && isCurrentDelivery(store.getState(), action)) upsertDeliveredQueries(store, queries)
+
+  store.dispatch(action)
+
+  if (store.getState().waypoint.delivery?.id !== action.meta) return
+  retainDeliveredQueries(store, queries, startDelivery.match(action))
 }

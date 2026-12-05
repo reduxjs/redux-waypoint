@@ -10,12 +10,12 @@ import type {
   ServerSlots,
   Slot,
 } from './model'
+import type { StateUpdates } from './state-updates'
 
-import { changedSlices } from '@reduxjs/waypoint/internal/hydration'
+import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 
 import { ComponentFrameWriter } from './component-frames'
 import { deferred } from './deferred'
-import { StateUpdates } from './state-updates'
 
 /**
  * A registered slot waits until SSR renders that part of the tree. Once RSC sends the content, the slot waits
@@ -32,7 +32,6 @@ type RouteSlots = Partial<Record<Slot, SlotState>>
  * Hydration replays their Flight promises and never calls back into this object.
  */
 export class DocumentSlots implements ServerSlots {
-  readonly updates = new StateUpdates()
   private readonly initialState = deferred<DocumentState>()
   private finished = false
 
@@ -44,6 +43,7 @@ export class DocumentSlots implements ServerSlots {
   constructor(
     private readonly store: DocumentStore,
     private readonly beforeLoaders: DocumentState,
+    private readonly updates: StateUpdates,
     renderComponent?: RenderComponent,
   ) {
     if (renderComponent) this.components = new ComponentFrameWriter(renderComponent)
@@ -55,8 +55,10 @@ export class DocumentSlots implements ServerSlots {
 
   content(root: ReactNode): DocumentContent {
     const snapshot = this.initialState.promise.then((state) => {
-      const serverSlices = Object.keys(changedSlices(this.beforeLoaders, state))
-      return { ...state, waypoint: { ...state.waypoint, serverSlices } }
+      const { slices, queries } = stateChanges(this.beforeLoaders, state)
+      const waypoint = { ...state.waypoint, serverSlices: Object.keys(slices) }
+
+      return { state: { ...withoutQuerySlices(state), waypoint }, ...(queries && { queries }) }
     })
     return this.components ? { root, snapshot, components: this.components.stream } : { root, snapshot }
   }
@@ -136,6 +138,6 @@ export class DocumentSlots implements ServerSlots {
     this.initialState.resolve(state)
     this.updates.capture(state)
 
-    if (this.components) this.updates.follow(this.store)
+    if (this.components) this.updates.follow()
   }
 }

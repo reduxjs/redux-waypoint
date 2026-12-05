@@ -5,6 +5,7 @@ import type { RouteState } from '../store'
 import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
+import { releaseQueries } from '../internal/query-cache'
 import { createRouteMatcher } from '../routing/match-routes'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
@@ -196,6 +197,12 @@ export function createRequestHandler(
     const initialState = store.getState()
 
     const { loaderRequest, selectionSignal, lifetime, deliver } = startDocumentRequest(request)
+
+    // Deferred loader fields can still use RTK Query after selections finish, so its state is reset only when the
+    // response ends. If the renderer samples the store after the reset, the reset adds nothing to send: Waypoint never
+    // delivers removed cache entries or RTK Query bookkeeping.
+    lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
+
     const loaderArgs = { request: loaderRequest, params: match.params, store }
     const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
     const document: MatchedDocument = { ...routeModules, initialState, store, rawInputs, selectionSignal }

@@ -14,5 +14,10 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "files": ["packed-browser.mts", "node_modules/@reduxjs/waypoint-vite/src/runtime/browser.tsx"]
+  "files": [
+    "packed-browser.mts",
+    "packed-store.ts",
+    "queries/summary.tsx",
+    "node_modules/@reduxjs/waypoint-vite/src/runtime/browser.tsx"
+  ]
 }

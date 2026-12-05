@@ -5,20 +5,19 @@ import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
-import { refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { deliverChanges, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
 import { fetchDestination } from './fetch-destination'
 import { navigationHistory } from './navigation-history'
-import { receiveStateUpdates } from './state-updates'
 
 interface Visit {
   url: URL
   action: NavigationAction | 'revalidate'
   /** The existing history entry for a Back or Forward visit. */
   target: HistoryEntry | undefined
-  /** Abort the pending Flight fetch or, after the visit commits, stop reading its stream. */
+  /** Abort the pending Flight fetch and stop reading its updates, including after the visit commits. */
   request: AbortController
 }
 
@@ -64,7 +63,12 @@ function hasNativeLinkBehavior(link: HTMLAnchorElement) {
  */
 export function createNavigationController(
   store: DocumentStore,
-  show: (root: ReactNode, readComponent: Destination['readComponent'], revalidating: boolean) => void,
+  show: (
+    root: ReactNode,
+    readComponent: Destination['readComponent'],
+    revalidating: boolean,
+    updates: Destination['updates'],
+  ) => void,
   initialDelivery: AbortController,
 ) {
   const history = navigationHistory()
@@ -134,14 +138,20 @@ export function createNavigationController(
         activeDelivery = request
         pending = undefined
 
-        store.dispatch(delivery)
+        // Query results apply before this check so the delivery sends one store notification. If the store rejects
+        // the delivery, a navigation falls back to a document load. A refresh keeps the current page, and the query
+        // results it applied stay cached without retention.
+        deliverChanges(store, delivery)
         if (store.getState().waypoint.delivery?.id !== delivery.meta) {
           throw new Error('The application store did not accept the destination.')
         }
 
+        // Updates that arrived before the commit belong in its first render.
+        attachUpdates()
+
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
-        show(model.root, readComponent, revalidating)
+        show(model.root, readComponent, revalidating, updates)
       })
 
       if (!revalidating) history.scroll(action)
@@ -151,7 +161,6 @@ export function createNavigationController(
     }
 
     previousDelivery.abort()
-    receiveUpdates()
 
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
@@ -164,9 +173,9 @@ export function createNavigationController(
       if (historyMoved || store.getState().waypoint.delivery?.id === delivery.meta) previousDelivery.abort()
       else if (revalidating) activeDelivery = previousDelivery
 
-      // Middleware may have forwarded the Redux action before throwing. The aborted
-      // reader releases the stream and finishes that delivery if the store accepted it.
-      receiveUpdates()
+      // Middleware may have forwarded the Redux action before throwing. The aborted reader releases the stream and
+      // finishes that delivery if the store accepted it. If the commit already attached the reader, this adds nothing.
+      attachUpdates()
 
       if (!superseded) {
         publish(idleNavigation)
@@ -174,11 +183,24 @@ export function createNavigationController(
       }
     }
 
-    /** Stop applying server updates when this visit's request ends. */
-    function receiveUpdates() {
-      void receiveStateUpdates(store, updates, delivery.meta, request.signal).catch((error: unknown) => {
-        if (!request.signal.aborted) reportError(error)
-      })
+    /** Apply this visit's updates while its request is live. */
+    function attachUpdates() {
+      void updates.attach(store, delivery.meta, (update) => deliverChanges(store, update), recoverFailedDelivery)
+    }
+
+    /**
+     * Ignore a failure reported after the request ends. If the live delivery fails, the store misses the server's later
+     * changes and views may wait for frames that will never arrive, so reload the page unless a navigation that
+     * replaces it is already loading or an earlier failure already reloaded it.
+     */
+    function recoverFailedDelivery(error: unknown) {
+      if (request.signal.aborted) return
+
+      reportError(error)
+      if ((pending && pending.action !== 'revalidate') || !history.claimReload()) return
+
+      cancelPending()
+      location.reload()
     }
   }
 

@@ -6,7 +6,7 @@ linkWorkspacePackages: false
 
 catalog:
   '@arethetypeswrong/cli': 0.18.5
-  '@reduxjs/toolkit': 2.15.0
+  '@reduxjs/toolkit': 2.16.0
   '@standard-schema/spec': 1.1.0
   '@types/node': 24.19.2
   '@types/react': 19.3.3

@@ -1,13 +1,15 @@
+import type { DeliveryAction } from '@reduxjs/waypoint/internal/hydration'
 import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import type { DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
+import type { ReceivedUpdates } from './state-updates'
 
-import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { deliverChanges, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import { readComponentFrames } from './component-frames'
 import { createFlightRecordDecoder } from './model'
-import { receiveStateUpdates } from './state-updates'
+import { readStateUpdates } from './state-updates'
 
 export interface DocumentContextValue {
   /** Shared only across refreshes of the same committed page. */
@@ -17,6 +19,8 @@ export interface DocumentContextValue {
   reachComponent?: ServerSlots['reachComponent'] | undefined
   reader: DocumentReader
   store: Promise<DocumentStore>
+  /** Presented views wait for the update frames that preceded them. SSR renders from snapshots and never waits. */
+  updates?: Pick<ReceivedUpdates, 'reached'> | undefined
   decodeRecord(encoded: FlightRecord): Record<string, unknown>
   slots?: ServerSlots | undefined
 }
@@ -48,18 +52,27 @@ export function createDocumentContext(
   signal: AbortSignal,
   slots?: ServerSlots,
 ): DocumentContextValue {
+  const received = readStateUpdates(updates, signal)
+
   // Initial Redux dispatches belong to the document, outside React's render phase.
-  const store = Promise.resolve(snapshot).then((initialState) => {
+  const store = Promise.resolve(snapshot).then(({ state: initialState, queries }) => {
     signal.throwIfAborted()
 
     const restored = createStore(initialState.waypoint, initialState)
 
-    // A store has a single initial document. SSR and hydration must agree on its state.
-    const route = initialState.waypoint
-    const delivery = startDelivery(route, {}, 'document', route.serverSlices)
-    restored.dispatch(delivery)
+    // A store has a single initial document. SSR and hydration must agree on its application slices. SSR renders
+    // query entries from each view's snapshot, so only the browser delivers them through RTK Query.
+    const deliver = slots
+      ? (action: DeliveryAction) => restored.dispatch(action)
+      : (action: DeliveryAction) => deliverChanges(restored, action)
 
-    void receiveStateUpdates(restored, updates, delivery.meta, signal).catch(onError)
+    const route = initialState.waypoint
+    const delivery = startDelivery(route, { slices: {}, ...(queries && { queries }) }, 'document', route.serverSlices)
+    deliver(delivery)
+
+    // Unlike a navigation, a document doesn't reload when its update stream fails, since the server may fail the same
+    // way again. Views waiting for the missing frames keep their server HTML or show the nearest Suspense fallback.
+    void received.attach(restored, delivery.meta, deliver, onError)
     return restored
   })
 
@@ -71,6 +84,7 @@ export function createDocumentContext(
     reachComponent: slots?.reachComponent,
     slots,
     store,
+    updates: slots ? undefined : received,
     decodeRecord: createFlightRecordDecoder(),
   }
 }

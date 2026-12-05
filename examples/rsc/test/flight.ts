@@ -7,6 +7,20 @@ import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
 
 const application = new URL('../', import.meta.url)
 
+type RequestHandler = (request: Request) => Promise<Response>
+
+async function loadBuiltHandler() {
+  const entry = new URL('../dist/server.mjs', import.meta.url)
+  const { default: handle }: { default: RequestHandler } = await import(entry.href)
+
+  return handle
+}
+
+/** Query cache keys escape their quotes, and documents escape each Flight row again. Drop the escapes to match JSON. */
+function unescaped(text: string) {
+  return text.replaceAll('\\', '')
+}
+
 test(
   'a failed Server Component loader reaches the enclosing Error inside the streamed layout',
   { timeout: 30_000 },
@@ -153,5 +167,78 @@ test('overlapping Flight requests each execute the same component input', { time
       await earlier.body?.cancel()
       await first.closed.promise
     }
+  })
+})
+
+test('a failed summary stays selectable data while OpenTasks opts into its Error', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('alpha', 'update').succeed()
+    const summary = hold('alpha', 'summary')
+
+    const handle = await loadBuiltHandler()
+    const response = await handle(
+      new Request('https://example.test/projects/alpha/summary', { headers: { accept: 'text/html' } }),
+    )
+
+    // The project's Error would handle a summary failure, so the project waits for the summary before it renders.
+    const read = readDocument(response)
+    const shell = await read('Loading project details')
+
+    summary.fail()
+    const html = shell + (await read())
+
+    assert.match(html, /<p id="summary-failed">Summary unavailable<\/p>/)
+    assert.match(html, /<p role="alert" id="open-tasks-error">Open tasks unavailable<button>Retry open tasks<\/button>/)
+    assert.doesNotMatch(html, /id="project-error"|id="summary-pending"/)
+
+    assert.match(unescaped(html), /"getProjectSummary\("alpha"\)":\{"status":"rejected"[^}]*"error":\{"status":503\}/)
+    assert.doesNotMatch(html, /Internal service failure/)
+  })
+})
+
+test('a navigation sends a summary result before the view that reads it', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('beta', 'update').succeed()
+    const summary = hold('beta', 'summary')
+
+    const handle = await loadBuiltHandler()
+    const response = await handle(
+      new Request('https://example.test/projects/beta/summary', { headers: { accept: 'text/x-component' } }),
+    )
+
+    const read = readDocument(response)
+    const destination = await read('"changes":')
+    assert.doesNotMatch(destination, /getProjectSummary/)
+
+    summary.succeed()
+    const later = await read()
+    const body = unescaped(later)
+
+    const result = body.search(/"getProjectSummary\("beta"\)":\{"status":"fulfilled"/)
+    const view = body.indexOf('"file":"./routes/summary.tsx"')
+
+    assert.notEqual(result, -1)
+    assert.notEqual(view, -1)
+    assert.ok(result < view, 'The browser applies the result before it renders the summary view')
+    assert.doesNotMatch(destination + later, /"subscriptions"/)
+  })
+})
+
+test('a failed navigation summary reaches the browser with only its status', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('beta', 'update').succeed()
+    hold('beta', 'summary').fail()
+
+    const handle = await loadBuiltHandler()
+    const response = await handle(
+      new Request('https://example.test/projects/beta/summary', { headers: { accept: 'text/x-component' } }),
+    )
+    const body = await response.text()
+
+    assert.match(unescaped(body), /"getProjectSummary\("beta"\)":\{"status":"rejected"[^}]*"error":\{"status":503\}/)
+    assert.doesNotMatch(body, /Internal service failure/)
   })
 })

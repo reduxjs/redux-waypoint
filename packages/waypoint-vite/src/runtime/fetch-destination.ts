@@ -1,15 +1,17 @@
 import type { FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
+import type { ReceivedUpdates } from './state-updates'
 
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
 import { flightType } from './model'
+import { readStateUpdates } from './state-updates'
 
 export interface Destination {
   url: URL
   refreshCheckpoint?: RefreshCheckpoint
   model: FlightDestination
-  updates: FlightDelivery['updates']
+  updates: ReceivedUpdates
   readComponent: ReturnType<typeof readComponentFrames>['read'] | undefined
 }
 
@@ -19,7 +21,7 @@ function isDestinationFor(model: FlightDestination, url: URL) {
     model.route?.pathname === url.pathname &&
     typeof model.route.pattern === 'string' &&
     !!model.root &&
-    !!model.changes &&
+    !!model.changes?.slices &&
     Array.isArray(model.modules)
   )
 }
@@ -41,8 +43,10 @@ export async function fetchDestination(url: URL, signal: AbortSignal, revalidate
     throw new Error('Expected a Waypoint navigation response.')
   }
 
-  const { content, updates } = await createFromReadableStream<FlightDelivery>(response.body)
-  if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
+  const { content, updates: stream } = await createFromReadableStream<FlightDelivery>(response.body)
+  if (!content?.getReader || !stream?.getReader) throw new Error('Unexpected Waypoint streams.')
+
+  const updates = readStateUpdates(stream, signal)
 
   const model = await createFromReadableStream<FlightDestination>(content)
   if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')
@@ -55,7 +59,7 @@ export async function fetchDestination(url: URL, signal: AbortSignal, revalidate
   // Keep the current page visible until SSR has finished visiting the refreshed views
   // and their component frames have reached this browser. Unused loader fields may still stream.
   const checkpoint = await model.refreshCheckpoint
-  if (!checkpoint?.changes || !checkpoint.state) throw new Error('The current page could not be refreshed.')
+  if (!checkpoint?.changes?.slices || !checkpoint.state) throw new Error('The current page could not be refreshed.')
 
   await frames?.complete
   signal.throwIfAborted()
