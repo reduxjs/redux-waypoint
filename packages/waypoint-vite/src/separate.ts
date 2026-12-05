@@ -9,7 +9,25 @@ import { emitProjection } from './route-projection'
 /** A route has client view exports and data exports that run in RSC. */
 type Side = 'view' | 'data'
 
-type ServerExport = 'loader' | 'params' | 'search'
+type ServerExport = 'loader' | 'middleware' | 'params' | 'search'
+
+const unidentifiedExportReasons: Record<ServerExport, string> = {
+  loader:
+    'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.',
+  middleware:
+    'cannot identify the middleware. Declare it locally, forward a named binding, or use a static namespace member.',
+  params:
+    'cannot identify the params schema. Declare it locally, forward a named binding, or use a static namespace member.',
+  search:
+    'cannot identify the search schema. Declare it locally, forward a named binding, or use a static namespace member.',
+}
+
+const leakedExportReasons: Record<ServerExport, string> = {
+  loader: 'a client export or module initializer references the server loader.',
+  middleware: 'a client export or module initializer references the route middleware.',
+  params: 'a client export or initializer references the params schema. Use the parsed module inputs.',
+  search: 'a client export or initializer references the search schema. Use the parsed module inputs.',
+}
 
 /**
  * A server export can refer to a value from another file. Vite checks that file after resolving the import.
@@ -42,6 +60,8 @@ export interface RouteAnalysis {
   project(side: Side, resolvedSources?: ReadonlyMap<string, string>): ProjectedModule
 
   hasInputSchemas: boolean
+
+  hasMiddleware: boolean
 }
 
 /** Find all the bindings these exports need, including dependencies of dependencies. */
@@ -110,11 +130,7 @@ function resolveServerExport(
     return { exported, aliasChain }
   }
 
-  return unsupported(
-    exported === 'loader'
-      ? 'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.'
-      : `cannot identify the ${exported} schema. Declare it locally, forward a named binding, or use a static namespace member.`,
-  )
+  return unsupported(unidentifiedExportReasons[exported])
 }
 
 /**
@@ -175,7 +191,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const { locals, bindingsByNode, exportBindings } = collectBindings(program, unsupported)
   const sideEffects = sideEffectBindings(locals, exportBindings)
 
-  const serverExports = (['loader', 'params', 'search'] as const).flatMap((name) => {
+  const serverExports = (['loader', 'middleware', 'params', 'search'] as const).flatMap((name) => {
     const binding = exportBindings.get(name)
     return binding ? [resolveServerExport(name, binding, locals, unsupported)] : []
   })
@@ -208,13 +224,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     if (side === 'view') {
       const leaked = serverExportReadByView(serverExports, viewBindings, viewImports, resolvedSources)
 
-      if (leaked) {
-        unsupported(
-          leaked.exported === 'loader'
-            ? 'a client export or module initializer references the server loader.'
-            : `a client export or initializer references the ${leaked.exported} schema. Use the parsed module inputs.`,
-        )
-      }
+      if (leaked) unsupported(leakedExportReasons[leaked.exported])
 
       return emit(viewBindings, new Set(viewExports))
     }
@@ -230,5 +240,6 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     viewImports,
     project,
     hasInputSchemas: exportBindings.has('params') || exportBindings.has('search'),
+    hasMiddleware: exportBindings.has('middleware'),
   }
 }

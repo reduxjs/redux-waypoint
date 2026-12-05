@@ -222,3 +222,55 @@ test('a computed namespace forward requires a statically known schema export', (
     ),
   ).toThrow(/search schema.*static namespace member/)
 })
+
+test('route middleware and its server imports stay with the data exports', () => {
+  const route = parseRoute(
+    `
+    import { readSession } from './session.server'
+    const requireViewer = ({ request }) => (readSession(request) ? undefined : new Response(null, { status: 401 }))
+    export const middleware = [requireViewer]
+    export const select = (_, { params }) => ({ id: params.id })
+    export default () => null
+  `,
+    'project.tsx',
+  )
+
+  expect(route.hasMiddleware).toBe(true)
+  expect(route.viewExports).toEqual(['select', 'default'])
+  expect(route.referenceExports).toEqual(['default'])
+  expect(route.project('view').code).not.toMatch(/readSession|requireViewer|session\.server|middleware/)
+
+  const data = route.project('data').code
+  expect(data).toContain("import { readSession } from './session.server'")
+  expect(data).toContain('export { middleware, select }')
+})
+
+test('diagnoses a client export that reads the route middleware', () => {
+  const route = parseRoute(
+    'const guards = [() => undefined]; export const middleware = guards; export default () => guards.length',
+    'project.tsx',
+  )
+
+  expect(() => route.project('view')).toThrow(/references the route middleware/)
+})
+
+test('records middleware forwarded from a server module', () => {
+  const route = parseRoute(
+    "export { guards as middleware } from './session.server'; export default () => null",
+    'project.tsx',
+  )
+
+  expect(route.forwards).toEqual([
+    { exported: 'middleware', source: './session.server', name: 'guards', nested: false },
+  ])
+  expect(route.project('view').code).not.toContain('session.server')
+})
+
+test('a computed namespace forward requires a statically known middleware export', () => {
+  expect(() =>
+    parseRoute(
+      "import * as session from './session.server'; export const middleware = session[pickName()]; export default () => null",
+      'project.tsx',
+    ),
+  ).toThrow(/cannot identify the middleware.*static namespace member/)
+})

@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite'
+import type { InlineConfig, Plugin } from 'vite'
 
 import type { ComponentFile } from '../src/component-files'
 
@@ -25,8 +25,11 @@ const routes = defineRoutes([
   route('forwarded/:id', './forwarded.tsx'),
 ])
 
+/** Fixture code that must stay out of client builds has one of these markers. */
+const serverOnly = /waypoint-(?:loader|middleware)-only/
+
 /** Record the client graph before the bundler can discard an accidentally imported server module. */
-async function buildClient(source: string, routeFiles: readonly { file: string }[] = routes) {
+async function buildClient(source: string, routeFiles: readonly { file: string }[] = routes, appRoot = root) {
   const entry = 'virtual:test-entry'
   const loaded = new Set<string>()
   const files = new Set<string>()
@@ -55,7 +58,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
   }
 
   const result = await build({
-    root,
+    root: appRoot,
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
@@ -106,8 +109,9 @@ test('client builds keep route views and selectors without loading the server de
   expect(mapped.some((chunk) => chunk.map?.mappings)).toBe(true)
 
   for (const chunk of chunks) {
-    expect(chunk.code).not.toMatch(/waypoint-loader-only|__vite-browser-external/)
-    for (const source of chunk.map?.sourcesContent ?? []) expect(source).not.toContain('waypoint-loader-only')
+    expect(chunk.code).not.toMatch(serverOnly)
+    expect(chunk.code).not.toContain('__vite-browser-external')
+    for (const source of chunk.map?.sourcesContent ?? []) expect(source).not.toMatch(serverOnly)
   }
 })
 
@@ -132,8 +136,28 @@ test.each(['raw', 'url', 'waypoint-component-data'])(
   },
 )
 
-test('importing the loader from a client entry fails at build time', async () => {
-  await expect(buildClient("export { loader } from '/project.tsx'")).rejects.toThrow(/loader.*(export|found)/is)
+test('a managed component cannot export middleware', async () => {
+  const app = await mkdtemp(join(root, '.component-middleware-'))
+
+  try {
+    await mkdir(join(app, 'components'))
+    await writeFile(
+      join(app, 'components', 'Guarded.tsx'),
+      'export const middleware = []\nexport default function Guarded() { return null }',
+    )
+
+    await expect(buildClient("export { default } from '/components/Guarded.tsx'", [], app)).rejects.toThrow(
+      /Reusable component "components\/Guarded.tsx" cannot export middleware/,
+    )
+  } finally {
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
+test.each(['loader', 'middleware'])('importing the %s from a client entry fails at build time', async (name) => {
+  await expect(buildClient(`export { ${name} } from '/project.tsx'`)).rejects.toThrow(
+    new RegExp(`${name}.*(export|found)`, 'is'),
+  )
 })
 
 test.each([
@@ -164,8 +188,8 @@ test.each([
 })
 
 /** Use a real registered route so aliases, namespace members, and forwards go through Vite resolution. */
-async function buildSchemaRoute(code: string) {
-  const directory = await mkdtemp(join(root, '.schema-forward-'))
+async function buildRegisteredRoute(code: string) {
+  const directory = await mkdtemp(join(root, '.registered-route-'))
   const file = join(directory, 'route.tsx')
   try {
     await writeFile(file, code)
@@ -180,7 +204,7 @@ async function buildSchemaRoute(code: string) {
 }
 
 test('forwarding a registered schema keeps its implementation out of a view using another export', async () => {
-  const { loaded, chunks } = await buildSchemaRoute(`
+  const { loaded, chunks } = await buildRegisteredRoute(`
     import * as other from '../index'
     const source = other
     export const params = source['search']
@@ -200,7 +224,7 @@ test('a browser consumer can explicitly import validation from a shared schema c
 
 test('import spellings that Vite resolves to the same schema cannot evade the view check', async () => {
   await expect(
-    buildSchemaRoute(`
+    buildRegisteredRoute(`
     export { search as params } from '../index.schema'
     import * as other from '/index.schema.ts'
     export default () => other.search
@@ -210,7 +234,7 @@ test('import spellings that Vite resolves to the same schema cannot evade the vi
 
 test('an unsplit module cannot forward a private validator alongside a client-used export', async () => {
   await expect(
-    buildSchemaRoute(`
+    buildRegisteredRoute(`
     export { filter as search, label as default } from '../mixed-validation'
   `),
   ).rejects.toThrow(/Forwarded search.*shared .schema module/)
@@ -218,7 +242,7 @@ test('an unsplit module cannot forward a private validator alongside a client-us
 
 test('forwarding a private schema never makes its server module importable by the view', async () => {
   await expect(
-    buildSchemaRoute(`
+    buildRegisteredRoute(`
     import * as db from '../database.server'
     export const params = db.projectParams
     export default () => db.lookup('42')
@@ -228,12 +252,82 @@ test('forwarding a private schema never makes its server module importable by th
 
 test('a public export of a registered route is not a server-owned schema', async () => {
   await expect(
-    buildSchemaRoute(`
+    buildRegisteredRoute(`
     import * as other from '../project'
     export const search = other.select
     export default () => null
   `),
   ).rejects.toThrow(/Forwarded search.*schema export of another registered route/)
+})
+
+test.each([
+  ['a server module', "export { viewerMiddleware as middleware } from '../viewer.server'"],
+  ['another registered route', "export { middleware } from '../project'"],
+])('a route can forward middleware from %s without loading it in the client', async (_source, forward) => {
+  const { loaded, chunks } = await buildRegisteredRoute(`${forward}\nexport default () => null`)
+
+  expect(loaded.filter((id) => /\/(?:project\.tsx|viewer\.server\.ts)(?:\?|$)/.test(id))).toEqual([])
+  for (const chunk of chunks) expect(chunk.code).not.toMatch(serverOnly)
+})
+
+test.each([
+  ['a shared schema module', "export { search as middleware } from '../index.schema'"],
+  ['a plain module', "export { title as middleware } from '../shared'"],
+  ['another export of a registered route', "export { select as middleware } from '../project'"],
+  [
+    'a member of a registered route export',
+    "import { middleware as guards } from '../project'\nexport const middleware = guards.list",
+  ],
+])('a route cannot forward middleware from %s', async (_source, forward) => {
+  await expect(buildRegisteredRoute(`${forward}\nexport default () => null`)).rejects.toThrow(
+    /Forwarded middleware.*a \.server module or the middleware of another registered route/,
+  )
+})
+
+test('a route that forwards a missing server module member fails before it serves a request', async () => {
+  // The server module exports `viewerMiddleware`, so this member is undefined. Vite doesn't typecheck the route, and
+  // the production build only warns about the missing member.
+  const directory = await mkdtemp(join(root, '.registered-route-'))
+  const file = join(directory, 'route.tsx')
+  await writeFile(
+    file,
+    `
+    import * as viewer from '../viewer.server'
+    export const middleware = viewer.middlewares
+    export default () => null
+  `,
+  )
+
+  const path = './' + normalizePath(relative(root, file))
+  const failure = `Route module "${path}" must export middleware as an array of functions.`
+  const config: InlineConfig = {
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint({ routes: defineRoutes([route('guarded', path)]) })],
+  }
+
+  const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+  const output = await mkdtemp(join(artifacts, 'missing-middleware-'))
+  const server = await createServer({ ...config, server: { middlewareMode: true, hmr: false, watch: null } })
+
+  try {
+    const rsc = server.environments.rsc
+    if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+
+    await expect(rsc.runner.import(entries.rsc)).rejects.toThrow(failure)
+
+    const builder = await createBuilder({ ...config, build: { outDir: output } })
+    await builder.buildApp()
+
+    await expect(import(pathToFileURL(join(output, 'server.mjs')).href)).rejects.toThrow(failure)
+  } finally {
+    await server.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+    await rm(output, { recursive: true, force: true, maxRetries: 3 })
+  }
 })
 
 test('RSC runs local and re-exported data functions while SSR runs the matching views', async () => {
@@ -261,8 +355,8 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const browserRoute = await client.transformRequest('/project.tsx')
     if (!browserRoute) throw new Error('Missing client response')
 
-    expect(browserRoute.code).not.toContain('waypoint-loader-only')
-    expect(JSON.stringify(browserRoute.map ?? null)).not.toContain('waypoint-loader-only')
+    expect(browserRoute.code).not.toMatch(serverOnly)
+    expect(JSON.stringify(browserRoute.map ?? null)).not.toMatch(serverOnly)
 
     const facade = await client.moduleGraph.getModuleByUrl('/project.tsx')
     if (!facade) throw new Error('Missing client route')
@@ -271,11 +365,12 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
       const module = await client.transformRequest(imported.url)
       if (!module) throw new Error(`Missing client module ${imported.url}`)
 
-      expect(module.code).not.toContain('waypoint-loader-only')
-      expect(JSON.stringify(module.map ?? null)).not.toContain('waypoint-loader-only')
+      expect(module.code).not.toMatch(serverOnly)
+      expect(JSON.stringify(module.map ?? null)).not.toMatch(serverOnly)
     }
 
     type Project = typeof import('./fixtures/project')
+    type ProjectView = Omit<Project, 'loader' | 'middleware'>
     type Index = typeof import('./fixtures/index')
 
     const route = await rsc.runner.import<Project>('/project.tsx')
@@ -302,11 +397,14 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(index.select()).toEqual({ heading: 'Project index' })
     expect(forwarded.loader(args)).toEqual(loaderData)
     expect(forwarded.select(store.getState(), context)).toEqual(data)
+    expect(route.middleware).toEqual([expect.any(Function)])
+    expect(forwarded.middleware).toBe(route.middleware)
 
     for (const file of ['/project.tsx', '/forwarded.tsx']) {
-      const view = await rsc.runner.import<Omit<Project, 'loader'>>(clientViewSpecifier(file))
+      const view = await rsc.runner.import<ProjectView>(clientViewSpecifier(file))
       expect(view.select).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
       expect(view).not.toHaveProperty('loader')
+      expect(view).not.toHaveProperty('middleware')
     }
 
     expect(forwarded.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
@@ -320,9 +418,10 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(database.loadIndex()).toEqual({ name: 'index' })
     await expect(ssr.runner.import('/detail.server.tsx')).rejects.toThrow(/detail\.server\.tsx/)
 
-    const ssrProject = await ssr.runner.import<Omit<Project, 'loader'>>('/project.tsx')
+    const ssrProject = await ssr.runner.import<ProjectView>('/project.tsx')
 
     expect(ssrProject).not.toHaveProperty('loader')
+    expect(ssrProject).not.toHaveProperty('middleware')
     expect(ssrProject.default({ ...inputs, data, loaderData, children: null })).toBe('Project 42')
     expect(ssrProject.Pending()).toBe('Project pending')
     expect(ssrProject.Error()).toBe('Project unavailable')
@@ -361,7 +460,7 @@ test('a store module must default-export a factory', async () => {
 
 /** Decode the built RSC entry's reference through the generated SSR manifest. A reference-shaped value alone
  * cannot tell us whether React can find and execute the forwarded view in the production output. */
-test('the production Flight manifest resolves a view forwarded by another route', async () => {
+test('the production build resolves a view and runs middleware forwarded by another route', async () => {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
   const directory = await mkdtemp(join(artifacts, 'forwarded-'))
@@ -385,6 +484,11 @@ test('the production Flight manifest resolves a view forwarded by another route'
 
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('Project 42')
+
+    const denied = await handle(
+      new Request('https://example.test/forwarded/42', { headers: { 'x-waypoint-middleware-only': '1' } }),
+    )
+    expect(denied.status).toBe(403)
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 3 })
   }
