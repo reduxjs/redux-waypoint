@@ -183,24 +183,24 @@ export function createNavigationController(
       }
     }
 
-    /**
-     * Apply this visit's updates while its request is live. Read errors after the request ends are expected. If the
-     * live delivery fails, the store misses the server's later changes and views may wait for frames that will never
-     * arrive, so reload the page unless a navigation that replaces it is already loading or an earlier failure already
-     * reloaded it.
-     */
+    /** Apply this visit's updates while its request is live. */
     function attachUpdates() {
-      void updates
-        .attach(store, delivery.meta, (update) => deliverChanges(store, update))
-        .catch((error: unknown) => {
-          if (request.signal.aborted) return
+      void updates.attach(store, delivery.meta, (update) => deliverChanges(store, update), recoverFailedDelivery)
+    }
 
-          reportError(error)
-          if ((pending && pending.action !== 'revalidate') || !history.claimReload()) return
+    /**
+     * Ignore a failure reported after the request ends. If the live delivery fails, the store misses the server's later
+     * changes and views may wait for frames that will never arrive, so reload the page unless a navigation that
+     * replaces it is already loading or an earlier failure already reloaded it.
+     */
+    function recoverFailedDelivery(error: unknown) {
+      if (request.signal.aborted) return
 
-          cancelPending()
-          location.reload()
-        })
+      reportError(error)
+      if ((pending && pending.action !== 'revalidate') || !history.claimReload()) return
+
+      cancelPending()
+      location.reload()
     }
   }
 

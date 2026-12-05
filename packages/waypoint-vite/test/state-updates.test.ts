@@ -64,14 +64,18 @@ function deliverTo(store: DocumentStore): DeliverUpdate {
   return (update) => deliverChanges(store, update)
 }
 
+function rethrow(error: unknown): never {
+  throw error
+}
+
 function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<StateChanges>) {
   const delivery = startDelivery(store.getState().waypoint, { slices: {} })
   store.dispatch(delivery)
-  return readStateUpdates(ReadableStream.from(updates)).attach(store, delivery.meta, deliverTo(store))
+  return readStateUpdates(ReadableStream.from(updates)).attach(store, delivery.meta, deliverTo(store), rethrow)
 }
 
 /** Start a browser delivery whose update frames, stream end, and abort the test controls. */
-function controlledDelivery(store: DocumentStore) {
+function controlledDelivery(store: DocumentStore, recover: (error: unknown) => void = rethrow) {
   const delivery = startDelivery(store.getState().waypoint, { slices: {} })
   store.dispatch(delivery)
 
@@ -92,7 +96,7 @@ function controlledDelivery(store: DocumentStore) {
   return {
     id: delivery.meta,
     updates,
-    attach: () => updates.attach(store, delivery.meta, deliverTo(store)),
+    attach: () => updates.attach(store, delivery.meta, deliverTo(store), recover),
     send: (frame: StateChanges) => controller.enqueue(frame),
     end: () => controller.close(),
     fail: () => controller.error(new Error('The update stream failed')),
@@ -393,7 +397,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
     yield { slices: { visits: 1 } }
   }
 
-  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store))
+  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store), rethrow)
   const [oldUpdate] = dispatch.mock.calls.at(-2)!
   const [oldFinish] = dispatch.mock.calls.at(-1)!
 
@@ -412,7 +416,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
     yield { slices: { visits: 3, draft: 'Late server edit' } }
   }
 
-  await readStateUpdates(ReadableStream.from(second())).attach(store, secondVisit.meta, deliverTo(store))
+  await readStateUpdates(ReadableStream.from(second())).attach(store, secondVisit.meta, deliverTo(store), rethrow)
   expect(store.getState()).toEqual({
     waypoint: { ...next, localEdits: ['draft'], serverSlices: ['visits'] },
     visits: 3,
@@ -421,7 +425,7 @@ test('queued changes and cleanup from one navigation cannot claim another visit 
 
   // Even delayed startup of the old consumer must use the identity captured at commit.
   dispatch.mockClear()
-  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store))
+  await readStateUpdates(ReadableStream.from(first())).attach(store, firstVisit.meta, deliverTo(store), rethrow)
   expect(dispatch).not.toHaveBeenCalled()
 })
 
@@ -565,7 +569,8 @@ test.each([
   ['fails', 'fail', 'The update stream failed'],
 ] as const)('a view keeps waiting for an update frame when the stream %s', async (_, stop, message) => {
   const browser = createStore(route, createStore(route).getState())
-  const delivery = controlledDelivery(browser)
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
   const attached = delivery.attach()
   const secondFrame = delivery.updates.reached(2)
 
@@ -573,7 +578,8 @@ test.each([
   await setImmediate()
   delivery[stop]()
 
-  await expect(attached).rejects.toThrow(message)
+  await attached
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error(message))
   expect(browser.getState().visits).toBe(1)
   expect(browser.getState().waypoint).not.toHaveProperty('delivery')
 
@@ -585,6 +591,44 @@ test.each([
   // Leaving the page later doesn't release them either.
   delivery.abort()
   expect(await settledYet(secondFrame)).toBe('waiting')
+})
+
+test('a view that asks for an update frame after the stream ended without it waits while the delivery recovers', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const attached = delivery.attach()
+
+  delivery.send({ slices: { visits: 1 } })
+  delivery.end()
+  await attached
+  expect(delivery.updates.reached(1)).toBeUndefined()
+  await setImmediate()
+  expect(recover).not.toHaveBeenCalled()
+
+  // A deferred view asks for its frames during render. Recovery starts once, after the render.
+  const secondFrame = delivery.updates.reached(2)
+  expect(delivery.updates.reached(2)).toBe(secondFrame)
+  expect(delivery.updates.reached(3)).toBeInstanceOf(Promise)
+  expect(recover).not.toHaveBeenCalled()
+
+  expect(await settledYet(secondFrame)).toBe('waiting')
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error('The update stream ended before the frames a view needs.'))
+})
+
+test('a view that asks for an update frame after its finished delivery retires renders with the state it has', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const attached = delivery.attach()
+
+  delivery.end()
+  await attached
+  delivery.abort()
+
+  expect(delivery.updates.reached(1)).toBeUndefined()
+  await setImmediate()
+  expect(recover).not.toHaveBeenCalled()
 })
 
 test('hydrating views wait for the document update frames, while SSR renders each view from its snapshot', async () => {

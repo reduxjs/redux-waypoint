@@ -171,8 +171,13 @@ test('an aborted delivery stops a blocked state read before another frame arrive
     },
   })
 
-  const receiving = readStateUpdates(updates, abort.signal).attach(store, delivery.meta, (update) =>
-    deliverChanges(store, update),
+  const receiving = readStateUpdates(updates, abort.signal).attach(
+    store,
+    delivery.meta,
+    (update) => deliverChanges(store, update),
+    (error) => {
+      throw error
+    },
   )
   try {
     await requested.promise

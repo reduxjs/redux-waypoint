@@ -87,18 +87,26 @@ export interface ReceivedUpdates {
   /**
    * Deliver buffered frames immediately and later frames as they arrive, while the store owns the delivery. Later
    * calls return the first call's promise, so a commit that fails after attaching cannot apply a frame twice. The
-   * promise rejects if the current delivery fails, including when its stream ends while a view still waits for a frame.
+   * promise settles once reading stops. If the current delivery fails, call `recover` once with the error. That
+   * includes a stream that ends without a frame that a view waits for, or that a view asks for later.
    */
-  attach(store: DocumentStore, deliveryId: string, deliver: DeliverUpdate): Promise<void>
+  attach(
+    store: DocumentStore,
+    deliveryId: string,
+    deliver: DeliverUpdate,
+    recover: (error: unknown) => void,
+  ): Promise<void>
 
   /**
    * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the delivery
    * retires. Otherwise return the same promise for every call with this position, so React can suspend on it. If the
-   * delivery fails first, that promise never settles: the view must not render without the frames sent before it, and
-   * the delivery's owner recovers from the rejected `attach`.
+   * delivery fails, that promise never settles: the view must not render without the frames sent before it, and the
+   * delivery's owner recovers. Asking a complete delivery for a frame it never sent fails it.
    */
   reached(position: number): Promise<void> | undefined
 }
+
+const missingFrames = 'The update stream ended before the frames a view needs.'
 
 /**
  * Read a delivery's update frames from the moment its response is decoded. Frames wait in a buffer until the
@@ -112,12 +120,12 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   }
 
   let applied = 0
-  let retired = false
+  let status: 'reading' | 'complete' | 'failed' | 'retired' = 'reading'
   const waiting = new Map<number, Deferred<void>>()
 
   function release() {
     for (const [position, { resolve }] of waiting) {
-      if (!retired && position > applied) continue
+      if (status !== 'retired' && position > applied) continue
 
       waiting.delete(position)
       resolve()
@@ -171,34 +179,53 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
       if (isCurrent()) await reading
 
       // The server sends every frame before it closes the stream, so a view still waiting means frames went missing.
-      if (isCurrent() && waiting.size) throw new Error('The update stream ended before the frames a view needs.')
+      if (isCurrent() && waiting.size) throw new Error(missingFrames)
     } catch (error) {
-      if (isCurrent()) throw error
+      if (isCurrent()) {
+        status = 'failed'
+        throw error
+      }
     } finally {
       cancel()
 
       // Decide this before finishing the delivery, which ends the store's ownership. A retired delivery's views are
       // leaving, so they render with the state they have. A failed delivery's views keep waiting.
-      retired = !isCurrent()
+      if (!isCurrent()) status = 'retired'
       release()
 
       if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
     }
+
+    if (status === 'reading') status = 'complete'
   }
 
   let attached: Promise<void> | undefined
+  let recoverDelivery: ((error: unknown) => void) | undefined
 
   return {
-    attach(store, deliveryId, deliver) {
-      attached ??= apply(store, deliveryId, deliver)
+    attach(store, deliveryId, deliver, recover) {
+      if (!attached) {
+        recoverDelivery = recover
+        attached = apply(store, deliveryId, deliver).catch(recover)
+      }
+
       return attached
     },
 
     reached(position) {
-      if (retired || applied >= position) return undefined
+      if (status === 'retired' || applied >= position) return undefined
+      // The visit ended after its stream completed, so this view is leaving.
+      if (status === 'complete' && signal?.aborted) return undefined
 
       let pending = waiting.get(position)
       if (!pending) waiting.set(position, (pending = deferred<void>()))
+
+      // A complete stream sent every frame before it ended, so a view that asks for another one shows that frames went
+      // missing. Recover outside React's render.
+      if (status === 'complete') {
+        status = 'failed'
+        queueMicrotask(() => recoverDelivery?.(new Error(missingFrames)))
+      }
 
       return pending.promise
     },
