@@ -72,7 +72,7 @@ export function createDocumentContext(
 
     // Unlike a navigation, a document doesn't reload when its update stream fails, since the server may fail the same
     // way again. Views waiting for the missing frames keep their server HTML or show the nearest Suspense fallback.
-    void received.attach(restored, delivery.meta, deliver).catch(onError)
+    void received.attach(restored, delivery.meta, deliver, onError)
     return restored
   })
 

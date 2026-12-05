@@ -408,6 +408,24 @@ test.each([
   expect(await settledYet(waiting)).toBe('waiting')
 })
 
+test('a navigation reloads the page when a view asks for an update frame after the stream ended without it', async () => {
+  const { controller, shown, fallback } = browser()
+  const updates = respondWithControlledUpdates()
+  controller.navigate('/next', false)
+  await shown.promise
+
+  updates.end()
+  await nextTask()
+  expect(reportError).not.toHaveBeenCalled()
+
+  const waiting = (await updates.received).reached(1)
+  await fallback.promise
+
+  expect(reportError).toHaveBeenCalledOnce()
+  expect(location.reload).toHaveBeenCalledOnce()
+  expect(await settledYet(waiting)).toBe('waiting')
+})
+
 test('a failure that repeats after its page reloads only reports the error', async () => {
   const { controller, shown, fallback } = browser()
   const updates = respondWithControlledUpdates()
