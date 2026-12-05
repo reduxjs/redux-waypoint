@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import type { ComponentViews } from './component-view'
 import type { RenderComponent } from './model'
+import type { StateUpdates } from './state-updates'
 
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { componentLoaders, originalFields } from '@reduxjs/waypoint/internal/server'
@@ -39,6 +40,7 @@ export function componentRequest(
   document: MatchedDocument,
   request: Request,
   modules: ComponentModules,
+  updates: StateUpdates,
   isDocument: boolean,
 ) {
   const { store, rawInputs, selectionSignal } = document
@@ -70,6 +72,7 @@ export function componentRequest(
       // Hydrate with the Redux state the selector actually read. The store may already have changed.
       const state = outcome.status === 'ready' && data.select ? outcome.state : store.getState()
       const snapshot = isDocument ? state : undefined
+      const through = updates.mark()
 
       if (outcome.status === 'failed') {
         console.error(`Component "${file}" failed.`, outcome.error)
@@ -80,6 +83,7 @@ export function componentRequest(
             inputs={inputs}
             caller={caller}
             snapshot={snapshot}
+            through={through}
             retryable={outcome.producer !== undefined}
             failed
           />
@@ -98,6 +102,7 @@ export function componentRequest(
           loaderData={encodeRecord(outcome.record.raw, () => originalFields(outcome.record))}
           inputs={inputs}
           snapshot={snapshot}
+          through={through}
         />
       )
     }
@@ -106,12 +111,14 @@ export function componentRequest(
     // Component renders directly through RSC and needs the boundary here.
     if (from === 'frame' || !view.Pending) return <Content />
 
+    const through = updates.mark()
     const fallback = (
       <BoundaryView
         component={view.Pending}
         inputs={inputs}
         caller={caller}
         snapshot={isDocument ? store.getState() : undefined}
+        through={through}
         failed={false}
       />
     )

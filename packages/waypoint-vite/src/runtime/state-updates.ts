@@ -1,6 +1,9 @@
+import type { Deferred } from './deferred'
 import type { DocumentState, DocumentStore, SliceChanges } from './model'
 
 import { changedSlices, finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
+
+import { deferred } from './deferred'
 
 /**
  * A finite Flight sequence of net reducer changes. Its owner decides when to sample
@@ -21,6 +24,7 @@ export class StateUpdates {
   })
 
   private previous?: DocumentState
+  private position = 0
 
   constructor(private readonly store: DocumentStore) {}
 
@@ -33,7 +37,21 @@ export class StateUpdates {
     if (!previous || previous === state) return
 
     const changes = changedSlices(previous, state)
-    if (Object.keys(changes).length) this.controller.enqueue(changes)
+    if (!Object.keys(changes).length) return
+
+    this.controller.enqueue(changes)
+    this.position++
+  }
+
+  /**
+   * Send the changes made so far and return how many frames precede this point. The browser renders a view stamped
+   * with this count only after applying that many frames. Before the first snapshot there is nothing to send: the
+   * document snapshot or refresh checkpoint taken later covers that state.
+   */
+  mark() {
+    if (this.previous) this.capture()
+
+    return this.position
   }
 
   /** Check for changed slices whenever the store notifies subscribers, until the stream closes. */
@@ -68,6 +86,13 @@ export interface ReceivedUpdates {
    * return the first call's promise, so a commit that fails after attaching cannot apply a frame twice.
    */
   attach(store: DocumentStore, deliveryId: string): Promise<void>
+
+  /**
+   * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the attached
+   * delivery stops applying frames. Otherwise return the same promise for every call with this position, so React
+   * can suspend on it.
+   */
+  reached(position: number): Promise<void> | undefined
 }
 
 /**
@@ -79,6 +104,19 @@ export function readStateUpdates(stream: ReadableStream<SliceChanges>, signal?: 
   const buffered: SliceChanges[] = []
   let receive = (frame: SliceChanges) => {
     buffered.push(frame)
+  }
+
+  let applied = 0
+  let stopped = false
+  const waiting = new Map<number, Deferred<void>>()
+
+  function release() {
+    for (const [position, { resolve }] of waiting) {
+      if (!stopped && position > applied) continue
+
+      waiting.delete(position)
+      resolve()
+    }
   }
 
   // Canceling also settles a pending read, even if the server never sends another update.
@@ -113,8 +151,14 @@ export function readStateUpdates(stream: ReadableStream<SliceChanges>, signal?: 
 
     // Later frames skip the buffer. A frame for a replaced or aborted delivery stops reading.
     receive = (frame) => {
-      if (isCurrent()) store.dispatch(restoreSlices(deliveryId, frame))
-      else cancel()
+      if (!isCurrent()) {
+        cancel()
+        return
+      }
+
+      store.dispatch(restoreSlices(deliveryId, frame))
+      applied++
+      release()
     }
 
     try {
@@ -124,6 +168,11 @@ export function readStateUpdates(stream: ReadableStream<SliceChanges>, signal?: 
       if (isCurrent()) throw error
     } finally {
       cancel()
+
+      // No more frames will arrive, so views waiting for them render with the state they have.
+      stopped = true
+      release()
+
       if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
     }
   }
@@ -134,6 +183,15 @@ export function readStateUpdates(stream: ReadableStream<SliceChanges>, signal?: 
     attach(store, deliveryId) {
       attached ??= apply(store, deliveryId)
       return attached
+    },
+
+    reached(position) {
+      if (stopped || applied >= position) return undefined
+
+      let pending = waiting.get(position)
+      if (!pending) waiting.set(position, (pending = deferred<void>()))
+
+      return pending.promise
     },
   }
 }

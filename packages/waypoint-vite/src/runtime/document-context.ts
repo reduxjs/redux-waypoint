@@ -1,6 +1,7 @@
 import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import type { DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
+import type { ReceivedUpdates } from './state-updates'
 
 import { startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
@@ -17,6 +18,8 @@ export interface DocumentContextValue {
   reachComponent?: ServerSlots['reachComponent'] | undefined
   reader: DocumentReader
   store: Promise<DocumentStore>
+  /** Presented views wait for the update frames that preceded them. SSR renders from snapshots and never waits. */
+  updates?: Pick<ReceivedUpdates, 'reached'> | undefined
   decodeRecord(encoded: FlightRecord): Record<string, unknown>
   slots?: ServerSlots | undefined
 }
@@ -73,6 +76,7 @@ export function createDocumentContext(
     reachComponent: slots?.reachComponent,
     slots,
     store,
+    updates: slots ? undefined : received,
     decodeRecord: createFlightRecordDecoder(),
   }
 }

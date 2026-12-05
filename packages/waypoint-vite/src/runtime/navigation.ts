@@ -63,7 +63,12 @@ function hasNativeLinkBehavior(link: HTMLAnchorElement) {
  */
 export function createNavigationController(
   store: DocumentStore,
-  show: (root: ReactNode, readComponent: Destination['readComponent'], revalidating: boolean) => void,
+  show: (
+    root: ReactNode,
+    readComponent: Destination['readComponent'],
+    revalidating: boolean,
+    updates: Destination['updates'],
+  ) => void,
   initialDelivery: AbortController,
 ) {
   const history = navigationHistory()
@@ -143,7 +148,7 @@ export function createNavigationController(
 
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
-        show(model.root, readComponent, revalidating)
+        show(model.root, readComponent, revalidating, updates)
       })
 
       if (!revalidating) history.scroll(action)

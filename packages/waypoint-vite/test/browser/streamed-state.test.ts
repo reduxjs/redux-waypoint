@@ -345,3 +345,132 @@ test('refresh commits the store that discovery used for managed component inputs
     })
   })
 })
+
+const backlogRoutes = defineRoutes([
+  index('./navigation-menu.tsx'),
+  layout('./navigation-menu.tsx', [route('backlog', './update-backlog.tsx')]),
+])
+
+/**
+ * Deliver the views of a navigation to `path` without the revision frames that the server sent ahead of them. The test
+ * releases the frames by calling `sendHeldFrames()` in the page, or breaks the response with `failHeldFrames()`.
+ */
+function holdRevisionFrames(page: Page, path: string) {
+  return page.addInitScript((heldPath: string) => {
+    const request = globalThis.fetch
+
+    globalThis.fetch = async (input, init) => {
+      const response = await request(input, init)
+      if (new URL(String(input)).pathname !== heldPath) return response
+
+      // Split the Flight response before the update stream closes, then take its frames out of the first part.
+      const flight = await response.text()
+      const updates = /"updates":"\$(\w+)"/.exec(flight)?.[1]
+      const frame = new RegExp(`^${updates}:\\{"revision".*\\n`, 'gm')
+      const end = flight.lastIndexOf(`${updates}:C\n`)
+      const views = flight.slice(0, end).replace(frame, '')
+      const frames = flight.slice(0, end).match(frame)?.join('') ?? ''
+
+      const encoder = new TextEncoder()
+      let controller!: ReadableStreamDefaultController<Uint8Array>
+      const body = new ReadableStream<Uint8Array>({
+        start(bodyController) {
+          controller = bodyController
+        },
+      })
+
+      controller.enqueue(encoder.encode(views))
+
+      Object.assign(globalThis, {
+        sendHeldFrames() {
+          controller.enqueue(encoder.encode(frames + flight.slice(end)))
+          controller.close()
+        },
+        failHeldFrames() {
+          controller.error(new Error('The update stream failed'))
+        },
+      })
+
+      return new Response(body, { status: response.status, headers: response.headers })
+    }
+  }, path)
+}
+
+test(
+  'a view presented after a backlog of loader dispatches reads all of them on its first render',
+  { timeout: 30_000 },
+  async () => {
+    await withProjectService(async (service, hold) => {
+      const backlog = hold('backlog', 'update')
+
+      await withBrowserFixture(backlogRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        const page = await browser.newPage()
+        page.setDefaultTimeout(8_000)
+
+        await page.goto(origin)
+        await page.locator('nav[data-hydrated="true"]').waitFor()
+        await page.getByRole('link', { name: 'Update backlog' }).click()
+
+        // Commit first, so the loader's dispatches stream as update frames.
+        await page.getByText('Waiting for the backlog').waitFor()
+        await backlog.started.promise
+
+        backlog.succeed()
+        await page.getByText('Selected 21, first reading 21', { exact: true }).waitFor()
+      })
+    })
+  },
+)
+
+test('a view that arrives before the update frames sent ahead of it waits for them', { timeout: 30_000 }, async () => {
+  await withProjectService(async (service, hold) => {
+    hold('backlog', 'update').succeed()
+
+    await withBrowserFixture(backlogRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(8_000)
+      await holdRevisionFrames(page, '/backlog')
+
+      await page.goto(origin)
+      await page.locator('nav[data-hydrated="true"]').waitFor()
+      await page.getByRole('link', { name: 'Update backlog' }).click()
+
+      // The layout has no frames to wait for, so it renders from the commit. The backlog view arrived with it, but
+      // waits for the held frames.
+      await page.waitForURL(origin + '/backlog')
+      await page.getByText('Waiting for the backlog').waitFor()
+      assert.equal(await page.getByText(/^Selected/).count(), 0)
+
+      await page.evaluate('sendHeldFrames()')
+      await page.getByText('Selected 21, first reading 21', { exact: true }).waitFor()
+    })
+  })
+})
+
+test(
+  'a view waiting for update frames renders with the state it has when the update stream fails',
+  { timeout: 30_000 },
+  async () => {
+    await withProjectService(async (service, hold) => {
+      hold('backlog', 'update').succeed()
+
+      await withBrowserFixture(backlogRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        const page = await browser.newPage()
+        page.setDefaultTimeout(8_000)
+        const errors: string[] = []
+        page.on('pageerror', (error) => errors.push(error.message))
+        await holdRevisionFrames(page, '/backlog')
+
+        await page.goto(origin)
+        await page.locator('nav[data-hydrated="true"]').waitFor()
+        await page.getByRole('link', { name: 'Update backlog' }).click()
+        await page.waitForURL(origin + '/backlog')
+        await page.getByText('Waiting for the backlog').waitFor()
+
+        await page.evaluate('failHeldFrames()')
+        await page.getByText('Selected 0, first reading 0', { exact: true }).waitFor()
+        assert.deepEqual(errors, ['The update stream failed'])
+      })
+    })
+  },
+)

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-import { defineRoutes, index, route } from '../../waypoint/src/index'
+import { defineRoutes, index, layout, route } from '../../waypoint/src/index'
 import { deferred, readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { sourceAliases } from './source-aliases'
@@ -22,6 +22,8 @@ beforeAll(async () => {
   const routes = defineRoutes([
     route(':mode', './delayed-layout.tsx', [index('./delayed-index.tsx')]),
     route('quiet/:id', './quiet-layout.tsx', [index('./hidden.server.tsx')]),
+    layout('./navigation-menu.tsx', [route('nested/:id', './quiet-layout.tsx')]),
+    route('revision/:mode', './delayed-layout.tsx', [index('./revision.server.tsx')]),
   ])
 
   const builder = await createBuilder({
@@ -42,6 +44,91 @@ beforeAll(async () => {
 afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 })
 })
+
+/** Join the Flight chunks that a document embeds for hydration. */
+function inlineFlight(html: string) {
+  const chunks = html.matchAll(/\(self\.__FLIGHT_DATA\|\|=\[\]\)\.push\(("(?:[^"\\]|\\.)*")\)/g)
+
+  return Array.from(chunks, ([, chunk = '']) => String(JSON.parse(chunk))).join('')
+}
+
+function updateFrames(flight: string) {
+  const updates = /"updates":"\$(\w+)"/.exec(flight)?.[1]
+  if (!updates) throw new Error('Expected an update stream')
+
+  const rows = flight.match(new RegExp(`^${updates}:\\{.*$`, 'gm')) ?? []
+
+  return rows.map((row) => JSON.parse(row.slice(updates.length + 1)))
+}
+
+/** Read how many update frames the browser applies before it renders the first view with `view` in its Flight props. */
+function through(flight: string, view: string) {
+  const start = flight.indexOf(view)
+  if (start < 0) throw new Error(`Expected a view with ${view}`)
+
+  return Number(/^.*?"through":(\d+)/.exec(flight.slice(start))?.[1])
+}
+
+/** The Flight props that precede `through` in each view of `/revision/:mode`. */
+const revisionViews = {
+  layout: '"file":"./delayed-layout.tsx"',
+  routePending: '"slot":"pending","snapshot"',
+  route: '"slot":"view","snapshot"',
+  componentPending: '"caller":"{}","snapshot"',
+  component: '"file":"components/RevisionNote.tsx"',
+}
+
+/**
+ * Request `/revision/:mode` and let its loaders dispatch one at a time. The layout dispatches once `/release` answers.
+ * Then the server-only child dispatches once `/revise` answers, and its managed component dispatches as it loads.
+ * Return the Flight data that the browser receives.
+ */
+async function revisionFlight(delivery: 'document' | 'navigation', mode: 'updated' | 'failed') {
+  const release = deferred<void>()
+  const revise = deferred<void>()
+  const upstream = createServer(async (request, response) => {
+    await (request.url === '/revise' ? revise : release).promise
+    response.end('continue')
+  })
+
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+
+  try {
+    const address = upstream.address()
+    if (typeof address !== 'object' || !address) throw new Error('Expected a TCP listener')
+
+    const url = `http://127.0.0.1:${address.port}/revision/${mode}`
+
+    if (delivery === 'document') {
+      const read = readDocument(await handle(new Request(url)))
+      let html = await read('Waiting for the child')
+
+      // SSR renders the child's Pending view once the layout reveals it.
+      release.resolve()
+      html += await read('Waiting for the server revision')
+
+      revise.resolve()
+      return inlineFlight(html + (await read()))
+    }
+
+    const read = readDocument(await handle(new Request(url, { headers: { Accept: 'text/x-component' } })))
+    let flight = await read('Waiting for the server revision')
+
+    release.resolve()
+    flight += await read('{"revision":1')
+
+    revise.resolve()
+    return flight + (await read())
+  } finally {
+    release.resolve()
+    revise.resolve()
+    const closed = once(upstream, 'close')
+    upstream.close()
+    upstream.closeAllConnections()
+    await closed
+  }
+}
 
 test('a ready Flight layout renders its children without showing its Pending view', async () => {
   const html = await (await handle(new Request('http://localhost/ready'))).text()
@@ -85,6 +172,80 @@ test.each([
     await closed
   }
 })
+
+test('a document view revealed after a loader dispatch waits for the update frame with that change', async () => {
+  const release = deferred<void>()
+  const upstream = createServer(async (_request, response) => {
+    await release.promise
+    response.end('continue')
+  })
+
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+
+  try {
+    const address = upstream.address()
+    if (typeof address !== 'object' || !address) throw new Error('Expected a TCP listener')
+
+    const read = readDocument(await handle(new Request(`http://127.0.0.1:${address.port}/updated`)))
+    const shell = await read('<p>Waiting for the child</p>')
+
+    release.resolve()
+    const flight = inlineFlight(shell + (await read()))
+
+    // The document snapshot covers the layout. The layout's loader dispatches before it reveals the child.
+    expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }])
+    expect(through(flight, '"file":"./delayed-layout.tsx"')).toBe(0)
+    expect(through(flight, '"file":"./delayed-index.tsx"')).toBe(1)
+  } finally {
+    release.resolve()
+    const closed = once(upstream, 'close')
+    upstream.close()
+    upstream.closeAllConnections()
+    await closed
+  }
+})
+
+test('a navigation view presented after a loader dispatch waits for the update frame with that change', async () => {
+  const response = await handle(
+    new Request('http://localhost/nested/seed', { headers: { Accept: 'text/x-component' } }),
+  )
+  const flight = await response.text()
+
+  // The layout is ready at once, so the navigation commits before the child's loader dispatches.
+  expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }])
+  expect(through(flight, '"file":"./quiet-layout.tsx"')).toBe(1)
+})
+
+test.each([
+  ['document', 1],
+  ['navigation', 0],
+] as const)(
+  'in a %s, views of a server-only route and its managed component wait for the dispatches made before they render',
+  async (delivery, routePending) => {
+    const flight = await revisionFlight(delivery, 'updated')
+    const stamps = Object.fromEntries(
+      Object.entries(revisionViews).map(([view, props]) => [view, through(flight, props)]),
+    )
+
+    expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }, { revision: 2 }, { revision: 3 }])
+
+    // A document renders the route's Pending view after the layout's dispatch reveals it, but a navigation sends it
+    // with the layout. The route's view and its component's Pending view follow the route loader's dispatch. The
+    // component's view follows its own loader's dispatch.
+    expect(stamps).toEqual({ layout: 0, routePending, route: 2, componentPending: 2, component: 3 })
+  },
+)
+
+test.each(['document', 'navigation'] as const)(
+  'in a %s, a route Error view waits for the dispatch its loader made before failing',
+  async (delivery) => {
+    const flight = await revisionFlight(delivery, 'failed')
+
+    expect(updateFrames(flight)).toEqual([{ revision: 1, title: 'loaded' }, { revision: 2 }])
+    expect(through(flight, revisionViews.route)).toBe(2)
+  },
+)
 
 test('an ignored rejected field and an unreachable pending RSC child let the document finish', async () => {
   const html = await (await handle(new Request('http://localhost/quiet/seed'))).text()

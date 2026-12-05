@@ -88,7 +88,7 @@ async function navigationResponse(
   const clientView = views.get(outerRoute.file)
   const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
 
-  const root = renderRouteChain(document, views)
+  const root = renderRouteChain(document, views, updates)
   const frames = components && new ComponentFrameWriter(components.render)
   const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
@@ -144,7 +144,7 @@ async function documentResponse(
 ): Promise<Response | null> {
   const { signal, onError } = lifetime
   const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
-  const root = renderRouteChain(document, views, slots)
+  const root = renderRouteChain(document, views, updates, slots)
   const model = slots.content(components ? components.root(root) : root)
 
   /**
@@ -188,7 +188,7 @@ export function createFlightHandler(
     const isNavigation = request.headers.get('Accept') === flightType
     const updates = new StateUpdates(document.store)
     const components = componentModules.size
-      ? componentRequest(document, request, componentModules, !isNavigation)
+      ? componentRequest(document, request, componentModules, updates, !isNavigation)
       : undefined
 
     if (isNavigation) {

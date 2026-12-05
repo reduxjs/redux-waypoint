@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import type { DocumentSlots } from './document-slots'
 import type { ClientViews } from './model'
+import type { StateUpdates } from './state-updates'
 
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { originalFields } from '@reduxjs/waypoint/internal/server'
@@ -30,6 +31,7 @@ function NavigationView({ render }: { render: () => ReactNode }) {
 export function renderRouteChain(
   { routes, store, waitForChange }: MatchedDocument,
   views: ClientViews,
+  updates: StateUpdates,
   slots?: DocumentSlots,
 ) {
   const encodeRecord = createFlightRecordEncoder()
@@ -44,7 +46,7 @@ export function renderRouteChain(
   }
 
   /** Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. */
-  function renderFailure(id: number, route: MatchedRoute, retryable: boolean) {
+  function renderFailure(id: number, route: MatchedRoute, retryable: boolean, through: number) {
     const { boundary } = route.owner
     const snapshot = documentSnapshot()
 
@@ -54,6 +56,7 @@ export function renderRouteChain(
           id={id}
           component={boundary.component}
           snapshot={snapshot}
+          through={through}
           inputs={encodeRouteInputs(boundary.inputs, encodeRecord)}
           retryable={retryable}
           failed
@@ -68,7 +71,7 @@ export function renderRouteChain(
     )
 
     return (
-      <Presented id={id} slot="view" snapshot={snapshot} failed>
+      <Presented id={id} slot="view" snapshot={snapshot} through={through} failed>
         {view}
       </Presented>
     )
@@ -78,8 +81,11 @@ export function renderRouteChain(
     const outcome = route.present(presentationScope)
     if (outcome.status === 'pending') throw waitForChange()
 
+    // Send the state this outcome read ahead of the view, so the browser store has it before the view renders.
+    const through = updates.mark()
+
     if (outcome.status === 'failed') {
-      const fallback = renderFailure(id, route, outcome.producer !== undefined)
+      const fallback = renderFailure(id, route, outcome.producer !== undefined, through)
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
       // shouldn't replace the layout.
@@ -92,7 +98,13 @@ export function renderRouteChain(
 
     if (!clientView) {
       return (
-        <Presented id={id} slot="view" snapshot={documentSnapshot()} ownsErrors={!!route.module.Error}>
+        <Presented
+          id={id}
+          slot="view"
+          snapshot={documentSnapshot()}
+          through={through}
+          ownsErrors={!!route.module.Error}
+        >
           {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
         </Presented>
       )
@@ -112,6 +124,7 @@ export function renderRouteChain(
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
         inputs={encodeRouteInputs(route.inputs, encodeRecord)}
         snapshot={snapshot}
+        through={through}
       >
         {children}
       </ModuleView>
@@ -125,12 +138,15 @@ export function renderRouteChain(
     const hasClientView = views.has(route.file)
 
     const renderPending = () => {
+      const through = updates.mark()
+
       if (hasClientView) {
         return (
           <BoundaryView
             id={id}
             component={Pending}
             snapshot={store.getState()}
+            through={through}
             inputs={encodeRouteInputs(route.inputs, encodeRecord)}
             failed={false}
           />
@@ -138,7 +154,7 @@ export function renderRouteChain(
       }
 
       return (
-        <Presented id={id} slot="pending" snapshot={documentSnapshot()}>
+        <Presented id={id} slot="pending" snapshot={documentSnapshot()} through={through}>
           {createElement(Pending, route.inputs)}
         </Presented>
       )

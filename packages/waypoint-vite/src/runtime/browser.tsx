@@ -50,12 +50,17 @@ export async function hydrateDocument(createStore: StoreFactory) {
     }
 
     /** Navigation reuses the React root created during hydration. */
-    function render(root: ReactNode, readComponent: DocumentContextValue['readComponent'], revalidating: boolean) {
+    function render(
+      root: ReactNode,
+      readComponent: DocumentContextValue['readComponent'],
+      revalidating: boolean,
+      updates: DocumentContextValue['updates'],
+    ) {
       if (!revalidating) pageIdentity = {}
       reactRoot.render(
         <Application
           root={root}
-          context={{ ...initialContext, pageIdentity, reader: createDocumentReader(), readComponent }}
+          context={{ ...initialContext, pageIdentity, reader: createDocumentReader(), readComponent, updates }}
         />,
       )
     }

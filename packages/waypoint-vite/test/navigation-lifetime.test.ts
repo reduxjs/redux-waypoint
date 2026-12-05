@@ -145,14 +145,12 @@ test('a render failure after the store accepts a navigation applies each early u
   expect(store.getState().waypoint).not.toHaveProperty('delivery')
 })
 
-test('a superseded response cannot install its component reader with a newer destination', async () => {
+test('a superseded response cannot install its component or update readers with a newer destination', async () => {
   const { controller, show, shown } = browser()
   const earlier = deferred<Destination>()
-  const latest = new URL('/latest', next)
   const readLatest = () => 'Latest component'
-  vi.mocked(fetchDestination)
-    .mockReturnValueOnce(earlier.promise)
-    .mockResolvedValueOnce({ ...destination(latest), readComponent: readLatest })
+  const latest = { ...destination(new URL('/latest', next)), readComponent: readLatest }
+  vi.mocked(fetchDestination).mockReturnValueOnce(earlier.promise).mockResolvedValueOnce(latest)
 
   controller.navigate('/next', false)
   const oldRequest = vi.mocked(fetchDestination).mock.lastCall![1]
@@ -160,7 +158,7 @@ test('a superseded response cannot install its component reader with a newer des
   await shown.promise
 
   expect(oldRequest.aborted).toBe(true)
-  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false)
+  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false, latest.updates)
 
   earlier.resolve({ ...destination(), readComponent: () => 'Earlier component' })
   await earlier.promise
@@ -295,14 +293,15 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
   expect(fetchDestination).toHaveBeenCalledTimes(3)
   expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/next', action: 'push' })
 
-  navigation.resolve(destination())
+  const navigated = destination()
+  navigation.resolve(navigated)
   await shown.promise
   const here = new URL('https://example.org/')
   first.resolve(refreshedDestination(here))
   second.resolve(refreshedDestination(here))
   await Promise.all([first.promise, second.promise])
 
-  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false)
+  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false, navigated.updates)
   expect(history.pushState).toHaveBeenCalledOnce()
 })
 

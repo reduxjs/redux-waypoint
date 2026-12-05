@@ -144,6 +144,34 @@ test('closing the update stream sends an RTK Query result that settled just befo
   })
 })
 
+test('a mark sends the changes made so far and counts the frames sent before it', async () => {
+  const store = createStore(route)
+  const updates = new StateUpdates(store)
+
+  // The first snapshot, taken later, covers changes made before it.
+  store.dispatch(visits.actions.increment())
+  expect(updates.mark()).toBe(0)
+
+  updates.capture()
+  expect(updates.mark()).toBe(0)
+
+  store.dispatch(visits.actions.increment())
+  expect(updates.mark()).toBe(1)
+  expect(updates.mark()).toBe(1)
+
+  // Following sends the plain dispatch. RTK hasn't notified subscribers about the auto-batched one yet.
+  updates.follow()
+  store.dispatch(visits.actions.increment())
+  store.dispatch({ ...visits.actions.increment(), meta: { [SHOULD_AUTOBATCH]: true } })
+  expect(updates.mark()).toBe(3)
+  updates.close()
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+
+  expect(frames).toEqual([{ visits: 2 }, { visits: 3 }, { visits: 4 }])
+})
+
 test('later document snapshots update untouched slices and preserve a local edit that was undone', async () => {
   const server = createStore(route)
   const browser = createStore(route, server.getState())
@@ -401,6 +429,99 @@ test('attaching a reader again returns the first attachment and applies no frame
     restoreSlices(delivery.id, { visits: 2 }),
     finishDelivery(delivery.id),
   ])
+})
+
+test('a view waiting for update frames resumes once the store has applied them', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+
+  const secondFrame = delivery.updates.reached(2)
+  expect(secondFrame).toBeInstanceOf(Promise)
+  expect(delivery.updates.reached(2)).toBe(secondFrame)
+  expect(delivery.updates.reached(0)).toBeUndefined()
+
+  let visitsWhenResumed: number | undefined
+  void secondFrame?.then(() => {
+    visitsWhenResumed = browser.getState().visits
+  })
+
+  // A buffered frame counts once the delivery attaches and applies it.
+  delivery.send({ visits: 1 })
+  await setImmediate()
+  expect(delivery.updates.reached(1)).toBeInstanceOf(Promise)
+
+  const attached = delivery.updates.attach(browser, delivery.id)
+  expect(delivery.updates.reached(1)).toBeUndefined()
+
+  await setImmediate()
+  expect(visitsWhenResumed).toBeUndefined()
+
+  delivery.send({ visits: 2 })
+  await secondFrame
+  expect(visitsWhenResumed).toBe(2)
+  expect(delivery.updates.reached(2)).toBeUndefined()
+
+  delivery.end()
+  await attached
+})
+
+test.each([
+  ['the stream ends', 'end'],
+  ['the visit is aborted', 'abort'],
+  ['another delivery replaces its own', 'replace'],
+] as const)('views waiting for update frames render with the state they have when %s', async (_, stop) => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+  const attached = delivery.updates.attach(browser, delivery.id)
+  const waiting = delivery.updates.reached(1)
+
+  if (stop === 'replace') {
+    browser.dispatch(startDelivery(route, {}))
+    delivery.send({ visits: 1 })
+  } else {
+    delivery[stop]()
+  }
+
+  await expect(waiting).resolves.toBeUndefined()
+  await attached
+
+  expect(browser.getState().visits).toBe(0)
+  expect(delivery.updates.reached(1)).toBeUndefined()
+})
+
+test('hydrating views wait for the document update frames, while SSR renders each view from its snapshot', async () => {
+  const server = createStore(route)
+  const initial = server.getState()
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, initial, updates)
+  const model = slots.content(null)
+  const [ssrUpdates, browserUpdates] = updates.stream.tee()
+
+  const restore = (stream: ReadableStream<SliceChanges>, serverSlots?: DocumentSlots) =>
+    createDocumentContext(
+      (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+      { ...model, updates: stream },
+      (error) => {
+        throw error
+      },
+      new AbortController().signal,
+      serverSlots,
+    )
+
+  const ssr = restore(ssrUpdates, slots)
+  const browser = restore(browserUpdates)
+  expect(ssr.updates).toBeUndefined()
+
+  // Finishing the slots takes the document snapshot. A later dispatch reaches the browser as an update frame.
+  slots.finish()
+  const firstFrame = browser.updates?.reached(1)
+  expect(firstFrame).toBeInstanceOf(Promise)
+
+  server.dispatch(visits.actions.increment())
+  updates.close()
+
+  await firstFrame
+  expect((await browser.store).getState()).toMatchObject({ visits: 1 })
 })
 
 test('the first document snapshot records the server slices that a later refresh may reset', async () => {
