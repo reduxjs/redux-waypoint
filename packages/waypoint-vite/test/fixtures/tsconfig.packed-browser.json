@@ -18,6 +18,7 @@
     "packed-browser.mts",
     "packed-store.ts",
     "queries/summary.tsx",
+    "routes/guarded.tsx",
     "node_modules/@reduxjs/waypoint-vite/src/runtime/browser.tsx"
   ]
 }

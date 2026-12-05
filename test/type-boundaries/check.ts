@@ -47,6 +47,11 @@ async function checkCompiler(directory: string) {
   assert.match(browser, /dist\/server\/project\.d\.ts/)
   assert.doesNotMatch(browser, /node_modules\/(?:@types\/node|waypoint-probe-db)\//)
 
+  // The session middleware and key come from a module that imports the driver. The route's declaration names neither.
+  const declaration = await readFile(join(directory, 'dist/server/project.d.ts'), 'utf8')
+  assert.match(declaration, /\bmiddleware: RequestMiddleware<Module>\[\]/)
+  assert.doesNotMatch(declaration, /waypoint-probe-db|\.\/session/)
+
   const view = await readFile(join(directory, 'dist/browser/project.js'), 'utf8')
   assert.match(view, /@reduxjs\/waypoint\/jsx-runtime/)
   assert.doesNotMatch(view, /\.\.\/server\/|waypoint-probe-db|node:/)

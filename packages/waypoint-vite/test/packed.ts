@@ -47,6 +47,7 @@ try {
   await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
   await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'routes'), { recursive: true })
   await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.ts'))
+  await cp(new URL('./fixtures/packed-middleware.server.ts', import.meta.url), join(app, 'packed-middleware.server.ts'))
   await cp(new URL('./fixtures/packed-queries/', import.meta.url), join(app, 'queries'), { recursive: true })
 
   // This app has no package.json, so NodeNext compiles its `.ts` files as CommonJS, which can't import the ESM-only
@@ -135,9 +136,29 @@ try {
   assert.notEqual(browser.status, 0)
   assert.match(browser.stderr, /ERR_PACKAGE_PATH_NOT_EXPORTED/)
 
+  // The development server and the built handler answer the guarded route the same way. Only explicit mode configures
+  // the application middleware, which marks each response after the route middleware answers.
+  const checkGuarded = `
+    async function checkGuarded(send, explicit) {
+      for (const method of ['GET', 'HEAD']) {
+        const denied = await send('/guarded', { method })
+        assert.equal(denied.status, 401)
+        assert.equal(denied.headers.get('x-packed-middleware'), explicit ? 'app' : null)
+        assert.equal(await denied.text(), method === 'GET' ? 'packed-middleware-only' : '')
+
+        const allowed = await send('/guarded', { method, headers: { 'x-packed-viewer': 'Ada' } })
+        assert.equal(allowed.status, 200)
+        assert.equal(allowed.headers.get('x-packed-middleware'), explicit ? 'app' : null)
+        if (method === 'GET') assert.match(await allowed.text(), /Signed in as Ada/)
+        else assert.equal(await allowed.text(), '')
+      }
+    }
+  `
+
   const serve = `
     import assert from 'node:assert/strict'
     import { createServer } from 'vite'
+    ${checkGuarded}
     const mode = process.argv[1]
     const server = await createServer({ mode, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
     try {
@@ -154,6 +175,8 @@ try {
       const html = await response.text()
       assert.ok(html.includes('<strong>Badge 42</strong>'))
       assert.match(html, /<h1>Packed application<\\/h1>/)
+      const send = (path, init) => fetch('http://127.0.0.1:' + port + path, { ...init, signal: AbortSignal.timeout(15000) })
+      await checkGuarded(send, mode === 'explicit')
     } finally {
       await server.close()
     }
@@ -180,6 +203,7 @@ try {
     import assert from 'node:assert/strict'
     import { readdir, readFile } from 'node:fs/promises'
     import handle from './server.mjs'
+    ${checkGuarded}
     const response = await handle(new Request('https://example.test/'))
     assert.equal(response.status, 200)
     const html = await response.text()
@@ -193,9 +217,10 @@ try {
     const summary = await handle(new Request('https://example.test/summary'))
     assert.equal(summary.status, explicit ? 200 : 404)
     if (explicit) assert.match(await summary.text(), /Selected from server, hook from server/)
+    await checkGuarded((path, init) => handle(new Request('https://example.test' + path, init)), explicit)
     for (const asset of await readdir('client', { recursive: true })) {
       if (asset.endsWith('.js')) {
-        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|component-loader-only|__vite-browser-external/)
+        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|packed-middleware-only|component-loader-only|__vite-browser-external/)
       }
     }
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]

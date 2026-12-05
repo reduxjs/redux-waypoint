@@ -1,15 +1,18 @@
-import type { RequestContext } from '@reduxjs/waypoint'
+import type { ContextKey, RequestContext } from '@reduxjs/waypoint'
 
 import assert from 'node:assert/strict'
 
 // This entry runs directly in Node after emission, so its specifiers name the emitted files.
 import { loader } from './project.js'
+import { currentSession } from './session.js'
 import { createStore } from './store.js'
 
-// This loader reads no request context.
+// Middleware would set this value during a request. A loader test can provide it directly.
+const values = new Map<object, unknown>([[currentSession, { id: '7', name: 'Ada' }]])
 const context: RequestContext = {
-  get(key) {
-    throw new Error(`Unexpected request context "${key.name}".`)
+  get<Value>(key: ContextKey<Value>) {
+    assert.ok(values.has(key), `Unexpected request context "${key.name}".`)
+    return values.get(key) as Value
   },
 }
 
@@ -23,3 +26,4 @@ const result = loader({
 })
 assert.deepEqual(await result.project, { id: '42', name: 'Project 42' })
 assert.equal(result.path, store.getState().waypoint.pathname)
+assert.deepEqual(result.session, { id: '7', name: 'Ada' })

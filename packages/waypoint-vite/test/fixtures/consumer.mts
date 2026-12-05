@@ -10,6 +10,7 @@ const routes = defineRoutes([
   index('./routes/index.tsx'),
   route('detail', './routes/detail.server.tsx'),
   route('summary', './queries/summary.tsx'),
+  route('guarded', './routes/guarded.tsx'),
 ])
 
 // @ts-expect-error Choose one route source.
@@ -18,6 +19,14 @@ void ({ routes: [], routesDir: './pages' } satisfies WaypointOptions)
 // @ts-expect-error Route entries come from a normalized manifest.
 void ({ routes: ['project'] } satisfies WaypointOptions)
 
+// @ts-expect-error Application middleware comes from a module filename.
+void ({ middleware: [] } satisfies WaypointOptions)
+
 export default function config({ mode }: ConfigEnv): { plugins: PluginOption[] } {
-  return { plugins: mode === 'explicit' ? waypoint({ routes, store: './packed-store.ts' }) : waypoint() }
+  return {
+    plugins:
+      mode === 'explicit'
+        ? waypoint({ routes, store: './packed-store.ts', middleware: './packed-middleware.server.ts' })
+        : waypoint(),
+  }
 }
