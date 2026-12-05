@@ -22,8 +22,10 @@ export class StateUpdates {
 
   private previous?: DocumentState
 
+  constructor(private readonly store: DocumentStore) {}
+
   /** Remember the first snapshot. For later snapshots, send only the slices whose values changed. */
-  capture(state: DocumentState) {
+  capture(state = this.store.getState()) {
     if (!this.controller) return
 
     const previous = this.previous
@@ -34,16 +36,21 @@ export class StateUpdates {
     if (Object.keys(changes).length) this.controller.enqueue(changes)
   }
 
-  /** Check for changed slices after each dispatch until the stream closes. */
-  follow(store: DocumentStore) {
+  /** Check for changed slices whenever the store notifies subscribers, until the stream closes. */
+  follow() {
     if (!this.controller || this.unsubscribe) return
 
-    this.previous = store.getState()
-    this.unsubscribe = store.subscribe(() => this.capture(store.getState()))
+    this.previous = this.store.getState()
+    this.unsubscribe = this.store.subscribe(() => this.capture())
   }
 
+  /**
+   * Sample the store once more so changes since the last sample are not lost. The owner may never follow the store,
+   * and RTK delays subscriber notifications for auto-batched actions, including RTK Query results.
+   */
   close() {
     this.stopFollowing()
+    this.capture()
 
     this.controller?.close()
     this.controller = undefined

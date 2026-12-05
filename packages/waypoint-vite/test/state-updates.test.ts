@@ -1,7 +1,8 @@
 import type { Middleware, Store, UnknownAction } from '@reduxjs/toolkit'
 import type { DocumentStore } from '@reduxjs/waypoint/internal/hydration'
 
-import { isAction } from '@reduxjs/toolkit'
+import { isAction, SHOULD_AUTOBATCH } from '@reduxjs/toolkit'
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
 import { changedSlices, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { expect, test, vi } from 'vitest'
@@ -37,12 +38,12 @@ function receiveDocumentUpdates(store: DocumentStore, updates: AsyncIterable<Rec
 test('the refresh update stream starts after the discovery snapshot', async () => {
   const store = createStore(route)
   const beforeLoaders = store.getState()
-  const updates = new StateUpdates()
+  const updates = new StateUpdates(store)
 
   store.dispatch(visits.actions.increment())
   store.dispatch(visits.actions.increment())
   const snapshot = store.getState()
-  updates.follow(store)
+  updates.follow()
 
   store.dispatch(visits.actions.increment())
   updates.close()
@@ -51,6 +52,60 @@ test('the refresh update stream starts after the discovery snapshot', async () =
   const reader = updates.stream.getReader()
   expect(await reader.read()).toEqual({ value: { visits: 3 }, done: false })
   expect((await reader.read()).done).toBe(true)
+})
+
+test('closing the update stream sends an auto-batched change before RTK notifies subscribers', async () => {
+  const store = createStore(route)
+  const updates = new StateUpdates(store)
+  const notified = vi.fn()
+
+  updates.follow()
+  store.subscribe(notified)
+  store.dispatch({ ...visits.actions.increment(), meta: { [SHOULD_AUTOBATCH]: true } })
+
+  // RTK has not notified subscribers yet, so following the store alone would miss this change.
+  expect(notified).not.toHaveBeenCalled()
+  updates.close()
+
+  const reader = updates.stream.getReader()
+  expect(await reader.read()).toEqual({ value: { visits: 1 }, done: false })
+  expect((await reader.read()).done).toBe(true)
+})
+
+test('closing the update stream sends an RTK Query result that settled just before the response ended', async () => {
+  const projectsApi = createApi({
+    reducerPath: 'projectsApi',
+    baseQuery: fakeBaseQuery(),
+    endpoints: (build) => ({
+      getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
+    }),
+  })
+
+  const createQueryStore = defineStore({
+    reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  })
+
+  const store = createQueryStore(route)
+  const updates = new StateUpdates(store)
+  const selectOpenTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
+  const seen = vi.fn(() => selectOpenTasks(store.getState()).status)
+
+  updates.follow()
+  store.subscribe(seen)
+
+  await store.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+
+  // RTK Query auto-batches its pending and fulfilled actions, so following the store alone would miss the result.
+  expect(seen.mock.results.map(({ value }) => value)).not.toContain('fulfilled')
+  updates.close()
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+
+  expect(frames.at(-1)).toMatchObject({
+    projectsApi: { queries: { 'getOpenTasks("alpha")': { status: 'fulfilled', data: 3 } } },
+  })
 })
 
 test('later document snapshots update untouched slices and preserve a local edit that was undone', async () => {
@@ -244,13 +299,14 @@ test('the first document snapshot records the server slices that a later refresh
   const initial = server.getState()
   server.dispatch(visits.actions.increment())
 
-  const slots = new DocumentSlots(server, initial)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, initial, updates)
   const model = slots.content(null)
   slots.finish()
 
   const context = createDocumentContext(
     (route, snapshot) => createStore(route, { ...initial, ...snapshot }),
-    { ...model, updates: slots.updates.stream },
+    { ...model, updates: updates.stream },
     (error) => {
       throw error
     },
@@ -260,4 +316,23 @@ test('the first document snapshot records the server slices that a later refresh
   expect(browser.getState()).toMatchObject({ visits: 1, waypoint: { serverSlices: ['visits'] } })
   browser.dispatch(refreshDelivery({}, initial))
   expect(browser.getState()).toMatchObject({ visits: 0 })
+})
+
+test('a document without component modules sends changes after its last slot when the stream closes', async () => {
+  const server = createStore(route)
+  const updates = new StateUpdates(server)
+  const slots = new DocumentSlots(server, server.getState(), updates)
+  const { snapshot } = slots.content(null)
+
+  server.dispatch(visits.actions.increment())
+  slots.finish()
+
+  // Flight can still be encoding deferred loader fields after SSR finishes the slots.
+  server.dispatch(visits.actions.increment())
+  updates.close()
+
+  expect(await snapshot).toMatchObject({ visits: 1 })
+  const reader = updates.stream.getReader()
+  expect(await reader.read()).toEqual({ value: { visits: 2 }, done: false })
+  expect((await reader.read()).done).toBe(true)
 })

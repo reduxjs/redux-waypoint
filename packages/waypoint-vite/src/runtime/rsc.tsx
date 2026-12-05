@@ -64,6 +64,7 @@ async function navigationResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
+  updates: StateUpdates,
   renderHtml: RenderHtml,
   revalidate: boolean,
   components?: ComponentRequest,
@@ -99,8 +100,7 @@ async function navigationResponse(
     modules: outerModules.filter(Boolean),
   }
 
-  const updates = new StateUpdates()
-  if (!checkpoint) updates.follow(store)
+  if (!checkpoint) updates.follow()
 
   /**
    * Dispatches during SSR discovery belong to the refreshed tree's initial commit.
@@ -114,7 +114,7 @@ async function navigationResponse(
     }
 
     const state = store.getState()
-    updates.follow(store)
+    updates.follow()
     checkpoint.resolve({ state, changes: changedSlices(document.initialState, state) })
   }
 
@@ -138,11 +138,12 @@ async function documentResponse(
   document: MatchedDocument,
   views: ClientViews,
   lifetime: RenderLifetime,
+  updates: StateUpdates,
   renderHtml: RenderHtml,
   components?: ComponentRequest,
 ): Promise<Response | null> {
   const { signal, onError } = lifetime
-  const slots = new DocumentSlots(document.store, document.initialState, components?.render)
+  const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
   const root = renderRouteChain(document, views, slots)
   const model = slots.content(components ? components.root(root) : root)
 
@@ -159,7 +160,7 @@ async function documentResponse(
   signal.addEventListener('abort', finishSlots, { once: true })
 
   try {
-    const flight = encodeDelivery(() => encodeFlight(model, signal), slots.updates, signal)
+    const flight = encodeDelivery(() => encodeFlight(model, signal), updates, signal)
     const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
@@ -185,16 +186,17 @@ export function createFlightHandler(
 ) {
   const handle = createRequestHandler(routes, modules, createStore, async (document, lifetime, request) => {
     const isNavigation = request.headers.get('Accept') === flightType
+    const updates = new StateUpdates(document.store)
     const components = componentModules.size
       ? componentRequest(document, request, componentModules, !isNavigation)
       : undefined
 
     if (isNavigation) {
       const revalidate = request.headers.get('X-Waypoint-Revalidate') === '1'
-      return navigationResponse(document, views, lifetime, renderHtml, revalidate, components)
+      return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components)
     }
 
-    return documentResponse(document, views, lifetime, renderHtml, components)
+    return documentResponse(document, views, lifetime, updates, renderHtml, components)
   })
 
   return async (request: Request) => {
