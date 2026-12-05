@@ -11,14 +11,13 @@ import { flushSync } from 'react-dom'
 
 import { fetchDestination } from './fetch-destination'
 import { navigationHistory } from './navigation-history'
-import { receiveStateUpdates } from './state-updates'
 
 interface Visit {
   url: URL
   action: NavigationAction | 'revalidate'
   /** The existing history entry for a Back or Forward visit. */
   target: HistoryEntry | undefined
-  /** Abort the pending Flight fetch or, after the visit commits, stop reading its stream. */
+  /** Abort the pending Flight fetch and stop reading its updates, including after the visit commits. */
   request: AbortController
 }
 
@@ -139,6 +138,9 @@ export function createNavigationController(
           throw new Error('The application store did not accept the destination.')
         }
 
+        // Updates that arrived before the commit belong in its first render.
+        attachUpdates()
+
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
         show(model.root, readComponent, revalidating)
@@ -151,7 +153,6 @@ export function createNavigationController(
     }
 
     previousDelivery.abort()
-    receiveUpdates()
 
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
@@ -164,9 +165,9 @@ export function createNavigationController(
       if (historyMoved || store.getState().waypoint.delivery?.id === delivery.meta) previousDelivery.abort()
       else if (revalidating) activeDelivery = previousDelivery
 
-      // Middleware may have forwarded the Redux action before throwing. The aborted
-      // reader releases the stream and finishes that delivery if the store accepted it.
-      receiveUpdates()
+      // Middleware may have forwarded the Redux action before throwing. The aborted reader releases the stream and
+      // finishes that delivery if the store accepted it. If the commit already attached the reader, this adds nothing.
+      attachUpdates()
 
       if (!superseded) {
         publish(idleNavigation)
@@ -174,9 +175,9 @@ export function createNavigationController(
       }
     }
 
-    /** Stop applying server updates when this visit's request ends. */
-    function receiveUpdates() {
-      void receiveStateUpdates(store, updates, delivery.meta, request.signal).catch((error: unknown) => {
+    /** Apply this visit's updates while its request is live. Read errors after the request ends are expected. */
+    function attachUpdates() {
+      void updates.attach(store, delivery.meta).catch((error: unknown) => {
         if (!request.signal.aborted) reportError(error)
       })
     }

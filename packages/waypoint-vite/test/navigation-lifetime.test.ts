@@ -1,11 +1,15 @@
 import type { Destination } from '../src/runtime/fetch-destination'
+import type { SliceChanges } from '../src/runtime/model'
 
+import { finishDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { createDefaultStore } from '../../waypoint/src/store'
+import { prepareStore } from '../../waypoint/src/store'
+import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { fetchDestination } from '../src/runtime/fetch-destination'
 import { createNavigationController } from '../src/runtime/navigation'
+import { readStateUpdates } from '../src/runtime/state-updates'
 
 vi.mock('../src/runtime/fetch-destination', () => ({ fetchDestination: vi.fn() }))
 
@@ -13,6 +17,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+const createStore = prepareStore({ reducer: { visits: visits.reducer } })
 
 function browser() {
   const url = new URL('https://example.org/')
@@ -30,7 +36,7 @@ function browser() {
   vi.stubGlobal('scrollY', 0)
 
   const route = { pathname: '/', pattern: '/' }
-  const store = createDefaultStore(route, { waypoint: route })
+  const store = createStore(route, { waypoint: route, visits: 0 })
   const initial = new AbortController()
   const shown = deferred<void>()
   const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
@@ -41,17 +47,47 @@ function browser() {
 
 const next = new URL('https://example.org/next')
 
-function destination(url = next): Destination {
-  return {
-    url,
-    readComponent: undefined,
-    model: { root: url.pathname, route: { pathname: url.pathname, pattern: url.pathname }, modules: [], changes: {} },
-    updates: new ReadableStream({
+/** Let readers take the frames already queued on their streams. */
+function nextTask() {
+  return new Promise((resolve) => setTimeout(resolve))
+}
+
+function finishedUpdates() {
+  return readStateUpdates(
+    new ReadableStream<SliceChanges>({
       start(controller) {
         controller.close()
       },
     }),
+  )
+}
+
+function destination(url = next, updates = finishedUpdates()): Destination {
+  return {
+    url,
+    readComponent: undefined,
+    model: { root: url.pathname, route: { pathname: url.pathname, pattern: url.pathname }, modules: [], changes: {} },
+    updates,
   }
+}
+
+/**
+ * Answer the next fetch with a destination that has already received these update frames. As in fetchDestination,
+ * the visit's signal stops reading them.
+ */
+function respondWithUpdates(...frames: SliceChanges[]) {
+  vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) => {
+    // The stream stays open, so the delivery is still live after it commits.
+    const stream = new ReadableStream<SliceChanges>({
+      start(controller) {
+        for (const frame of frames) controller.enqueue(frame)
+      },
+    })
+    const updates = readStateUpdates(stream, signal)
+    await nextTask()
+
+    return destination(url, updates)
+  })
 }
 
 function refreshedDestination(url: URL): Destination {
@@ -70,6 +106,43 @@ test('the initial delivery stays live until its replacement commits', async () =
   gate.resolve(destination())
   await shown.promise
   expect(initial.signal.aborted).toBe(true)
+})
+
+test('updates that arrive before a navigation commits are in the state of its first render', async () => {
+  const { controller, store, show, shown } = browser()
+  let visitsAtRender: number | undefined
+  show.mockImplementationOnce(() => {
+    visitsAtRender = store.getState().visits
+    shown.resolve()
+  })
+  respondWithUpdates({ visits: 1 }, { visits: 2 })
+
+  controller.navigate('/next', false)
+  await shown.promise
+
+  expect(visitsAtRender).toBe(2)
+  expect(store.getState().waypoint).toHaveProperty('delivery')
+})
+
+test('a render failure after the store accepts a navigation applies each early update once', async () => {
+  const { controller, store, show, fallback } = browser()
+  const dispatch = vi.spyOn(store, 'dispatch')
+  show.mockImplementationOnce(() => {
+    throw new Error('The destination failed to render')
+  })
+  respondWithUpdates({ visits: 1 }, { visits: 2 })
+
+  controller.navigate('/next', false)
+  expect(await fallback.promise).toEqual(next)
+  expect(location.replace).toHaveBeenCalledWith(next)
+
+  // The aborted request stops the reader that the commit attached.
+  await nextTask()
+
+  const actions = dispatch.mock.calls.map(([action]) => action)
+  expect(actions.filter(restoreSlices.match).map(({ payload }) => payload)).toEqual([{ visits: 1 }, { visits: 2 }])
+  expect(actions.filter(finishDelivery.match)).toHaveLength(1)
+  expect(store.getState().waypoint).not.toHaveProperty('delivery')
 })
 
 test('a superseded response cannot install its component reader with a newer destination', async () => {
@@ -145,7 +218,7 @@ test.each(['before', 'after'] as const)(
   'a failure %s reduction retires both deliveries at document fallback',
   async (phase) => {
     const { store, initial, controller, fallback } = browser()
-    vi.mocked(fetchDestination).mockResolvedValueOnce(destination())
+    respondWithUpdates()
     const dispatch = store.dispatch
     vi.spyOn(store, 'dispatch').mockImplementationOnce((action) => {
       if (phase === 'after') dispatch(action)

@@ -1,15 +1,17 @@
 import type { FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
+import type { ReceivedUpdates } from './state-updates'
 
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
 import { flightType } from './model'
+import { readStateUpdates } from './state-updates'
 
 export interface Destination {
   url: URL
   refreshCheckpoint?: RefreshCheckpoint
   model: FlightDestination
-  updates: FlightDelivery['updates']
+  updates: ReceivedUpdates
   readComponent: ReturnType<typeof readComponentFrames>['read'] | undefined
 }
 
@@ -41,8 +43,10 @@ export async function fetchDestination(url: URL, signal: AbortSignal, revalidate
     throw new Error('Expected a Waypoint navigation response.')
   }
 
-  const { content, updates } = await createFromReadableStream<FlightDelivery>(response.body)
-  if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
+  const { content, updates: stream } = await createFromReadableStream<FlightDelivery>(response.body)
+  if (!content?.getReader || !stream?.getReader) throw new Error('Unexpected Waypoint streams.')
+
+  const updates = readStateUpdates(stream, signal)
 
   const model = await createFromReadableStream<FlightDestination>(content)
   if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')

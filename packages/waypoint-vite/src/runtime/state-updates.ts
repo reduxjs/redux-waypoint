@@ -62,40 +62,78 @@ export class StateUpdates {
   }
 }
 
-/**
- * Apply server updates only while this delivery is current. Cancel the reader on abort so a pending read can
- * finish even if the server never sends another update.
- */
-export async function receiveStateUpdates(
-  store: DocumentStore,
-  updates: ReadableStream<SliceChanges>,
-  deliveryId: string,
-  signal?: AbortSignal,
-) {
-  const reader = updates.getReader()
+export interface ReceivedUpdates {
+  /**
+   * Apply buffered frames immediately and later frames as they arrive, while the store owns the delivery. Later calls
+   * return the first call's promise, so a commit that fails after attaching cannot apply a frame twice.
+   */
+  attach(store: DocumentStore, deliveryId: string): Promise<void>
+}
 
-  const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
-  const isCurrent = () => ownsDelivery() && !signal?.aborted
-  const cancelReader = () => {
+/**
+ * Read a delivery's update frames from the moment its response is decoded. Frames wait in a buffer until the
+ * delivery attaches a store, so a navigation can apply them before its first render.
+ */
+export function readStateUpdates(stream: ReadableStream<SliceChanges>, signal?: AbortSignal): ReceivedUpdates {
+  const reader = stream.getReader()
+  const buffered: SliceChanges[] = []
+  let receive = (frame: SliceChanges) => {
+    buffered.push(frame)
+  }
+
+  // Canceling also settles a pending read, even if the server never sends another update.
+  const cancel = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }
 
-  signal?.addEventListener('abort', cancelReader, { once: true })
+  async function read() {
+    signal?.addEventListener('abort', cancel, { once: true })
 
-  try {
-    while (isCurrent()) {
-      const frame = await reader.read()
-      if (frame.done) break
+    try {
+      while (!signal?.aborted) {
+        const frame = await reader.read()
+        if (frame.done) return
 
-      if (isCurrent()) store.dispatch(restoreSlices(deliveryId, frame.value))
+        receive(frame.value)
+      }
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      cancel()
+      reader.releaseLock()
     }
-  } catch (error) {
-    if (isCurrent()) throw error
-  } finally {
-    signal?.removeEventListener('abort', cancelReader)
-    cancelReader()
-    reader.releaseLock()
+  }
 
-    if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+  const reading = read()
+  // A read error waits for attach, which reports it only while the delivery is current.
+  void reading.catch(() => {})
+
+  async function apply(store: DocumentStore, deliveryId: string) {
+    const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
+    const isCurrent = () => ownsDelivery() && !signal?.aborted
+
+    // Later frames skip the buffer. A frame for a replaced or aborted delivery stops reading.
+    receive = (frame) => {
+      if (isCurrent()) store.dispatch(restoreSlices(deliveryId, frame))
+      else cancel()
+    }
+
+    try {
+      for (const frame of buffered.splice(0)) receive(frame)
+      if (isCurrent()) await reading
+    } catch (error) {
+      if (isCurrent()) throw error
+    } finally {
+      cancel()
+      if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+    }
+  }
+
+  let attached: Promise<void> | undefined
+
+  return {
+    attach(store, deliveryId) {
+      attached ??= apply(store, deliveryId)
+      return attached
+    },
   }
 }

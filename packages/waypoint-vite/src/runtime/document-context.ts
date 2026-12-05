@@ -7,7 +7,7 @@ import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 
 import { readComponentFrames } from './component-frames'
 import { createFlightRecordDecoder } from './model'
-import { receiveStateUpdates } from './state-updates'
+import { readStateUpdates } from './state-updates'
 
 export interface DocumentContextValue {
   /** Shared only across refreshes of the same committed page. */
@@ -48,6 +48,8 @@ export function createDocumentContext(
   signal: AbortSignal,
   slots?: ServerSlots,
 ): DocumentContextValue {
+  const received = readStateUpdates(updates, signal)
+
   // Initial Redux dispatches belong to the document, outside React's render phase.
   const store = Promise.resolve(snapshot).then((initialState) => {
     signal.throwIfAborted()
@@ -59,7 +61,7 @@ export function createDocumentContext(
     const delivery = startDelivery(route, {}, 'document', route.serverSlices)
     restored.dispatch(delivery)
 
-    void receiveStateUpdates(restored, updates, delivery.meta, signal).catch(onError)
+    void received.attach(restored, delivery.meta).catch(onError)
     return restored
   })
 

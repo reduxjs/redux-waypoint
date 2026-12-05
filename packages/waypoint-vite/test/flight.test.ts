@@ -21,7 +21,7 @@ import {
   decodeRouteInputs,
   encodeRouteInputs,
 } from '../src/runtime/model'
-import { receiveStateUpdates } from '../src/runtime/state-updates'
+import { readStateUpdates } from '../src/runtime/state-updates'
 import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
@@ -167,7 +167,7 @@ test('an aborted delivery stops a blocked state read before another frame arrive
     },
   })
 
-  const receiving = receiveStateUpdates(store, updates, delivery.meta, abort.signal)
+  const receiving = readStateUpdates(updates, abort.signal).attach(store, delivery.meta)
   try {
     await requested.promise
     abort.abort()
