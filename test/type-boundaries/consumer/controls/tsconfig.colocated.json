@@ -1,5 +1,5 @@
 {
   "extends": "../browser/tsconfig.json",
   "compilerOptions": { "rootDir": "../server", "outDir": "../dist/colocated" },
-  "include": ["../server/project.tsx", "../server/store.ts"]
+  "include": ["../server/project.tsx", "../server/session.ts", "../server/store.ts"]
 }

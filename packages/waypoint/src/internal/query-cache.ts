@@ -297,7 +297,7 @@ export function retainDeliveredQueries(store: DocumentStore, queries: QueryChang
 }
 
 /**
- * Reset each API when a request's response ends. This releases loader subscriptions without arming their
+ * Reset each API when a request's page ends. This releases loader subscriptions without arming their
  * `keepUnusedDataFor` timers, clears RTK Query's other timers, and aborts upstream requests that are still running.
  *
  * The reset settles those requests' `initiate` promises with an `AbortError` result instead of rejecting them, so

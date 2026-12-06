@@ -21,7 +21,7 @@ import { analyzeRoute } from './separate'
 
 const schemaFile = /\.schema\.[cm]?[jt]sx?$/
 const serverFile = /\.server\.[cm]?[jt]sx?$/
-const serverHelperFile = /\.server\.[cm]?[jt]s$/
+export const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
 /** These Vite queries can expose the original module before Waypoint splits its exports. */
 const assetQuery = /(?:^|&)(?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/
@@ -122,6 +122,10 @@ export function resolveRouteFiles(
   return { byFilename, clientIds }
 }
 
+function isSchemaExport(exported: ForwardedExport['exported']) {
+  return exported === 'params' || exported === 'search'
+}
+
 /**
  * A registered route is split by export. Other modules execute as a whole if
  * the client imports them, so only forward across a known server or shared-schema boundary.
@@ -131,16 +135,16 @@ function canForward({ exported, name, nested }: ForwardedExport, target: string,
 
   if (splitModules.has(target)) {
     if (nested) return false
-    return exported === 'loader' ? name === 'loader' : name === 'params' || name === 'search'
+    return isSchemaExport(exported) ? name === 'params' || name === 'search' : name === exported
   }
 
-  return exported !== 'loader' && schemaFile.test(target)
+  return isSchemaExport(exported) && schemaFile.test(target)
 }
 
 function allowedForwardSources(exported: ForwardedExport['exported']) {
-  return exported === 'loader'
-    ? 'a .server module or the loader of another registered route'
-    : 'a .server module, a shared .schema module, or a schema export of another registered route'
+  return isSchemaExport(exported)
+    ? 'a .server module, a shared .schema module, or a schema export of another registered route'
+    : `a .server module or the ${exported} of another registered route`
 }
 
 /**
@@ -259,6 +263,13 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         if (analysis.hasInputSchemas) {
           this.error(
             `Reusable component "${component.file}" receives the current URL inputs; declare schemas on a route.`,
+          )
+        }
+
+        // Component loaders start during rendering, after the response status is sent.
+        if (analysis.hasMiddleware) {
+          this.error(
+            `Reusable component "${component.file}" cannot export middleware; declare it on the route that renders the component.`,
           )
         }
 

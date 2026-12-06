@@ -1,41 +1,46 @@
-import type { ParsedInputs, PendingProps } from '../modules/module-types'
+import type { ParsedInputs, PendingProps, RequestMiddleware, RequestMiddlewareArgs } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
+import type { RequestContext } from '../request-context'
+import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
-import type { DocumentState, DocumentStore, ModuleTable } from './module-binding'
+import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { releaseQueries } from '../internal/query-cache'
+import { createRequestContext } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
+import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
-
-const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8' }
-const statusMessages = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Server Error' }
-
-type ErrorStatus = keyof typeof statusMessages
+import { htmlHeaders, statusDocument } from './status-document'
 
 /** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */
 export interface MatchedDocument {
   reader: PromiseReader
   rawInputs: PendingProps
-  /** Aborts when the renderer finishes selecting views or when the response ends. */
+  /** Aborts when the renderer finishes selecting views, or when the page response ends or middleware discards it. */
   selectionSignal: AbortSignal
   /** An unowned failure can still choose the HTTP status before the HTML shell is sent. */
   rootFailure: Promise<null>
   initialState: DocumentState
   routes: RoutePresentation[]
   store: DocumentStore
+  /** Server-only values that middleware set. Managed component loaders read them too. */
+  context: RequestContext
   /** Wake suspended routes so they can read their current selections. */
   waitForChange(): Promise<void>
 }
 
 export interface RenderLifetime {
-  /** Aborts on disconnect, a rendering failure, or the end of the response body. */
+  /**
+   * Aborts on disconnect, a rendering failure, the end of the page response's body, or when middleware discards the
+   * page response.
+   */
   signal: AbortSignal
-  /** Log the rendering error and stop any work still running for the response. */
+  /** Log the rendering error and stop any work still running for the page. */
   onError(error: unknown): void
   /** Stop observing selections. Deferred loader fields can keep streaming. */
   finishSelections(): void
@@ -47,174 +52,350 @@ export type RenderDocument = (
   request: Request,
 ) => Promise<Response | null>
 
-/** Return a short HTML error page, or just its status and headers for HEAD. */
-function statusDocument(status: ErrorStatus, isHead = false) {
-  if (isHead) return new Response(null, { status, headers: htmlHeaders })
-
-  const message = statusMessages[status]
-  const body = `<!DOCTYPE html><html><head><meta charSet="utf-8"/></head><body><h1>${message}</h1></body></html>`
-
-  return new Response(body, { status, headers: htmlHeaders })
-}
-
 /**
- * The outgoing body owns loader work through its last byte, including deferred Flight data
- * sent after the HTML renderer is ready. End that work on EOF, stream failure or cancellation.
+ * A body owns its work through its last byte, including deferred Flight data sent after the HTML renderer is ready.
+ * End that work on EOF, stream failure or cancellation. `onRead` runs when the body's consumer first asks for data.
  */
-function responseBody(stream: ReadableStream<Uint8Array>, signal: AbortSignal, responseWork: AbortController) {
+function responseBody(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  work: AbortController,
+  onRead?: () => void,
+) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
-  function endResponseWork(reason?: unknown) {
+  function endWork(reason?: unknown) {
     reader.releaseLock()
-    responseWork.abort(reason)
+    work.abort(reason)
   }
 
-  return new ReadableStream<Uint8Array>({
-    /** Forward each chunk. A read failure or the end of the stream also ends the loader's work for this response. */
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read()
-        if (!done) {
-          controller.enqueue(value)
-          return
+  return new ReadableStream<Uint8Array>(
+    {
+      /** Forward each chunk. A read failure or the end of the stream also ends the body's work. */
+      async pull(controller) {
+        onRead?.()
+
+        try {
+          const { done, value } = await reader.read()
+          if (!done) {
+            controller.enqueue(value)
+            return
+          }
+
+          controller.close()
+          endWork()
+        } catch (error) {
+          controller.error(error)
+          endWork(error)
         }
+      },
 
-        controller.close()
-        endResponseWork()
-      } catch (error) {
-        controller.error(error)
-        endResponseWork(error)
+      /** Canceling the body must also abort its work, even if the incoming request is still connected. */
+      cancel(reason) {
+        const canceled = reader.cancel(reason)
+        endWork(reason)
+
+        return canceled
+      },
+    },
+    // Pull only when the consumer reads, so the body never reads ahead and `onRead` reports a real read.
+    { highWaterMark: 0 },
+  )
+}
+
+/** Keep the status and headers. The copy's headers can change even if the original's are immutable. */
+function withoutBody(response: Response) {
+  void response.body?.cancel().catch(() => {})
+  return new Response(null, response)
+}
+
+/** Headers that describe a response's body. A 500 page that replaces the body sets its own `Content-Type`. */
+const bodyHeaders = new Set([
+  'accept-ranges',
+  'content-digest',
+  'content-disposition',
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-location',
+  'content-range',
+  'content-type',
+  'digest',
+  'etag',
+  'last-modified',
+  'repr-digest',
+  'trailer',
+  'transfer-encoding',
+])
+
+/** Headers that choose how long a cache keeps a response, besides `Cache-Control`. CDNs prefer their own headers. */
+function isCachePolicy(name: string) {
+  return (
+    name === 'expires' || name === 'surrogate-control' || name === 'edge-control' || name.endsWith('cdn-cache-control')
+  )
+}
+
+/**
+ * Answer with a 500 page in place of a response whose body can't finish. Keep the headers middleware set, such as
+ * cookies, security headers and `Vary`, but not those that describe the discarded body. Middleware chose its cache
+ * policy for a successful page, so the 500 page drops that policy and is never stored.
+ */
+function replaceFailedBody(response: Response) {
+  void response.body?.cancel().catch(() => {})
+
+  const failure = statusDocument(500)
+  for (const [name, value] of response.headers) {
+    if (!bodyHeaders.has(name) && !isCachePolicy(name)) failure.headers.append(name, value)
+  }
+  failure.headers.set('Cache-Control', 'no-store')
+
+  return failure
+}
+
+/** Copy a bodyless GET or HEAD request with another signal. A copy with options would otherwise lose the referrer. */
+function withSignal(request: Request, signal: AbortSignal) {
+  return new Request(request, { signal, referrer: request.referrer, referrerPolicy: request.referrerPolicy })
+}
+
+/**
+ * Middleware uses the response's request, whose signal aborts when the delivered body ends or the caller disconnects.
+ * Middleware can still be producing its response after the page ends, for example by proxying a fetch.
+ */
+function startRequest(incoming: Request) {
+  const responseWork = new AbortController()
+
+  // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the response signal.
+  const request = withSignal(incoming.clone(), AbortSignal.any([incoming.signal, responseWork.signal]))
+
+  /** Keep the response's work running until its body ends. HEAD gets the status and headers without a body. */
+  function deliver(response: Response, isHead: boolean) {
+    if (incoming.signal.aborted) {
+      // Rendering can return a body after the caller disconnects.
+      void response.body?.cancel(incoming.signal.reason).catch(() => {})
+      incoming.signal.throwIfAborted()
+    }
+
+    // With no body to stream, the response's work can end immediately.
+    if (isHead || !response.body) {
+      responseWork.abort()
+      return withoutBody(response)
+    }
+
+    return new Response(responseBody(response.body, request.signal, responseWork), response)
+  }
+
+  return { request, deliver }
+}
+
+/**
+ * The page's store, loaders and renderer use the page's request. Its work ends with the response, or earlier when the
+ * page body ends, middleware discards the page response by canceling its body, or rendering fails. Loaders may keep
+ * producing Flight data after React finishes choosing views, so selections have a separate signal that can end
+ * earlier.
+ */
+function startPage(request: Request) {
+  const pageWork = new AbortController()
+  const selectionWork = new AbortController()
+  const signal = AbortSignal.any([request.signal, pageWork.signal])
+  const selectionSignal = AbortSignal.any([signal, selectionWork.signal])
+  let failed = false
+  let body: ReadableStream<Uint8Array> | undefined
+  let read = false
+
+  const lifetime: RenderLifetime = {
+    signal,
+    finishSelections: () => selectionWork.abort(),
+    onError(error) {
+      if (signal.aborted) return
+
+      console.error(error)
+      failed = true
+      pageWork.abort(new Error('Document rendering failed.'))
+    },
+  }
+
+  return {
+    request: withSignal(request, signal),
+    selectionSignal,
+    lifetime,
+    end: () => pageWork.abort(),
+
+    /**
+     * The page body owns the page's work. A page response without a body ends it now. If rendering already failed,
+     * the body can't finish, so middleware sees the 500 page instead.
+     */
+    respond(response: Response) {
+      if (failed) {
+        void response.body?.cancel().catch(() => {})
+        return statusDocument(500)
       }
+
+      if (!response.body) {
+        pageWork.abort()
+        return response
+      }
+
+      body = responseBody(response.body, signal, pageWork, () => {
+        read = true
+      })
+      return new Response(body, response)
     },
 
-    /** Canceling the response body must also abort the loaders, even if the incoming request is still connected. */
-    cancel(reason) {
-      const canceled = reader.cancel(reason)
-      endResponseWork(reason)
-
-      return canceled
+    /**
+     * Whether rendering failed after the page answered and `response` sends the page body, which can't finish.
+     * Middleware that wraps the body has already locked or read it. A pipe releases its lock when the body fails, so a
+     * body that was read also counts as sent.
+     */
+    sendsFailedBody(response: Response) {
+      return failed && body !== undefined && (response.body === body || body.locked || read)
     },
+  }
+}
+
+/** Bind each distinct matched file's middleware to that file's validated inputs, from root to leaf. */
+function routeMiddleware(
+  chain: readonly RouteNode[],
+  bindings: ReadonlyMap<string, BoundModule>,
+  inputsByFile: ReadonlyMap<string, ParsedInputs>,
+  args: RequestMiddlewareArgs,
+) {
+  // Like its loader, a file that occurs more than once in the matched chain runs its middleware once.
+  const files = new Set(chain.map(({ file }) => file))
+
+  return [...files].flatMap((file) => {
+    const fileArgs = { ...args, ...inputsByFile.get(file)! }
+    const middleware = bindings.get(file)!.middleware ?? []
+
+    return middleware.map((run) => bindMiddleware(run, fileArgs))
   })
 }
 
 /**
- * Loaders may keep producing Flight data after React finishes choosing views, so they use the response signal.
- * Selections have a separate signal that can end earlier. A disconnect or the end of the response stops both.
+ * Serve GET and HEAD requests. Application middleware runs first, then route matching and input validation, then
+ * the middleware of each matched route. The store and loaders start only after every middleware continues.
+ * Renderers share module execution, failure ownership and request cleanup.
  */
-function startDocumentRequest(incoming: Request) {
-  const responseWork = new AbortController()
-  const selectionWork = new AbortController()
-  const responseSignal = AbortSignal.any([incoming.signal, responseWork.signal])
-  const selectionSignal = AbortSignal.any([responseSignal, selectionWork.signal])
-
-  // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the loader signal.
-  const loaderRequest = new Request(incoming.clone(), {
-    signal: responseSignal,
-    referrer: incoming.referrer,
-    referrerPolicy: incoming.referrerPolicy,
-  })
-
-  const lifetime: RenderLifetime = {
-    signal: responseSignal,
-    finishSelections: () => selectionWork.abort(),
-    onError(error) {
-      if (responseSignal.aborted) return
-
-      console.error(error)
-      responseWork.abort(new Error('Document rendering failed.'))
-    },
-  }
-
-  /**
-   * Keep loaders running until the response body ends. A missing response or a fatal render error gets a 500
-   * page.
-   */
-  function deliver(response: Response | null) {
-    if (responseSignal.aborted) {
-      // Rendering can return a body after the caller disconnects or React reports a fatal error.
-      void response?.body?.cancel(responseSignal.reason).catch(() => {})
-      incoming.signal.throwIfAborted()
-      return statusDocument(500)
-    }
-
-    // With no body to stream, loader work can end immediately.
-    if (!response?.body) {
-      responseWork.abort()
-      return response ?? statusDocument(500)
-    }
-
-    return new Response(responseBody(response.body, responseSignal, responseWork), response)
-  }
-
-  return { loaderRequest, selectionSignal, lifetime, deliver }
-}
-
-/** Match before allocating a store. Renderers share module execution, failure ownership and request cleanup. */
 export function createRequestHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
-  createStore: (route: RouteState) => DocumentStore,
+  createStore: (route: RouteState, snapshot?: undefined, context?: RequestContext) => DocumentStore,
   render: RenderDocument,
+  applicationMiddleware: readonly RequestMiddleware[] = [],
 ) {
   const matchRoutes = createRouteMatcher(routes)
   const bindings = bindModules(routes, modules)
+  const checkedApplicationMiddleware = readMiddleware(applicationMiddleware, 'The application middleware module')
 
-  return async (request: Request): Promise<Response> => {
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+  return async (incoming: Request): Promise<Response> => {
+    if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
     }
 
-    const { pathname, search } = new URL(request.url)
-    const match = matchRoutes(pathname)
-    const isHead = request.method === 'HEAD'
-    if (!match) return statusDocument(404, isHead)
+    incoming.signal.throwIfAborted()
 
-    request.signal.throwIfAborted()
+    const isHead = incoming.method === 'HEAD'
+    const { pathname, search } = new URL(incoming.url)
+    const { request, deliver } = startRequest(incoming)
+    const { middleware: middlewareContext, loaders: loaderContext, seal: sealContext } = createRequestContext()
+    const args = { request, context: middlewareContext }
 
-    let rawInputs: PendingProps
-    let inputs: Map<string, ParsedInputs>
+    // Waits race the incoming signal. The response's signal also aborts when an answer that didn't wait for the page
+    // ends, but that isn't a cancellation.
+    const { signal } = incoming
 
-    try {
-      rawInputs = { params: match.params, search: readSearch(search) }
-      const validation = resolveRouteInputs(match.chain, bindings, rawInputs)
-      inputs = validation instanceof Promise ? await waitForRequestWork(validation, request.signal) : validation
-      request.signal.throwIfAborted()
-    } catch (error) {
-      request.signal.throwIfAborted()
-      if (error instanceof InvalidRouteInput) return statusDocument(400, isHead)
+    // Set once every middleware has continued and the page starts.
+    let page: ReturnType<typeof startPage> | undefined
 
-      console.error(error)
-      return statusDocument(500, isHead)
+    /** Match and validate the URL, then run the matched routes' middleware around the page. */
+    async function routeStep(): Promise<Response> {
+      const match = matchRoutes(pathname)
+      if (!match) return statusDocument(404)
+
+      let rawInputs: PendingProps
+      let inputs: Map<string, ParsedInputs>
+
+      try {
+        rawInputs = { params: match.params, search: readSearch(search) }
+        const validation = resolveRouteInputs(match.chain, bindings, rawInputs)
+        inputs = validation instanceof Promise ? await waitForRequestWork(validation, signal) : validation
+        signal.throwIfAborted()
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof InvalidRouteInput) return statusDocument(400)
+
+        console.error(error)
+        return statusDocument(500)
+      }
+
+      // Every schema has finished, so route middleware checks the same parsed inputs its loader receives.
+      const steps = routeMiddleware(match.chain, bindings, inputs, args)
+      return runMiddleware(steps, () => pageStep(match, rawInputs, inputs), signal, request.signal)
     }
 
-    // HEAD still matches the route and validates its inputs. It can return before creating a store or running
-    // loaders.
-    if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
+    /** Every middleware has continued, so seal the context. Then start the matched loaders together and render. */
+    async function pageStep(match: RouteMatch, rawInputs: PendingProps, inputs: ReadonlyMap<string, ParsedInputs>) {
+      // Middleware answered without waiting for next(), and that response has already ended. This response is never
+      // sent, so start no store or loaders for it.
+      if (request.signal.aborted) return statusDocument(500)
 
-    // Initialize the store with the matched destination's pattern.
-    const { pattern } = match.chain.at(-1)!
-    const store = createStore({ pathname, pattern })
-    const initialState = store.getState()
+      sealContext()
 
-    const { loaderRequest, selectionSignal, lifetime, deliver } = startDocumentRequest(request)
+      // HEAD gets the status a GET would have before rendering. It needs no store or loaders.
+      if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
 
-    // Deferred loader fields can still use RTK Query after selections finish, so its state is reset only when the
-    // response ends. If the renderer samples the store after the reset, the reset adds nothing to send: Waypoint never
-    // delivers removed cache entries or RTK Query bookkeeping.
-    lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
+      page = startPage(request)
+      const { selectionSignal, lifetime } = page
 
-    const loaderArgs = { request: loaderRequest, params: match.params, store }
-    const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
-    const document: MatchedDocument = { ...routeModules, initialState, store, rawInputs, selectionSignal }
+      // Initialize the store with the matched destination's pattern.
+      const { pattern } = match.chain.at(-1)!
+      const store = createStore({ pathname, pattern }, undefined, loaderContext)
+      const initialState = store.getState()
 
-    try {
-      const response = await render(document, lifetime, loaderRequest)
-      return deliver(response)
-    } catch (error) {
-      if (request.signal.aborted) throw error
+      // Deferred loader fields can still use RTK Query after selections finish, so its state is reset only when the
+      // page ends. If the renderer samples the store after the reset, the reset adds nothing to send: Waypoint
+      // never delivers removed cache entries or RTK Query bookkeeping.
+      lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
-      lifetime.onError(error)
-      return statusDocument(500)
+      const loaderArgs = { request: page.request, params: match.params, store, context: loaderContext }
+      const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
+      const document: MatchedDocument = {
+        ...routeModules,
+        initialState,
+        store,
+        rawInputs,
+        selectionSignal,
+        context: loaderContext,
+      }
+
+      let response: Response | null
+
+      try {
+        response = await render(document, lifetime, page.request)
+      } catch (error) {
+        if (signal.aborted) throw error
+
+        lifetime.onError(error)
+        return statusDocument(500)
+      }
+
+      // No route can present the failure. End the loaders' work now instead of when the 500 page is sent.
+      if (!response) {
+        page.end()
+        return statusDocument(500)
+      }
+
+      return page.respond(response)
     }
+
+    const steps = checkedApplicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
+
+    const response = await runMiddleware(steps, routeStep, signal, request.signal)
+
+    // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
+    // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
+    // fails before the page responds.
+    if (page?.sendsFailedBody(response)) return deliver(replaceFailedBody(response), isHead)
+
+    return deliver(response, isHead)
   }
 }

@@ -1,4 +1,4 @@
-import type { LoaderArgs } from '@reduxjs/waypoint'
+import type { LoaderArgs, MiddlewareContext, RequestContext, RequestMiddlewareArgs } from '@reduxjs/waypoint'
 import type { Platform } from 'waypoint-type-consumer/platform'
 
 import type { Equal, Expect } from '../assert'
@@ -13,6 +13,11 @@ export type ServerEnvironment = [
   Expect<Equal<ReturnType<AppStore['getState']>['compact'], boolean>>,
   Expect<Equal<LoaderArgs<Module>['request'], Request>>,
   Expect<Equal<ReturnType<LoaderArgs<Module>['store']['getState']>['waypoint']['pathname'], string>>,
+  Expect<Equal<LoaderArgs<Module>['context'], RequestContext>>,
+  Expect<Equal<RequestMiddlewareArgs<Module>['context'], MiddlewareContext>>,
+  Expect<Equal<RequestMiddlewareArgs<Module>['params'], { projectId?: number | undefined }>>,
+  Expect<Equal<RequestMiddlewareArgs['request'], Request>>,
+  Expect<Equal<ReturnType<Module['loader']>['session'], { id: string; name: string }>>,
 ]
 
 // @ts-expect-error An SSR loader cannot access a browser document.

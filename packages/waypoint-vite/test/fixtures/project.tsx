@@ -1,4 +1,4 @@
-import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { Project } from './database.server'
 
@@ -15,6 +15,13 @@ function load({ params }: LoaderArgs<Module>) {
 }
 
 export { load as loader }
+
+// A test sends this header to deny the request. Client builds must not contain the marker.
+export const middleware: RequestMiddleware<Module>[] = [
+  ({ request }) => {
+    if (request.headers.has('x-waypoint-middleware-only')) return new Response(null, { status: 403 })
+  },
+]
 
 export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
   // The local readProject shadows the server binding. Only format is shared with the loader.

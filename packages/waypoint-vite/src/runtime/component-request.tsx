@@ -43,8 +43,8 @@ export function componentRequest(
   updates: StateUpdates,
   isDocument: boolean,
 ) {
-  const { store, rawInputs, selectionSignal } = document
-  const loadComponent = componentLoaders(request, store, rawInputs, selectionSignal, document.reader)
+  const { store, rawInputs, selectionSignal, context } = document
+  const loadComponent = componentLoaders({ request, store, context }, rawInputs, selectionSignal, document.reader)
   const encodeRecord = createFlightRecordEncoder()
   const inputs = encodeRouteInputs(rawInputs, encodeRecord)
 

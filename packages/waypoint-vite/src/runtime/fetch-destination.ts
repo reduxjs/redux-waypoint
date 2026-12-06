@@ -4,7 +4,7 @@ import type { ReceivedUpdates } from './state-updates'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
-import { flightType } from './model'
+import { DocumentRequired, flightType } from './model'
 import { readStateUpdates } from './state-updates'
 
 export interface Destination {
@@ -30,7 +30,8 @@ function isDestinationFor(model: FlightDestination, url: URL) {
 export async function fetchDestination(url: URL, signal: AbortSignal, revalidate = false): Promise<Destination> {
   const response = await fetch(url, {
     headers: revalidate ? { Accept: flightType, 'X-Waypoint-Revalidate': '1' } : { Accept: flightType },
-    redirect: revalidate ? 'error' : 'follow',
+    // A refresh can't commit another address. A reload lets the document request follow the redirect.
+    redirect: revalidate ? 'manual' : 'follow',
     signal,
     mode: 'same-origin',
     cache: 'no-store',
@@ -38,6 +39,10 @@ export async function fetchDestination(url: URL, signal: AbortSignal, revalidate
 
   const finalUrl = response.redirected ? new URL(response.url) : url
   const mediaType = response.headers.get('Content-Type')?.split(';')[0]
+
+  if (response.type === 'opaqueredirect' || (response.status >= 400 && response.status < 500)) {
+    throw new DocumentRequired('Only a document request can present this response.')
+  }
 
   if (!response.ok || mediaType !== flightType || !response.body) {
     throw new Error('Expected a Waypoint navigation response.')

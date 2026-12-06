@@ -1,9 +1,12 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 
+import type { ServiceExtra } from './projects-api'
+
 import { createSlice } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
 import { projectsApi } from './projects-api'
+import { serviceToken } from './session'
 
 export type Update = { baseRevision: number; title: string; description: string }
 
@@ -49,7 +52,12 @@ const createStore = defineStore({
     service: service.reducer,
     [projectsApi.reducerPath]: projectsApi.reducer,
   },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
+  middleware(getDefaultMiddleware, context) {
+    // Only server request stores receive the request context. Browser queries send no credential.
+    const extraArgument: ServiceExtra = { serviceToken: context?.get(serviceToken) ?? null }
+
+    return getDefaultMiddleware({ thunk: { extraArgument } }).concat(projectsApi.middleware)
+  },
   apis: [projectsApi],
 })
 

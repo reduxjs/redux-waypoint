@@ -1,4 +1,4 @@
-import type { ErrorProps } from '@reduxjs/waypoint'
+import type { ErrorProps, RequestContext } from '@reduxjs/waypoint'
 import type { DocumentState, DocumentStore, QueryChanges, StateChanges } from '@reduxjs/waypoint/internal/hydration'
 import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
@@ -8,10 +8,18 @@ export type { DocumentState, DocumentStore, StateChanges } from '@reduxjs/waypoi
 export type BrowserSelector = ModuleSelector<DocumentState>
 export type ClientViews = ReadonlyMap<string, { select?: BrowserSelector }>
 
-export type StoreFactory = (route: DocumentState['waypoint'], snapshot?: DocumentState) => DocumentStore
+/** Only the RSC request store receives the request context. SSR and browser stores restore a snapshot without it. */
+export type StoreFactory = (
+  route: DocumentState['waypoint'],
+  snapshot?: DocumentState,
+  context?: RequestContext,
+) => DocumentStore
 
 /** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
 export const flightType = 'text/x-component'
+
+/** The server answered with a redirect or a client error, which only a document request can present. */
+export class DocumentRequired extends Error {}
 
 /**
  * The first server state of a document, which initializes the browser store. `state` has no RTK Query API slices.

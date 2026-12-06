@@ -11,6 +11,7 @@ import type {
 } from '@reduxjs/toolkit'
 
 import type { QueryApi } from './internal/query-cache'
+import type { RequestContext } from './request-context'
 
 import { combineReducers, configureStore } from '@reduxjs/toolkit'
 
@@ -37,19 +38,33 @@ type RequestState<Reducers> = StateFromReducersMapObject<Reducers> & { waypoint:
 type MiddlewareTuple<State> = Tuple<ReadonlyArray<Middleware<{}, State>>>
 type DefaultMiddleware<State> = Tuple<[ThunkMiddleware<State, UnknownAction>]>
 
-type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = Pick<
-  ConfigureStoreOptions<RequestState<Reducers>, UnknownAction, Middlewares>,
-  'middleware'
-> & {
+// RTK declares GetDefaultMiddleware without exporting it.
+type GetDefaultMiddleware<State> = Parameters<NonNullable<ConfigureStoreOptions<State>['middleware']>>[0]
+
+type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = {
   reducer?: Reducers
+  /**
+   * RTK's middleware callback. A server request store also receives the request context. SSR and browser stores
+   * receive undefined. To send a server-only credential with RTK Query requests, pass it as the thunk's
+   * `extraArgument` and read it in `prepareHeaders(headers, { extra })`. Never put a credential in state or query
+   * arguments: Waypoint sends both to the browser.
+   */
+  middleware?: (
+    getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers>>,
+    context: RequestContext | undefined,
+  ) => Middlewares
   /** RTK Query APIs whose reducer and middleware this store includes, so Waypoint can deliver their cache entries. */
   apis?: readonly QueryApi<NoInfer<Extract<keyof Reducers, string>>>[]
 }
 
-/** Create a store for this request. SSR and hydration can supply the document snapshot as its initial state. */
+/**
+ * Create a store for this request. SSR and hydration can supply the document snapshot as its initial state. The
+ * server passes the request context to the middleware callback.
+ */
 type RequestStoreFactory<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = (
   route: RouteState,
   snapshot?: RequestState<Reducers>,
+  context?: RequestContext,
 ) => ReturnType<typeof configureStore<RequestState<Reducers>, UnknownAction, Middlewares>>
 
 // Redux infers state by unwrapping a concrete reducer map. This map is still generic,
@@ -67,7 +82,7 @@ export function prepareStore<
   Reducers extends AppReducers = {},
   Middlewares extends MiddlewareTuple<RequestState<Reducers>> = DefaultMiddleware<RequestState<Reducers>>,
 >(storeOptions: StoreOptions<Reducers, Middlewares> = {}): RequestStoreFactory<Reducers, Middlewares> {
-  const { reducer, apis = [], ...options } = storeOptions
+  const { reducer, middleware, apis = [] } = storeOptions
 
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
 
@@ -77,7 +92,7 @@ export function prepareStore<
   // checking the first store is enough.
   let checkedApis = false
 
-  return ({ pathname, pattern }, snapshot) => {
+  return ({ pathname, pattern }, snapshot, context) => {
     // Reuse the snapshot's route state, including its delivery ID, only if it describes this document.
     const savedRoute = snapshot?.waypoint
     const isSameDocument = savedRoute?.pathname === pathname && savedRoute.pattern === pattern
@@ -90,7 +105,7 @@ export function prepareStore<
     const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
 
     const store = configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
-      ...options,
+      ...(middleware && { middleware: (getDefaultMiddleware) => middleware(getDefaultMiddleware, context) }),
       reducer: withDocumentHydration(combineRequestReducers(reducerMap)),
       ...(snapshot && { preloadedState: { ...snapshot, waypoint: initialRoute } }),
     })

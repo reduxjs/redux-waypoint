@@ -1,32 +1,46 @@
+import type { LoaderArgs } from '../../src'
+import type { DocumentStore } from '../../src/store'
+
 import { expect, test, vi } from 'vitest'
 
+import { createContextKey } from '../../src'
 import { parseComponentInputs, serializeComponentInputs } from '../../src/modules/component-inputs'
+import { createRequestContext } from '../../src/request-context'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { createDefaultStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
+function documentArgs(url: string, pattern: string) {
+  const request = new Request(url)
+  const store = createDefaultStore({ pathname: new URL(url).pathname, pattern })
+  const { loaders: context, seal } = createRequestContext()
+  seal()
+
+  return { request, store, context }
+}
+
 test('equivalent caller records share execution, while presentations and requests remain independent', async () => {
-  const request = new Request('https://example.com/projects/42')
-  const store = createDefaultStore({ pathname: '/projects/42', pattern: '/projects/:id' })
+  const { request, store, context } = documentArgs('https://example.com/projects/42', '/projects/:id')
   const inputs = { params: { id: '42' }, search: { tab: 'activity' } }
 
   const gate = deferred<string>()
   const loader = vi.fn(() => ({ name: gate.promise }))
-  const start = componentLoaders(request, store, inputs, request.signal)
+  const start = componentLoaders({ request, store, context }, inputs, request.signal)
   const props = { id: '42', filters: { a: 1, b: 2 } }
 
   const first = start('Activity', { loader }, serializeComponentInputs(props))
   const second = start('Activity', { loader }, serializeComponentInputs({ filters: { b: 2, a: 1 }, id: '42' }))
 
   expect(first).not.toBe(second)
-  expect(loader).toHaveBeenCalledExactlyOnceWith({ request, store, ...inputs, props })
+  expect(loader).toHaveBeenCalledExactlyOnceWith({ request, store, context, ...inputs, props })
 
   const pending = first.current()
   expect(pending.status).toBe('pending')
   expect(second.current().status).toBe('pending')
 
   start('Activity', { loader }, serializeComponentInputs({ id: '7' }))
-  componentLoaders(request, store, inputs, request.signal)('Activity', { loader }, serializeComponentInputs(props))
+  const anotherResponse = componentLoaders({ request, store, context }, inputs, request.signal)
+  anotherResponse('Activity', { loader }, serializeComponentInputs(props))
 
   expect(loader).toHaveBeenCalledTimes(3)
 
@@ -41,9 +55,8 @@ test('equivalent caller records share execution, while presentations and request
 })
 
 test('omitted fields and signed zeros share a loader and supply the same canonical props', () => {
-  const request = new Request('https://example.com/')
-  const store = createDefaultStore({ pathname: '/', pattern: '/' })
-  const start = componentLoaders(request, store, { params: {}, search: {} }, request.signal)
+  const { request, store, context } = documentArgs('https://example.com/', '/')
+  const start = componentLoaders({ request, store, context }, { params: {}, search: {} }, request.signal)
   const loader = vi.fn(() => ({}))
 
   const omitted = serializeComponentInputs({ offset: 0, filters: [{}] })
@@ -58,6 +71,7 @@ test('omitted fields and signed zeros share a loader and supply the same canonic
   expect(loader).toHaveBeenCalledExactlyOnceWith({
     request,
     store,
+    context,
     params: {},
     search: {},
     props: { offset: 0, filters: [{}] },
@@ -85,9 +99,8 @@ test('component keys preserve JSON value distinctions and reject unsupported inp
 })
 
 test('a component selecting an inherited promise reports its original loader as producer', async () => {
-  const request = new Request('https://example.com/')
-  const store = createDefaultStore({ pathname: '/', pattern: '/' })
-  const start = componentLoaders(request, store, { params: {}, search: {} }, request.signal)
+  const { request, store, context } = documentArgs('https://example.com/', '/')
+  const start = componentLoaders({ request, store, context }, { params: {}, search: {} }, request.signal)
   const gate = deferred<string>()
   const caller = serializeComponentInputs({ id: 1 })
   const upstream = { loader: () => ({ value: gate.promise }), select: () => ({}) }
@@ -108,4 +121,23 @@ test('a component selecting an inherited promise reports its original loader as 
   if (other.status !== 'pending') throw new Error('Expected a pending selection')
   await expect(other.work).rejects.toBe(error)
   expect(unrelated.current()).toMatchObject({ status: 'failed', error, producer: undefined })
+})
+
+test('component loaders read the request context that middleware set for the document', () => {
+  const viewer = createContextKey<{ name: string }>('viewer')
+  const { middleware: middlewareContext, loaders: context, seal } = createRequestContext()
+  middlewareContext.set(viewer, { name: 'Ada' })
+  seal()
+
+  const request = new Request('https://example.com/')
+  const store = createDefaultStore({ pathname: '/', pattern: '/' })
+  const start = componentLoaders({ request, store, context }, { params: {}, search: {} }, request.signal)
+  const loader = ({ context }: LoaderArgs<unknown, DocumentStore>) => ({
+    greeting: `Hello, ${context.get(viewer).name}`,
+  })
+
+  expect(start('Greeting', { loader }, serializeComponentInputs({})).current()).toMatchObject({
+    status: 'ready',
+    fields: { data: { greeting: 'Hello, Ada' } },
+  })
 })

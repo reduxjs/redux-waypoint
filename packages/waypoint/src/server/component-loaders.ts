@@ -21,8 +21,7 @@ export interface ComponentDataModule {
  * twice with equivalent props runs the loader once. Each occurrence still has its own selection.
  */
 export function componentLoaders(
-  request: Request,
-  store: DocumentStore,
+  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'request' | 'store' | 'context'>,
   rawInputs: PendingProps,
   signal: AbortSignal,
   reader = createPromiseReader(),
@@ -38,7 +37,7 @@ export function componentLoaders(
 
     let record = records.get(recordKey)
     if (!record) {
-      record = startModuleLoader(file, module.loader, { request, store, ...inputs }, reader, recordKey)
+      record = startModuleLoader(file, module.loader, { ...loaderArgs, ...inputs }, reader, recordKey)
 
       // Handle a rejection even if nothing ever renders this component's result.
       if (record instanceof Promise) void record.catch(() => {})
@@ -46,6 +45,7 @@ export function componentLoaders(
       records.set(recordKey, record)
     }
 
-    return new ModuleSelection(record, module.select, { file, producer: recordKey, store, inputs, reader, signal })
+    const selectionContext = { file, producer: recordKey, store: loaderArgs.store, inputs, reader, signal }
+    return new ModuleSelection(record, module.select, selectionContext)
   }
 }

@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 
+import type { RequestContext, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentModules, DocumentStore, ModuleTable } from '../../src/server/module-binding'
+import type { RenderDocument } from '../../src/server/request'
 import type { DefaultStore, RouteState } from '../../src/store'
 
 import { createElement } from 'react'
@@ -12,7 +14,7 @@ import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore } from '../../src/store'
 import { renderRouteModules } from './module-boundaries'
 
-type StoreFactory<AppStore> = (route: RouteState) => AppStore
+type StoreFactory<AppStore> = (route: RouteState, snapshot?: undefined, context?: RequestContext) => AppStore
 type DocumentHandler = (request: Request) => Promise<Response>
 
 /** The runtime owns the outer document. Route modules supply its body through ordinary React composition. */
@@ -48,13 +50,15 @@ export function createDocumentHandler<
   routes: readonly RouteNode[],
   modules: DocumentModules<Results, Selectors, NoInfer<AppStore>, Params, Search>,
   createStore: StoreFactory<AppStore>,
+  applicationMiddleware?: readonly RequestMiddleware[],
 ): DocumentHandler
 export function createDocumentHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
   createStore: StoreFactory<DocumentStore> = createDefaultStore,
+  applicationMiddleware: readonly RequestMiddleware[] = [],
 ): DocumentHandler {
-  return createRequestHandler(routes, modules, createStore, async (document, lifetime) => {
+  const render: RenderDocument = async (document, lifetime) => {
     const { routes, store, waitForChange } = document
     const content = renderRouteModules(routes, store, waitForChange)
     const root = documentElement(createElement(Provider, { store, children: content }))
@@ -67,5 +71,7 @@ export function createDocumentHandler(
     void stream.allReady.then(lifetime.finishSelections, lifetime.finishSelections)
 
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
-  })
+  }
+
+  return createRequestHandler(routes, modules, createStore, render, applicationMiddleware)
 }

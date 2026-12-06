@@ -1,8 +1,8 @@
-import type { LoaderArgs } from '@reduxjs/waypoint'
+import type { LoaderArgs, RequestContext } from '@reduxjs/waypoint'
 
 import { createApi as createCoreApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { createApi as createReactApi } from '@reduxjs/toolkit/query/react'
-import { defineStore } from '@reduxjs/waypoint'
+import { createContextKey, defineStore } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
 import { prepareStore } from '../../src/store'
@@ -67,6 +67,35 @@ test('application store factories infer the state accepted during document resto
 
   // @ts-expect-error The visits reducer requires a number in the preload.
   factory(route, { ...snapshot, visits: 'one' })
+})
+
+test('a middleware callback can read the request context and infers the thunk extra argument it provides', () => {
+  const serviceToken = createContextKey<string | null>('serviceToken')
+  const createStore = defineStore({
+    reducer: { visits: visits.reducer },
+    middleware: (getDefaultMiddleware, context) => {
+      expectTypeOf(context).toEqualTypeOf<RequestContext | undefined>()
+
+      return getDefaultMiddleware({ thunk: { extraArgument: { serviceToken: context?.get(serviceToken) ?? null } } })
+    },
+  })
+  const store = createStore({ pathname: '/', pattern: '/' })
+  const token = store.dispatch((_dispatch, _getState, extra) => extra.serviceToken)
+
+  expectTypeOf(token).toEqualTypeOf<string | null>()
+  expectTypeOf(createStore).parameter(2).toEqualTypeOf<RequestContext | undefined>()
+
+  type AppStore = ReturnType<typeof createStore>
+  const modules = {
+    home: {
+      loader: ({ store }: LoaderArgs<{}, AppStore>) => ({
+        token: store.dispatch((_dispatch, _getState, extra) => extra.serviceToken),
+      }),
+      default: () => null,
+    },
+  }
+
+  createDocumentHandler([], modules, createStore)
 })
 
 const coreApi = createCoreApi({

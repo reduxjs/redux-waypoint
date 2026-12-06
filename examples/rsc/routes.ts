@@ -7,6 +7,8 @@ export const routes = defineRoutes([
     route('projects/:id', './routes/project.tsx', [
       index('./routes/detail.server.tsx'),
       route('summary', './routes/summary.tsx'),
+      route('members', './routes/members.tsx'),
     ]),
+    route('sign-in', './routes/sign-in.tsx'),
   ]),
 ])

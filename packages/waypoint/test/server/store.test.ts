@@ -1,11 +1,14 @@
-import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
+import type { LoaderArgs, RequestContext } from '../../src/index'
+
+import { createApi, fakeBaseQuery, fetchBaseQuery } from '@reduxjs/toolkit/query'
 import { createElement } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
-import { defineRoutes, index, layout, route } from '../../src/index'
+import { createContextKey, defineRoutes, index, layout, route } from '../../src/index'
 import { finishDelivery, restoreSlices, startDelivery } from '../../src/internal/hydration'
 import { queryApisOf } from '../../src/internal/query-cache'
+import { createRequestContext } from '../../src/request-context'
 import { prepareStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
@@ -282,4 +285,110 @@ test('stores without RTK Query APIs declare none, even with a slice that has que
 
   expect(store.getState().searches.queries.recent).toBe('waypoint')
   expect(queryApisOf(store)).toEqual([])
+})
+
+const serviceToken = createContextKey<string | null>('serviceToken')
+
+/** What the application's store passes to thunks and RTK Query base queries as the extra argument. */
+type ServiceExtra = { serviceToken: string | null }
+
+test('the request store factory receives a read-only context with the values that route middleware set', async () => {
+  const factory = vi.fn(createAppStore)
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    {
+      home: {
+        middleware: [({ context }) => context.set(serviceToken, 'demo-token')],
+        default: () => null,
+      },
+    },
+    factory,
+  )
+
+  await (await handle(new Request('https://example.com/'))).text()
+
+  const context = factory.mock.calls[0]?.[2]
+  expect(context?.get(serviceToken)).toBe('demo-token')
+  expect(context).not.toHaveProperty('set')
+})
+
+test('the middleware callback receives the request context on the server and undefined when restoring', () => {
+  const contexts: (RequestContext | undefined)[] = []
+  const createStore = prepareStore({
+    reducer: { visits: visits.reducer },
+    middleware: (getDefaultMiddleware, context) => {
+      contexts.push(context)
+      return getDefaultMiddleware()
+    },
+  })
+  const route = { pathname: '/', pattern: '/' }
+  const { loaders: serverContext } = createRequestContext()
+
+  const server = createStore(route, undefined, serverContext)
+  createStore(route, server.getState())
+
+  expect(contexts).toHaveLength(2)
+  expect(contexts[0]).toBe(serverContext)
+  expect(contexts[1]).toBeUndefined()
+})
+
+test('a context value reaches thunks and RTK Query base queries as the extra argument without entering state', async () => {
+  const authorization = vi.fn<(header: string | null) => void>()
+  const membersApi = createApi({
+    reducerPath: 'membersApi',
+    baseQuery: fetchBaseQuery({
+      baseUrl: 'https://service.example.com',
+      prepareHeaders(headers, { extra }) {
+        // RTK Query types `extra` as unknown. The store's middleware callback below provides it.
+        const { serviceToken } = extra as ServiceExtra
+        if (serviceToken) headers.set('Authorization', `Bearer ${serviceToken}`)
+      },
+      async fetchFn(request) {
+        authorization(request.headers.get('Authorization'))
+        return Response.json(['Ada', 'Grace'])
+      },
+    }),
+    endpoints: (build) => ({
+      getMembers: build.query<string[], string>({ query: (project) => `projects/${project}/members` }),
+    }),
+  })
+
+  const createStore = prepareStore({
+    reducer: { [membersApi.reducerPath]: membersApi.reducer },
+    middleware: (getDefaultMiddleware, context) => {
+      const extraArgument: ServiceExtra = { serviceToken: context?.get(serviceToken) ?? null }
+      return getDefaultMiddleware({ thunk: { extraArgument } }).concat(membersApi.middleware)
+    },
+    apis: [membersApi],
+  })
+  type MembersStore = ReturnType<typeof createStore>
+
+  let thunkToken: string | null = null
+  let loaderState: unknown
+
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    {
+      home: {
+        loader: async ({ store }: LoaderArgs<{}, MembersStore>) => {
+          thunkToken = store.dispatch((_dispatch, _getState, extra) => extra.serviceToken)
+          const { data = [] } = await store.dispatch(membersApi.endpoints.getMembers.initiate('alpha'))
+          loaderState = store.getState()
+
+          return { members: data }
+        },
+        default: ({ data }) => createElement('p', null, data.members.join(', ')),
+      },
+    },
+    createStore,
+    [({ context }) => context.set(serviceToken, 'demo-token')],
+  )
+
+  const html = await (await handle(new Request('https://example.com/'))).text()
+
+  expect(html).toContain('<p>Ada, Grace</p>')
+  expect(thunkToken).toBe('demo-token')
+  expect(authorization).toHaveBeenCalledWith('Bearer demo-token')
+  expect(JSON.stringify(loaderState)).not.toContain('demo-token')
+  expect(html).not.toContain('demo-token')
 })

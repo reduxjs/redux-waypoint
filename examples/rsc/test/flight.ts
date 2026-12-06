@@ -242,3 +242,185 @@ test('a failed navigation summary reaches the browser with only its status', { t
     assert.doesNotMatch(body, /Internal service failure/)
   })
 })
+
+function membersRequest(id: string, { user, ...init }: RequestInit & { user?: string }) {
+  const headers = new Headers(init.headers)
+  if (user) headers.set('Cookie', `demo-user=${user}`)
+
+  return new Request(`https://example.test/projects/${id}/members`, { ...init, headers })
+}
+
+const memberRequestKinds = {
+  document: { method: 'GET', headers: { accept: 'text/html' } },
+  navigation: { method: 'GET', headers: { accept: 'text/x-component' } },
+  revalidation: { method: 'GET', headers: { accept: 'text/x-component', 'X-Waypoint-Revalidate': '1' } },
+  head: { method: 'HEAD', headers: { accept: 'text/html' } },
+}
+
+test(
+  'every kind of anonymous members request goes to sign in before any loader runs',
+  { timeout: 15_000 },
+  async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+      const members = hold('alpha', 'members')
+      const update = hold('alpha', 'update')
+
+      const handle = await loadBuiltHandler()
+
+      for (const [kind, init] of Object.entries(memberRequestKinds)) {
+        const response = await handle(membersRequest('alpha', init))
+
+        assert.equal(response.status, 303, kind)
+        assert.equal(
+          response.headers.get('Location'),
+          'https://example.test/sign-in?next=%2Fprojects%2Falpha%2Fmembers',
+          kind,
+        )
+        assert.equal(response.headers.get('Vary'), 'Accept', kind)
+        assert.equal(response.body, null, kind)
+      }
+
+      // The project layout's loader reads the update, so it never ran either.
+      assert.equal(members.requests, 0)
+      assert.equal(update.requests, 0)
+    })
+  },
+)
+
+test('a signed-in user outside the project is denied before any loader runs', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    const members = hold('alpha', 'members')
+    const update = hold('alpha', 'update')
+
+    const handle = await loadBuiltHandler()
+
+    for (const [kind, init] of Object.entries(memberRequestKinds)) {
+      const response = await handle(membersRequest('alpha', { ...init, user: 'grace' }))
+
+      assert.equal(response.status, 403, kind)
+      assert.equal(await response.text(), kind === 'head' ? '' : 'Only project members can see this page.', kind)
+    }
+
+    assert.equal(members.requests, 0)
+    assert.equal(update.requests, 0)
+  })
+})
+
+test('signing in returns only to a page on this site', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+
+  // Each `next` address and where signing in sends the visitor afterward.
+  const destinations = {
+    '/projects/alpha/members': 'https://example.test/projects/alpha/members',
+    '': 'https://example.test/sign-in',
+    'https://evil.test/': 'https://example.test/sign-in',
+    '//evil.test/': 'https://example.test/sign-in',
+  }
+
+  for (const [next, destination] of Object.entries(destinations)) {
+    const address = `https://example.test/sign-in?${new URLSearchParams({ as: 'ada', next })}`
+    const response = await handle(new Request(address, { headers: { accept: 'text/html' } }))
+
+    assert.equal(response.status, 303, next)
+    assert.equal(response.headers.get('Location'), destination, next)
+  }
+})
+
+test(
+  'a member’s loaders read with their service token, which never reaches the browser',
+  { timeout: 15_000 },
+  async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+      hold('alpha', 'update').succeed()
+      const members = hold('alpha', 'members')
+      members.succeed()
+
+      const handle = await loadBuiltHandler()
+
+      const document = await handle(membersRequest('alpha', { headers: { accept: 'text/html' }, user: 'ada' }))
+      const html = await document.text()
+      const navigation = await handle(membersRequest('alpha', { headers: { accept: 'text/x-component' }, user: 'ada' }))
+      const flight = await navigation.text()
+
+      assert.equal(document.status, 200)
+      assert.equal(navigation.status, 200)
+
+      // No cache may keep a signed-in document after sign-out. Navigation responses are never stored either.
+      assert.equal(document.headers.get('Cache-Control'), 'no-store')
+      assert.equal(navigation.headers.get('Cache-Control'), 'no-store')
+
+      assert.match(html, /Ada Lovelace/)
+      assert.match(html, /<li>Lead for alpha<\/li>/)
+      assert.match(flight, /Lead for alpha/)
+      assert.doesNotMatch(html + flight, /demo-token/)
+
+      const reads = await Promise.all([members.next(), members.next()])
+      assert.deepEqual(
+        reads.map(({ authorization }) => authorization),
+        ['Bearer demo-token-ada', 'Bearer demo-token-ada'],
+      )
+    })
+  },
+)
+
+test('concurrent members requests each send their own user’s service token', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('alpha', 'update').succeed()
+    hold('gamma', 'update').succeed()
+    const alpha = hold('alpha', 'members')
+    const gamma = hold('gamma', 'members')
+
+    const handle = await loadBuiltHandler()
+    const responses = Promise.all([
+      handle(membersRequest('alpha', { headers: { accept: 'text/html' }, user: 'ada' })),
+      handle(membersRequest('gamma', { headers: { accept: 'text/html' }, user: 'grace' })),
+    ])
+
+    // Both requests wait for the project service at the same time.
+    const [adaRead, graceRead] = await Promise.all([alpha.next(), gamma.next()])
+    alpha.succeed()
+    gamma.succeed()
+
+    const [adaResponse, graceResponse] = await responses
+    const [adaPage, gracePage] = await Promise.all([adaResponse.text(), graceResponse.text()])
+
+    assert.equal(adaRead.authorization, 'Bearer demo-token-ada')
+    assert.equal(graceRead.authorization, 'Bearer demo-token-grace')
+    assert.match(adaPage, /Ada Lovelace/)
+    assert.doesNotMatch(adaPage, /Grace Hopper/)
+    assert.match(gracePage, /Grace Hopper/)
+    assert.doesNotMatch(gracePage, /Ada Lovelace/)
+  })
+})
+
+test('disconnecting a member’s pending document closes its members read', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('alpha', 'update').succeed()
+    const members = hold('alpha', 'members')
+
+    const handle = await loadBuiltHandler()
+    const controller = new AbortController()
+
+    try {
+      const response = await handle(
+        membersRequest('alpha', { headers: { accept: 'text/html' }, user: 'ada', signal: controller.signal }),
+      )
+      const read = readDocument(response)
+      await read('Loading project details')
+      await members.started.promise
+
+      controller.abort()
+
+      await assert.rejects(read())
+      await members.closed.promise
+      assert.equal(members.requests, 1)
+    } finally {
+      controller.abort()
+    }
+  })
+})

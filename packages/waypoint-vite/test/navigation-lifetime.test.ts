@@ -12,6 +12,7 @@ import { prepareStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { fetchDestination } from '../src/runtime/fetch-destination'
+import { DocumentRequired } from '../src/runtime/model'
 import { createNavigationController } from '../src/runtime/navigation'
 import { readStateUpdates } from '../src/runtime/state-updates'
 
@@ -301,6 +302,34 @@ test('a refresh failure keeps the committed delivery alive', async () => {
   expect(show).not.toHaveBeenCalled()
   expect(location.assign).not.toHaveBeenCalled()
   expect(location.replace).not.toHaveBeenCalled()
+  expect(location.reload).not.toHaveBeenCalled()
+  expect(initial.signal.aborted).toBe(false)
+  expect(controller.getSnapshot().state).toBe('idle')
+})
+
+test('a refresh that the server redirects or denies reloads the page', async () => {
+  const { controller, show, fallback } = browser()
+  vi.mocked(fetchDestination).mockRejectedValueOnce(new DocumentRequired())
+  controller.revalidate()
+
+  await fallback.promise
+  expect(location.reload).toHaveBeenCalledOnce()
+  expect(location.assign).not.toHaveBeenCalled()
+  expect(location.replace).not.toHaveBeenCalled()
+  expect(show).not.toHaveBeenCalled()
+  expect(controller.getSnapshot().state).toBe('idle')
+})
+
+test('a redirected or denied refresh keeps the page once the address has changed', async () => {
+  const { controller, initial } = browser()
+  const gate = deferred<Destination>()
+  vi.mocked(fetchDestination).mockReturnValueOnce(gate.promise)
+  controller.revalidate()
+
+  location.href = 'https://example.org/#marker'
+  gate.reject(new DocumentRequired())
+  await gate.promise.catch(() => {})
+  expect(location.reload).not.toHaveBeenCalled()
   expect(initial.signal.aborted).toBe(false)
   expect(controller.getSnapshot().state).toBe('idle')
 })
