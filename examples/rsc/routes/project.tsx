@@ -1,13 +1,22 @@
-import type { ActionArgs, ErrorProps, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type {
+  ActionArgs,
+  ErrorProps,
+  FormResult,
+  LoaderArgs,
+  RequestMiddleware,
+  RouteProps,
+  SelectArgs,
+} from '@reduxjs/waypoint'
 
 import type { AppState, AppStore, Update } from '../store'
 
-import { action } from '@reduxjs/waypoint'
-import { Suspense, use, useActionState, useEffect, useState } from 'react'
+import { action, Form } from '@reduxjs/waypoint'
+import { Suspense, use, useEffect, useState, useTransition } from 'react'
+import { useFormStatus } from 'react-dom'
 import { useDispatch } from 'react-redux'
 import { z } from 'zod'
 
-import { loadProject, renameProject } from '../projects.server'
+import { loadProject, renameProject, setProjectStatus } from '../projects.server'
 import { currentUser } from '../session'
 import { applyUpdate, rename } from '../store'
 
@@ -41,6 +50,13 @@ export const actions = {
       return { name: renameProject(params.id!, name) }
     },
   }),
+  // The submit button that sends the form names the status.
+  setStatus: action({
+    input: z.object({ status: z.enum(['active', 'paused'], 'Choose a status.') }),
+    handler({ status }, { params }: ActionArgs<Module, AppStore>) {
+      return { status: setProjectStatus(params.id!, status) }
+    },
+  }),
 }
 
 export function loader(args: LoaderArgs<Module, AppStore>) {
@@ -48,7 +64,7 @@ export function loader(args: LoaderArgs<Module, AppStore>) {
 }
 
 export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
-  return { id: loaderData.id, name: loaderData.name, title: state.project.title }
+  return { id: loaderData.id, name: loaderData.name, status: loaderData.status, title: state.project.title }
 }
 
 export function Pending() {
@@ -73,38 +89,106 @@ function DeferredUpdate({ promise }: { promise: Promise<Update> }) {
   return <p id="deferred">{update.description}</p>
 }
 
-type RenameProject = RouteProps<Module>['actions']['rename']
+type ProjectActions = RouteProps<Module>['actions']
+
+type SubmitButtonProps = { label: string; pendingLabel: string; name?: string; value?: string }
+
+/** React reports the form's submission as pending until Waypoint has refreshed the page or the action failed. */
+function SubmitButton({ label, pendingLabel, ...button }: SubmitButtonProps) {
+  const { pending } = useFormStatus()
+
+  return <button {...button}>{pending ? pendingLabel : label}</button>
+}
+
+type Messages<Data> = { succeeded(data: Data): string; denied: string; failed: string }
 
 /**
- * Rename the project on the server. React runs the form action in a transition, so `renaming` stays true until the
- * refreshed page shows the new name.
+ * Describe a Form's last answer. Without JavaScript, a denial shows the server's page instead, so only the browser
+ * shows these.
  */
-function RenameForm({ rename, disabled }: { rename: RenameProject; disabled: boolean }) {
-  const [message, submit, renaming] = useActionState(async (_previous: string, form: FormData) => {
-    // A rejection means no answer arrived, such as after a network failure. The rename may still have happened.
-    const result = await rename({ name: String(form.get('name') ?? '') }).catch(() => null)
+function describe<Data>(result: FormResult<Data> | null, messages: Messages<Data>) {
+  switch (result?.status) {
+    case 'success':
+      return messages.succeeded(result.data)
+    case 'invalid':
+      return result.issues.map((issue) => issue.message).join(' ')
+    case 'failed':
+      return result.code === 403 ? messages.denied : messages.failed
+    case 'unanswered':
+      // The change may have happened anyway. The Form never sends it again.
+      return messages.failed
+    default:
+      // A redirect is already navigating, for example to the sign-in page.
+      return ''
+  }
+}
 
-    switch (result?.status) {
-      case 'success':
-        return `Renamed to ${result.data.name}`
-      case 'invalid':
-        return result.issues.map((issue) => issue.message).join(' ')
-      case 'redirect':
-        // Waypoint is already navigating to the sign-in page.
-        return ''
-      default:
-        return result?.code === 403 ? 'Only project members can rename it.' : 'Rename failed.'
-    }
-  }, '')
+/**
+ * Rename the project. The same form posts to the server before hydration and without JavaScript. After an invalid
+ * submission, the field shows what was sent.
+ */
+function RenameForm({ rename }: { rename: ProjectActions['rename'] }) {
+  return (
+    <Form action={rename} id="rename">
+      {(result) => (
+        <>
+          <label>
+            New name{' '}
+            <input name="name" defaultValue={result?.status === 'invalid' ? String(result.values.name ?? '') : ''} />
+          </label>
+          <SubmitButton label="Rename" pendingLabel="Renaming…" />
+          <output id="rename-result">
+            {describe(result, {
+              succeeded: ({ name }) => `Renamed to ${name}`,
+              denied: 'Only project members can rename it.',
+              failed: 'Rename failed.',
+            })}
+          </output>
+        </>
+      )}
+    </Form>
+  )
+}
+
+/** A second action on the same page. The submit button's name and value choose the status. */
+function StatusForm({ setStatus }: { setStatus: ProjectActions['setStatus'] }) {
+  return (
+    <Form action={setStatus} id="status">
+      {(result) => (
+        <>
+          <SubmitButton name="status" value="active" label="Mark active" pendingLabel="Saving…" />
+          <SubmitButton name="status" value="paused" label="Pause" pendingLabel="Saving…" />
+          <output id="status-result">
+            {describe(result, {
+              succeeded: ({ status }) => `Marked ${status}`,
+              denied: 'Only project members can set its status.',
+              failed: 'Status change failed.',
+            })}
+          </output>
+        </>
+      )}
+    </Form>
+  )
+}
+
+/** A route component can also call an action directly, outside any form. This button needs JavaScript. */
+function RestoreName({ id, rename, disabled }: { id: string; rename: ProjectActions['rename']; disabled: boolean }) {
+  const [restoring, startRestoring] = useTransition()
+
+  function restore() {
+    // A rejection means no answer arrived. The name may have changed anyway.
+    startRestoring(() =>
+      rename({ name: `Project ${id}` }).then(
+        () => {},
+        () => {},
+      ),
+    )
+  }
 
   return (
-    <form id="rename" action={submit}>
-      <label>
-        New name <input name="name" />
-      </label>
-      <button disabled={disabled || renaming}>{renaming ? 'Renaming…' : 'Rename'}</button>
-      <output id="rename-result">{message}</output>
-    </form>
+    <button id="restore-name" type="button" disabled={disabled || restoring} onClick={restore}>
+      Restore name
+    </button>
   )
 }
 
@@ -117,7 +201,10 @@ export default function Project({ data, loaderData, actions, children }: RoutePr
     <article id="project">
       <h1>Project details for {data.id}</h1>
       <p id="project-name">{data.name}</p>
-      <RenameForm rename={actions.rename} disabled={!hydrated} />
+      <p id="project-status">Status: {data.status}</p>
+      <RenameForm rename={actions.rename} />
+      <RestoreName id={data.id} rename={actions.rename} disabled={!hydrated} />
+      <StatusForm setStatus={actions.setStatus} />
       <p id="selected">{data.title}</p>
       <button id="increment" disabled={!hydrated} onClick={() => dispatch(rename(`Local ${data.id}`))}>
         Rename locally

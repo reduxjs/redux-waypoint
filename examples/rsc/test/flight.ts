@@ -506,7 +506,8 @@ test('requests that aren’t a valid action call never rename a project', { time
 
   const rejected = {
     'a cross-site request': [403, rename, { 'Sec-Fetch-Site': 'cross-site' }],
-    'a form submission': [415, rename, { 'Content-Type': 'application/x-www-form-urlencoded' }],
+    // A Form converts its fields to JSON before it calls the action, so the JSON protocol never reads form fields.
+    'URL-encoded fields': [415, rename, { 'Content-Type': 'application/x-www-form-urlencoded' }],
     'an undeclared action': [404, `${owner}:delete`, {}],
     'an owner the server never named': [404, `${'0'.repeat(32)}:rename`, {}],
   } as const
@@ -530,12 +531,136 @@ test('requests that aren’t a valid action call never rename a project', { time
   assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
 })
 
-test('the rename action and its schema stay out of the browser build', async () => {
+/** Submit a form the way a browser without JavaScript does: a URL-encoded POST from this site's page. */
+function formSubmission(path: string, fields: [string, string][], { user, headers }: ActionRequestOptions = {}) {
+  return new Request(new URL(path, 'https://example.test'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'text/html',
+      Origin: 'https://example.test',
+      'Sec-Fetch-Site': 'same-origin',
+      ...(user && { Cookie: `demo-user=${user}` }),
+      ...headers,
+    },
+    body: new URLSearchParams(fields),
+  })
+}
+
+/** Read the empty hidden field that names an action in a Form, as the page's HTML renders it. */
+async function formField(handle: RequestHandler, action: string) {
+  const page = await handle(new Request('https://example.test/projects/alpha', { headers: { accept: 'text/html' } }))
+  const html = await page.text()
+  const name = new RegExp(`<input type="hidden" name="(\\$waypoint-action:[0-9a-f]{32}:${action})"/>`).exec(html)?.[1]
+  assert.ok(name, `The page names the ${action} action in a hidden field.`)
+
+  return [name, ''] as [string, string]
+}
+
+test(
+  'a form submitted without JavaScript renames the project and redirects back to the page',
+  { timeout: 15_000 },
+  async () => {
+    const handle = await loadBuiltHandler()
+    const rename = await formField(handle, 'rename')
+
+    const response = await handle(
+      formSubmission('/projects/beta?tab=settings', [rename, ['name', ' Beta Prime ']], { user: 'ada' }),
+    )
+
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('Location'), '/projects/beta?tab=settings')
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(await projectName(handle, 'beta'), 'Beta Prime')
+  },
+)
+
+test('a form with an invalid name answers with the page, its message and the name', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+  const rename = await formField(handle, 'rename')
+
+  const response = await handle(formSubmission('/projects/alpha', [rename, ['name', '   ']], { user: 'ada' }))
+  const html = await response.text()
+
+  assert.equal(response.status, 422)
+  assert.equal(response.headers.get('Cache-Control'), 'no-store')
+  assert.match(html, /<output id="rename-result">Enter a project name\.<\/output>/)
+  assert.match(html, /<input name="name" value="   "\/>/)
+  assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
+})
+
+test('a form’s submit button chooses the input of the action that form names', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+  const setStatus = await formField(handle, 'setStatus')
+
+  const paused = await handle(formSubmission('/projects/beta', [setStatus, ['status', 'paused']], { user: 'ada' }))
+  const unknown = await handle(formSubmission('/projects/beta', [setStatus, ['status', 'archived']], { user: 'ada' }))
+
+  assert.equal(paused.status, 303)
+  assert.equal(unknown.status, 422)
+  assert.match(await unknown.text(), /<output id="status-result">Choose a status\.<\/output>/)
+})
+
+test('a form submission is authorized like a call from the browser', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+  const rename = await formField(handle, 'rename')
+
+  const anonymous = await handle(formSubmission('/projects/gamma', [rename, ['name', 'Anonymous']]))
+  const outsider = await handle(formSubmission('/projects/gamma', [rename, ['name', 'Outsider']], { user: 'ada' }))
+
+  // The browser follows an ordinary redirect to sign in.
+  assert.equal(anonymous.status, 303)
+  assert.equal(anonymous.headers.get('Location'), 'https://example.test/sign-in?next=%2Fprojects%2Fgamma')
+  assert.equal(outsider.status, 403)
+  assert.equal(await projectName(handle, 'gamma'), 'Project gamma')
+})
+
+test('form submissions that aren’t a valid action call never rename a project', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+  const [field] = await formField(handle, 'rename')
+  const owner = /[0-9a-f]{32}/.exec(field)![0]
+  const name: [string, string] = ['name', 'Changed']
+
+  const rejected: Record<string, [number, [string, string][], Record<string, string>]> = {
+    'a cross-site submission': [403, [[field, ''], name], { 'Sec-Fetch-Site': 'cross-site' }],
+    'a submission from another origin': [
+      403,
+      [[field, ''], name],
+      { 'Sec-Fetch-Site': '', Origin: 'https://evil.test' },
+    ],
+    'a submission that doesn’t say where it came from': [
+      403,
+      [[field, ''], name],
+      { 'Sec-Fetch-Site': '', Origin: '' },
+    ],
+    'a multipart submission': [415, [[field, ''], name], { 'Content-Type': 'multipart/form-data; boundary=x' }],
+    'a submission that names no action': [400, [name], {}],
+    'an undeclared action': [404, [[`$waypoint-action:${owner}:delete`, ''], name], {}],
+    'an owner the server never named': [404, [[`$waypoint-action:${'0'.repeat(32)}:rename`, ''], name], {}],
+  }
+
+  for (const [kind, [status, fields, headers]] of Object.entries(rejected)) {
+    const request = formSubmission('/projects/alpha', fields, { user: 'ada', headers })
+    for (const [header, value] of Object.entries(headers)) if (value === '') request.headers.delete(header)
+
+    assert.equal((await handle(request)).status, status, kind)
+  }
+
+  // The project route doesn't match this page, so the page can't run its action.
+  assert.equal((await handle(formSubmission('/note/alpha', [[field, ''], name], { user: 'ada' }))).status, 404)
+  assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
+})
+
+test('the project actions and their schemas stay out of the browser build', async () => {
   const assets = new URL('../dist/client/assets/', import.meta.url)
 
   for (const file of await readdir(assets)) {
     const code = await readFile(new URL(file, assets), 'utf8')
 
-    assert.doesNotMatch(code, /Enter a project name|renameProject|Only project members can change/, file)
+    assert.doesNotMatch(
+      code,
+      /Enter a project name|Choose a status|renameProject|setProjectStatus|Only project members can change/,
+      file,
+    )
   }
 })

@@ -34,6 +34,20 @@ export function renameProject(id: string, name: string) {
   return name
 }
 
+export type ProjectStatus = 'active' | 'paused'
+
+/** Project statuses, like names, last as long as the server process. */
+const projectStatuses = new Map<string, ProjectStatus>()
+
+export function readProjectStatus(id: string) {
+  return projectStatuses.get(id) ?? 'active'
+}
+
+export function setProjectStatus(id: string, status: ProjectStatus) {
+  projectStatuses.set(id, status)
+  return status
+}
+
 /** Put the project service origin in Redux, so loaders and the browser query the same service. */
 export function configureService(store: AppStore) {
   store.dispatch(serviceConfigured(process.env.PROJECT_SERVICE_ORIGIN ?? ''))
@@ -49,6 +63,7 @@ export function loadProject({ params, request, store }: LoaderArgs<unknown, AppS
   return {
     id,
     name: readProjectName(id),
+    status: readProjectStatus(id),
     update: readProjectText(id, 'update', request).then((description) => ({
       baseRevision,
       title: `Updated ${id}`,
