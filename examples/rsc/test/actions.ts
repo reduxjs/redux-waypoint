@@ -1,7 +1,10 @@
 import type { Page, Route } from 'playwright-core'
 
+import type { HoldRead } from '../../../test/project-service.ts'
+
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 
 import { deferred } from '../../../packages/waypoint/test/helpers/async.ts'
@@ -14,6 +17,8 @@ type PageOptions = { javaScriptEnabled?: boolean }
 
 type Example = {
   origin: string
+  /** Hold a project read again, in place of the answer every read starts with. */
+  hold: HoldRead
   /** Open a page in its own browser context, signed in as `user` when one is given. */
   openPage(user?: string, options?: PageOptions): Promise<Page>
 }
@@ -24,8 +29,9 @@ type Example = {
  *
  * Without JavaScript, a page shows only the content the server had ready for the first part of its HTML. Content that
  * streams in later needs a script to replace its fallback, and with the project service the whole project view
- * streams in. Pages without JavaScript use the example's local sample data, which puts the forms in the first part.
- * The page that answers an invalid submission waits for all of its content, so it needs no script.
+ * streams in. Most pages without JavaScript use the example's local sample data, which puts the forms in the first
+ * part. The edit page asks for complete documents, and the page that answers an invalid submission is complete too,
+ * so they need no script.
  */
 async function withExample(run: (example: Example) => Promise<void>, { localData = false } = {}) {
   await withProjectService(async (service, hold) => {
@@ -60,7 +66,7 @@ async function withExample(run: (example: Example) => Promise<void>, { localData
         }
 
         try {
-          await run({ origin, openPage })
+          await run({ origin, hold, openPage })
           assert.deepEqual(errors, [])
         } finally {
           await browser.close()
@@ -491,6 +497,92 @@ test(
       },
       { localData: true },
     )
+  },
+)
+
+function detailField(page: Page) {
+  return page.getByRole('textbox', { name: 'Detail' })
+}
+
+function saveDetail(page: Page) {
+  return page.getByRole('button', { name: 'Save detail' }).click()
+}
+
+test(
+  'without JavaScript, a first visit to the edit page shows its form once the project service answers',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, hold, openPage }) => {
+      const detail = hold('alpha', 'detail')
+      const update = hold('alpha', 'update')
+      const page = await openPage('ada', { javaScriptEnabled: false })
+      const requests = recordRequests(page)
+      let answered = false
+      page.on('response', (response) => {
+        if (response.request().isNavigationRequest()) answered = true
+      })
+
+      const visiting = page.goto('/projects/alpha/edit')
+      await Promise.all([detail.started.promise, update.started.promise])
+      await delay(250)
+      assert.equal(answered, false, 'The edit page waits for its loaders before it answers.')
+
+      detail.succeed()
+      update.succeed()
+      await visiting
+
+      // The project view and the update that its loader finished later are in place, with no script to reveal them.
+      assert.equal(await detailField(page).inputValue(), 'Server detail for alpha')
+      assert.equal(await page.locator('#deferred').textContent(), 'Update for alpha')
+      assert.equal(await page.locator('#deferred').isVisible(), true)
+      assert.equal(await page.locator('#project-pending').count(), 0)
+
+      await detailField(page).fill('   ')
+      const invalid = page.waitForResponse((response) => response.request().method() === 'POST')
+      await saveDetail(page)
+
+      assert.equal((await invalid).status(), 422)
+      await page.locator('#edit-result', { hasText: 'Describe the project.' }).waitFor()
+      assert.equal(await detailField(page).inputValue(), '   ')
+
+      await detailField(page).fill('Ready for launch')
+      await saveDetail(page)
+      await page.locator('#edit-result', { hasText: 'Describe the project.' }).waitFor({ state: 'detached' })
+
+      assert.equal(await detailField(page).inputValue(), 'Ready for launch')
+      assert.equal(page.url(), `${origin}/projects/alpha/edit`)
+      assert.deepEqual(requests.documents, [
+        `GET ${origin}/projects/alpha/edit`,
+        `POST ${origin}/projects/alpha/edit`,
+        `POST ${origin}/projects/alpha/edit`,
+        `GET ${origin}/projects/alpha/edit`,
+      ])
+    })
+  },
+)
+
+test(
+  'the complete edit page hydrates, saves through Waypoint and navigates in the browser',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await page.goto('/projects/alpha/edit')
+      await page.locator('#increment:enabled').waitFor()
+
+      await detailField(page).fill('Hydrated detail')
+      await saveDetail(page)
+      await page.locator('#edit-result', { hasText: 'Saved' }).waitFor()
+      assert.equal(await detailField(page).inputValue(), 'Hydrated detail')
+
+      await page.getByRole('link', { name: 'Beta', exact: true }).click()
+      await page.locator('#project-name', { hasText: 'Project beta' }).waitFor()
+
+      assert.equal(page.url(), `${origin}/projects/beta`)
+      assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha/edit`])
+      assert.equal(requests.actions, 1)
+    })
   },
 )
 
