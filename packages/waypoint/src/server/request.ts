@@ -4,12 +4,14 @@ import type { RequestContext } from '../request-context'
 import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
+import type { ActionCall } from './actions'
 import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { releaseQueries } from '../internal/query-cache'
 import { createRequestContext } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
+import { readActionCall, runAction, withVisibleRedirect } from './actions'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
@@ -161,11 +163,23 @@ function withSignal(request: Request, signal: AbortSignal) {
  * Middleware uses the response's request, whose signal aborts when the delivered body ends or the caller disconnects.
  * Middleware can still be producing its response after the page ends, for example by proxying a fetch.
  */
-function startRequest(incoming: Request) {
+function startRequest(incoming: Request, body?: string) {
   const responseWork = new AbortController()
+  const signal = AbortSignal.any([incoming.signal, responseWork.signal])
 
-  // A hosting adapter may wrap the incoming Request. Clone the bodyless GET before attaching the response signal.
-  const request = withSignal(incoming.clone(), AbortSignal.any([incoming.signal, responseWork.signal]))
+  // A hosting adapter may wrap the incoming Request. Clone a bodyless GET before attaching the response signal. Waypoint
+  // has already read an action's body, so its copy gets the same text.
+  const request =
+    body === undefined
+      ? withSignal(incoming.clone(), signal)
+      : new Request(incoming.url, {
+          method: incoming.method,
+          headers: incoming.headers,
+          body,
+          signal,
+          referrer: incoming.referrer,
+          referrerPolicy: incoming.referrerPolicy,
+        })
 
   /** Keep the response's work running until its body ends. HEAD gets the status and headers without a body. */
   function deliver(response: Response, isHead: boolean) {
@@ -271,9 +285,10 @@ function routeMiddleware(
 }
 
 /**
- * Serve GET and HEAD requests. Application middleware runs first, then route matching and input validation, then
- * the middleware of each matched route. The store and loaders start only after every middleware continues.
- * Renderers share module execution, failure ownership and request cleanup.
+ * Serve GET and HEAD requests with a page, and POST requests with an action. Application middleware runs first, then
+ * route matching and input validation, then the middleware of each matched route. The store and loaders, or the
+ * action, start only after every middleware continues. Renderers share module execution, failure ownership and
+ * request cleanup.
  */
 export function createRequestHandler(
   routes: readonly RouteNode[],
@@ -286,16 +301,29 @@ export function createRequestHandler(
   const bindings = bindModules(routes, modules)
   const checkedApplicationMiddleware = readMiddleware(applicationMiddleware, 'The application middleware module')
 
+  // An application without actions answers POST like any other unsupported method, without reading its body.
+  const acceptsActions = [...bindings.values()].some((module) => module.actions?.size)
+  const allowed = acceptsActions ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']
+
   return async (incoming: Request): Promise<Response> => {
-    if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
-      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
+    if (!allowed.includes(incoming.method)) {
+      return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
     }
 
     incoming.signal.throwIfAborted()
 
+    // Only a POST can run an action, and only after the request passes the protocol checks.
+    let action: ActionCall | undefined
+    if (incoming.method === 'POST') {
+      const call = await readActionCall(incoming)
+      if (call instanceof Response) return call
+
+      action = call
+    }
+
     const isHead = incoming.method === 'HEAD'
     const { pathname, search } = new URL(incoming.url)
-    const { request, deliver } = startRequest(incoming)
+    const { request, deliver } = startRequest(incoming, action?.body)
     const { middleware: middlewareContext, loaders: loaderContext, seal: sealContext } = createRequestContext()
     const args = { request, context: middlewareContext }
 
@@ -329,7 +357,28 @@ export function createRequestHandler(
 
       // Every schema has finished, so route middleware checks the same parsed inputs its loader receives.
       const steps = routeMiddleware(match.chain, bindings, inputs, args)
-      return runMiddleware(steps, () => pageStep(match, rawInputs, inputs), signal, request.signal)
+      const last = action ? () => actionStep(action, match, inputs) : () => pageStep(match, rawInputs, inputs)
+
+      return runMiddleware(steps, last, signal, request.signal)
+    }
+
+    /** Every middleware has continued, so seal the context and run the action with a store for this request. */
+    async function actionStep(call: ActionCall, match: RouteMatch, inputsByFile: ReadonlyMap<string, ParsedInputs>) {
+      // Middleware answered without waiting for next(), and that response has already ended.
+      if (request.signal.aborted) return statusDocument(500)
+
+      sealContext()
+
+      const { pattern } = match.chain.at(-1)!
+
+      return runAction(call, {
+        chain: match.chain,
+        bindings,
+        inputsByFile,
+        args: { request, context: loaderContext },
+        createStore: () => createStore({ pathname, pattern }, undefined, loaderContext),
+        signal,
+      })
     }
 
     /** Every middleware has continued, so seal the context. Then start the matched loaders together and render. */
@@ -390,6 +439,8 @@ export function createRequestHandler(
     const steps = checkedApplicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
 
     const response = await runMiddleware(steps, routeStep, signal, request.signal)
+
+    if (action) return deliver(withVisibleRedirect(response), false)
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
     // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering

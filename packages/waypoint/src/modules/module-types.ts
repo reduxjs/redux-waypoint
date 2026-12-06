@@ -3,6 +3,7 @@ import type { JSX, ReactNode } from 'react'
 
 import type { MiddlewareContext, RequestContext } from '../request-context'
 import type { DefaultStore } from '../store'
+import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
 
 /** Decoded path params before a route schema parses them. */
@@ -48,16 +49,16 @@ export type ErrorProps<Module = unknown> = ModuleInputs<Module> & {
 type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
-type FetchInstance<Name extends 'Request' | 'Response'> =
+type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
-/** Arguments every server operation receives. Future server actions can reuse them. */
+/** Arguments every server operation receives. */
 type ServerArgs<Context> = {
   /**
    * The incoming request. Middleware's signal aborts when the client disconnects or the delivered response body ends.
    * A loader's signal also aborts when the page's body ends, rendering fails, or middleware discards the page.
    */
-  request: FetchInstance<'Request'>
+  request: HostInstance<'Request'>
   /** Server-only values that middleware set for this request. */
   context: Context
 }
@@ -72,6 +73,65 @@ export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = 
   ServerArgs<RequestContext> & { store: AppStore }
 
 /**
+ * The second argument of an action handler: the route's parsed inputs, the request, the request context and a store
+ * created for this request. The store's state isn't sent to the browser. After a successful action, the browser
+ * refreshes the page, so loaders read the change from where the action saved it.
+ *
+ * `request.signal` aborts when the client disconnects, but the handler keeps running. Pass the signal only to work
+ * that is safe to stop partway through.
+ */
+export type ActionArgs<Module = unknown, AppStore = DefaultStore> = ModuleInputs<Module> &
+  ServerArgs<RequestContext> & { store: AppStore }
+
+/** A validation failure for one part of the input. `path` names the field, for example `['name']`. */
+export type ActionIssue = { readonly message: string; readonly path?: readonly (string | number)[] }
+
+/**
+ * The outcome of calling an action from the browser.
+ *
+ * - `success`: the handler finished, and Waypoint refreshed the current page unless a navigation was loading. `data`
+ *   is the handler's result.
+ * - `invalid`: the input failed the action's schema. The handler didn't run.
+ * - `redirect`: middleware or the handler answered with a redirect. Waypoint navigates to `location` if the page that
+ *   called the action is still showing and no other navigation is loading.
+ * - `failed`: the server answered with an error status, for example 401 or 403 from middleware, 404 for an action
+ *   the route doesn't declare, or 500 for an unexpected error, whose details stay on the server.
+ */
+export type ActionResult<Data> =
+  | { readonly status: 'success'; readonly data: Data }
+  | { readonly status: 'invalid'; readonly issues: readonly ActionIssue[] }
+  | { readonly status: 'redirect'; readonly location: string }
+  | { readonly status: 'failed'; readonly code: number }
+
+export type ActionOptions = {
+  /**
+   * Stop waiting for the answer. If it hasn't arrived, the promise rejects with the abort reason. The server may have
+   * already run the action, so aborting doesn't undo it.
+   */
+  signal?: HostInstance<'AbortSignal'>
+}
+
+/**
+ * Call the action on the server. The input is optional when the schema accepts undefined. The promise rejects only
+ * when no answer arrives, for example after a network failure or an abort, or when the answer isn't one Waypoint
+ * sent. Waypoint never retries an action.
+ */
+export type ActionCall<Input, Data> = (
+  ...args: undefined extends Input ? [input?: Input, options?: ActionOptions] : [input: Input, options?: ActionOptions]
+) => Promise<ActionResult<Data>>
+
+/** The browser sends the schema's input type, and the handler receives its output type. */
+type RouteAction<Declared> =
+  Declared extends Action<infer Schema, infer Result, never>
+    ? ActionCall<StandardSchemaV1.InferInput<Schema>, Awaited<Result>>
+    : never
+
+/** A module that exports `actions` receives a callable for each one. */
+type ActionProps<Module> = Module extends { actions: infer Actions }
+  ? { actions: { readonly [Name in keyof Actions]: RouteAction<Actions[Name]> } }
+  : {}
+
+/**
  * Application middleware runs before matching, so only route middleware receives URL inputs. Spell out the inputs
  * instead of using `ModuleInputs`, so TypeScript compares them structurally.
  */
@@ -82,11 +142,11 @@ type MiddlewareInputs<Module> = [Module] extends [never]
 /** Arguments for `RequestMiddleware`. Omit `Module` for application middleware. */
 export type RequestMiddlewareArgs<Module = never> = MiddlewareInputs<Module> & ServerArgs<MiddlewareContext>
 
-type MiddlewareResult = FetchInstance<'Response'> | void
+type MiddlewareResult = HostInstance<'Response'> | void
 
 type MiddlewareFunction<Inputs> = (
   args: Inputs & ServerArgs<MiddlewareContext>,
-  next: () => Promise<FetchInstance<'Response'>>,
+  next: () => Promise<HostInstance<'Response'>>,
 ) => MiddlewareResult | Promise<MiddlewareResult>
 
 /**
@@ -114,7 +174,7 @@ export type RequestMiddleware<Module = never> =
   MiddlewareInputs<Module> extends infer Inputs ? MiddlewareFunction<Inputs> : never
 
 /** These are objects in TypeScript, but they aren't valid loader or selector records. */
-type NonRecordObject = readonly unknown[] | CallableFunction | FetchInstance<'Response'> | { then: CallableFunction }
+type NonRecordObject = readonly unknown[] | CallableFunction | HostInstance<'Response'> | { then: CallableFunction }
 
 /**
  * Interfaces can describe the fields of a record without a string index signature. Accept them, and reject a
@@ -166,11 +226,13 @@ type ProjectedData<Module, LoaderData> = [LoaderData] extends [never]
 /**
  * Infer props from the module's own exports. `loaderData` is the original loader record, or an empty record for
  * a module without a loader. `data` has the resolved top-level fields from the selector, or from the loader if
- * there's no selector. For a union, each module keeps its own pairing of raw and selected data.
+ * there's no selector. A module that exports `actions` also receives `actions`, with a function that calls each
+ * one. For a union, each module keeps its own pairing of raw and selected data.
  */
 export type RouteProps<Module> = Module extends unknown
   ? ModuleInputs<Module> &
-      LoaderFields<Module> & {
+      LoaderFields<Module> &
+      ActionProps<Module> & {
         children: ReactNode
         data: ProjectedData<Module, LoaderFields<Module>['loaderData']>
       }
