@@ -9,13 +9,15 @@ import { emitProjection } from './route-projection'
 /** A route has client view exports and data exports that run in RSC. */
 type Side = 'view' | 'data'
 
-type ServerExport = 'loader' | 'middleware' | 'params' | 'search'
+type ServerExport = 'loader' | 'middleware' | 'actions' | 'params' | 'search'
 
 const unidentifiedExportReasons: Record<ServerExport, string> = {
   loader:
     'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.',
   middleware:
     'cannot identify the middleware. Declare it locally, forward a named binding, or use a static namespace member.',
+  actions:
+    'cannot identify the actions. Declare them locally, forward a named binding, or use a static namespace member.',
   params:
     'cannot identify the params schema. Declare it locally, forward a named binding, or use a static namespace member.',
   search:
@@ -25,6 +27,7 @@ const unidentifiedExportReasons: Record<ServerExport, string> = {
 const leakedExportReasons: Record<ServerExport, string> = {
   loader: 'a client export or module initializer references the server loader.',
   middleware: 'a client export or module initializer references the route middleware.',
+  actions: 'a client export or module initializer references the route actions. Call them through the actions prop.',
   params: 'a client export or initializer references the params schema. Use the parsed module inputs.',
   search: 'a client export or initializer references the search schema. Use the parsed module inputs.',
 }
@@ -62,6 +65,8 @@ export interface RouteAnalysis {
   hasInputSchemas: boolean
 
   hasMiddleware: boolean
+
+  hasActions: boolean
 }
 
 /** Find all the bindings these exports need, including dependencies of dependencies. */
@@ -191,7 +196,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const { locals, bindingsByNode, exportBindings } = collectBindings(program, unsupported)
   const sideEffects = sideEffectBindings(locals, exportBindings)
 
-  const serverExports = (['loader', 'middleware', 'params', 'search'] as const).flatMap((name) => {
+  const serverExports = (['loader', 'middleware', 'actions', 'params', 'search'] as const).flatMap((name) => {
     const binding = exportBindings.get(name)
     return binding ? [resolveServerExport(name, binding, locals, unsupported)] : []
   })
@@ -241,5 +246,6 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     project,
     hasInputSchemas: exportBindings.has('params') || exportBindings.has('search'),
     hasMiddleware: exportBindings.has('middleware'),
+    hasActions: exportBindings.has('actions'),
   }
 }

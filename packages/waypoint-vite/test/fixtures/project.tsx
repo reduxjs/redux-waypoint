@@ -2,6 +2,9 @@ import type { LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@red
 
 import type { Project } from './database.server'
 
+import { action } from '@reduxjs/waypoint'
+import * as v from 'valibot'
+
 import { connect } from './connection'
 import { title } from './shared'
 
@@ -22,6 +25,14 @@ export const middleware: RequestMiddleware<Module>[] = [
     if (request.headers.has('x-waypoint-middleware-only')) return new Response(null, { status: 403 })
   },
 ]
+
+// Client builds must not contain the marker the action returns.
+export const actions = {
+  rename: action({
+    input: v.object({ name: v.string() }),
+    handler: ({ name }) => ({ name, source: 'waypoint-action-only' }),
+  }),
+}
 
 export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
   // The local readProject shadows the server binding. Only format is shared with the loader.

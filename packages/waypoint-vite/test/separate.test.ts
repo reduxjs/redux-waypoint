@@ -266,6 +266,43 @@ test('records middleware forwarded from a server module', () => {
   expect(route.project('view').code).not.toContain('session.server')
 })
 
+test('route actions and their server imports stay with the data exports', () => {
+  const route = parseRoute(
+    `
+    import { action } from '@reduxjs/waypoint'
+    import { renameProject } from './projects.server'
+    export const actions = { rename: action({ input: schema, handler: (input) => renameProject(input.name) }) }
+    export default ({ actions }) => actions.rename
+  `,
+    'project.tsx',
+  )
+
+  expect(route.hasActions).toBe(true)
+  expect(route.viewExports).toEqual(['default'])
+  expect(route.project('view').code).not.toMatch(/renameProject|projects\.server|export const actions/)
+  expect(route.project('data').code).toContain("import { renameProject } from './projects.server'")
+})
+
+test('diagnoses a client export that reads the route actions', () => {
+  const route = parseRoute(
+    'const declared = {}; export const actions = declared; export default () => Object.keys(declared)',
+    'project.tsx',
+  )
+
+  expect(() => route.project('view')).toThrow(/references the route actions/)
+})
+
+test('records actions forwarded from a server module', () => {
+  const route = parseRoute(
+    "export { projectActions as actions } from './projects.server'; export default () => null",
+    'project.tsx',
+  )
+
+  expect(route.forwards).toEqual([
+    { exported: 'actions', source: './projects.server', name: 'projectActions', nested: false },
+  ])
+})
+
 test('a computed namespace forward requires a statically known middleware export', () => {
   expect(() =>
     parseRoute(

@@ -14,9 +14,10 @@ export type ComponentFile = {
 
 /**
  * A default component with any of these named exports uses Waypoint's managed component runtime. Components can't
- * have middleware, but managing a file that exports it reports the mistake instead of shipping the file whole.
+ * have middleware or actions, but managing a file that exports them reports the mistake instead of shipping the file
+ * whole.
  */
-const managedExports = ['loader', 'middleware', 'select', 'Pending', 'Error']
+const managedExports = ['loader', 'middleware', 'actions', 'select', 'Pending', 'Error']
 
 /** Look for JSX or TSX components and skip their client, server, and schema companion files. */
 export function isComponentSource(file: string) {
