@@ -100,8 +100,9 @@ type MiddlewareFunction<Inputs> = (
  * Return nothing to continue, or return or throw a Response to answer the request without running loaders. `next()`
  * runs the rest of the chain once and resolves when its response headers are ready, while the body may still be
  * streaming. `request.signal` aborts when the delivered body ends or the client disconnects. If middleware answers
- * with another response, Waypoint cancels the body from `next()` after delivering that response, unless the
- * delivered response reads it, as a `pipeThrough()` or `ReadableStream.from()` transform does.
+ * with another response after `next()`, the page keeps running until the delivered body ends, because a transform may
+ * start reading the body from `next()` at any point. Waypoint then cancels that body unless something is still reading
+ * it. After an error, or an answer without a body, Waypoint cancels it right away.
  *
  * Middleware that reads `params` or `search` must be typed for the parsed inputs of the route it joins. Middleware
  * without a `Module` receives no inputs and can join any route.

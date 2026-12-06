@@ -76,21 +76,25 @@ function markHandled(response: Promise<Response>) {
 }
 
 /**
- * The downstream response is never sent unless `answer` uses its body, so cancel that body once the response arrives,
- * even after the answer was sent. Canceling the page's body stops its loaders and rendering.
+ * Cancel the downstream body when the response that middleware answered with doesn't send it. Canceling the page's
+ * body stops its loaders and rendering.
  *
- * Wait until the answer was delivered, and one more task, before deciding. Middleware that wraps the body has started
- * reading it by then, even through a lazy stream such as `ReadableStream.from()` that reads only when delivery does,
- * so a locked body is kept. After `clone()`, only the branch that the answer doesn't use is canceled.
+ * Without `answer`, or when `answer` has no body, nothing can read the downstream body, so cancel it as soon as it
+ * arrives. Any other answer may read it at any point while it streams, for example through a lazy transform, so wait
+ * until the delivered response finishes and cancel the body only if nothing is reading it then. After `clone()`, only
+ * the branch that the answer doesn't use is canceled.
  */
-function discardDownstream(downstream: Promise<Response> | undefined, delivered: Promise<unknown>, answer?: Response) {
-  if (!downstream) return
+function discardDownstream(downstream: Promise<Response> | undefined, finished: AbortSignal, answer?: Response) {
+  void downstream?.then(
+    ({ body }) => {
+      if (!body || body === answer?.body) return
 
-  void Promise.all([downstream, delivered]).then(
-    ([{ body }]) => {
-      setTimeout(() => {
-        if (body && body !== answer?.body && !body.locked) void body.cancel().catch(() => {})
-      })
+      const cancel = () => {
+        if (!body.locked) void body.cancel().catch(() => {})
+      }
+
+      if (!answer?.body || finished.aborted) cancel()
+      else finished.addEventListener('abort', cancel, { once: true })
     },
     // Only an abort rejects the downstream response, and the aborted request ends its work.
     () => {},
@@ -105,7 +109,7 @@ async function runStep(
   step: MiddlewareStep,
   downstream: Downstream,
   signal: AbortSignal,
-  delivered: Promise<unknown>,
+  finished: AbortSignal,
 ): Promise<Response> {
   let nextResponse: Promise<Response> | undefined
   let settled = false
@@ -126,8 +130,9 @@ async function runStep(
     return markHandled(nextResponse)
   }
 
-  function answer(response: Response) {
-    discardDownstream(nextResponse, delivered, response)
+  /** `fromMiddleware` is false for a 500 page that Waypoint made, which can't read the downstream body. */
+  function answer(response: Response, fromMiddleware: boolean) {
+    discardDownstream(nextResponse, finished, fromMiddleware ? response : undefined)
     return response
   }
 
@@ -138,18 +143,18 @@ async function runStep(
     result = output instanceof Promise ? await waitForStep(output, signal) : output
   } catch (error) {
     // recover() rethrows an abort. The aborted request sends nothing, so it discards the downstream response too.
-    if (signal.aborted) discardDownstream(nextResponse, delivered)
-    return answer(recover(error, signal))
+    if (signal.aborted) discardDownstream(nextResponse, finished)
+    return answer(recover(error, signal), error instanceof Response)
   } finally {
     settled = true
   }
 
   if (result === undefined) return nextResponse ?? downstream()
   if (!(result instanceof Response)) {
-    return answer(recover(new TypeError('Middleware must return a Response or nothing.'), signal))
+    return answer(recover(new TypeError('Middleware must return a Response or nothing.'), signal), false)
   }
 
-  return answer(copyResponse(result))
+  return answer(copyResponse(result), true)
 }
 
 /** The final step answers like middleware does: a thrown Response is used, and other errors become a 500 page. */
@@ -165,14 +170,14 @@ function runLast(last: Downstream, signal: AbortSignal): Response | Promise<Resp
 /**
  * Run `steps` in order around `last`. `signal` is the incoming request's signal: every wait races it, because the
  * response's signal also aborts when an answer that didn't wait for `next()` ends, and that isn't a cancellation.
- * Without steps, `last` runs directly, so a synchronous `last` still answers synchronously. `delivered` settles once
- * the final response was handed to the caller, or the request failed.
+ * Without steps, `last` runs directly, so a synchronous `last` still answers synchronously. `finished` is the response's
+ * signal, which aborts when the delivered body ends or the caller disconnects.
  */
 export function runMiddleware(
   steps: readonly MiddlewareStep[],
   last: Downstream,
   signal: AbortSignal,
-  delivered: Promise<unknown>,
+  finished: AbortSignal,
 ): Response | Promise<Response> {
   function run(index: number): Response | Promise<Response> {
     // Nothing runs after an abort, so no loader starts late.
@@ -184,7 +189,7 @@ export function runMiddleware(
     const step = steps[index]
     if (typeof step !== 'function') return recover(new TypeError(`Middleware step ${index} is not a function.`), signal)
 
-    return runStep(step, () => run(index + 1), signal, delivered)
+    return runStep(step, () => run(index + 1), signal, finished)
   }
 
   return run(0)

@@ -594,31 +594,18 @@ function streamedMembersPage(applicationMiddleware: RequestMiddleware[], routeMi
   return { ...body, respond: () => handle(request('/members')), loaderSignal: () => loaderSignals[0]! }
 }
 
-test('middleware that answers with its own response after next() cancels the page and stops its loaders', async () => {
-  const middlewareSignals: AbortSignal[] = []
-  const page = streamedMembersPage([
-    async ({ request }, next) => {
-      middlewareSignals.push(request.signal)
+type Replacement = { name: string; middleware: RequestMiddleware; status: number; text: string }
+
+const replacements: Replacement[] = [
+  {
+    name: 'returns its own response',
+    async middleware(_args, next) {
       await next()
       return new Response('Down for maintenance', { status: 503 })
     },
-  ])
-
-  const response = await page.respond()
-
-  // The page body is never sent, so the page stops without waiting for the replacement to be read.
-  await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
-  expect(page.loaderSignal().aborted).toBe(true)
-  expect(middlewareSignals[0]!.aborted).toBe(false)
-
-  expect(response.status).toBe(503)
-  expect(await response.text()).toBe('Down for maintenance')
-  expect(middlewareSignals[0]!.aborted).toBe(true)
-})
-
-type Replacement = { name: string; middleware: RequestMiddleware; status: number }
-
-const replacements: Replacement[] = [
+    status: 503,
+    text: 'Down for maintenance',
+  },
   {
     name: 'throws a Response',
     async middleware(_args, next) {
@@ -626,36 +613,50 @@ const replacements: Replacement[] = [
       throw new Response('Sign in to see the members', { status: 401 })
     },
     status: 401,
-  },
-  {
-    name: 'throws an error',
-    async middleware(_args, next) {
-      await next()
-      throw new Error('private audit failure')
-    },
-    status: 500,
-  },
-  {
-    name: 'returns a value that is not a Response',
-    // @ts-expect-error Middleware must return a Response or nothing.
-    async middleware(_args, next) {
-      await next()
-      return 'private denial'
-    },
-    status: 500,
+    text: 'Sign in to see the members',
   },
 ]
 
 test.each(replacements)(
-  'middleware that $name after next() cancels the page and stops its loaders',
-  async ({ middleware, status }) => {
+  'middleware that $name after next() keeps the page until that response ends, then cancels it',
+  async ({ middleware, status, text }) => {
+    const page = streamedMembersPage([middleware])
+    const response = await page.respond()
+
+    // The replacement could still read the page body while it streams.
+    await setImmediate()
+    expect(page.canceled).not.toHaveBeenCalled()
+    expect(page.loaderSignal().aborted).toBe(false)
+
+    expect(response.status).toBe(status)
+    expect(await response.text()).toBe(text)
+    await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
+    expect(page.loaderSignal().aborted).toBe(true)
+  },
+)
+
+const failuresAfterNext: RequestMiddleware[] = [
+  async (_args, next) => {
+    await next()
+    throw new Error('private audit failure')
+  },
+  // @ts-expect-error Middleware must return a Response or nothing.
+  async (_args, next) => {
+    await next()
+    return 'private denial'
+  },
+]
+
+test.each(failuresAfterNext)(
+  'a 500 page for middleware that fails after next() cancels the page right away',
+  async (middleware) => {
     const report = captureErrorLog()
 
     try {
       const page = streamedMembersPage([middleware])
       const response = await page.respond()
 
-      expect(response.status).toBe(status)
+      expect(response.status).toBe(500)
       await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
       expect(page.loaderSignal().aborted).toBe(true)
     } finally {
@@ -664,18 +665,33 @@ test.each(replacements)(
   },
 )
 
-test('a page that answers after middleware stopped waiting for it is canceled while the replacement streams', async () => {
+test('middleware that answers without a body after next() cancels the page right away', async () => {
+  const audit = deferred<void>()
+  const page = streamedMembersPage([
+    async (_args, next) => {
+      await next()
+      await audit.promise
+    },
+    async (_args, next) => {
+      await next()
+      return new Response(null, { status: 401 })
+    },
+  ])
+
+  const pending = page.respond()
+  await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
+  expect(page.loaderSignal().aborted).toBe(true)
+
+  audit.resolve()
+  expect((await pending).status).toBe(401)
+})
+
+test('a page that answers after middleware stopped waiting for it is canceled once the replacement ends', async () => {
   const signIn = deferred<void>()
   const notice = streamedBody()
-  const middlewareSignals: AbortSignal[] = []
 
   const page = streamedMembersPage(
-    [
-      ({ request }, next) => {
-        middlewareSignals.push(request.signal)
-        return Promise.race([next(), setImmediate(new Response(notice.stream, { status: 503 }))])
-      },
-    ],
+    [(_args, next) => Promise.race([next(), setImmediate(new Response(notice.stream, { status: 503 }))])],
     [() => signIn.promise],
   )
 
@@ -686,14 +702,15 @@ test('a page that answers after middleware stopped waiting for it is canceled wh
 
   // Route middleware continues now, so the page starts and answers after the 503 was sent.
   signIn.resolve()
-  await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
-
-  expect(page.loaderSignal().aborted).toBe(true)
-  expect(middlewareSignals[0]!.aborted).toBe(false)
+  await vi.waitUntil(() => page.loaderSignal())
+  await setImmediate()
+  expect(page.canceled).not.toHaveBeenCalled()
 
   notice.write('soon')
   notice.end()
   expect(await text).toBe('Back soon')
+  await vi.waitUntil(() => page.canceled.mock.calls.length > 0)
+  expect(page.loaderSignal().aborted).toBe(true)
   expect(notice.canceled).not.toHaveBeenCalled()
 })
 
@@ -997,28 +1014,42 @@ const lazyShout: RequestMiddleware = async (_args, next) => {
   return new Response(ReadableStream.from(upperCase(response.body!)), response)
 }
 
-const waitBeforePassing: RequestMiddleware = async (_args, next) => {
-  const response = await next()
-  await delay(10)
-  return response
-}
+test('middleware that transforms the page body once the response is delivered keeps the page', async () => {
+  const page = streamedMembersPage([lazyShout])
+  const response = await page.respond()
+  const text = response.text()
 
-test.each([
-  ['', [lazyShout]],
-  [' after outer middleware waits before passing it on', [waitBeforePassing, lazyShout]],
-])(
-  'middleware that transforms the page body once the response is delivered keeps the page%s',
-  async (_, middleware) => {
-    const page = streamedMembersPage(middleware)
-    const response = await page.respond()
-    const text = response.text()
+  page.write('Members')
+  page.end()
+  expect(await text).toBe('MEMBERS')
+  expect(page.canceled).not.toHaveBeenCalled()
+})
 
-    page.write('Members')
-    page.end()
-    expect(await text).toBe('MEMBERS')
-    expect(page.canceled).not.toHaveBeenCalled()
-  },
-)
+test('middleware that sends its own content and reads the page body later keeps the page', async () => {
+  const encoder = new TextEncoder()
+  const page = streamedMembersPage([
+    async (_args, next) => {
+      const { body, headers } = await next()
+
+      async function* framed() {
+        yield encoder.encode('<main>')
+        await delay(20)
+        yield* body!
+        yield encoder.encode('</main>')
+      }
+
+      return new Response(ReadableStream.from(framed()), { headers })
+    },
+  ])
+
+  const response = await page.respond()
+  const text = response.text()
+
+  page.write('Members')
+  page.end()
+  expect(await text).toBe('<main>Members</main>')
+  expect(page.canceled).not.toHaveBeenCalled()
+})
 
 test.each([
   [
@@ -1261,7 +1292,7 @@ test('a missing step in a running chain answers a logged 500 page instead of ski
     steps[0] = () => {}
     steps[2] = authorizeStep
 
-    const response = await runMiddleware(steps, page, new AbortController().signal, Promise.resolve())
+    const response = await runMiddleware(steps, page, new AbortController().signal, new AbortController().signal)
 
     expect(response.status).toBe(500)
     expect(report).toHaveBeenCalledOnce()

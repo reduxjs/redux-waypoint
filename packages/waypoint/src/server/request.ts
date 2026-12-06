@@ -306,12 +306,6 @@ export function createRequestHandler(
     // Set once every middleware has continued and the page starts.
     let page: ReturnType<typeof startPage> | undefined
 
-    // Middleware cancels downstream responses that it replaced only after the final response was handed to the caller.
-    let markDelivered!: () => void
-    const delivered = new Promise<void>((resolve) => {
-      markDelivered = resolve
-    })
-
     /** Match and validate the URL, then run the matched routes' middleware around the page. */
     async function routeStep(): Promise<Response> {
       const match = matchRoutes(pathname)
@@ -335,7 +329,7 @@ export function createRequestHandler(
 
       // Every schema has finished, so route middleware checks the same parsed inputs its loader receives.
       const steps = routeMiddleware(match.chain, bindings, inputs, args)
-      return runMiddleware(steps, () => pageStep(match, rawInputs, inputs), signal, delivered)
+      return runMiddleware(steps, () => pageStep(match, rawInputs, inputs), signal, request.signal)
     }
 
     /** Every middleware has continued, so seal the context. Then start the matched loaders together and render. */
@@ -395,17 +389,13 @@ export function createRequestHandler(
 
     const steps = checkedApplicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
 
-    try {
-      const response = await runMiddleware(steps, routeStep, signal, delivered)
+    const response = await runMiddleware(steps, routeStep, signal, request.signal)
 
-      // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
-      // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
-      // fails before the page responds.
-      if (page?.sendsFailedBody(response)) return deliver(replaceFailedBody(response), isHead)
+    // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
+    // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
+    // fails before the page responds.
+    if (page?.sendsFailedBody(response)) return deliver(replaceFailedBody(response), isHead)
 
-      return deliver(response, isHead)
-    } finally {
-      markDelivered()
-    }
+    return deliver(response, isHead)
   }
 }
