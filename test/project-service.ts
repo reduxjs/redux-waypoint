@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 
 import { deferred } from '../packages/waypoint/test/helpers/async.ts'
 
-type Field = 'detail' | 'members' | 'summary' | 'update'
+type Field = 'activity' | 'detail' | 'members' | 'summary' | 'update'
 
 type Reply = { status: number; text: string }
 
@@ -18,6 +18,7 @@ export type Arrival = {
 }
 
 const contentTypes: Record<Field, string> = {
+  activity: 'text/plain',
   detail: 'text/plain',
   members: 'application/json',
   summary: 'application/json',
@@ -27,6 +28,8 @@ const contentTypes: Record<Field, string> = {
 function sample(id: string, field: Field) {
   if (field === 'summary') return JSON.stringify({ id, openTasks: 3 })
   if (field === 'members') return JSON.stringify({ id, members: [`Lead for ${id}`, `Reviewer for ${id}`] })
+
+  if (field === 'activity') return `Recent activity for ${id}`
 
   return field === 'detail' ? `Server detail for ${id}` : `Update for ${id}`
 }

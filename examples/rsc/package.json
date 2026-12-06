@@ -6,7 +6,7 @@
     "build": "vite build",
     "dev": "vite",
     "start": "waypoint-server",
-    "test:browser": "node --test test/browser.ts test/navigation.ts test/components.ts test/queries.ts test/members.ts test/actions.ts",
+    "test:browser": "node --test test/browser.ts test/navigation.ts test/components.ts test/queries.ts test/members.ts test/actions.ts test/activity.ts",
     "test:flight": "node --test test/flight.ts",
     "typecheck": "tsc -p tsconfig.json"
   },

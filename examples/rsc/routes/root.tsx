@@ -57,6 +57,8 @@ export default function Root({ children }: RouteProps<Module>) {
         {' · '}
         <Link to="/projects/alpha/members">Project members</Link>
         {' · '}
+        <Link to="/projects/alpha/activity">Project activity</Link>
+        {' · '}
         <Link to="/sign-in">Sign in</Link>
       </nav>
       <button onClick={revalidate}>{refreshing ? 'Refreshing page…' : 'Refresh page'}</button>

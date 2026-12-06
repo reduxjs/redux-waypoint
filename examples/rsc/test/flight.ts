@@ -200,6 +200,62 @@ test('a failed summary stays selectable data while OpenTasks opts into its Error
   })
 })
 
+test('a project streams before its activity, which fills in beside it later', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('alpha', 'update').succeed()
+    const activity = hold('alpha', 'activity')
+
+    const handle = await loadBuiltHandler()
+    const response = await handle(
+      new Request('https://example.test/projects/alpha/activity', { headers: { accept: 'text/html' } }),
+    )
+
+    const read = readDocument(response)
+    const shell = await read('Loading activity')
+    await activity.started.promise
+
+    assert.match(shell, /<article id="project">/)
+    assert.match(shell, /<h1>Project details for <!-- -->alpha<\/h1>/)
+    assert.doesNotMatch(shell, /id="activity"/)
+
+    activity.succeed()
+    const html = await read()
+
+    assert.match(html, /<p id="activity">Recent activity for alpha<\/p>/)
+    assert.doesNotMatch(html, /<article id="project">/)
+  })
+})
+
+test(
+  'an activity failure after the project streamed shows the project’s Error in its place',
+  { timeout: 15_000 },
+  async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+      hold('alpha', 'update').succeed()
+      const activity = hold('alpha', 'activity')
+
+      const handle = await loadBuiltHandler()
+      const response = await handle(
+        new Request('https://example.test/projects/alpha/activity', { headers: { accept: 'text/html' } }),
+      )
+
+      assert.equal(response.status, 200)
+      const read = readDocument(response)
+      const shell = await read('Loading activity')
+
+      activity.fail()
+      const html = await read()
+
+      // The project has already been sent, so the server shows its Error view where the activity would be.
+      assert.match(shell, /<article id="project">/)
+      assert.match(html, /<p id="project-error">Project unavailable<\/p>/)
+      assert.doesNotMatch(shell + html, /Project service failed|Internal service failure/)
+    })
+  },
+)
+
 test('a navigation sends a summary result before the view that reads it', { timeout: 15_000 }, async (t) => {
   await withProjectService(async (service, hold) => {
     t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
