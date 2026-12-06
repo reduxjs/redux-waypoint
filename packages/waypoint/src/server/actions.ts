@@ -183,6 +183,10 @@ export async function runAction(
     return Response.json({ issues: validation.issues.map(publicIssue) }, { status: invalidStatus, headers: noStore })
   }
 
+  // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
+  // Nothing would send this result, so start no mutation for it.
+  if (args.request.signal.aborted) return statusDocument(500)
+
   const store = createStore()
   const run = async () => action.handler(validation.value, { ...inputsByFile.get(owner.file)!, ...args, store })
   const running = run()

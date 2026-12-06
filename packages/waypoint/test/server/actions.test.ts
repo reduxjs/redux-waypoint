@@ -264,6 +264,78 @@ describe('a declared action', () => {
   })
 })
 
+describe('an action request that ends before its handler starts', () => {
+  /** Hold the schema check until the test releases it. */
+  function heldValidation() {
+    const checking = deferred<void>()
+    const release = deferred<void>()
+    const input = z.unknown().refine(async () => {
+      checking.resolve()
+      await release.promise
+      return true
+    })
+
+    return { input, checking: checking.promise, release: () => release.resolve() }
+  }
+
+  /** Every step between a schema result and the handler is a microtask, so a task later they have all run. */
+  function afterPendingWork() {
+    return new Promise((resolve) => setTimeout(resolve))
+  }
+
+  test('starts no mutation after middleware’s own answer has ended', async () => {
+    const validation = heldValidation()
+    const handler = vi.fn()
+    let downstream: Promise<Response> | undefined
+
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: {
+        middleware: [
+          (_args, next) => {
+            downstream = next()
+            return new Response(null, { status: 202 })
+          },
+        ],
+        actions: { save: action({ input: validation.input, handler }) },
+        default: () => null,
+      },
+    })
+
+    const response = await handle(post('/', await actionOf(routes, 'home', 'save')))
+    expect(response.status).toBe(202)
+
+    await validation.checking
+    validation.release()
+
+    expect((await downstream!).status).toBe(500)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  test('starts no mutation after the client disconnects', async () => {
+    const validation = heldValidation()
+    const handler = vi.fn()
+
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: { actions: { save: action({ input: validation.input, handler }) }, default: () => null },
+    })
+
+    const disconnect = new AbortController()
+    const base = post('/', await actionOf(routes, 'home', 'save'))
+    const pending = handle(new Request(base, { signal: disconnect.signal }))
+
+    await validation.checking
+    disconnect.abort(new Error('Disconnected'))
+    await expect(pending).rejects.toBe(disconnect.signal.reason)
+
+    validation.release()
+    await afterPendingWork()
+
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
 describe('action identity', () => {
   const archive = (owner: string) => ({ archive: action({ input: z.undefined(), handler: () => owner }) })
 
