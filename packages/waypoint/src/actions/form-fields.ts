@@ -50,3 +50,11 @@ export function readFormFields(entries: Iterable<readonly [string, string]>): Fo
 
   return Object.fromEntries(fields)
 }
+
+/**
+ * Keep only the named fields that were sent. An invalid submission's page shows these fields again, and no other
+ * submitted value reaches it.
+ */
+export function preservedFields(fields: FormFields, names: readonly string[]): FormFields {
+  return Object.fromEntries(names.flatMap((name) => (Object.hasOwn(fields, name) ? [[name, fields[name]!]] : [])))
+}

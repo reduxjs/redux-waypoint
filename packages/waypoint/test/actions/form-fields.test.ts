@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 
-import { readFormFields } from '../../src/actions/form-fields'
+import { preservedFields, readFormFields } from '../../src/actions/form-fields'
 
 /** Read a URL-encoded body the way the server reads a native submission. */
 function fieldsOf(body: string) {
@@ -82,5 +82,21 @@ describe('form fields', () => {
       note: 'Soon',
       labels: ['a', 'b'],
     })
+  })
+})
+
+describe('preserved fields', () => {
+  const fields = fieldsOf('name=Apollo&password=hunter2&label=design&label=launch')
+
+  test('keep only the named fields, with a repeated field’s values', () => {
+    expect(preservedFields(fields, ['name', 'label'])).toEqual({ name: 'Apollo', label: ['design', 'launch'] })
+  })
+
+  test('leave out a named field the form didn’t send and names that Object.prototype has', () => {
+    expect(preservedFields(fields, ['note', 'toString', '__proto__'])).toEqual({})
+  })
+
+  test('are none when the action names none', () => {
+    expect(preservedFields(fields, [])).toEqual({})
   })
 })

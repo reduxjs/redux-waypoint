@@ -87,3 +87,38 @@ test('the input is required unless the schema accepts undefined', () => {
 
   expectTypeOf(call).toBeFunction()
 })
+
+test('an action preserves only fields its input names', () => {
+  action({ input: z.object({ name: z.string(), password: z.string() }), preserve: ['name'], handler() {} })
+
+  // @ts-expect-error The input has no field named "nmae".
+  action({ input: z.object({ name: z.string() }), preserve: ['nmae'], handler() {} })
+
+  // Each object in a union names its own fields.
+  action({
+    input: z.union([z.object({ kind: z.literal('email'), email: z.string() }), z.object({ kind: z.literal('phone') })]),
+    preserve: ['email', 'kind'],
+    handler() {},
+  })
+
+  // A form names a numeric key with a string.
+  action({ input: z.object({ 0: z.string(), note: z.string() }), preserve: ['0', 'note'], handler() {} })
+
+  // A record or an unknown input can receive any field.
+  action({ input: z.record(z.string(), z.string()), preserve: ['anything'], handler() {} })
+  action({ input: z.unknown(), preserve: ['anything'], handler() {} })
+
+  // @ts-expect-error An input that isn't an object has no fields.
+  action({ input: z.string(), preserve: ['name'], handler() {} })
+})
+
+test('preserving fields doesn’t change how the browser calls the action', () => {
+  const declared = action({
+    input: z.object({ name: z.string() }),
+    preserve: ['name'],
+    handler: ({ name }) => ({ name }),
+  })
+
+  expectTypeOf(declared.handler).parameter(0).toEqualTypeOf<{ name: string }>()
+  expectTypeOf(declared.preserve).toEqualTypeOf<readonly 'name'[] | undefined>()
+})

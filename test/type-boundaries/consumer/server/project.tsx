@@ -32,6 +32,7 @@ export function loader({ params, request, store, context }: LoaderArgs<Module, A
 export const actions = {
   rename: action({
     input: z.object({ name: z.string().trim().min(1), pinned: z.stringbool().optional() }),
+    preserve: ['name'],
     async handler({ name, pinned }, { params, context }: ActionArgs<Module, AppStore>) {
       const row = findProject(params.projectId?.toFixed() ?? name)
 
@@ -44,6 +45,13 @@ export const actions = {
     handler: ({ position }) => ({ position }),
   }),
 }
+
+void action({
+  input: z.object({ name: z.string() }),
+  // @ts-expect-error An action can preserve only fields its input names.
+  preserve: ['nmae'],
+  handler() {},
+})
 
 export function select(state: ReturnType<AppStore['getState']>, { loaderData, read }: SelectArgs<Module>) {
   const { name } = read(loaderData.project)

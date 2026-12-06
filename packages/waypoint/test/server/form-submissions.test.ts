@@ -133,7 +133,8 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         ],
         actions: {
           rename: action({
-            input: z.object({ name: z.string().trim().min(1, 'Enter a name.') }),
+            input: z.object({ name: z.string().trim().min(1, 'Enter a name.'), password: z.string().optional() }),
+            preserve: ['name'],
             handler({ name }, { params, context }) {
               events.push('rename')
               if (context.get(viewer) !== 'Ada') throw new Response('Members only', { status: 403 })
@@ -175,11 +176,11 @@ describe('a native form submission', () => {
     expect(app.loads).not.toHaveBeenCalled()
   })
 
-  test('answers invalid fields with the page, its issues and the fields, without running the handler', async () => {
+  test('answers invalid fields with the page, its issues and the preserved fields, without running the handler', async () => {
     const app = await projectsApp()
 
     const response = await app.handle(
-      submit('/projects/alpha', [named(app.rename), ['name', '   ']], { 'X-Viewer': 'Ada' }),
+      submit('/projects/alpha', [named(app.rename), ['name', '   '], ['password', 'hunter2']], { 'X-Viewer': 'Ada' }),
     )
     const html = await response.text()
 
@@ -195,6 +196,40 @@ describe('a native form submission', () => {
     // The page runs the shell's middleware again for a GET, inside the POST's middleware.
     expect(app.events).toEqual(['shell before', 'shell before', 'shell after', 'shell after'])
     expect(app.names.get('alpha')).toBe('Alpha')
+    // The action doesn't preserve the password, so the page never receives it.
+    expect(html).not.toContain('hunter2')
+  })
+
+  test('shows no submitted value again unless the action preserves it', async () => {
+    const routes = defineRoutes([index('home')])
+    const handle = createFormHandler(routes, {
+      home: {
+        actions: {
+          signIn: action({
+            input: z.object({ email: z.email('Enter an email.'), password: z.string() }),
+            handler() {},
+          }),
+        },
+        default: () => 'Home',
+      },
+    })
+
+    const fields: [string, string][] = [
+      named(await actionOf(routes, 'home', 'signIn')),
+      ['email', 'ada'],
+      ['password', 'hunter2'],
+    ]
+    const response = await handle(submit('/', fields))
+    const html = await response.text()
+
+    expect(response.status).toBe(422)
+    expect(submissionIn(html)).toEqual({
+      owner: expect.any(String),
+      name: 'signIn',
+      issues: [{ message: 'Enter an email.', path: ['email'] }],
+      values: {},
+    })
+    expect(html).not.toContain('hunter2')
   })
 
   test('renders the invalid page’s loaders and views from a GET of the same URL', async () => {

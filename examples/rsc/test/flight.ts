@@ -579,7 +579,8 @@ test('a form with an invalid name answers with the page, its message and the nam
   const handle = await loadBuiltHandler()
   const rename = await formField(handle, 'rename')
 
-  const response = await handle(formSubmission('/projects/alpha', [rename, ['name', '   ']], { user: 'ada' }))
+  const fields: [string, string][] = [rename, ['name', '   '], ['password', 'hunter2-secret']]
+  const response = await handle(formSubmission('/projects/alpha', fields, { user: 'ada' }))
   const html = await response.text()
 
   assert.equal(response.status, 422)
@@ -587,6 +588,9 @@ test('a form with an invalid name answers with the page, its message and the nam
   assert.match(html, /<output id="rename-result">Enter a project name\.<\/output>/)
   assert.match(html, /<input name="name" value="   "\/>/)
   assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
+
+  // The rename action preserves only the name. No other field reaches the HTML or the Flight data in its scripts.
+  assert.doesNotMatch(html, /hunter2-secret/)
 })
 
 test('a form’s submit button chooses the input of the action that form names', { timeout: 15_000 }, async () => {

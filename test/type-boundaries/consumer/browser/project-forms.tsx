@@ -11,7 +11,7 @@ type RenderRename = Extract<FormProps<Actions['rename']>['children'], (result: n
 
 export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed> | null>>
 
-/** A Form renders its contents from the last answer. An invalid answer has the fields the form sent. */
+/** A Form renders its contents from the last answer. An invalid answer has the sent fields that the action preserves. */
 export function ProjectForms({ actions }: { actions: Actions }) {
   return (
     <>

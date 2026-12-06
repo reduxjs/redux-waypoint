@@ -14,7 +14,7 @@ function routeAction(submission?: Parameters<typeof registerFormTarget>[1]['subm
   const rename = async (_input: { name: string }): Promise<ActionResult<{ name: string }>> => {
     throw new Error('Server rendering doesn’t submit forms.')
   }
-  registerFormTarget(rename, { url: '/projects/alpha?tab=settings', identity, submission })
+  registerFormTarget(rename, { url: '/projects/alpha?tab=settings', identity, preserve: ['name'], submission })
 
   return rename
 }

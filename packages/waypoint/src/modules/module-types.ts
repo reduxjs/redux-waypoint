@@ -83,7 +83,10 @@ export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = 
 export type ActionArgs<Module = unknown, AppStore = DefaultStore> = ModuleInputs<Module> &
   ServerArgs<RequestContext> & { store: AppStore }
 
-/** A validation failure for one part of the input. `path` names the field, for example `['name']`. */
+/**
+ * A validation failure for one part of the input. `path` names the field, for example `['name']`. Issues reach the
+ * browser and the page that answers an invalid form submission, so a message must not repeat a secret value.
+ */
 export type ActionIssue = { readonly message: string; readonly path?: readonly (string | number)[] }
 
 /**

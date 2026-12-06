@@ -12,14 +12,20 @@ import {
 } from '@reduxjs/waypoint/internal/navigation'
 import { useContext, useMemo } from 'react'
 
-/** A native form submission that failed the schema of one of the route's actions. */
+/** A native form submission that failed the schema of one of the route's actions, with only its preserved fields. */
 export type InvalidSubmission = { name: string; issues: readonly ActionIssue[]; values: FormFields }
 
 /**
- * RSC describes a route's actions to its client view: the server's name for their route, the page URL to post to and,
- * on a page that answers an invalid form submission, that submission.
+ * RSC describes a route's actions to its client view: the server's name for their route, the page URL to post to, the
+ * names of the fields each action preserves and, on a page that answers an invalid form submission, that submission.
  */
-export type RouteActions = { owner: string; names: readonly string[]; url: string; submission?: InvalidSubmission }
+export type RouteActions = {
+  owner: string
+  names: readonly string[]
+  url: string
+  preserve?: Readonly<Record<string, readonly string[]>>
+  submission?: InvalidSubmission
+}
 
 export type BoundActions = Readonly<Record<string, ActionCall<unknown, unknown>>>
 
@@ -104,7 +110,7 @@ export function useRouteActions(actions: RouteActions | undefined): BoundActions
   return useMemo(() => {
     if (!actions) return undefined
 
-    const { owner, url, submission } = actions
+    const { owner, url, preserve, submission } = actions
 
     const call = (name: string) => {
       const callable = (input?: unknown, options?: ActionOptions) =>
@@ -113,6 +119,8 @@ export function useRouteActions(actions: RouteActions | undefined): BoundActions
       registerFormTarget(callable, {
         url,
         identity: actionIdentity(owner, name),
+        // An action can be named like an Object.prototype member, so read only the server's own entries.
+        preserve: preserve && Object.hasOwn(preserve, name) ? preserve[name]! : [],
         submission: submission?.name === name ? { status: 'invalid', ...submission } : undefined,
       })
 

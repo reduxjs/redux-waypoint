@@ -16,7 +16,8 @@ test('a Form renders its contents from the action’s last answer', () => {
       children: (result) => {
         expectTypeOf(result).toEqualTypeOf<FormResult<Renamed> | null>()
         if (result?.status === 'success') expectTypeOf(result.data).toEqualTypeOf<Renamed>()
-        if (result?.status === 'invalid') expectTypeOf(result.values).toEqualTypeOf<FormFields>()
+        // Only the fields the action preserves come back, so any field can be absent.
+        if (result?.status === 'invalid') expectTypeOf(result.values).toEqualTypeOf<Partial<FormFields>>()
         expectTypeOf<NonNullable<typeof result>['status']>().toEqualTypeOf<
           'success' | 'invalid' | 'redirect' | 'failed' | 'unanswered'
         >()

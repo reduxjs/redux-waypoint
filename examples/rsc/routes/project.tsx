@@ -45,6 +45,8 @@ export const middleware: RequestMiddleware<Module>[] = [membersChange]
 export const actions = {
   rename: action({
     input: z.object({ name: z.string().trim().min(1, 'Enter a project name.').max(40, 'Use at most 40 characters.') }),
+    // After an invalid submission, the form shows the name that was sent so the visitor can correct it.
+    preserve: ['name'],
     handler({ name }, { params }: ActionArgs<Module, AppStore>) {
       // The middleware has already checked that the user is a member of this project.
       return { name: renameProject(params.id!, name) }

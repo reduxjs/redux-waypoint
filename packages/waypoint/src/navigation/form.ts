@@ -5,7 +5,7 @@ import type { ActionIssue, ActionResult } from '../modules/module-types'
 
 import { createElement, Fragment, startTransition, useContext, useRef, useState } from 'react'
 
-import { readFormFields } from '../actions/form-fields'
+import { preservedFields, readFormFields } from '../actions/form-fields'
 import { withNativeSubmission } from './native-submission'
 import { NavigationContext } from './navigation-context'
 
@@ -13,20 +13,25 @@ import { NavigationContext } from './navigation-context'
  * The last answer a Form received.
  *
  * - `success`, `redirect` and `failed` are the action's results, as a call from the `actions` prop returns them.
- * - `invalid` also has the fields the form sent, so the form can show them again: React resets a form after its action
- *   finishes, and an input whose `defaultValue` is the sent value keeps it.
+ * - `invalid` also has the sent values of the fields the action's `preserve` option names, so the form can show them
+ *   again: React resets a form after its action finishes, and an input whose `defaultValue` is the sent value keeps
+ *   it. A field the action doesn't preserve, or that the form didn't send, is absent.
  * - `unanswered`: no answer arrived, for example after a network failure. The action may still have run, and the Form
  *   doesn't send it again.
  */
 export type FormResult<Data> =
   | Exclude<ActionResult<Data>, { status: 'invalid' }>
-  | { readonly status: 'invalid'; readonly issues: readonly ActionIssue[]; readonly values: FormFields }
+  | { readonly status: 'invalid'; readonly issues: readonly ActionIssue[]; readonly values: Partial<FormFields> }
   | { readonly status: 'unanswered' }
 
-/** What a Form needs to submit a route action natively: the page URL, the action's identity and any earlier answer. */
+/**
+ * What a Form needs to submit a route action natively: the page URL, the action's identity, the fields it preserves
+ * and any earlier answer.
+ */
 export type FormTarget = {
   url: string
   identity: string
+  preserve: readonly string[]
   /** The answer to the native submission that rendered this page, if it submitted this action. */
   submission?: Extract<FormResult<unknown>, { status: 'invalid' }> | undefined
 }
@@ -105,7 +110,7 @@ type Answer<Data> = { result: FormResult<Data>; visit: object | undefined; key: 
  * A form that submits a route action. Its HTML posts the form's fields to the page and names the action in a hidden
  * field, so it works before the app hydrates and without JavaScript. Without JavaScript, a success redirects back to
  * the page, so reloading it doesn't submit the form again, and invalid fields render the page with this Form's
- * `invalid` result.
+ * `invalid` result. The server leaves every field the action doesn't preserve out of that page.
  *
  * After hydration, React runs the submission as a form action: `useFormStatus` reports it as pending, the submit
  * button's name and value are among the fields, and the form resets when it finishes. Waypoint calls the action with
@@ -124,7 +129,7 @@ type Answer<Data> = { result: FormResult<Data>; visit: object | undefined; key: 
  * <Form action={actions.rename}>
  *   {(result) => (
  *     <>
- *       <input name="name" required defaultValue={result?.status === 'invalid' ? String(result.values.name) : ''} />
+ *       <input name="name" defaultValue={result?.status === 'invalid' ? String(result.values.name ?? '') : ''} />
  *       <button>Rename</button>
  *       {result?.status === 'invalid' && <p>{result.issues.map((issue) => issue.message).join(' ')}</p>}
  *     </>
@@ -139,7 +144,7 @@ export function Form<Call extends RouteActionCall>({
   const target = formTargets.get(action)
   if (!target) throw new TypeError('A Form submits an action from its route component’s actions prop.')
 
-  const { url, identity, submission } = target
+  const { url, identity, preserve, submission } = target
   const controller = useContext(NavigationContext)
   const [answer, setAnswer] = useState<Answer<CallData<Call>> | undefined>(
     submission && { result: submission, visit: controller?.currentVisit(), key: 0 },
@@ -159,7 +164,10 @@ export function Form<Call extends RouteActionCall>({
 
     try {
       const result: FormResult<CallData<Call>> = await call(values).then(
-        (outcome) => (outcome.status === 'invalid' ? { ...outcome, values } : outcome),
+        // The server's answer has no values. Keep only the sent fields the action preserves, as a native submission's
+        // page does.
+        (outcome) =>
+          outcome.status === 'invalid' ? { ...outcome, values: preservedFields(values, preserve) } : outcome,
         () => ({ status: 'unanswered' }),
       )
 

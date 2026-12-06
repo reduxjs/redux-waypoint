@@ -6,7 +6,7 @@ import type { ActionArgs, ActionIssue, InputSchemas, ParsedInputs } from '../mod
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentStore } from './module-binding'
 
-import { readActionField, readFormFields } from '../actions/form-fields'
+import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
 import {
   actionHeader,
   invalidStatus,
@@ -29,7 +29,10 @@ export type BoundAction = Action<StandardSchemaV1, unknown, ActionArgs<InputSche
  */
 export type ActionCall = { owner: string; name: string; input: unknown; body: string; answer: 'data' | 'document' }
 
-/** A native form submission that failed its action's schema. The page it renders shows the issues and the fields. */
+/**
+ * A native form submission that failed its action's schema. The page it renders shows the issues and only the fields
+ * the action preserves.
+ */
 export type FormSubmission = { owner: string; name: string; issues: readonly ActionIssue[]; values: FormFields }
 
 const noStore = { 'Cache-Control': 'no-store' }
@@ -247,7 +250,8 @@ export async function runAction(
   if (validation.issues) {
     const issues = validation.issues.map(publicIssue)
     if (call.answer === 'document') {
-      return showInvalid({ owner: call.owner, name: call.name, issues, values: call.input as FormFields })
+      const values = preservedFields(call.input as FormFields, action.preserve ?? [])
+      return showInvalid({ owner: call.owner, name: call.name, issues, values })
     }
 
     return Response.json({ issues }, { status: invalidStatus, headers: noStore })
