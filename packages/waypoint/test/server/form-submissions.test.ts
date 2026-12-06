@@ -1,0 +1,527 @@
+import type { ReactNode } from 'react'
+
+import type { RequestMiddleware } from '../../src'
+import type { RouteNode } from '../../src/routing/route-tree'
+import type { DocumentModules, ModuleTable } from '../../src/server/module-binding'
+import type { RenderDocument } from '../../src/server/request'
+import type { DefaultStore } from '../../src/store'
+
+import { createElement, Fragment } from 'react'
+import { renderToReadableStream } from 'react-dom/server'
+import { describe, expect, test, vi } from 'vitest'
+import { z } from 'zod'
+
+import { action, createContextKey, defineRoutes, index, layout, route } from '../../src'
+import { actionFieldName } from '../../src/actions/form-fields'
+import { actionIdentity } from '../../src/actions/protocol'
+import { actionOwner } from '../../src/server/actions'
+import { createRequestHandler } from '../../src/server/request'
+import { createDefaultStore } from '../../src/store'
+import { renderRouteModules } from '../fixtures/module-boundaries'
+import { deferred } from '../helpers/async'
+
+const viewer = createContextKey<string>('viewer')
+
+/** Name an action of the first node that uses `file`, as the page that renders the node names it in its forms. */
+async function actionOf(routes: readonly RouteNode[], file: string, name: string) {
+  return actionIdentity(
+    await actionOwner(
+      routes,
+      routes.find((node) => node.file === file)!,
+    ),
+    name,
+  )
+}
+
+/** The empty hidden field that names the action in a Form. */
+function named(identity: string): [string, string] {
+  return [actionFieldName(identity), '']
+}
+
+/**
+ * Submit a form the way a browser does without JavaScript: a URL-encoded POST from this site whose fields name the
+ * action. An empty header value leaves that header out.
+ */
+function submit(path: string, fields: [string, string][], headers: Record<string, string> = {}) {
+  const request = new Request(new URL(path, 'https://example.com'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Origin: 'https://example.com',
+      'Sec-Fetch-Site': 'same-origin',
+      ...headers,
+    },
+    body: new URLSearchParams(fields),
+  })
+
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === '') request.headers.delete(name)
+  }
+
+  return request
+}
+
+/** Render the matched routes, then the submission the page answers, so a test can read both. */
+function createFormHandler<
+  Results extends Record<string, unknown>,
+  Selectors extends Record<string, unknown>,
+  Params,
+  Search,
+>(
+  routes: readonly RouteNode[],
+  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search>,
+  middleware: RequestMiddleware[] = [],
+) {
+  const render: RenderDocument = async (document, lifetime, request) => {
+    const content = createElement(
+      Fragment,
+      null,
+      renderRouteModules(document.routes, document.store, document.waitForChange),
+      createElement('pre', { id: 'submission' }, JSON.stringify(document.submission ?? null)),
+      createElement('pre', { id: 'method' }, request.method),
+    )
+    const stream = await renderToReadableStream(content, { signal: lifetime.signal, onError: lifetime.onError })
+    void stream.allReady.then(lifetime.finishSelections, lifetime.finishSelections)
+
+    return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+  }
+
+  return createRequestHandler(routes, modules as ModuleTable, createDefaultStore, render, middleware)
+}
+
+function submissionIn(html: string) {
+  const json = /<pre id="submission">([^<]*)<\/pre>/.exec(html)![1]!.replaceAll('&quot;', '"')
+  return JSON.parse(json) as unknown
+}
+
+/** A project service that persists between requests, with a signed-in shell and a rename action. */
+async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
+  const names = new Map([
+    ['alpha', 'Alpha'],
+    ['secret', 'Classified'],
+  ])
+  const events: string[] = []
+  const loads = vi.fn()
+
+  const routes = defineRoutes([layout('shell', [route('projects/:id', 'project')])])
+
+  const handle = createFormHandler(
+    routes,
+    {
+      shell: {
+        middleware: [
+          async ({ request, context }, next) => {
+            const name = request.headers.get('X-Viewer')
+            if (!name) return Response.redirect(new URL('/sign-in', request.url), 303)
+
+            context.set(viewer, name)
+            events.push('shell before')
+            await next()
+            events.push('shell after')
+          },
+        ],
+        default: ({ children }: { children: ReactNode }) => children,
+      },
+      project: {
+        params: z.object({ id: z.string() }),
+        middleware: [
+          ({ params, context }) => {
+            if ((params as { id: string }).id === 'secret' && context.get(viewer) !== 'Grace') {
+              return new Response('Not a reader', { status: 403 })
+            }
+          },
+        ],
+        actions: {
+          rename: action({
+            input: z.object({ name: z.string().trim().min(1, 'Enter a name.') }),
+            handler({ name }, { params, context }) {
+              events.push('rename')
+              if (context.get(viewer) !== 'Ada') throw new Response('Members only', { status: 403 })
+
+              names.set((params as { id: string }).id, name)
+              return { name }
+            },
+          }),
+        },
+        loader: ({ params, request }) => {
+          loads(request.method)
+          return { name: names.get((params as { id: string }).id) }
+        },
+        default: ({ data }) => createElement('h1', null, String(data.name)),
+      },
+    },
+    applicationMiddleware,
+  )
+
+  const rename = await actionOf(routes, 'project', 'rename')
+
+  return { handle, names, events, loads, rename, routes }
+}
+
+describe('a native form submission', () => {
+  test('runs the action after middleware and answers a success with a redirect to the page', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(
+      submit('/projects/alpha?tab=settings', [named(app.rename), ['name', ' Apollo ']], { 'X-Viewer': 'Ada' }),
+    )
+
+    // Post/Redirect/Get: reloading the page the browser lands on doesn't submit the form again.
+    expect(response.status).toBe(303)
+    expect(response.headers.get('Location')).toBe('/projects/alpha?tab=settings')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(app.events).toEqual(['shell before', 'rename', 'shell after'])
+    expect(app.names.get('alpha')).toBe('Apollo')
+    expect(app.loads).not.toHaveBeenCalled()
+  })
+
+  test('answers invalid fields with the page, its issues and the fields, without running the handler', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(
+      submit('/projects/alpha', [named(app.rename), ['name', '   ']], { 'X-Viewer': 'Ada' }),
+    )
+    const html = await response.text()
+
+    expect(response.status).toBe(422)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(html).toContain('<h1>Alpha</h1>')
+    expect(submissionIn(html)).toEqual({
+      owner: app.rename.split(':')[0],
+      name: 'rename',
+      issues: [{ message: 'Enter a name.', path: ['name'] }],
+      values: { name: '   ' },
+    })
+    expect(app.events).toEqual(['shell before', 'shell after'])
+    expect(app.names.get('alpha')).toBe('Alpha')
+  })
+
+  test('renders the invalid page’s loaders and views from a GET of the same URL', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(
+      submit('/projects/alpha', [named(app.rename), ['name', '']], { 'X-Viewer': 'Ada' }),
+    )
+
+    expect(await response.text()).toContain('<pre id="method">GET</pre>')
+    expect(app.loads).toHaveBeenCalledExactlyOnceWith('GET')
+  })
+
+  test('a redirect from middleware is an ordinary HTTP redirect', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(submit('/projects/alpha', [named(app.rename), ['name', 'Apollo']]))
+
+    expect(response.status).toBe(303)
+    expect(response.headers.get('Location')).toBe('https://example.com/sign-in')
+    expect(response.headers.has('X-Waypoint-Redirect')).toBe(false)
+    expect(app.events).toEqual([])
+  })
+
+  test.each([301, 302, 307, 308] as const)(
+    'a %i redirect becomes a 303, so the browser doesn’t send the form again to its location',
+    async (status) => {
+      const routes = defineRoutes([index('home')])
+      const handle = createFormHandler(
+        routes,
+        {
+          home: {
+            actions: {
+              leave: action({
+                input: z.object({}),
+                handler() {
+                  throw Response.redirect('https://login.example/start', status)
+                },
+              }),
+            },
+            default: () => 'Home',
+          },
+        },
+        [
+          async (_args, next) => {
+            const response = await next()
+            return new Response(response.body, {
+              status: response.status,
+              headers: [...response.headers, ['Set-Cookie', 'flash=left; Path=/']],
+            })
+          },
+        ],
+      )
+
+      const response = await handle(submit('/', [named(await actionOf(routes, 'home', 'leave'))]))
+
+      expect(response.status).toBe(303)
+      expect(response.headers.get('Location')).toBe('https://login.example/start')
+      expect(response.headers.get('Set-Cookie')).toBe('flash=left; Path=/')
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+    },
+  )
+
+  test('no cache keeps an answer to a submission, whatever cache policy middleware sets', async () => {
+    const app = await projectsApp([
+      async (_args, next) => {
+        const response = await next()
+        response.headers.set('Cache-Control', 'public, max-age=60')
+        response.headers.set('CDN-Cache-Control', 'max-age=600')
+      },
+    ])
+
+    const invalid = await app.handle(
+      submit('/projects/alpha', [named(app.rename), ['name', '']], { 'X-Viewer': 'Ada' }),
+    )
+    const denied = await app.handle(
+      submit('/projects/alpha', [named(app.rename), ['name', 'Apollo']], { 'X-Viewer': 'Grace' }),
+    )
+
+    for (const response of [invalid, denied]) {
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(response.headers.has('CDN-Cache-Control')).toBe(false)
+    }
+  })
+
+  test('route middleware that denies a reader denies an invalid submission before its page renders', async () => {
+    const app = await projectsApp()
+
+    // A POST can answer with the page, so the middleware checks readers whatever the method.
+    const response = await app.handle(
+      submit('/projects/secret', [named(app.rename), ['name', '']], { 'X-Viewer': 'Ada' }),
+    )
+
+    expect(response.status).toBe(403)
+    expect(await response.text()).not.toContain('Classified')
+    expect(app.loads).not.toHaveBeenCalled()
+  })
+
+  test('a Response the handler throws answers the submission as it is', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(
+      submit('/projects/alpha', [named(app.rename), ['name', 'Apollo']], { 'X-Viewer': 'Grace' }),
+    )
+
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('Members only')
+    expect(app.names.get('alpha')).toBe('Alpha')
+  })
+
+  test('an unexpected error answers with the 500 page', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const routes = defineRoutes([index('home')])
+    const handle = createFormHandler(routes, {
+      home: {
+        actions: {
+          save: action({
+            input: z.object({}),
+            handler() {
+              throw new Error('database password is hunter2')
+            },
+          }),
+        },
+        default: () => 'Home',
+      },
+    })
+
+    try {
+      const response = await handle(submit('/', [named(await actionOf(routes, 'home', 'save'))]))
+
+      expect(response.status).toBe(500)
+      expect(await response.text()).not.toContain('hunter2')
+    } finally {
+      report.mockRestore()
+    }
+  })
+
+  test('the submit button’s name and value and repeated fields reach the schema as the form sent them', async () => {
+    const handler = vi.fn()
+    const routes = defineRoutes([index('home')])
+    const handle = createFormHandler(routes, {
+      home: {
+        actions: { save: action({ input: z.unknown(), handler }) },
+        default: () => 'Home',
+      },
+    })
+
+    const fields: [string, string][] = [
+      ['label', 'design'],
+      named(await actionOf(routes, 'home', 'save')),
+      ['note', ''],
+      ['label', 'launch'],
+      ['intent', 'archive'],
+    ]
+    await handle(submit('/', fields))
+
+    expect(handler).toHaveBeenCalledWith(
+      { label: ['design', 'launch'], note: '', intent: 'archive' },
+      expect.anything(),
+    )
+  })
+
+  test('starts no mutation after the client disconnects while the schema runs', async () => {
+    const checking = deferred<void>()
+    const release = deferred<boolean>()
+    const handler = vi.fn()
+    const routes = defineRoutes([index('home')])
+    const handle = createFormHandler(routes, {
+      home: {
+        actions: {
+          save: action({
+            input: z.unknown().refine(async () => {
+              checking.resolve()
+              return release.promise
+            }),
+            handler,
+          }),
+        },
+        default: () => 'Home',
+      },
+    })
+
+    const disconnect = new AbortController()
+    const request = submit('/', [named(await actionOf(routes, 'home', 'save'))])
+    const pending = handle(new Request(request, { signal: disconnect.signal }))
+
+    await checking.promise
+    disconnect.abort(new Error('Disconnected'))
+    release.resolve(true)
+
+    await expect(pending).rejects.toBe(disconnect.signal.reason)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+describe('native form submission checks', () => {
+  const guard = vi.fn()
+  const handler = vi.fn()
+  const routes = defineRoutes([layout('projects', [index('overview'), route('settings', 'settings')])])
+  const archive = (owner: string) => ({
+    archive: action({
+      input: z.object({}),
+      handler: () => {
+        handler(owner)
+      },
+    }),
+  })
+  const handle = createFormHandler(
+    routes,
+    {
+      projects: { actions: archive('layout'), default: ({ children }: { children: ReactNode }) => children },
+      overview: { actions: archive('index'), default: () => 'Overview' },
+      settings: { actions: archive('settings'), default: () => 'Settings' },
+    },
+    [guard],
+  )
+  const overview = actionOf(routes, 'overview', 'archive')
+  const identity = '0123456789abcdef0123456789abcdef:archive'
+
+  test('a layout and an index that share a URL each run their own action', async () => {
+    handler.mockClear()
+
+    await handle(submit('/', [named(await actionOf(routes, 'projects', 'archive'))]))
+    await handle(submit('/', [named(await overview)]))
+
+    expect(handler.mock.calls).toEqual([['layout'], ['index']])
+  })
+
+  test('trusts the browser’s same-origin check when a proxy rewrites the Host', async () => {
+    handler.mockClear()
+
+    const response = await handle(submit('/', [named(await overview)], { Origin: 'https://app.example' }))
+
+    expect(response.status).toBe(303)
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
+  test('accepts a submission the user repeated, such as by reloading the page it answered', async () => {
+    handler.mockClear()
+
+    const response = await handle(submit('/', [named(await overview)], { 'Sec-Fetch-Site': 'none' }))
+
+    expect(response.status).toBe(303)
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
+  test('compares the origin’s host when the browser sends no fetch metadata', async () => {
+    handler.mockClear()
+
+    const response = await handle(submit('/', [named(await overview)], { 'Sec-Fetch-Site': '' }))
+
+    expect(response.status).toBe(303)
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
+  test.each([
+    ['from another site', 403, { 'Sec-Fetch-Site': 'cross-site' }],
+    ['from a sibling subdomain', 403, { 'Sec-Fetch-Site': 'same-site' }],
+    ['from another origin', 403, { Origin: 'https://attacker.example', 'Sec-Fetch-Site': '' }],
+    ['from an opaque origin', 403, { Origin: 'null', 'Sec-Fetch-Site': '' }],
+    // Any site can submit a form, so a submission that doesn't say where it came from isn't trusted.
+    ['with neither fetch metadata nor an origin', 403, { Origin: '', 'Sec-Fetch-Site': '' }],
+    ['as multipart form data', 415, { 'Content-Type': 'multipart/form-data; boundary=x' }],
+    ['as plain text', 415, { 'Content-Type': 'text/plain' }],
+  ])('rejects a submission %s before middleware runs', async (_case, status, headers) => {
+    guard.mockClear()
+    handler.mockClear()
+
+    const response = await handle(submit('/', [named(await overview)], headers))
+
+    expect(response.status).toBe(status)
+    expect(guard).not.toHaveBeenCalled()
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['without the action field', []],
+    ['that names two actions', [named(identity), named(identity)]],
+    ['with a malformed identity', [named('archive')]],
+    ['that names its action in a field value', [['$waypoint-action', identity]]],
+  ] as [string, [string, string][]][])('rejects a submission %s before middleware runs', async (_case, fields) => {
+    guard.mockClear()
+
+    const response = await handle(submit('/', fields))
+
+    expect(response.status).toBe(400)
+    expect(guard).not.toHaveBeenCalled()
+  })
+
+  test('reads the action only from the body', async () => {
+    guard.mockClear()
+    const query = new URLSearchParams([named(await overview)])
+
+    const response = await handle(submit(`/?${query}`, [['note', 'x']]))
+
+    expect(response.status).toBe(400)
+    expect(guard).not.toHaveBeenCalled()
+  })
+
+  test('rejects a body larger than 1 MiB before middleware runs', async () => {
+    guard.mockClear()
+
+    const response = await handle(submit('/', [named(await overview), ['note', 'x'.repeat(1024 * 1024)]]))
+
+    expect(response.status).toBe(413)
+    expect(guard).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['an undeclared name', 'overview', 'missing'],
+    ['an inherited property', 'overview', 'toString'],
+    ['a route outside the matched chain', 'settings', 'archive'],
+  ])('answers %s with a 404 page', async (_case, file, name) => {
+    handler.mockClear()
+
+    const response = await handle(submit('/', [named(await actionOf(routes, file, name))]))
+
+    expect(response.status).toBe(404)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  test('Waypoint’s fetch can’t send URL-encoded fields, so the JSON protocol is unchanged', async () => {
+    guard.mockClear()
+
+    const response = await handle(submit('/', [named(await overview)], { 'X-Waypoint-Action': await overview }))
+
+    expect(response.status).toBe(415)
+    expect(guard).not.toHaveBeenCalled()
+  })
+})

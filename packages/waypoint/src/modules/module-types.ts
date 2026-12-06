@@ -155,7 +155,8 @@ type MiddlewareFunction<Inputs> = (
  *
  * A request runs the application middleware, matches the URL and validates its inputs, then runs the middleware of
  * each matched route file from root to leaf. Authorize before calling `next()`: the store and the matched loaders
- * start together inside it.
+ * start together inside it. An action's POST runs the same middleware. When a native form submission fails the
+ * action's schema, the POST answers with the page and its loaders, so authorize reading a page for every method.
  *
  * Return nothing to continue, or return or throw a Response to answer the request without running loaders. `next()`
  * runs the rest of the chain once and resolves when its response headers are ready, while the body may still be

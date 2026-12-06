@@ -4,14 +4,14 @@ import type { RequestContext } from '../request-context'
 import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
-import type { ActionCall } from './actions'
+import type { ActionCall, FormSubmission } from './actions'
 import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { releaseQueries } from '../internal/query-cache'
 import { createRequestContext } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
-import { nameActionOwners, readActionCall, runAction, withVisibleRedirect } from './actions'
+import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
@@ -34,6 +34,8 @@ export interface MatchedDocument {
   context: RequestContext
   /** Wake suspended routes so they can read their current selections. */
   waitForChange(): Promise<void>
+  /** The native form submission this page answers because it failed its action's schema. */
+  submission?: FormSubmission | undefined
 }
 
 export interface RenderLifetime {
@@ -160,6 +162,46 @@ function withSignal(request: Request, signal: AbortSignal) {
 }
 
 /**
+ * A page that answers a form submission shows the page a GET would. Its store, loaders and renderer read a GET of the
+ * same URL, without the submitted body.
+ */
+function asPageRequest(request: Request, signal: AbortSignal) {
+  if (request.method !== 'POST') return withSignal(request, signal)
+
+  const headers = new Headers(request.headers)
+  for (const name of bodyHeaders) headers.delete(name)
+
+  return new Request(request.url, {
+    headers,
+    signal,
+    referrer: request.referrer,
+    referrerPolicy: request.referrerPolicy,
+  })
+}
+
+/** The page that answers an invalid form submission reports that the server didn't accept the fields. */
+function asInvalidSubmission(response: Response) {
+  if (response.status !== 200) return response
+
+  return new Response(response.body, { status: 422, statusText: 'Unprocessable Content', headers: response.headers })
+}
+
+/**
+ * No cache keeps an answer to a form submission, whatever middleware chose for the page. The page for an invalid
+ * submission has the visitor's input.
+ */
+function withoutStorage(response: Response) {
+  const headers = new Headers(response.headers)
+  for (const name of [...headers.keys()]) {
+    if (isCachePolicy(name)) headers.delete(name)
+  }
+  headers.set('Cache-Control', 'no-store')
+
+  // The copy keeps the same body stream, so the page still recognizes its own body.
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
+/**
  * Middleware uses the response's request, whose signal aborts when the delivered body ends or the caller disconnects.
  * Middleware can still be producing its response after the page ends, for example by proxying a fetch.
  */
@@ -229,7 +271,7 @@ function startPage(request: Request) {
   }
 
   return {
-    request: withSignal(request, signal),
+    request: asPageRequest(request, signal),
     selectionSignal,
     lifetime,
     end: () => pageWork.abort(),
@@ -361,13 +403,20 @@ export function createRequestHandler(
 
       // Every schema has finished, so route middleware checks the same parsed inputs its loader receives.
       const steps = routeMiddleware(match.chain, bindings, inputs, args)
-      const last = action ? () => actionStep(action, match, inputs) : () => pageStep(match, rawInputs, inputs)
+      const last = action
+        ? () => actionStep(action, match, rawInputs, inputs)
+        : () => pageStep(match, rawInputs, inputs)
 
       return runMiddleware(steps, last, signal, request.signal)
     }
 
     /** Every middleware has continued, so seal the context and run the action with a store for this request. */
-    async function actionStep(call: ActionCall, match: RouteMatch, inputsByFile: ReadonlyMap<string, ParsedInputs>) {
+    async function actionStep(
+      call: ActionCall,
+      match: RouteMatch,
+      rawInputs: PendingProps,
+      inputsByFile: ReadonlyMap<string, ParsedInputs>,
+    ) {
       // Middleware answered without waiting for next(), and that response has already ended.
       if (request.signal.aborted) return statusDocument(500)
 
@@ -382,12 +431,21 @@ export function createRequestHandler(
         inputsByFile,
         args: { request, context: loaderContext },
         createStore: () => createStore({ pathname, pattern }, undefined, loaderContext),
+        showInvalid: (submission) => pageStep(match, rawInputs, inputsByFile, submission),
         signal,
       })
     }
 
-    /** Every middleware has continued, so seal the context. Then start the matched loaders together and render. */
-    async function pageStep(match: RouteMatch, rawInputs: PendingProps, inputs: ReadonlyMap<string, ParsedInputs>) {
+    /**
+     * Every middleware has continued, so seal the context. Then start the matched loaders together and render. A form
+     * submission that failed its action's schema renders the page with its issues and fields.
+     */
+    async function pageStep(
+      match: RouteMatch,
+      rawInputs: PendingProps,
+      inputs: ReadonlyMap<string, ParsedInputs>,
+      submission?: FormSubmission,
+    ) {
       // Middleware answered without waiting for next(), and that response has already ended. This response is never
       // sent, so start no store or loaders for it.
       if (request.signal.aborted) return statusDocument(500)
@@ -419,6 +477,7 @@ export function createRequestHandler(
         rawInputs,
         selectionSignal,
         context: loaderContext,
+        submission,
       }
 
       let response: Response | null
@@ -438,20 +497,23 @@ export function createRequestHandler(
         return statusDocument(500)
       }
 
-      return page.respond(response)
+      return page.respond(submission ? asInvalidSubmission(response) : response)
     }
 
     const steps = checkedApplicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
 
     const response = await runMiddleware(steps, routeStep, signal, request.signal)
 
-    if (action) return deliver(withVisibleRedirect(response), false)
+    // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
+    if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)
+
+    const answer = action ? withoutStorage(withSeeOther(response)) : response
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
     // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
     // fails before the page responds.
-    if (page?.sendsFailedBody(response)) return deliver(replaceFailedBody(response), isHead)
+    if (page?.sendsFailedBody(answer)) return deliver(replaceFailedBody(answer), isHead)
 
-    return deliver(response, isHead)
+    return deliver(answer, isHead)
   }
 }
