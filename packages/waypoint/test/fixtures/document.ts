@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { RequestContext, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentModules, DocumentStore, ModuleTable } from '../../src/server/module-binding'
+import type { PresentationScope } from '../../src/server/module-runtime'
 import type { RenderDocument } from '../../src/server/request'
 import type { DefaultStore, RouteState } from '../../src/store'
 
@@ -51,16 +52,18 @@ export function createDocumentHandler<
   modules: DocumentModules<Results, Selectors, NoInfer<AppStore>, Params, Search>,
   createStore: StoreFactory<AppStore>,
   applicationMiddleware?: readonly RequestMiddleware[],
+  scope?: PresentationScope,
 ): DocumentHandler
 export function createDocumentHandler(
   routes: readonly RouteNode[],
   modules: ModuleTable,
   createStore: StoreFactory<DocumentStore> = createDefaultStore,
   applicationMiddleware: readonly RequestMiddleware[] = [],
+  scope: PresentationScope = 'region',
 ): DocumentHandler {
   const render: RenderDocument = async (document, lifetime) => {
     const { routes, store, waitForChange } = document
-    const content = renderRouteModules(routes, store, waitForChange)
+    const content = renderRouteModules(routes, store, waitForChange, scope)
     const root = documentElement(createElement(Provider, { store, children: content }))
     const stream = await Promise.race([
       renderToReadableStream(root, { signal: lifetime.signal, onError: lifetime.onError }),

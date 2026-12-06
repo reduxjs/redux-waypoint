@@ -9,6 +9,7 @@ export const routes = defineRoutes([
       route('summary', './routes/summary.tsx'),
       route('members', './routes/members.tsx'),
       route('edit', './routes/edit.tsx'),
+      route('activity', './routes/activity.tsx'),
     ]),
     route('sign-in', './routes/sign-in.tsx'),
   ]),

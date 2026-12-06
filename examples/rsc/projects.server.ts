@@ -6,8 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import { rename, serviceConfigured } from './store'
 
-/** A project service can supply live details and updates. The example also runs with local sample data. */
-export async function readProjectText(id: string, field: 'detail' | 'update', request: Request) {
+/**
+ * A project service can supply live details, updates and activity. The example also runs with local sample data, and
+ * `?demo=slow` delays the local update and activity by two seconds.
+ */
+export async function readProjectText(id: string, field: 'detail' | 'update' | 'activity', request: Request) {
   const origin = process.env.PROJECT_SERVICE_ORIGIN
   if (origin) {
     const resource = new URL(`/projects/${encodeURIComponent(id)}/${field}`, origin)
@@ -19,7 +22,7 @@ export async function readProjectText(id: string, field: 'detail' | 'update', re
   if (field === 'detail') return `Server detail for ${id}`
   if (new URL(request.url).searchParams.get('demo') === 'slow')
     await delay(2_000, undefined, { signal: request.signal })
-  return `Update for ${id}`
+  return field === 'update' ? `Update for ${id}` : `Recent activity for ${id}`
 }
 
 /** Edited project details, which replace the project service's own until the server process ends. */
