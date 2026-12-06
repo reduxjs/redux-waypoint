@@ -1,6 +1,4 @@
-import { once } from 'node:events'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,12 +6,12 @@ import { createBuilder } from 'vite'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { defineRoutes, route } from '../../waypoint/src/index'
-import { deferred, readDocument } from '../../waypoint/test/helpers/async'
+import { readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { sourceAliases } from './source-aliases'
+import { createUpstream } from './upstream'
 
 type Handler = (request: Request) => Promise<Response>
-type Reply = { status: number; text: string }
 
 /** Reads answer right away with this text unless a test holds them. */
 const samples: Record<string, string> = {
@@ -24,54 +22,15 @@ const samples: Record<string, string> = {
   '/remark': 'Remarked',
 }
 
-type Held = {
-  reply: ReturnType<typeof deferred<Reply>>
-  arrived: ReturnType<typeof deferred<void>>
-  closed: ReturnType<typeof deferred<void>>
-}
-
-const held = new Map<string, Held>()
-
-/** Stand-in for the service the fixture's loaders read. Requests to the application use this server's origin. */
-const upstream = createServer(async (request, response) => {
-  const path = request.url ?? '/'
-  const read = held.get(path)
-  if (!read) {
-    response.end(samples[path] ?? path)
-    return
-  }
-
-  read.arrived.resolve()
-  response.once('close', () => read.closed.resolve())
-
-  const { status, text } = await read.reply.promise
-  if (!response.destroyed) response.writeHead(status).end(text)
-})
-
-/** Hold the next read of `path` until the test answers it. */
-function hold(path: string) {
-  const read: Held = { reply: deferred<Reply>(), arrived: deferred<void>(), closed: deferred<void>() }
-  held.set(path, read)
-
-  return {
-    arrived: read.arrived.promise,
-    closed: read.closed.promise,
-    succeed: () => read.reply.resolve({ status: 200, text: samples[path] ?? path }),
-    fail: () => read.reply.resolve({ status: 503, text: 'Unavailable' }),
-  }
-}
+const upstream = createUpstream(samples)
+const hold = upstream.hold
 
 let origin: string
 let handle: Handler
 let directory: string
 
 beforeAll(async () => {
-  upstream.listen(0, '127.0.0.1')
-  await once(upstream, 'listening')
-
-  const address = upstream.address()
-  if (typeof address !== 'object' || !address) throw new Error('Expected a TCP listener')
-  origin = `http://127.0.0.1:${address.port}`
+  origin = await upstream.listen()
 
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
@@ -99,16 +58,11 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  for (const { reply } of held.values()) reply.resolve({ status: 200, text: '' })
-  held.clear()
+  upstream.reset()
 })
 
 afterAll(async () => {
-  const closed = once(upstream, 'close')
-  upstream.close()
-  upstream.closeAllConnections()
-  await closed
-
+  await upstream.close()
   await rm(directory, { recursive: true, force: true, maxRetries: 3 })
 })
 

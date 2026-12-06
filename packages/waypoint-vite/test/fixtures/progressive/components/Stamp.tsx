@@ -1,0 +1,17 @@
+import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+
+import { readUpstream } from '../upstream'
+
+type Module = typeof import('./Stamp')
+
+export function loader({ request }: LoaderArgs<Module>) {
+  return { stamp: readUpstream(request, '/stamp') }
+}
+
+export function Pending() {
+  return <p id="stamp-pending">Stamping</p>
+}
+
+export default function Stamp({ data }: ComponentProps<Module, {}>) {
+  return <p id="stamp">{data.stamp}</p>
+}
