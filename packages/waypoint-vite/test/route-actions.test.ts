@@ -9,13 +9,18 @@ import { callAction } from '../src/runtime/route-actions'
 const owner = '0123456789abcdef0123456789abcdef'
 const actions = { owner, names: ['rename'], url: '/projects/alpha' }
 
-/** A controller showing one visit to `page`. The page only describes the visit, since visits don't compare URLs. */
+/**
+ * A controller showing one visit to `page`. The page only describes the visit, since visits don't compare URLs. The
+ * page shows an action's change when the test calls `refreshed()`.
+ */
 function controllerOn(page: string) {
   let current = { page }
   let navigation: NavigationState = idleNavigation
+  const refresh = deferred<void>()
 
   const controller = {
     revalidate: vi.fn(async () => {}),
+    revalidateAfterAction: vi.fn(() => refresh.promise),
     navigate: vi.fn(),
     follow: vi.fn(),
     subscribe: () => () => {},
@@ -31,7 +36,13 @@ function controllerOn(page: string) {
     startNavigation(destination: string) {
       navigation = { state: 'loading', destination, action: 'push' }
     },
+    refreshed: () => refresh.resolve(),
   }
+}
+
+/** Resolve with `'waiting'` if the promise is still pending after the next task, or `'settled'` otherwise. */
+function settledYet(promise: Promise<unknown>) {
+  return Promise.race([promise.then(() => 'settled'), new Promise((resolve) => setTimeout(resolve, 0, 'waiting'))])
 }
 
 function answer(response: Response) {
@@ -48,14 +59,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('posts the input as JSON to the page and refreshes it before resolving a success', async () => {
+test('posts the input as JSON to the page and resolves a success once the page shows its change', async () => {
   const fetch = answer(Response.json({ data: { name: 'Apollo' } }))
-  const { controller } = controllerOn('/projects/alpha')
+  const browser = controllerOn('/projects/alpha')
 
-  const result = await callAction(controller, actions, 'rename', { name: 'Apollo' })
+  const calling = callAction(browser.controller, actions, 'rename', { name: 'Apollo' })
+  expect(await settledYet(calling)).toBe('waiting')
+  expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
 
-  expect(result).toEqual({ status: 'success', data: { name: 'Apollo' } })
-  expect(controller.revalidate).toHaveBeenCalledOnce()
+  browser.refreshed()
+  expect(await calling).toEqual({ status: 'success', data: { name: 'Apollo' } })
+  expect(browser.controller.revalidate).not.toHaveBeenCalled()
   expect(fetch).toHaveBeenCalledExactlyOnceWith('/projects/alpha', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': `${owner}:rename` },
@@ -76,7 +90,31 @@ test.each([
   const result = await callAction(controller, actions, 'rename', { name: '' })
 
   expect(result.status).toBe(status)
-  expect(controller.revalidate).not.toHaveBeenCalled()
+  expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+})
+
+test('a success refreshes the page once its status arrives, even if its body never does', async () => {
+  const body = new TransformStream<Uint8Array, Uint8Array>()
+  answer(new Response(body.readable, { headers: { 'Content-Type': 'application/json' } }))
+  const { controller } = controllerOn('/projects/alpha')
+
+  const calling = callAction(controller, actions, 'rename', { name: 'Apollo' })
+  await vi.waitFor(() => expect(controller.revalidateAfterAction).toHaveBeenCalledOnce())
+
+  await body.writable.abort(new TypeError('network error'))
+  await expect(calling).rejects.toThrow()
+})
+
+test('aborting after a success arrives resolves with it while the page refreshes', async () => {
+  answer(Response.json({ data: { name: 'Apollo' } }))
+  const { controller } = controllerOn('/projects/alpha')
+  const unmounted = new AbortController()
+
+  const calling = callAction(controller, actions, 'rename', { name: 'Apollo' }, { signal: unmounted.signal })
+  expect(await settledYet(calling)).toBe('waiting')
+
+  unmounted.abort()
+  expect(await calling).toEqual({ status: 'success', data: { name: 'Apollo' } })
 })
 
 describe('a redirect', () => {
@@ -88,6 +126,9 @@ describe('a redirect', () => {
 
     expect(result).toEqual({ status: 'redirect', location: '/sign-in?next=%2Fprojects%2Falpha' })
     expect(controller.navigate).toHaveBeenCalledWith('/sign-in?next=%2Fprojects%2Falpha', false)
+
+    // The navigation starts after the answer, so it reads any change the handler made.
+    expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
   })
 
   test('leaves a page the user reached while the action ran', async () => {
@@ -99,8 +140,10 @@ describe('a redirect', () => {
     browser.moveTo('/projects/beta')
     response.resolve(redirectTo('/sign-in'))
 
+    // The result doesn't wait for the page that stays to refresh.
     expect((await calling).status).toBe('redirect')
     expect(browser.controller.navigate).not.toHaveBeenCalled()
+    expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
   })
 
   test('leaves a later visit to the same page', async () => {
@@ -125,6 +168,7 @@ describe('a redirect', () => {
     await callAction(browser.controller, actions, 'rename', { name: 'Apollo' })
 
     expect(browser.controller.navigate).not.toHaveBeenCalled()
+    expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
   })
 
   test('to a script address is never followed', async () => {
@@ -136,7 +180,7 @@ describe('a redirect', () => {
   })
 })
 
-test('a network failure rejects once, with no retry', async () => {
+test('a network failure rejects once, with no retry and no refresh', async () => {
   const fetch = vi.fn(async () => {
     throw new TypeError('Failed to fetch')
   })
@@ -145,5 +189,7 @@ test('a network failure rejects once, with no retry', async () => {
 
   await expect(callAction(controller, actions, 'rename', { name: 'Apollo' })).rejects.toThrow('Failed to fetch')
   expect(fetch).toHaveBeenCalledOnce()
-  expect(controller.revalidate).not.toHaveBeenCalled()
+
+  // The handler may still be running, so a refresh could read the data from before its change.
+  expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
 })

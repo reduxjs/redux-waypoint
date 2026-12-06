@@ -12,6 +12,13 @@ export type NavigationState =
 export interface NavigationController {
   /** Resolves when the refresh commits, fails, or a newer visit replaces it. */
   revalidate(): Promise<void>
+  /**
+   * Refresh the page for an action whose answer just arrived, since its change may show anywhere. A loading navigation
+   * keeps its destination, and the page refreshes after it commits if it started loading before the answer. An answer
+   * never restarts a loading refresh: the answers that arrive meanwhile share one refresh after it ends. Resolves once a
+   * page requested after the answer commits, or a refresh for it fails. It never rejects.
+   */
+  revalidateAfterAction(): Promise<void>
   navigate(href: string, replace: boolean): void
   /**
    * Handle an eligible Link click. The browser handles modified clicks, downloads, and links targeting other
