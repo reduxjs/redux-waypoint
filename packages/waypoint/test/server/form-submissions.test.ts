@@ -192,7 +192,8 @@ describe('a native form submission', () => {
       issues: [{ message: 'Enter a name.', path: ['name'] }],
       values: { name: '   ' },
     })
-    expect(app.events).toEqual(['shell before', 'shell after'])
+    // The page runs the shell's middleware again for a GET, inside the POST's middleware.
+    expect(app.events).toEqual(['shell before', 'shell before', 'shell after', 'shell after'])
     expect(app.names.get('alpha')).toBe('Alpha')
   })
 
@@ -282,7 +283,7 @@ describe('a native form submission', () => {
   test('route middleware that denies a reader denies an invalid submission before its page renders', async () => {
     const app = await projectsApp()
 
-    // A POST can answer with the page, so the middleware checks readers whatever the method.
+    // The middleware checks readers whatever the method, so it denies the POST before the action runs.
     const response = await app.handle(
       submit('/projects/secret', [named(app.rename), ['name', '']], { 'X-Viewer': 'Ada' }),
     )
@@ -387,6 +388,186 @@ describe('a native form submission', () => {
     await expect(pending).rejects.toBe(disconnect.signal.reason)
     await new Promise((resolve) => setTimeout(resolve))
     expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+const reader = createContextKey<boolean>('reader')
+const depositor = createContextKey<string>('depositor')
+
+/**
+ * A vault anyone signed in can deposit into, but only readers can see. Application middleware signs visitors in on
+ * every request and checks readers only for a GET. Route middleware notes the depositor only for a POST.
+ */
+async function vaultApp(applicationMiddleware: RequestMiddleware[] = []) {
+  const passes: string[] = []
+  const loads = vi.fn()
+  const handler = vi.fn(() => ({ deposited: true }))
+  const routes = defineRoutes([route('vault', 'vault')])
+
+  const handle = createFormHandler(
+    routes,
+    {
+      vault: {
+        middleware: [
+          ({ request, context }) => {
+            passes.push(`vault ${request.method}`)
+            if (request.method === 'POST') context.set(depositor, request.headers.get('X-Viewer') ?? 'nobody')
+            if (request.method === 'GET' && !context.get(reader)) return new Response('Not a reader', { status: 403 })
+          },
+        ],
+        actions: {
+          deposit: action({
+            input: z.object({ amount: z.coerce.number().positive('Deposit a positive amount.') }),
+            handler,
+          }),
+        },
+        loader: ({ request, context }) => {
+          loads(request.method)
+
+          let noted = 'no depositor'
+          try {
+            noted = context.get(depositor)
+          } catch {}
+
+          return { balance: 'Vault balance 1000', noted }
+        },
+        default: ({ data }) => createElement('h1', null, `${data.balance}, ${data.noted}`),
+      },
+    },
+    [
+      ({ request, context }) => {
+        passes.push(`application ${request.method}`)
+        context.set(reader, request.headers.get('X-Viewer') === 'Grace')
+      },
+      ...applicationMiddleware,
+    ],
+  )
+
+  return { handle, passes, loads, handler, deposit: await actionOf(routes, 'vault', 'deposit') }
+}
+
+describe('the page that answers an invalid native submission', () => {
+  test('runs the middleware again for a GET, so a visitor who can deposit but not read sees no loader data', async () => {
+    const app = await vaultApp()
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Ada' }))
+
+    expect(response.status).toBe(403)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await response.text()).not.toContain('Vault balance')
+    expect(app.loads).not.toHaveBeenCalled()
+    expect(app.handler).not.toHaveBeenCalled()
+    expect(app.passes).toEqual(['application POST', 'vault POST', 'application GET', 'vault GET'])
+  })
+
+  test('a valid deposit from the same visitor still runs once and redirects', async () => {
+    const app = await vaultApp()
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '5']], { 'X-Viewer': 'Ada' }))
+
+    expect(response.status).toBe(303)
+    expect(app.handler).toHaveBeenCalledOnce()
+    expect(app.passes).toEqual(['application POST', 'vault POST'])
+  })
+
+  test('shows a reader the page from a new request context, which only the GET’s middleware sets', async () => {
+    const app = await vaultApp()
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' }))
+
+    expect(response.status).toBe(422)
+    // Application middleware set the reader again for the GET. The depositor was set only for the POST.
+    expect(await response.text()).toContain('<h1>Vault balance 1000, no depositor</h1>')
+    expect(app.loads).toHaveBeenCalledExactlyOnceWith('GET')
+    expect(app.handler).not.toHaveBeenCalled()
+  })
+
+  test('application middleware that denies the GET denies the submission', async () => {
+    const app = await vaultApp([
+      ({ request }) => {
+        if (request.method === 'GET') return new Response('Reading is closed', { status: 403 })
+      },
+    ])
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' }))
+
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('Reading is closed')
+    expect(app.loads).not.toHaveBeenCalled()
+  })
+
+  test('a redirect from the GET’s middleware answers the submission with a 303', async () => {
+    const app = await vaultApp([
+      ({ request }) => {
+        if (request.method === 'GET') return Response.redirect('https://example.com/sign-in', 302)
+      },
+    ])
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' }))
+
+    expect(response.status).toBe(303)
+    expect(response.headers.get('Location')).toBe('https://example.com/sign-in')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(app.loads).not.toHaveBeenCalled()
+  })
+
+  test('the answer keeps headers that middleware set in either pass', async () => {
+    const app = await vaultApp([
+      async ({ request }, next) => {
+        const response = await next()
+        response.headers.append('Set-Cookie', `${request.method.toLowerCase()}=1; Path=/`)
+      },
+    ])
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' }))
+
+    expect(response.status).toBe(422)
+    expect(response.headers.getSetCookie()).toEqual(['get=1; Path=/', 'post=1; Path=/'])
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  test('an invalid call from Waypoint’s fetch answers with its issues and runs the middleware once', async () => {
+    const app = await vaultApp()
+    const request = new Request('https://example.com/vault', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Waypoint-Action': app.deposit,
+        'X-Viewer': 'Ada',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+      body: JSON.stringify({ amount: -5 }),
+    })
+
+    const response = await app.handle(request)
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({ issues: [{ message: 'Deposit a positive amount.', path: ['amount'] }] })
+    expect(app.passes).toEqual(['application POST', 'vault POST'])
+  })
+
+  test('starts no loaders after the client disconnects while the GET’s middleware runs', async () => {
+    const reading = deferred<void>()
+    const release = deferred<void>()
+    const app = await vaultApp([
+      async ({ request }) => {
+        if (request.method !== 'GET') return
+        reading.resolve()
+        await release.promise
+      },
+    ])
+
+    const disconnect = new AbortController()
+    const request = submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' })
+    const pending = app.handle(new Request(request, { signal: disconnect.signal }))
+
+    await reading.promise
+    disconnect.abort(new Error('Disconnected'))
+    release.resolve()
+
+    await expect(pending).rejects.toBe(disconnect.signal.reason)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(app.loads).not.toHaveBeenCalled()
   })
 })
 

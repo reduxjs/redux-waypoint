@@ -155,8 +155,14 @@ type MiddlewareFunction<Inputs> = (
  *
  * A request runs the application middleware, matches the URL and validates its inputs, then runs the middleware of
  * each matched route file from root to leaf. Authorize before calling `next()`: the store and the matched loaders
- * start together inside it. An action's POST runs the same middleware. When a native form submission fails the
- * action's schema, the POST answers with the page and its loaders, so authorize reading a page for every method.
+ * start together inside it. An action's POST runs the same middleware.
+ *
+ * When a native form submission fails its action's schema, Waypoint answers with the page. Inside the POST's `next()`,
+ * it runs the application and route middleware again for a GET of the same URL, with a new request context, then the
+ * loaders. That GET keeps the POST's other headers, such as cookies and `Origin`. Its middleware decides whether the
+ * page is shown, as it does for any GET, and sees the page's 422 from `next()`. The action doesn't run again. So
+ * middleware can run twice for one submission: work it does for each request, such as counting it or rotating a
+ * cookie, must allow for that, and it must not keep a lock across `next()` that the second run would wait for.
  *
  * Return nothing to continue, or return or throw a Response to answer the request without running loaders. `next()`
  * runs the rest of the chain once and resolves when its response headers are ready, while the body may still be
