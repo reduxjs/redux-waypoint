@@ -79,6 +79,9 @@ export function createNavigationController(
   let pending: Visit | undefined
   let activeDelivery = initialDelivery
 
+  // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
+  let committedVisit: object = {}
+
   function publish(next: NavigationState) {
     state = next
     for (const notify of listeners) notify()
@@ -135,7 +138,10 @@ export function createNavigationController(
 
     try {
       flushSync(() => {
-        if (!revalidating) history.commit(url, action, target)
+        if (!revalidating) {
+          history.commit(url, action, target)
+          committedVisit = visit
+        }
         activeDelivery = request
         pending = undefined
 
@@ -251,11 +257,13 @@ export function createNavigationController(
 
     getSnapshot: () => state,
 
-    revalidate() {
+    currentVisit: () => committedVisit,
+
+    async revalidate() {
       // The page asking to refresh may still be on screen while a new destination loads.
       if (pending && pending.action !== 'revalidate') return
 
-      void navigateTo(new URL(location.href), 'revalidate')
+      await navigateTo(new URL(location.href), 'revalidate')
     },
 
     navigate(href, replace) {

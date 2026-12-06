@@ -50,6 +50,7 @@ async function checkCompiler(directory: string) {
   // The session middleware and key come from a module that imports the driver. The route's declaration names neither.
   const declaration = await readFile(join(directory, 'dist/server/project.d.ts'), 'utf8')
   assert.match(declaration, /\bmiddleware: RequestMiddleware<Module>\[\]/)
+  assert.match(declaration, /\bactions: \{\s+rename: (?:import\("@reduxjs\/waypoint"\)\.)?Action</)
   assert.doesNotMatch(declaration, /waypoint-probe-db|\.\/session/)
 
   const view = await readFile(join(directory, 'dist/browser/project.js'), 'utf8')

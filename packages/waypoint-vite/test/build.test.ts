@@ -26,7 +26,7 @@ const routes = defineRoutes([
 ])
 
 /** Fixture code that must stay out of client builds has one of these markers. */
-const serverOnly = /waypoint-(?:loader|middleware)-only/
+const serverOnly = /waypoint-(?:loader|middleware|action)-only/
 
 /** Record the client graph before the bundler can discard an accidentally imported server module. */
 async function buildClient(source: string, routeFiles: readonly { file: string }[] = routes, appRoot = root) {
@@ -136,29 +136,32 @@ test.each(['raw', 'url', 'waypoint-component-data'])(
   },
 )
 
-test('a managed component cannot export middleware', async () => {
-  const app = await mkdtemp(join(root, '.component-middleware-'))
+test.each(['middleware', 'actions'])('a managed component cannot export %s', async (name) => {
+  const app = await mkdtemp(join(root, `.component-${name}-`))
 
   try {
     await mkdir(join(app, 'components'))
     await writeFile(
       join(app, 'components', 'Guarded.tsx'),
-      'export const middleware = []\nexport default function Guarded() { return null }',
+      `export const ${name} = []\nexport default function Guarded() { return null }`,
     )
 
     await expect(buildClient("export { default } from '/components/Guarded.tsx'", [], app)).rejects.toThrow(
-      /Reusable component "components\/Guarded.tsx" cannot export middleware/,
+      `Reusable component "components/Guarded.tsx" cannot export ${name}`,
     )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })
   }
 })
 
-test.each(['loader', 'middleware'])('importing the %s from a client entry fails at build time', async (name) => {
-  await expect(buildClient(`export { ${name} } from '/project.tsx'`)).rejects.toThrow(
-    new RegExp(`${name}.*(export|found)`, 'is'),
-  )
-})
+test.each(['loader', 'middleware', 'actions'])(
+  'importing the %s from a client entry fails at build time',
+  async (name) => {
+    await expect(buildClient(`export { ${name} } from '/project.tsx'`)).rejects.toThrow(
+      new RegExp(`${name}.*(export|found)`, 'is'),
+    )
+  },
+)
 
 test.each([
   ['/database.server.ts', 'database.server.ts'],
@@ -261,9 +264,10 @@ test('a public export of a registered route is not a server-owned schema', async
 })
 
 test.each([
-  ['a server module', "export { viewerMiddleware as middleware } from '../viewer.server'"],
-  ['another registered route', "export { middleware } from '../project'"],
-])('a route can forward middleware from %s without loading it in the client', async (_source, forward) => {
+  ['middleware from a server module', "export { viewerMiddleware as middleware } from '../viewer.server'"],
+  ['middleware from another registered route', "export { middleware } from '../project'"],
+  ['actions from another registered route', "export { actions } from '../project'"],
+])('a route can forward %s without loading it in the client', async (_source, forward) => {
   const { loaded, chunks } = await buildRegisteredRoute(`${forward}\nexport default () => null`)
 
   expect(loaded.filter((id) => /\/(?:project\.tsx|viewer\.server\.ts)(?:\?|$)/.test(id))).toEqual([])
@@ -282,6 +286,32 @@ test.each([
   await expect(buildRegisteredRoute(`${forward}\nexport default () => null`)).rejects.toThrow(
     /Forwarded middleware.*a \.server module or the middleware of another registered route/,
   )
+})
+
+test('a server-only route that exports actions fails before it serves a request', async () => {
+  const directory = await mkdtemp(join(root, '.registered-route-'))
+  const file = join(directory, 'report.server.tsx')
+  await writeFile(file, 'export const actions = {}\nexport default () => null')
+
+  const path = './' + normalizePath(relative(root, file))
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint({ routes: defineRoutes([route('report', path)]) })],
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+
+  try {
+    const rsc = server.environments.rsc
+    if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+
+    await expect(rsc.runner.import(entries.rsc)).rejects.toThrow(`Server-only route "${path}" cannot export actions`)
+  } finally {
+    await server.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+  }
 })
 
 test('a route that forwards a missing server module member fails before it serves a request', async () => {
@@ -370,7 +400,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     }
 
     type Project = typeof import('./fixtures/project')
-    type ProjectView = Omit<Project, 'loader' | 'middleware'>
+    type ProjectView = Omit<Project, 'loader' | 'middleware' | 'actions'>
     type Index = typeof import('./fixtures/index')
 
     const route = await rsc.runner.import<Project>('/project.tsx')
@@ -399,12 +429,18 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(forwarded.select(store.getState(), context)).toEqual(data)
     expect(route.middleware).toEqual([expect.any(Function)])
     expect(forwarded.middleware).toBe(route.middleware)
+    expect(route.actions.rename.handler({ name: 'Renamed' }, args)).toEqual({
+      name: 'Renamed',
+      source: expect.any(String),
+    })
+    expect(forwarded.actions).toBe(route.actions)
 
     for (const file of ['/project.tsx', '/forwarded.tsx']) {
       const view = await rsc.runner.import<ProjectView>(clientViewSpecifier(file))
       expect(view.select).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
       expect(view).not.toHaveProperty('loader')
       expect(view).not.toHaveProperty('middleware')
+      expect(view).not.toHaveProperty('actions')
     }
 
     expect(forwarded.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
@@ -422,7 +458,9 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
 
     expect(ssrProject).not.toHaveProperty('loader')
     expect(ssrProject).not.toHaveProperty('middleware')
-    expect(ssrProject.default({ ...inputs, data, loaderData, children: null })).toBe('Project 42')
+    expect(ssrProject).not.toHaveProperty('actions')
+    const actions = { rename: () => Promise.reject(new Error('Rendering never calls an action.')) }
+    expect(ssrProject.default({ ...inputs, data, loaderData, actions, children: null })).toBe('Project 42')
     expect(ssrProject.Pending()).toBe('Project pending')
     expect(ssrProject.Error()).toBe('Project unavailable')
     expect(ssrProject.select(store.getState(), context)).toEqual(data)

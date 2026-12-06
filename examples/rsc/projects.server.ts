@@ -22,6 +22,18 @@ export async function readProjectText(id: string, field: 'detail' | 'update', re
   return `Update for ${id}`
 }
 
+/** Project names last as long as the server process. A real application keeps them in a database. */
+const projectNames = new Map<string, string>()
+
+export function readProjectName(id: string) {
+  return projectNames.get(id) ?? `Project ${id}`
+}
+
+export function renameProject(id: string, name: string) {
+  projectNames.set(id, name)
+  return name
+}
+
 /** Put the project service origin in Redux, so loaders and the browser query the same service. */
 export function configureService(store: AppStore) {
   store.dispatch(serviceConfigured(process.env.PROJECT_SERVICE_ORIGIN ?? ''))
@@ -36,6 +48,7 @@ export function loadProject({ params, request, store }: LoaderArgs<unknown, AppS
 
   return {
     id,
+    name: readProjectName(id),
     update: readProjectText(id, 'update', request).then((description) => ({
       baseRevision,
       title: `Updated ${id}`,

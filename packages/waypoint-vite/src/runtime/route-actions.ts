@@ -1,0 +1,102 @@
+import type { ActionCall, ActionIssue, ActionOptions, ActionResult } from '@reduxjs/waypoint'
+import type { NavigationController } from '@reduxjs/waypoint/internal/navigation'
+
+import {
+  actionHeader,
+  actionIdentity,
+  invalidStatus,
+  isJsonType,
+  NavigationContext,
+  redirectHeader,
+} from '@reduxjs/waypoint/internal/navigation'
+import { useContext, useMemo } from 'react'
+
+/** RSC describes a route's actions to its client view: the server's name for their route and the page URL to post to. */
+export type RouteActions = { owner: string; names: readonly string[]; url: string }
+
+export type BoundActions = Readonly<Record<string, ActionCall<unknown, unknown>>>
+
+function isJson(response: Response) {
+  return isJsonType(response.headers.get('Content-Type'))
+}
+
+/** A Location header can only name a web address. A `javascript:` URL here would run in the page. */
+function isWebAddress(href: string) {
+  // A relative address stays on this site. The base only resolves it.
+  const { protocol } = new URL(href, 'https://relative.invalid')
+  return protocol === 'http:' || protocol === 'https:'
+}
+
+/** A navigation that started after the action, by Link or Back, decides where the user goes. */
+function isNavigating(controller: NavigationController) {
+  const navigation = controller.getSnapshot()
+  return navigation.state === 'loading' && navigation.action !== 'revalidate'
+}
+
+/**
+ * Send one action request and read Waypoint's answer. A success refreshes the current page before it resolves, unless
+ * a navigation is loading. A redirect navigates only if the visit that called the action is still showing, so a later
+ * visit to the same URL doesn't follow it.
+ */
+export async function callAction(
+  controller: NavigationController,
+  { owner, url }: RouteActions,
+  name: string,
+  input: unknown,
+  { signal }: ActionOptions = {},
+): Promise<ActionResult<unknown>> {
+  const startingVisit = controller.currentVisit()
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', [actionHeader]: actionIdentity(owner, name) },
+    body: input === undefined ? '' : JSON.stringify(input),
+    // Waypoint names an action's redirect in a header. Any other redirect isn't an answer Waypoint sent.
+    redirect: 'manual',
+    cache: 'no-store',
+    ...(signal && { signal }),
+  })
+
+  const redirect = response.headers.get(redirectHeader)
+  if (redirect !== null && isWebAddress(redirect)) {
+    if (controller.currentVisit() === startingVisit && !isNavigating(controller)) controller.navigate(redirect, false)
+    return { status: 'redirect', location: redirect }
+  }
+
+  if (response.ok && isJson(response)) {
+    const { data } = (await response.json()) as { data: unknown }
+
+    // The mutation can change whichever page is showing now. A newer refresh replaces this one.
+    await controller.revalidate()
+    return { status: 'success', data }
+  }
+
+  if (response.status === invalidStatus && isJson(response)) {
+    const { issues } = (await response.json()) as { issues: ActionIssue[] }
+    return { status: 'invalid', issues }
+  }
+
+  void response.body?.cancel().catch(() => {})
+
+  if (response.status >= 400) return { status: 'failed', code: response.status }
+
+  throw new TypeError(`Unexpected response to action "${name}" with status ${response.status}.`)
+}
+
+function requireHydration(): Promise<never> {
+  return Promise.reject(new Error('Calling an action requires a hydrated Waypoint application.'))
+}
+
+/** Give a route view a callable for each of its actions. Server rendering creates them, but only the browser calls. */
+export function useRouteActions(actions: RouteActions | undefined): BoundActions | undefined {
+  const controller = useContext(NavigationContext)
+
+  return useMemo(() => {
+    if (!actions) return undefined
+
+    const call = (name: string) => (input?: unknown, options?: ActionOptions) =>
+      controller ? callAction(controller, actions, name, input, options) : requireHydration()
+
+    return Object.freeze(Object.fromEntries(actions.names.map((name) => [name, call(name)])))
+  }, [controller, actions])
+}

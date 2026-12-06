@@ -273,6 +273,13 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
           )
         }
 
+        // An action belongs to a route node, which the browser names when it calls the action.
+        if (analysis.hasActions) {
+          this.error(
+            `Reusable component "${component.file}" cannot export actions; declare them on the route that renders the component.`,
+          )
+        }
+
         if (isComponentData(id)) return analysis.project('data')
 
         return { code: componentFacade(file, component, analysis, isRsc), map: { mappings: '' } }

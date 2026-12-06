@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import type { DocumentSlots } from './document-slots'
 import type { ClientViews } from './model'
+import type { RouteActions } from './route-actions'
 import type { StateUpdates } from './state-updates'
 
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
@@ -14,6 +15,13 @@ import { BoundaryView, PendingSlot, Presented, RouteSlot, ModuleView } from './p
 import { NavigationFailure } from './selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
+
+/** The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. */
+function routeActions({ actionOwner, module, location }: MatchedRoute): RouteActions | undefined {
+  if (!actionOwner || !module.actions) return undefined
+
+  return { owner: actionOwner, names: [...module.actions.keys()], url: location.pathname + location.search }
+}
 
 /**
  * Flight can suspend this server component independently inside a client layout's children.
@@ -123,6 +131,7 @@ export function renderRouteChain(
         data={encodeRecord(outcome.fields.data)}
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
         inputs={encodeRouteInputs(route.inputs, encodeRecord)}
+        actions={routeActions(route)}
         snapshot={snapshot}
         through={through}
       >

@@ -12,7 +12,9 @@ import type {
 } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { DocumentStore } from '../store'
+import type { BoundAction } from './actions'
 
+import { readActions } from './actions'
 import { readMiddleware } from './middleware'
 
 export type { DocumentState, DocumentStore } from '../store'
@@ -25,6 +27,7 @@ type LocalSelector<Selector> = Selector extends (...args: never[]) => unknown ? 
 /** Check each component using the loader, selector, and input schemas from its own file. */
 type ModuleExports<AppStore extends Store<unknown>, Result, Selector, Schemas = unknown> = Partial<InputSchemas> & {
   middleware?: readonly RequestMiddleware<Schemas>[]
+  actions?: unknown
   loader?: (args: LoaderArgs<Schemas, AppStore>) => Result
   select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<Schemas & LocalLoader<Result>>) => unknown
   default: ComponentType<RouteProps<Schemas & LocalLoader<Result> & LocalSelector<Selector>>>
@@ -56,12 +59,16 @@ export type DocumentModules<Results, Selectors, AppStore extends Store<unknown>,
   ParamsExports<Params> &
   SearchExports<Search>
 
-export type ModuleTable = Readonly<Record<string, Partial<InputSchemas> & { default: unknown; middleware?: unknown }>>
+export type ModuleTable = Readonly<
+  Record<string, Partial<InputSchemas> & { default: unknown; middleware?: unknown; actions?: unknown }>
+>
 
-/** After filename lookup, only the common shape of a module's exports is known. */
-export type BoundModule = ModuleExports<DocumentStore, unknown, unknown, InputSchemas>
+/** After filename lookup, only the common shape of a module's exports is known. Actions are looked up by name. */
+export type BoundModule = Omit<ModuleExports<DocumentStore, unknown, unknown, InputSchemas>, 'actions'> & {
+  actions?: ReadonlyMap<string, BoundAction>
+}
 
-/** Look up each route's module once and check that it exports a default component and valid middleware. */
+/** Look up each route's module once and check that it exports a default component, valid middleware and actions. */
 export function bindModules(routes: readonly RouteNode[], modules: ModuleTable): ReadonlyMap<string, BoundModule> {
   const bindings = new Map<string, BoundModule>()
 
@@ -72,10 +79,18 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
     if (!module?.default) throw new Error(`Missing default component for route module "${file}".`)
 
     // A declared export that evaluates to undefined, like a forward of a missing binding, fails instead of running no
-    // middleware. Requests run the checked copy of the array.
-    const bound = Object.hasOwn(module, 'middleware')
-      ? { ...module, middleware: readMiddleware(module.middleware, `Route module "${file}"`) }
-      : module
+    // middleware. Requests run the checked copies.
+    const owner = `Route module "${file}"`
+    const hasMiddleware = Object.hasOwn(module, 'middleware')
+    const hasActions = Object.hasOwn(module, 'actions')
+    const bound =
+      hasMiddleware || hasActions
+        ? {
+            ...module,
+            ...(hasMiddleware && { middleware: readMiddleware(module.middleware, owner) }),
+            ...(hasActions && { actions: readActions(module.actions, owner) }),
+          }
+        : module
 
     // The generated table contains modules with different props. Keep each component
     // paired with its own loader and selector when erasing the file-specific types.

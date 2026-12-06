@@ -6,11 +6,12 @@
 export type ComponentInputRecord<Inputs> = Inputs extends readonly unknown[] | CallableFunction
   ? never
   : {
-      [Key in keyof Inputs]: Key extends symbol ? never : InputValue<Inputs[Key]> | UndefinedIfOptional<Inputs, Key>
+      [Key in keyof Inputs]: Key extends symbol ? never : JsonValue<Inputs[Key]> | UndefinedIfOptional<Inputs, Key>
     }
 
-type InputValue<Value> = Value extends readonly unknown[]
-  ? { [Index in keyof Value]: InputValue<Value[Index]> }
+/** Check a value that travels as JSON. Arrays and records are checked element by element. */
+export type JsonValue<Value> = Value extends readonly unknown[]
+  ? { [Index in keyof Value]: JsonValue<Value[Index]> }
   : Value extends object
     ? ComponentInputRecord<Value>
     : Extract<Value, string | number | boolean | null>

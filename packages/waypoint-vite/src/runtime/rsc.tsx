@@ -192,6 +192,13 @@ export function createFlightHandler(
   componentModules: ComponentModules = new Map(),
   middleware: readonly RequestMiddleware[] = [],
 ) {
+  // Only a client route view receives the `actions` prop. A server-only route's component never runs in the browser.
+  for (const [file, module] of Object.entries(modules)) {
+    if (!views.has(file) && Object.hasOwn(module, 'actions')) {
+      throw new Error(`Server-only route "${file}" cannot export actions; declare them in a route with a client view.`)
+    }
+  }
+
   const render: RenderDocument = async (document, lifetime, request) => {
     const isNavigation = request.headers.get('Accept') === flightType
     const updates = new StateUpdates(document.store)

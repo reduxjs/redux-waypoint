@@ -1,4 +1,10 @@
+export type { Action } from './modules/action'
 export type {
+  ActionArgs,
+  ActionCall,
+  ActionIssue,
+  ActionOptions,
+  ActionResult,
   ComponentProps,
   ErrorProps,
   LoaderArgs,
@@ -13,6 +19,7 @@ export type { Params } from './routing/params'
 export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'
 
+export { action } from './modules/action'
 export { Link } from './navigation/link'
 export { useNavigate } from './navigation/use-navigate'
 export { useNavigation, useRevalidate } from './navigation/use-navigation'

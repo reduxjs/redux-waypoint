@@ -1,6 +1,13 @@
 export const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8' }
 
-const statusMessages = { 400: 'Bad Request', 404: 'Not Found', 500: 'Internal Server Error' }
+const statusMessages = {
+  400: 'Bad Request',
+  403: 'Forbidden',
+  404: 'Not Found',
+  413: 'Content Too Large',
+  415: 'Unsupported Media Type',
+  500: 'Internal Server Error',
+}
 
 type ErrorStatus = keyof typeof statusMessages
 
