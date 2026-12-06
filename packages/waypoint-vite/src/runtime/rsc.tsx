@@ -168,7 +168,9 @@ async function documentResponse(
 
   try {
     const flight = encodeDelivery(() => encodeFlight(model, signal), updates, signal)
-    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots })
+    // A page that answers a native form submission may be showing in a browser without JavaScript.
+    const complete = document.submission !== undefined
+    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots, complete })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
 

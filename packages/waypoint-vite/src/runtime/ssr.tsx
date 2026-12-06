@@ -81,7 +81,7 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
   return async (flight, options) => {
     if ('reachComponent' in options) return renderDiscovery(flight, options)
 
-    const { slots, signal, onError, onAllReady } = options
+    const { slots, signal, onError, onAllReady, complete } = options
     const [ssrFlight, inlineFlight] = flight.tee()
     let delivery: Promise<FlightDelivery> | undefined
     let documentContent: Promise<DocumentContent> | undefined
@@ -101,9 +101,16 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
       signal,
       onError,
       bootstrapScriptContent: `import(${JSON.stringify(getClientEntryUrl())})`,
+      // React moves a large finished boundary out of place, where only a script can reveal it. Keep those in place.
+      // React still moves out a boundary with an eager image inside a <ViewTransition>, and no option prevents that.
+      ...(complete && { progressiveChunkSize: Number.POSITIVE_INFINITY }),
     })
 
     void stream.allReady.then(onAllReady, onAllReady)
+
+    // Before anything is read, React can write each boundary's content in place of its fallback, as it does for
+    // crawlers. A failure surfaces when the stream is read.
+    if (complete) await stream.allReady.catch(() => {})
 
     const html = await waitForPreamble(stream, onError)
     return html.pipeThrough(injectRSCPayload(inlineFlight))

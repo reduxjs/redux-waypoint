@@ -23,8 +23,9 @@ type Example = {
  * Chrome's log of an expected denial, an invalid input or a request the test cut off.
  *
  * Without JavaScript, a page shows only the content the server had ready for the first part of its HTML. Content that
- * streams in later needs a script to replace its fallback. Pages without JavaScript use the example's local sample
- * data, which is ready at once, instead of the project service.
+ * streams in later needs a script to replace its fallback, and with the project service the whole project view
+ * streams in. Pages without JavaScript use the example's local sample data, which puts the forms in the first part.
+ * The page that answers an invalid submission waits for all of its content, so it needs no script.
  */
 async function withExample(run: (example: Example) => Promise<void>, { localData = false } = {}) {
   await withProjectService(async (service, hold) => {
@@ -434,6 +435,36 @@ test('without JavaScript, a second form’s submit button chooses its action’s
     { localData: true },
   )
 })
+
+test(
+  'without JavaScript, the page for an invalid name shows content that a loader finished later',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(
+      async ({ openPage }) => {
+        const page = await openPage('ada', { javaScriptEnabled: false })
+        // The slow demo takes two seconds to read the project's update, after the page's first part is sent.
+        await page.goto('/projects/alpha?demo=slow')
+
+        // An ordinary page streams, and the update it streams in stays hidden without a script.
+        assert.equal(await page.locator('#update-pending').isVisible(), true)
+        assert.equal(await page.locator('#deferred').isVisible(), false)
+
+        await nameField(page).fill('   ')
+        const answer = page.waitForResponse((response) => response.request().method() === 'POST')
+        await page.getByRole('button', { name: 'Rename', exact: true }).click()
+
+        assert.equal((await answer).status(), 422)
+        await page.locator('#rename-result', { hasText: 'Enter a project name.' }).waitFor()
+        assert.equal(await nameField(page).inputValue(), '   ')
+        assert.equal(await page.locator('#deferred').textContent(), 'Update for alpha')
+        assert.equal(await page.locator('#deferred').isVisible(), true)
+        assert.equal(await page.locator('#update-pending').count(), 0)
+      },
+      { localData: true },
+    )
+  },
+)
 
 test(
   'without JavaScript, an anonymous rename goes to sign in and an outsider is denied',

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { readDocument } from '../../../packages/waypoint/test/helpers/async.ts'
 import { withProjectService } from '../../../test/project-service.ts'
@@ -592,6 +593,60 @@ test('a form with an invalid name answers with the page, its message and the nam
   // The rename action preserves only the name. No other field reaches the HTML or the Flight data in its scripts.
   assert.doesNotMatch(html, /hunter2-secret/)
 })
+
+test(
+  'the page for an invalid form submission waits for its loaders, so it shows them without JavaScript',
+  { timeout: 30_000 },
+  async () => {
+    await withProjectService(async (service, hold) => {
+      const detail = hold('alpha', 'detail')
+      const update = hold('alpha', 'update')
+
+      await withBuiltExample(
+        application,
+        async (origin) => {
+          const url = new URL('/projects/alpha', origin)
+          const page = fetch(url, { signal: AbortSignal.timeout(15_000) }).then((response) => response.text())
+          ;(await detail.next()).respond(200, 'Server detail for alpha')
+          ;(await update.next()).respond(200, 'Update for alpha')
+          const field = /name="(\$waypoint-action:[0-9a-f]{32}:rename)"/.exec(await page)![1]!
+
+          // Node's fetch sends no fetch metadata, so the server compares this origin with its own.
+          const submitted = fetch(url, {
+            method: 'POST',
+            headers: { Origin: origin, Cookie: 'demo-user=ada' },
+            body: new URLSearchParams([
+              [field, ''],
+              ['name', '   '],
+            ]),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(15_000),
+          })
+
+          const [detailRead, updateRead] = await Promise.all([detail.next(), update.next()])
+          const waiting = await Promise.race([submitted.then(() => 'answered'), delay(250, 'waiting')])
+          assert.equal(waiting, 'waiting', 'The page waits for every loader before it answers.')
+
+          detailRead.respond(200, 'Server detail for alpha')
+          updateRead.respond(200, 'Update for alpha')
+
+          const response = await submitted
+          const html = await response.text()
+
+          assert.equal(response.status, 422)
+          assert.match(html, /<output id="rename-result">Enter a project name\.<\/output>/)
+          assert.match(html, /<input name="name" value="   "\/>/)
+          assert.match(html, /<p id="deferred">Update for alpha<\/p>/)
+          assert.match(html, /<p id="server-content">Server detail for alpha<\/p>/)
+
+          // Every part of the page is in place. Nothing waits for a script to reveal it.
+          assert.doesNotMatch(html, /<div hidden id="S:\d+">|<!--\$\?-->|\$RC\(|project-pending|update-pending/)
+        },
+        { PROJECT_SERVICE_ORIGIN: service },
+      )
+    })
+  },
+)
 
 test('a form’s submit button chooses the input of the action that form names', { timeout: 15_000 }, async () => {
   const handle = await loadBuiltHandler()
