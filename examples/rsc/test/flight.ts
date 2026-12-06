@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { readdir, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
 import { readDocument } from '../../../packages/waypoint/test/helpers/async.ts'
 import { withProjectService } from '../../../test/project-service.ts'
 import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
+import { routes } from '../routes.ts'
 
 const application = new URL('../', import.meta.url)
 
@@ -423,4 +425,106 @@ test('disconnecting a member’s pending document closes its members read', { ti
       controller.abort()
     }
   })
+})
+
+const projectRoute = routes.find((node) => node.file === './routes/project.tsx')!.id
+const detailRoute = routes.find((node) => node.file === './routes/detail.server.tsx')!.id
+
+/** Call an action the way the browser does: a same-origin JSON POST to the page that names the action. */
+function actionRequest(path: string, input: unknown, { user, headers, identity }: ActionRequestOptions = {}) {
+  return new Request(new URL(path, 'https://example.test'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://example.test',
+      'Sec-Fetch-Site': 'same-origin',
+      'X-Waypoint-Action': identity ?? `${projectRoute}:rename`,
+      ...(user && { Cookie: `demo-user=${user}` }),
+      ...headers,
+    },
+    body: JSON.stringify(input),
+  })
+}
+
+type ActionRequestOptions = { user?: string; headers?: Record<string, string>; identity?: string }
+
+async function projectName(handle: RequestHandler, id: string) {
+  const response = await handle(
+    new Request(`https://example.test/projects/${id}`, { headers: { accept: 'text/html' } }),
+  )
+  return /<p id="project-name">([^<]*)<\/p>/.exec(await response.text())?.[1]
+}
+
+test('a member renames a project, and the next document loads the new name', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+
+  const response = await handle(actionRequest('/projects/beta/summary', { name: '  Beacon ' }, { user: 'ada' }))
+
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('Cache-Control'), 'no-store')
+  assert.deepEqual(await response.json(), { data: { name: 'Beacon' } })
+  assert.equal(await projectName(handle, 'beta'), 'Beacon')
+})
+
+test('only project members can rename a project', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+
+  const anonymous = await handle(actionRequest('/projects/gamma', { name: 'Anonymous' }))
+  const outsider = await handle(actionRequest('/projects/gamma', { name: 'Outsider' }, { user: 'ada' }))
+
+  // The browser can't read a redirect it doesn't follow, so the sign-in address arrives in a header.
+  assert.equal(anonymous.status, 204)
+  assert.equal(anonymous.headers.get('X-Waypoint-Redirect'), 'https://example.test/sign-in?next=%2Fprojects%2Fgamma')
+  assert.equal(outsider.status, 403)
+  assert.equal(await projectName(handle, 'gamma'), 'Project gamma')
+})
+
+test('a rename with an invalid name returns the issues and changes nothing', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+
+  const response = await handle(actionRequest('/projects/alpha', { name: '   ' }, { user: 'ada' }))
+
+  assert.equal(response.status, 422)
+  assert.deepEqual(await response.json(), { issues: [{ message: 'Enter a project name.', path: ['name'] }] })
+  assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
+})
+
+test('requests that aren’t a valid action call never rename a project', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+  const rename = { name: 'Changed' }
+
+  const rejected = {
+    'a cross-site request': [403, { headers: { 'Sec-Fetch-Site': 'cross-site' } }],
+    'a form submission': [415, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }],
+    'an undeclared action': [404, { identity: `${projectRoute}:delete` }],
+    'another route’s action': [404, { identity: `${detailRoute}:rename` }],
+  } as const
+
+  for (const [kind, [status, options]] of Object.entries(rejected)) {
+    const response = await handle(actionRequest('/projects/alpha', rename, { ...options, user: 'ada' }))
+
+    assert.equal(response.status, status, kind)
+  }
+
+  // The project route doesn't match this page, so the page can't run its action.
+  assert.equal((await handle(actionRequest('/note/alpha', rename, { user: 'ada' }))).status, 404)
+
+  const get = await handle(
+    new Request('https://example.test/projects/alpha', {
+      headers: { accept: 'text/html', Cookie: 'demo-user=ada', 'X-Waypoint-Action': `${projectRoute}:rename` },
+    }),
+  )
+
+  assert.equal(get.status, 200)
+  assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
+})
+
+test('the rename action and its schema stay out of the browser build', async () => {
+  const assets = new URL('../dist/client/assets/', import.meta.url)
+
+  for (const file of await readdir(assets)) {
+    const code = await readFile(new URL(file, assets), 'utf8')
+
+    assert.doesNotMatch(code, /Enter a project name|renameProject|Only project members can change/, file)
+  }
 })

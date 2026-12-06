@@ -1,0 +1,251 @@
+import type { Page, Route } from 'playwright-core'
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+
+import { deferred } from '../../../packages/waypoint/test/helpers/async.ts'
+import { withProjectService } from '../../../test/project-service.ts'
+import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
+
+const application = new URL('../', import.meta.url)
+
+type Example = {
+  origin: string
+  /** Open a page in its own browser context, signed in as `user` when one is given. */
+  openPage(user?: string): Promise<Page>
+}
+
+/**
+ * Run the built example with every project read answered. The test fails if a page reports an error, other than
+ * Chrome's log of an expected denial, an invalid input or a request the test cut off.
+ */
+async function withExample(run: (example: Example) => Promise<void>) {
+  await withProjectService(async (service, hold) => {
+    for (const id of ['alpha', 'beta', 'gamma']) {
+      hold(id, 'update').succeed()
+      hold(id, 'detail').succeed()
+    }
+
+    await withBuiltExample(
+      application,
+      async (origin) => {
+        const browser = await chromium.launch({ channel: 'chrome' })
+        const errors: string[] = []
+
+        async function openPage(user?: string) {
+          const context = await browser.newContext({ baseURL: origin })
+          if (user) await context.addCookies([{ name: 'demo-user', value: user, url: origin }])
+
+          const page = await context.newPage()
+          page.setDefaultTimeout(10_000)
+
+          page.on('pageerror', (error) => errors.push(error.message))
+          page.on('console', (message) => {
+            const expected = /status of (403|422)|net::ERR_CONNECTION_RESET/.test(message.text())
+            if (message.type() === 'error' && !expected) errors.push(message.text())
+          })
+
+          return page
+        }
+
+        try {
+          await run({ origin, openPage })
+          assert.deepEqual(errors, [])
+        } finally {
+          await browser.close()
+        }
+      },
+      { PROJECT_SERVICE_ORIGIN: service },
+    )
+  })
+}
+
+/** Record the requests that reach the server by kind: document loads, action calls and page refreshes. */
+function recordRequests(page: Page) {
+  const requests = { documents: [] as string[], actions: 0, refreshes: 0 }
+
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) requests.documents.push(request.url())
+    if (request.headers()['x-waypoint-action']) requests.actions++
+    if (request.headers()['x-waypoint-revalidate']) requests.refreshes++
+  })
+
+  return requests
+}
+
+/**
+ * Hold each rename request in the browser until the test releases it. `answer` decides what the browser receives,
+ * after the request reaches the server.
+ */
+async function holdRenames(page: Page, answer = (route: Route) => route.continue()) {
+  const arrived = deferred<void>()
+  const release = deferred<void>()
+
+  await page.route('**/projects/*', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+
+    arrived.resolve()
+    await release.promise
+    await answer(route)
+  })
+
+  return { arrived: arrived.promise, release: () => release.resolve() }
+}
+
+async function openProject(page: Page, id: string) {
+  await page.goto(`/projects/${id}`)
+  await page.getByRole('button', { name: 'Rename', exact: true }).and(page.locator(':enabled')).waitFor()
+}
+
+async function rename(page: Page, name: string) {
+  await page.getByLabel('New name').fill(name)
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+}
+
+function projectName(page: Page) {
+  return page.locator('#project-name').textContent()
+}
+
+test('a member renames the project, and the page refreshes with the new name', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    const held = await holdRenames(page)
+    await rename(page, '  Apollo ')
+    await held.arrived
+
+    // The button stays pending while the request runs.
+    await page.getByRole('button', { name: 'Renaming…' }).and(page.locator(':disabled')).waitFor()
+    assert.equal(await projectName(page), 'Project alpha')
+
+    held.release()
+    await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+
+    // The page refreshed before the action finished, so the name and the result appear together.
+    assert.equal(await projectName(page), 'Apollo')
+    assert.deepEqual(requests.documents, [`${origin}/projects/alpha`])
+    assert.equal(requests.actions, 1)
+    assert.equal(requests.refreshes, 1)
+
+    // The project service kept the name, so a new document loads it too.
+    await page.reload()
+    await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+  })
+})
+
+test('an invalid name shows the schema’s message and doesn’t refresh the page', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    await rename(page, '   ')
+    await page.locator('#rename-result', { hasText: 'Enter a project name.' }).waitFor()
+
+    assert.equal(await projectName(page), 'Project alpha')
+    assert.equal(requests.actions, 1)
+    assert.equal(requests.refreshes, 0)
+  })
+})
+
+test('an anonymous visitor who renames goes to sign in without loading a document', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage()
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    await rename(page, 'Anonymous')
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
+
+    assert.equal(page.url(), `${origin}/sign-in?next=%2Fprojects%2Falpha`)
+    assert.deepEqual(requests.documents, [`${origin}/projects/alpha`])
+  })
+})
+
+test('a signed-in user outside the project can’t rename it', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('grace')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    await rename(page, 'Outsider')
+    await page.locator('#rename-result', { hasText: 'Only project members can rename it.' }).waitFor()
+
+    assert.equal(await projectName(page), 'Project alpha')
+    assert.equal(requests.refreshes, 0)
+  })
+})
+
+test('a navigation that starts during a rename keeps its destination', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage('ada')
+    await openProject(page, 'alpha')
+
+    const held = await holdRenames(page)
+    const responded = page.waitForResponse((response) => response.request().method() === 'POST')
+    await rename(page, 'Apollo')
+    await held.arrived
+
+    await page.getByRole('link', { name: 'Beta', exact: true }).click()
+    await page.getByRole('heading', { name: 'Project details for beta' }).waitFor()
+
+    held.release()
+    await responded
+    await page.getByRole('button', { name: 'Refresh page' }).waitFor()
+
+    // The rename's refresh reloads beta's data instead of returning to alpha.
+    assert.equal(page.url(), `${origin}/projects/beta`)
+    assert.equal(await projectName(page), 'Project beta')
+
+    await page.getByRole('link', { name: 'Alpha', exact: true }).click()
+    await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+  })
+})
+
+test('a redirect for a rename doesn’t replace a newer navigation', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage()
+    await openProject(page, 'alpha')
+
+    const held = await holdRenames(page)
+    const responded = page.waitForResponse((response) => response.request().method() === 'POST')
+    await rename(page, 'Anonymous')
+    await held.arrived
+
+    await page.getByRole('link', { name: 'Beta', exact: true }).click()
+    await page.getByRole('heading', { name: 'Project details for beta' }).waitFor()
+
+    held.release()
+    assert.equal((await responded).status(), 204)
+
+    await page.waitForLoadState('networkidle')
+    assert.equal(page.url(), `${origin}/projects/beta`)
+  })
+})
+
+test('losing the answer doesn’t undo a rename, and the browser doesn’t retry it', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    // The server renames the project, but the connection drops before the browser reads the answer.
+    const held = await holdRenames(page, async (route) => {
+      await route.fetch()
+      await route.abort('connectionreset')
+    })
+    await rename(page, 'Apollo')
+    held.release()
+
+    await page.locator('#rename-result', { hasText: 'Rename failed.' }).waitFor()
+    assert.equal(await projectName(page), 'Project alpha')
+    assert.equal(requests.actions, 1)
+    assert.equal(requests.refreshes, 0)
+
+    await page.getByRole('button', { name: 'Refresh page' }).click()
+    await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+  })
+})
