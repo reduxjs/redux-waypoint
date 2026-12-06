@@ -143,6 +143,11 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
               return { name }
             },
           }),
+          note: action({
+            input: z.object({ text: z.string().trim().min(1) }),
+            revalidate: false,
+            handler: ({ text }) => ({ text }),
+          }),
         },
         loader: ({ params, request }) => {
           loads(request.method)
@@ -155,8 +160,9 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   )
 
   const rename = await actionOf(routes, 'project', 'rename')
+  const note = await actionOf(routes, 'project', 'note')
 
-  return { handle, names, events, loads, rename, routes }
+  return { handle, names, events, loads, rename, note, routes }
 }
 
 describe('a native form submission', () => {
@@ -174,6 +180,18 @@ describe('a native form submission', () => {
     expect(app.events).toEqual(['shell before', 'rename', 'shell after'])
     expect(app.names.get('alpha')).toBe('Apollo')
     expect(app.loads).not.toHaveBeenCalled()
+  })
+
+  test('of an action that doesn’t revalidate still redirects to the page, which loads its data again', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(
+      submit('/projects/alpha', [named(app.note), ['text', 'Saved']], { 'X-Viewer': 'Ada' }),
+    )
+
+    expect(response.status).toBe(303)
+    expect(response.headers.get('Location')).toBe('/projects/alpha')
+    expect(response.headers.has('X-Waypoint-Action-Revalidate')).toBe(false)
   })
 
   test('answers invalid fields with the page, its issues and the preserved fields, without running the handler', async () => {

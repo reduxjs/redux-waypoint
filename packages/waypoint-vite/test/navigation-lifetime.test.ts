@@ -1150,3 +1150,125 @@ describe('an action that redirects', () => {
     expect(fetches.at(-1)).toMatchObject({ url: new URL('/later', next), revalidate: false })
   })
 })
+
+describe('an action that doesn’t revalidate', () => {
+  const projectActions = { owner: '0123456789abcdef0123456789abcdef', names: ['note'], url: '/' }
+
+  /**
+   * Call an action whose success declines the refresh. Its answer arrives when the test resolves `answered`, or right
+   * away. The page's own requests still go through the held fetches.
+   */
+  function noteFrom(controller: ReturnType<typeof browser>['controller'], answered = Promise.resolve()) {
+    const answer = Response.json({ data: { text: 'Saved' } }, { headers: { 'X-Waypoint-Action-Revalidate': 'none' } })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => answered.then(() => answer)),
+    )
+
+    return callAction(controller, projectActions, 'note', { text: 'Saved' })
+  }
+
+  test('resolves without a refresh', async () => {
+    const { controller, show } = browser()
+    const fetches = holdFetches()
+
+    expect(await noteFrom(controller)).toEqual({ status: 'success', data: { text: 'Saved' } })
+    await nextTask()
+
+    expect(fetches).toHaveLength(0)
+    expect(show).not.toHaveBeenCalled()
+  })
+
+  test('neither cancels nor delays the refresh that an earlier action is owed', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    const saving = noteFrom(controller)
+    expect(await settledYet(saving)).toBe('waiting')
+
+    // The earlier answer's refresh keeps loading and settles that answer when it commits. It may have read the page
+    // before this change, so one more refresh follows for it.
+    expect(fetches[0]!.signal.aborted).toBe(false)
+    await respond(fetches[0])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(await settledYet(saving)).toBe('waiting')
+    expect(fetches[1]).toMatchObject({ revalidate: true })
+
+    await respond(fetches[1])
+    expect(await saving).toMatchObject({ status: 'success' })
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('leaves a later answer to refresh the page as usual', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    await noteFrom(controller)
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+
+    expect(fetches).toMatchObject([{ url: new URL('https://example.org/'), revalidate: true }])
+    await respond(fetches[0])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('still refreshes the destination of a navigation that was loading when it answered', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    // The server may have rendered the destination before the change, and only the page that called the action shows
+    // the result itself.
+    controller.navigate('/next', false)
+    const saving = noteFrom(controller)
+    expect(await settledYet(saving)).toBe('waiting')
+    expect(fetches[0]!.signal.aborted).toBe(false)
+
+    await respond(fetches[0])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+    expect(fetches[1]).toMatchObject({ url: next, revalidate: true })
+
+    await respond(fetches[1])
+    expect(await saving).toMatchObject({ status: 'success' })
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('still refreshes a page the user moved to while it ran', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+    const answered = deferred<void>()
+
+    const saving = noteFrom(controller, answered.promise)
+    controller.navigate('/next', false)
+    await respond(fetches[0])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+
+    answered.resolve()
+    await vi.waitFor(() => expect(fetches[1]).toMatchObject({ url: next, revalidate: true }))
+
+    await respond(fetches[1])
+    expect(await saving).toMatchObject({ status: 'success' })
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('still refreshes after an explicit refresh that was loading when it answered', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const revalidated = controller.revalidate()
+    const saving = noteFrom(controller)
+    expect(await settledYet(saving)).toBe('waiting')
+    expect(fetches[0]!.signal.aborted).toBe(false)
+
+    // The explicit refresh may have read the page before the change, since it started before the answer.
+    await respond(fetches[0])
+    await revalidated
+    expect(fetches[1]).toMatchObject({ revalidate: true })
+
+    await respond(fetches[1])
+    expect(await saving).toMatchObject({ status: 'success' })
+    expect(fetches).toHaveLength(2)
+  })
+})

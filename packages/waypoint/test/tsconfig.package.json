@@ -4,5 +4,10 @@
     // Resolve the package's exports map instead of the workspace source aliases.
     "paths": {}
   },
-  "include": ["modules/middleware.test-d.ts", "modules/module-types.test-d.ts", "navigation/link.test-d.ts"]
+  "include": [
+    "modules/actions.test-d.ts",
+    "modules/middleware.test-d.ts",
+    "modules/module-types.test-d.ts",
+    "navigation/link.test-d.ts"
+  ]
 }

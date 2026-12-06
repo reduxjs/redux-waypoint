@@ -1,4 +1,4 @@
-import type { FormProps, FormResult, RouteProps } from '@reduxjs/waypoint'
+import type { ActionCall, FormProps, FormResult, RouteProps } from '@reduxjs/waypoint'
 
 import type { Equal, Expect } from '../assert'
 import type * as ProjectModule from '../server/project'
@@ -11,6 +11,9 @@ type RenderRename = Extract<FormProps<Actions['rename']>['children'], (result: n
 
 export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed> | null>>
 
+// Declining the refresh doesn't change how the browser calls the action or what it receives.
+export type NoteCall = Expect<Equal<Actions['note'], ActionCall<{ text: string }, { text: string; savedAt: number }>>>
+
 /** A Form renders its contents from the last answer. An invalid answer has the sent fields that the action preserves. */
 export function ProjectForms({ actions }: { actions: Actions }) {
   return (
@@ -22,6 +25,14 @@ export function ProjectForms({ actions }: { actions: Actions }) {
             <input type="checkbox" name="pinned" value="true" />
             <button>Rename</button>
             {result?.status === 'success' && <output>{result.data.renamedBy}</output>}
+          </>
+        )}
+      </Form>
+      <Form action={actions.note} className="note">
+        {(result) => (
+          <>
+            <textarea name="text" defaultValue={result?.status === 'success' ? result.data.text : ''} />
+            <button>Save note</button>
           </>
         )}
       </Form>

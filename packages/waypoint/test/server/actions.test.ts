@@ -109,6 +109,17 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
               })
             },
           }),
+          // The browser shows the saved note from the answer, so the page doesn't refresh.
+          note: action({
+            input: z.object({ text: z.string().trim().min(1) }),
+            revalidate: false,
+            handler({ text }, { context }) {
+              if (context.get(viewer) !== 'Ada') throw new Response(null, { status: 403 })
+              if (text === 'sign out') throw Response.redirect('https://example.com/sign-in', 303)
+
+              return { text }
+            },
+          }),
         },
         loader: ({ params }) => ({ name: names.get((params as { id: string }).id) }),
         default: ({ data }) => String(data.name),
@@ -119,8 +130,9 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   )
 
   const rename = await actionOf(routes, 'project', 'rename')
+  const note = await actionOf(routes, 'project', 'note')
 
-  return { handle, names, stores, events, rename, routes }
+  return { handle, names, stores, events, rename, note, routes }
 }
 
 describe('a declared action', () => {
@@ -133,6 +145,8 @@ describe('a declared action', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
+    // The browser refreshes the page after it, since the action keeps the default.
+    expect(response.headers.has('X-Waypoint-Action-Revalidate')).toBe(false)
     expect(await response.json()).toEqual({ data: { id: 'alpha', name: 'Renamed' } })
     expect(app.events).toEqual(['shell before', 'rename', 'shell after'])
     expect(app.names.get('alpha')).toBe('Renamed')
@@ -261,6 +275,55 @@ describe('a declared action', () => {
     saving.resolve()
     await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(true))
     await vi.waitFor(() => expect(releaseQueries).toHaveBeenCalledOnce())
+  })
+})
+
+describe('an action that doesn’t revalidate', () => {
+  const revalidateHeader = 'X-Waypoint-Action-Revalidate'
+
+  test('marks its success, so the browser doesn’t refresh the page', async () => {
+    const app = await projectsApp()
+
+    const response = await app.handle(post('/projects/alpha', app.note, { text: ' Saved ' }, { 'X-Viewer': 'Ada' }))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get(revalidateHeader)).toBe('none')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await response.json()).toEqual({ data: { text: 'Saved' } })
+  })
+
+  test.each([
+    ['invalid input', { text: ' ' }, { 'X-Viewer': 'Ada' }, 422],
+    ['a denial from its handler', { text: 'Saved' }, { 'X-Viewer': 'Grace' }, 403],
+    ['a denial from middleware', { text: 'Saved' }, {}, 204],
+    ['a redirect from its handler', { text: 'sign out' }, { 'X-Viewer': 'Ada' }, 204],
+  ])('answers %s without the mark', async (_case, input, headers, status) => {
+    const app = await projectsApp()
+
+    const response = await app.handle(post('/projects/alpha', app.note, input, headers))
+
+    expect(response.status).toBe(status)
+    expect(response.headers.has(revalidateHeader)).toBe(false)
+  })
+
+  test('a redirect that middleware makes from its success still refreshes the page', async () => {
+    const app = await projectsApp([
+      async ({ request }, next) => {
+        const response = await next()
+        if (request.method !== 'POST') return response
+
+        // The middleware keeps the action's headers, including its mark.
+        const headers = new Headers(response.headers)
+        headers.set('Location', 'https://example.com/projects')
+        return new Response(null, { status: 303, headers })
+      },
+    ])
+
+    const response = await app.handle(post('/projects/alpha', app.note, { text: 'Saved' }, { 'X-Viewer': 'Ada' }))
+
+    expect(response.status).toBe(204)
+    expect(response.headers.get('X-Waypoint-Redirect')).toBe('https://example.com/projects')
+    expect(response.headers.has(revalidateHeader)).toBe(false)
   })
 })
 

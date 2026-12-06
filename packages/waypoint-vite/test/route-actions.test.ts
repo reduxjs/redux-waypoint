@@ -36,6 +36,9 @@ function controllerOn(page: string) {
     startNavigation(destination: string) {
       navigation = { state: 'loading', destination, action: 'push' }
     },
+    startRefresh() {
+      navigation = { state: 'loading', destination: page, action: 'revalidate' }
+    },
     refreshed: () => refresh.resolve(),
   }
 }
@@ -49,6 +52,11 @@ function answer(response: Response) {
   const fetch = vi.fn(async () => response)
   vi.stubGlobal('fetch', fetch)
   return fetch
+}
+
+/** A success whose answer names a revalidation policy. `none` declines the refresh. */
+function successWithPolicy(data: unknown, policy = 'none') {
+  return Response.json({ data }, { headers: { 'X-Waypoint-Action-Revalidate': policy } })
 }
 
 function redirectTo(location: string) {
@@ -115,6 +123,99 @@ test('aborting after a success arrives resolves with it while the page refreshes
 
   unmounted.abort()
   expect(await calling).toEqual({ status: 'success', data: { name: 'Apollo' } })
+})
+
+describe('a success whose action declines the refresh', () => {
+  test('resolves as soon as its answer arrives and leaves the page alone', async () => {
+    answer(successWithPolicy({ text: 'Saved' }))
+    const { controller } = controllerOn('/projects/alpha')
+
+    // The test never refreshes the page, and the result still arrives.
+    expect(await callAction(controller, actions, 'note', { text: 'Saved' })).toEqual({
+      status: 'success',
+      data: { text: 'Saved' },
+    })
+    expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+    expect(controller.revalidate).not.toHaveBeenCalled()
+    expect(controller.navigate).not.toHaveBeenCalled()
+  })
+
+  test('rejects without a refresh if its body never arrives', async () => {
+    const body = new TransformStream<Uint8Array, Uint8Array>()
+    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    answer(new Response(body.readable, { headers }))
+    const { controller } = controllerOn('/projects/alpha')
+
+    const calling = callAction(controller, actions, 'note', { text: 'Saved' })
+    await body.writable.abort(new TypeError('network error'))
+
+    await expect(calling).rejects.toThrow()
+    expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+  })
+
+  test.each(['', 'page', 'NONE', 'none, page'])(
+    'refreshes the page when the answer names a policy this browser doesn’t know: "%s"',
+    async (policy) => {
+      answer(successWithPolicy({ text: 'Saved' }, policy))
+      const browser = controllerOn('/projects/alpha')
+
+      const calling = callAction(browser.controller, actions, 'note', { text: 'Saved' })
+      expect(await settledYet(calling)).toBe('waiting')
+      expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
+
+      browser.refreshed()
+      expect((await calling).status).toBe('success')
+    },
+  )
+
+  test.each([
+    ['a navigation started', (browser: ReturnType<typeof controllerOn>) => browser.startNavigation('/projects/beta')],
+    ['a refresh started', (browser: ReturnType<typeof controllerOn>) => browser.startRefresh()],
+    ['the user moved to another page', (browser: ReturnType<typeof controllerOn>) => browser.moveTo('/projects/beta')],
+  ])('still refreshes the page when %s before it answered', async (_case, leave) => {
+    const response = deferred<Response>()
+    vi.stubGlobal('fetch', () => response.promise)
+    const browser = controllerOn('/projects/alpha')
+
+    const calling = callAction(browser.controller, actions, 'note', { text: 'Saved' })
+    leave(browser)
+    response.resolve(successWithPolicy({ text: 'Saved' }))
+
+    expect(await settledYet(calling)).toBe('waiting')
+    expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
+
+    browser.refreshed()
+    expect((await calling).status).toBe('success')
+  })
+
+  test('can’t keep a redirect from refreshing the page', async () => {
+    answer(
+      new Response(null, {
+        status: 204,
+        headers: { 'X-Waypoint-Redirect': '/sign-in', 'X-Waypoint-Action-Revalidate': 'none' },
+      }),
+    )
+    const { controller } = controllerOn('/projects/alpha')
+
+    expect(await callAction(controller, actions, 'note', { text: 'Saved' })).toEqual({
+      status: 'redirect',
+      location: '/sign-in',
+    })
+    expect(controller.revalidateAfterAction).toHaveBeenCalledOnce()
+    expect(controller.navigate).toHaveBeenCalledWith('/sign-in', false)
+  })
+
+  test.each([
+    ['schema issues', Response.json({ issues: [{ message: 'Enter a note.' }] }, { status: 422 }), 'invalid'],
+    ['a denial', new Response('Forbidden', { status: 403 }), 'failed'],
+  ])('answers %s as any action does', async (_case, response, status) => {
+    response.headers.set('X-Waypoint-Action-Revalidate', 'none')
+    answer(response)
+    const { controller } = controllerOn('/projects/alpha')
+
+    expect((await callAction(controller, actions, 'note', { text: '' })).status).toBe(status)
+    expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+  })
 })
 
 describe('a redirect', () => {

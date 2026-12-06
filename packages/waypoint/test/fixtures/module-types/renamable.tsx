@@ -18,6 +18,12 @@ export const actions = {
     input: z.undefined(),
     handler() {},
   }),
+  // The caller shows the note itself, so the page doesn't refresh.
+  note: action({
+    input: z.object({ text: z.string() }),
+    revalidate: false,
+    handler: ({ text }) => ({ text }),
+  }),
 }
 
 export default function Renamable({ actions }: RouteProps<Module>) {

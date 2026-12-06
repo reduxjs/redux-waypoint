@@ -4,6 +4,7 @@ import type { NavigationController } from '@reduxjs/waypoint/internal/navigation
 import {
   actionHeader,
   actionIdentity,
+  actionRevalidateHeader,
   invalidStatus,
   isJsonType,
   NavigationContext,
@@ -46,6 +47,24 @@ function isNavigating(controller: NavigationController) {
   return navigation.state === 'loading' && navigation.action !== 'revalidate'
 }
 
+/** The visit that called the action is still showing, and the user hasn't started to leave it. */
+function isStillShowing(controller: NavigationController, startingVisit: object) {
+  return controller.currentVisit() === startingVisit && !isNavigating(controller)
+}
+
+/**
+ * A success refreshes the page unless the server says its action declines the refresh. A header that middleware
+ * removed or that this version doesn't recognize keeps the refresh. The action declines only for the page that called
+ * it, which shows the result itself, and only while nothing loads. A page the user moves to, or a refresh that started
+ * before the answer, may have been rendered before the change.
+ */
+function needsRefresh(response: Response, controller: NavigationController, startingVisit: object) {
+  const declined = response.headers.get(actionRevalidateHeader) === 'none'
+  const settled = controller.currentVisit() === startingVisit && controller.getSnapshot().state === 'idle'
+
+  return !declined || !settled
+}
+
 /** Wait until the page shows the action's change, unless the caller stops waiting. The answer has already arrived. */
 async function untilRefreshed(refreshed: Promise<void>, signal: AbortSignal | undefined) {
   if (!signal) return refreshed
@@ -65,9 +84,10 @@ async function untilRefreshed(refreshed: Promise<void>, signal: AbortSignal | un
 
 /**
  * Send one action request and read Waypoint's answer. A success resolves once a page requested after the answer
- * commits, or a refresh for it fails. A redirect resolves right away, and navigates only if the visit that called the
- * action is still showing, so a later visit to the same URL doesn't follow it. A request whose answer never arrives
- * refreshes nothing, because the handler may still be running and a refresh could read the data from before its change.
+ * commits, or a refresh for it fails, unless its action declines the refresh for the page that called it. A redirect
+ * resolves right away, and navigates only if the visit that called the action is still showing, so a later visit to
+ * the same URL doesn't follow it. A request whose answer never arrives refreshes nothing, because the handler may
+ * still be running and a refresh could read the data from before its change.
  */
 export async function callAction(
   controller: NavigationController,
@@ -94,18 +114,19 @@ export async function callAction(
     // redirect's own navigation answers it when it commits, and the page refreshes if nothing newer commits, as after a
     // redirect to a fragment.
     void controller.revalidateAfterAction()
-    if (controller.currentVisit() === startingVisit && !isNavigating(controller)) controller.navigate(redirect, false)
+    if (isStillShowing(controller, startingVisit)) controller.navigate(redirect, false)
 
     return { status: 'redirect', location: redirect }
   }
 
   if (response.ok && isJson(response)) {
     // The handler finished before the server answered, so the refresh is owed even if the body never arrives. A
-    // navigation that starts while the body arrives reads the change.
-    const refreshed = controller.revalidateAfterAction()
+    // navigation that starts while the body arrives reads the change. An answer that declines the refresh leaves the
+    // controller alone, so it neither waits for nor satisfies the refreshes that other answers are owed.
+    const refreshed = needsRefresh(response, controller, startingVisit) ? controller.revalidateAfterAction() : undefined
     const { data } = (await response.json()) as { data: unknown }
 
-    await untilRefreshed(refreshed, signal)
+    if (refreshed) await untilRefreshed(refreshed, signal)
     return { status: 'success', data }
   }
 

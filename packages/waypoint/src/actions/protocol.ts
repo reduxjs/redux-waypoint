@@ -4,6 +4,12 @@ export const actionHeader = 'X-Waypoint-Action'
 /** A fetch can't read the Location of a redirect it doesn't follow, so action answers name it here instead. */
 export const redirectHeader = 'X-Waypoint-Redirect'
 
+/**
+ * A successful answer has `none` here when its action declares that the page doesn't need a refresh. The browser
+ * refreshes after any other success, including one with a value it doesn't recognize.
+ */
+export const actionRevalidateHeader = 'X-Waypoint-Action-Revalidate'
+
 /** The input failed the action's schema. The body has the issues. */
 export const invalidStatus = 422
 

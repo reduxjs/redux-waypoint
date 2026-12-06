@@ -44,6 +44,12 @@ export const actions = {
     input: z.object({ position: z.number().int() }),
     handler: ({ position }) => ({ position }),
   }),
+  // The browser shows the saved note from the answer, so the page doesn't refresh.
+  note: action({
+    input: z.object({ text: z.string().trim().min(1) }),
+    revalidate: false,
+    handler: ({ text }) => ({ text, savedAt: 1 }),
+  }),
 }
 
 void action({
@@ -52,6 +58,15 @@ void action({
   preserve: ['nmae'],
   handler() {},
 })
+
+// run.ts loads this module, and action() would reject the option when it ran, so only the compiler sees this one.
+void (() =>
+  action({
+    input: z.object({ name: z.string() }),
+    // @ts-expect-error The option is true or false, not a policy name.
+    revalidate: 'none',
+    handler() {},
+  }))
 
 export function select(state: ReturnType<AppStore['getState']>, { loaderData, read }: SelectArgs<Module>) {
   const { name } = read(loaderData.project)
