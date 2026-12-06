@@ -1,3 +1,4 @@
+export type { FormFields } from './actions/form-fields'
 export type { Action } from './modules/action'
 export type {
   ActionArgs,
@@ -14,12 +15,14 @@ export type {
   RouteProps,
   SelectArgs,
 } from './modules/module-types'
+export type { FormProps, FormResult } from './navigation/form'
 export type { ContextKey, MiddlewareContext, RequestContext } from './request-context'
 export type { Params } from './routing/params'
 export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'
 
 export { action } from './modules/action'
+export { Form } from './navigation/form'
 export { Link } from './navigation/link'
 export { useNavigate } from './navigation/use-navigate'
 export { useNavigation, useRevalidate } from './navigation/use-navigation'

@@ -4,6 +4,21 @@ import type { JsonValue } from './component-inputs'
 import type { ActionArgs } from './module-types'
 
 /**
+ * The names of an input object's fields, for each object in a union. A form names a numeric key such as `0` with a
+ * string. A schema whose input is `unknown` can receive any field.
+ */
+type FieldNames<Input> = unknown extends Input
+  ? string
+  : Input extends readonly unknown[]
+    ? never
+    : Input extends object
+      ? Extract<keyof Input, string> | `${Extract<keyof Input, number>}`
+      : never
+
+/** A field of the action's input that a form can send. */
+export type InputField<Schema extends StandardSchemaV1> = FieldNames<StandardSchemaV1.InferInput<Schema>>
+
+/**
  * A server action declared in a route module's `actions` export. `Args` is the type the handler's second parameter
  * declares, usually `ActionArgs<Module, AppStore>`.
  */
@@ -12,6 +27,12 @@ export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Resu
   readonly input: Schema
   /** Perform the mutation with the validated input. Throw a Response to answer with it, such as a redirect. */
   handler(input: StandardSchemaV1.InferOutput<Schema>, args: Args): Result | PromiseLike<Result>
+  /**
+   * The fields a Form shows again when a submission fails the schema, so the visitor can correct them. The page
+   * receives no other submitted field, so leave out anything secret, such as a password. Without this, no field comes
+   * back. The schema's issues always do, so their messages must not repeat a secret value either.
+   */
+  readonly preserve?: readonly InputField<Schema>[]
 }
 
 /** Action results travel to the browser as JSON. A handler can also return nothing. */
@@ -43,6 +64,10 @@ type CheckedInput<Schema extends StandardSchemaV1> = [StandardSchemaV1.InferInpu
   ? unknown
   : { input: 'An action input schema must accept JSON values.' }
 
+function isFieldList(value: unknown) {
+  return Array.isArray(value) && value.every((field: unknown) => typeof field === 'string')
+}
+
 /** Only values that `action()` returned can run, so another value in `actions` never becomes callable. */
 const declaredActions = new WeakSet<object>()
 
@@ -61,6 +86,8 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  * export const actions = {
  *   rename: action({
  *     input: z.object({ name: z.string().trim().min(1) }),
+ *     // A Form shows the name again after an invalid submission.
+ *     preserve: ['name'],
  *     async handler(input, { params, context }: ActionArgs<Module>) {
  *       return renameProject(params.id, input.name, context.get(currentUser))
  *     },
@@ -73,7 +100,15 @@ export function action<Schema extends StandardSchemaV1, Result, Args = ActionArg
   if (!isStandardSchema(declaration?.input)) throw new TypeError('An action input must be a Standard Schema.')
   if (typeof declaration.handler !== 'function') throw new TypeError('An action handler must be a function.')
 
-  const declared = Object.freeze({ input: declaration.input, handler: declaration.handler })
+  const preserve: readonly InputField<Schema>[] = declaration.preserve ?? []
+  if (!isFieldList(preserve)) throw new TypeError('An action’s preserve option must be an array of field names.')
+
+  // Copy the names, so a later change to the declared array can't change what a page shows.
+  const declared = Object.freeze({
+    input: declaration.input,
+    handler: declaration.handler,
+    preserve: Object.freeze([...preserve]),
+  })
   declaredActions.add(declared)
 
   return declared

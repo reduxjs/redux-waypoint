@@ -429,6 +429,14 @@ describe('action requests', () => {
     expect(handler).toHaveBeenCalledOnce()
   })
 
+  test('compares only the host without fetch metadata, since a proxy that terminates TLS can change the scheme', async () => {
+    handler.mockClear()
+    const request = post('/', await save, { saved: true }, { Origin: 'http://example.com', 'Sec-Fetch-Site': '' })
+
+    expect((await handle(request)).status).toBe(200)
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
   test('rejects a body larger than 1 MiB before middleware runs', async () => {
     guard.mockClear()
 

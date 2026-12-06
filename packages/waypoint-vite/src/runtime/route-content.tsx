@@ -16,11 +16,30 @@ import { NavigationFailure } from './selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
 
-/** The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. */
-function routeActions({ actionOwner, module, location }: MatchedRoute): RouteActions | undefined {
+/**
+ * The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. A
+ * Form needs the names of the fields each action preserves. A page that answers an invalid form submission gives the
+ * submission to the route whose action it submitted. The server has already left out its other fields.
+ */
+function routeActions(
+  { actionOwner, module, location }: MatchedRoute,
+  submission: MatchedDocument['submission'],
+): RouteActions | undefined {
   if (!actionOwner || !module.actions) return undefined
 
-  return { owner: actionOwner, names: [...module.actions.keys()], url: location.pathname + location.search }
+  const preserve = Object.fromEntries(
+    [...module.actions].flatMap(([name, action]) => (action.preserve?.length ? [[name, action.preserve]] : [])),
+  )
+  const actions: RouteActions = {
+    owner: actionOwner,
+    names: [...module.actions.keys()],
+    url: location.pathname + location.search,
+    ...(Object.keys(preserve).length && { preserve }),
+  }
+  if (submission?.owner !== actionOwner) return actions
+
+  const { name, issues, values } = submission
+  return { ...actions, submission: { name, issues, values } }
 }
 
 /**
@@ -37,7 +56,7 @@ function NavigationView({ render }: { render: () => ReactNode }) {
  * this request. React keys use the route node and its matched path so layouts can persist across visits.
  */
 export function renderRouteChain(
-  { routes, store, waitForChange }: MatchedDocument,
+  { routes, store, waitForChange, submission }: MatchedDocument,
   views: ClientViews,
   updates: StateUpdates,
   slots?: DocumentSlots,
@@ -131,7 +150,7 @@ export function renderRouteChain(
         data={encodeRecord(outcome.fields.data)}
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
         inputs={encodeRouteInputs(route.inputs, encodeRecord)}
-        actions={routeActions(route)}
+        actions={routeActions(route, submission)}
         snapshot={snapshot}
         through={through}
       >

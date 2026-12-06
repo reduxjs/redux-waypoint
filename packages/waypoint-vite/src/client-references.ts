@@ -11,7 +11,14 @@ const runtimeBoundaries = ['./presentation', './selection-boundary', './componen
  * Resolve these navigation modules from the installed Waypoint entry so the providers and hooks use the same
  * contexts.
  */
-const navigationBoundaries = ['link', 'use-navigate', 'use-navigation', 'navigation-context', 'route-location-context']
+const navigationBoundaries = [
+  'link',
+  'form',
+  'use-navigate',
+  'use-navigation',
+  'navigation-context',
+  'route-location-context',
+]
 
 /**
  * plugin-rsc 0.5 registers module and asset manifest entries when its RSC transform

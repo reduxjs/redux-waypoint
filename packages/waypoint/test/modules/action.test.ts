@@ -1,0 +1,34 @@
+import { describe, expect, test } from 'vitest'
+import { z } from 'zod'
+
+import { action } from '../../src'
+
+describe('an action’s preserved fields', () => {
+  test('are a frozen copy of the names it declares', () => {
+    const names: ('name' | 'password')[] = ['name']
+    const rename = action({
+      input: z.object({ name: z.string(), password: z.string() }),
+      preserve: names,
+      handler() {},
+    })
+
+    names.push('password')
+
+    expect(rename.preserve).toEqual(['name'])
+    expect(Object.isFrozen(rename.preserve)).toBe(true)
+  })
+
+  test('are none unless the action names them', () => {
+    expect(action({ input: z.object({ name: z.string() }), handler() {} }).preserve).toEqual([])
+  })
+
+  test.each([
+    ['a single name', 'name'],
+    ['a name that isn’t a string', [1]],
+    ['every field', true],
+  ])('must be an array of field names, not %s', (_case, preserve) => {
+    const declaration = { input: z.object({ name: z.string() }), preserve, handler() {} }
+
+    expect(() => action(declaration as never)).toThrow('An action’s preserve option must be an array of field names.')
+  })
+})

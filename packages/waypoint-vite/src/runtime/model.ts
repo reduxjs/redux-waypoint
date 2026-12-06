@@ -83,7 +83,13 @@ export type ComponentDiscovery = RenderCallbacks & {
   reportPresentationFailure(): void
 }
 
-type RenderHtmlOptions = (RenderCallbacks & { slots: ServerSlots }) | ComponentDiscovery
+/**
+ * A document streams by default. A `complete` document waits for all of its content and inlines it, so it needs no
+ * script to show what streams in later.
+ */
+type DocumentRendering = RenderCallbacks & { slots: ServerSlots; complete: boolean }
+
+type RenderHtmlOptions = DocumentRendering | ComponentDiscovery
 
 /** The SSR entry consumes Flight and reports when React has finished choosing views. */
 export type RenderHtml = (

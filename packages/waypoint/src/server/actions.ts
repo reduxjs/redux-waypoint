@@ -1,13 +1,16 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
+import type { FormFields } from '../actions/form-fields'
 import type { Action } from '../modules/action'
 import type { ActionArgs, ActionIssue, InputSchemas, ParsedInputs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentStore } from './module-binding'
 
+import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
 import {
   actionHeader,
   invalidStatus,
+  isFormType,
   isJsonType,
   maxBodyBytes,
   readActionIdentity,
@@ -20,8 +23,17 @@ import { statusDocument } from './status-document'
 
 export type BoundAction = Action<StandardSchemaV1, unknown, ActionArgs<InputSchemas, DocumentStore>>
 
-/** An action request that passed the protocol checks. The middleware chain decides whether it runs. */
-export type ActionCall = { owner: string; name: string; input: unknown; body: string }
+/**
+ * An action request that passed the protocol checks. The middleware chain decides whether it runs. Waypoint's fetch
+ * reads the answer as `data`. A native form submission shows the answer as a `document`.
+ */
+export type ActionCall = { owner: string; name: string; input: unknown; body: string; answer: 'data' | 'document' }
+
+/**
+ * A native form submission that failed its action's schema. The page it renders shows the issues and only the fields
+ * the action preserves.
+ */
+export type FormSubmission = { owner: string; name: string; issues: readonly ActionIssue[]; values: FormFields }
 
 const noStore = { 'Cache-Control': 'no-store' }
 
@@ -82,12 +94,12 @@ export async function nameActionOwners(
 }
 
 /**
- * A browser sends `Sec-Fetch-Site` when it supports it, and `Origin` with every POST. Trust the browser's own
- * comparison when it sends one, since a proxy can rewrite the Host of the request URL. Otherwise compare hosts only,
- * because a proxy that terminates TLS can change the scheme. A client without either header isn't a browser that
- * another site could direct.
+ * Waypoint's fetch names the action in a header, and another site can't make a browser send that header without a
+ * CORS preflight that Waypoint never approves. Trust the browser's own comparison when it sends `Sec-Fetch-Site`,
+ * since a proxy can rewrite the Host of the request URL. Otherwise compare hosts only, because a proxy that terminates
+ * TLS can change the scheme. A request with neither header comes from a client that no other site directs.
  */
-function isSameOrigin(request: Request) {
+function isSameOriginCall(request: Request) {
   const site = request.headers.get('Sec-Fetch-Site')
   if (site !== null) return site === 'same-origin'
 
@@ -96,6 +108,31 @@ function isSameOrigin(request: Request) {
 
   try {
     return new URL(origin).host === new URL(request.url).host
+  } catch {
+    // An opaque origin is the string "null".
+    return false
+  }
+}
+
+/**
+ * Any site can submit a form, so a native submission must say it came from this origin. Current browsers send
+ * `Sec-Fetch-Site` with requests to HTTPS and localhost. A reload that resubmits the form is `same-origin` in Chromium
+ * and `none` in Firefox, which no other site can cause.
+ *
+ * Without fetch metadata, the `Origin` must match the request URL's whole origin, its scheme and port included, so a
+ * page on `http://` can't submit to `https://` on the same host. The hosting adapter decides the request URL, and
+ * Waypoint never reads `X-Forwarded-*`. Behind a proxy that terminates TLS, the URL is `http://`, so a browser without
+ * fetch metadata can't submit natively there. A missing or opaque origin fails.
+ */
+function isSameOriginSubmission(request: Request) {
+  const site = request.headers.get('Sec-Fetch-Site')
+  if (site !== null) return site === 'same-origin' || site === 'none'
+
+  const origin = request.headers.get('Origin')
+  if (origin === null) return false
+
+  try {
+    return new URL(origin).origin === new URL(request.url).origin
   } catch {
     // An opaque origin is the string "null".
     return false
@@ -126,13 +163,17 @@ async function readLimitedBody(request: Request) {
 }
 
 /**
- * Check an action request before any middleware runs: it must come from this site, name an action and send JSON.
- * Return the error page otherwise. A cross-site form can't set the identity header or the JSON content type, and a
- * cross-site fetch that sets them needs a CORS preflight that Waypoint never approves.
+ * Check an action request before any middleware runs, and return the error page if it fails. Waypoint's fetch names
+ * the action in its header and sends JSON. A cross-site form can't set that header or content type, and a cross-site
+ * fetch that sets them needs a CORS preflight that Waypoint never approves. A native form has neither, so it sends
+ * URL-encoded fields that name the action, and must come from this site.
  */
 export async function readActionCall(incoming: Request): Promise<ActionCall | Response> {
-  if (!isSameOrigin(incoming)) return statusDocument(403)
-  if (!isJsonType(incoming.headers.get('Content-Type'))) return statusDocument(415)
+  const contentType = incoming.headers.get('Content-Type')
+  if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming)
+
+  if (!isSameOriginCall(incoming)) return statusDocument(403)
+  if (!isJsonType(contentType)) return statusDocument(415)
 
   const identity = readActionIdentity(incoming.headers.get(actionHeader))
   if (!identity) return statusDocument(400)
@@ -141,10 +182,25 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
   if (body === undefined) return statusDocument(413)
 
   try {
-    return { ...identity, input: body === '' ? undefined : JSON.parse(body), body }
+    return { ...identity, input: body === '' ? undefined : JSON.parse(body), body, answer: 'data' }
   } catch {
     return statusDocument(400)
   }
+}
+
+/** Read a native form submission. One field names the action, and the others become the action's input. */
+async function readFormSubmission(incoming: Request): Promise<ActionCall | Response> {
+  if (!isSameOriginSubmission(incoming)) return statusDocument(403)
+
+  const body = await waitForRequestWork(readLimitedBody(incoming), incoming.signal)
+  if (body === undefined) return statusDocument(413)
+
+  const fields = new URLSearchParams(body)
+  const named = [...fields.keys()].flatMap((name) => readActionField(name) ?? [])
+  const identity = named.length === 1 ? readActionIdentity(named[0]!) : undefined
+  if (!identity) return statusDocument(400)
+
+  return { ...identity, input: readFormFields(fields), body, answer: 'document' }
 }
 
 /** Standard Schema paths can use symbols and path segment objects. Send the keys JSON can represent. */
@@ -162,7 +218,19 @@ type ActionContext = {
   inputsByFile: ReadonlyMap<string, ParsedInputs>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
   createStore(): DocumentStore
+  /** Render the page for a native form submission that failed its action's schema. */
+  showInvalid(submission: FormSubmission): Promise<Response>
   signal: AbortSignal
+}
+
+/**
+ * After a native submission succeeds, send the browser back to the page with a GET, so reloading the page it shows
+ * doesn't submit the form again. The handler's result has nowhere to go without a session, so the page reloads its data.
+ */
+function seeOther(request: Request) {
+  const { pathname, search } = new URL(request.url)
+
+  return new Response(null, { status: 303, headers: { Location: pathname + search, ...noStore } })
 }
 
 /**
@@ -172,7 +240,7 @@ type ActionContext = {
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, bindings, inputsByFile, args, createStore, signal }: ActionContext,
+  { chain, owners, bindings, inputsByFile, args, createStore, showInvalid, signal }: ActionContext,
 ): Promise<Response> {
   const owner = chain.find((node) => owners.get(node.id) === call.owner)
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
@@ -180,7 +248,13 @@ export async function runAction(
 
   const validation = await waitForRequestWork(Promise.resolve(action.input['~standard'].validate(call.input)), signal)
   if (validation.issues) {
-    return Response.json({ issues: validation.issues.map(publicIssue) }, { status: invalidStatus, headers: noStore })
+    const issues = validation.issues.map(publicIssue)
+    if (call.answer === 'document') {
+      const values = preservedFields(call.input as FormFields, action.preserve ?? [])
+      return showInvalid({ owner: call.owner, name: call.name, issues, values })
+    }
+
+    return Response.json({ issues }, { status: invalidStatus, headers: noStore })
   }
 
   // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
@@ -198,13 +272,29 @@ export async function runAction(
   try {
     const data = await waitForRequestWork(running, signal)
 
-    return Response.json({ data }, { headers: noStore })
+    return call.answer === 'document' ? seeOther(args.request) : Response.json({ data }, { headers: noStore })
   } catch (error) {
     if (signal.aborted || error instanceof Response) throw error
 
     console.error(error)
     return statusDocument(500)
   }
+}
+
+/**
+ * A browser repeats a form's POST for a 307 or 308 redirect. An action's redirect shows the next page, so a native
+ * submission follows any redirect with a GET, as Waypoint's fetch does. Keep the other headers, such as cookies.
+ */
+export function withSeeOther(response: Response): Response {
+  const location = response.headers.get('Location')
+  if (response.status < 300 || response.status >= 400 || response.status === 303 || location === null) return response
+
+  void response.body?.cancel().catch(() => {})
+
+  const headers = new Headers(response.headers)
+  for (const name of ['Content-Type', 'Content-Length']) headers.delete(name)
+
+  return new Response(null, { status: 303, headers })
 }
 
 /**

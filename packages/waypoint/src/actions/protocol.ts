@@ -10,9 +10,18 @@ export const invalidStatus = 422
 /** Waypoint reads an action's whole body before middleware runs, so it caps the body's size. */
 export const maxBodyBytes = 1024 * 1024
 
+function mediaType(contentType: string | null) {
+  return contentType?.split(';')[0]?.trim().toLowerCase()
+}
+
 /** Action requests and Waypoint's action answers send JSON. */
 export function isJsonType(contentType: string | null) {
-  return contentType?.split(';')[0]?.trim().toLowerCase() === 'application/json'
+  return mediaType(contentType) === 'application/json'
+}
+
+/** A native form submission sends its fields URL-encoded. */
+export function isFormType(contentType: string | null) {
+  return mediaType(contentType) === 'application/x-www-form-urlencoded'
 }
 
 export function actionIdentity(owner: string, name: string) {

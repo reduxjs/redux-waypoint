@@ -10,17 +10,24 @@ import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
 
 const application = new URL('../', import.meta.url)
 
+type PageOptions = { javaScriptEnabled?: boolean }
+
 type Example = {
   origin: string
   /** Open a page in its own browser context, signed in as `user` when one is given. */
-  openPage(user?: string): Promise<Page>
+  openPage(user?: string, options?: PageOptions): Promise<Page>
 }
 
 /**
  * Run the built example with every project read answered. The test fails if a page reports an error, other than
  * Chrome's log of an expected denial, an invalid input or a request the test cut off.
+ *
+ * Without JavaScript, a page shows only the content the server had ready for the first part of its HTML. Content that
+ * streams in later needs a script to replace its fallback, and with the project service the whole project view
+ * streams in. Pages without JavaScript use the example's local sample data, which puts the forms in the first part.
+ * The page that answers an invalid submission waits for all of its content, so it needs no script.
  */
-async function withExample(run: (example: Example) => Promise<void>) {
+async function withExample(run: (example: Example) => Promise<void>, { localData = false } = {}) {
   await withProjectService(async (service, hold) => {
     for (const id of ['alpha', 'beta', 'gamma']) {
       hold(id, 'update').succeed()
@@ -33,8 +40,8 @@ async function withExample(run: (example: Example) => Promise<void>) {
         const browser = await chromium.launch({ channel: 'chrome' })
         const errors: string[] = []
 
-        async function openPage(user?: string) {
-          const context = await browser.newContext({ baseURL: origin })
+        async function openPage(user?: string, { javaScriptEnabled = true }: PageOptions = {}) {
+          const context = await browser.newContext({ baseURL: origin, javaScriptEnabled })
           if (user) await context.addCookies([{ name: 'demo-user', value: user, url: origin }])
 
           const page = await context.newPage()
@@ -42,8 +49,11 @@ async function withExample(run: (example: Example) => Promise<void>) {
 
           page.on('pageerror', (error) => errors.push(error.message))
           page.on('console', (message) => {
-            const expected = /status of (403|422)|net::ERR_CONNECTION_RESET/.test(message.text())
-            if (message.type() === 'error' && !expected) errors.push(message.text())
+            // A denial's plain text page has no icon, so the browser asks for /favicon.ico.
+            const expected =
+              /status of (403|422)|net::ERR_CONNECTION_RESET/.test(message.text()) ||
+              message.location().url.endsWith('/favicon.ico')
+            if (message.type() === 'error' && !expected) errors.push(`${message.text()} ${message.location().url}`)
           })
 
           return page
@@ -56,17 +66,23 @@ async function withExample(run: (example: Example) => Promise<void>) {
           await browser.close()
         }
       },
-      { PROJECT_SERVICE_ORIGIN: service },
+      localData ? {} : { PROJECT_SERVICE_ORIGIN: service },
     )
   })
 }
 
-/** Record the requests that reach the server by kind: document loads, action calls and page refreshes. */
+/**
+ * Record the requests that reach the server by kind: document loads, action calls from Waypoint's fetch, native form
+ * submissions and page refreshes.
+ */
 function recordRequests(page: Page) {
-  const requests = { documents: [] as string[], actions: 0, refreshes: 0 }
+  const requests = { documents: [] as string[], actions: 0, submissions: 0, refreshes: 0 }
 
   page.on('request', (request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) requests.documents.push(request.url())
+    const isDocument = request.isNavigationRequest() && request.frame() === page.mainFrame()
+
+    if (isDocument) requests.documents.push(`${request.method()} ${request.url()}`)
+    if (isDocument && request.method() === 'POST') requests.submissions++
     if (request.headers()['x-waypoint-action']) requests.actions++
     if (request.headers()['x-waypoint-revalidate']) requests.refreshes++
   })
@@ -93,9 +109,10 @@ async function holdRenames(page: Page, answer = (route: Route) => route.continue
   return { arrived: arrived.promise, release: () => release.resolve() }
 }
 
+/** Open a project and wait until the app hydrates, so its forms submit through Waypoint. */
 async function openProject(page: Page, id: string) {
   await page.goto(`/projects/${id}`)
-  await page.getByRole('button', { name: 'Rename', exact: true }).and(page.locator(':enabled')).waitFor()
+  await page.locator('#increment:enabled').waitFor()
 }
 
 async function rename(page: Page, name: string) {
@@ -105,6 +122,10 @@ async function rename(page: Page, name: string) {
 
 function projectName(page: Page) {
   return page.locator('#project-name').textContent()
+}
+
+function nameField(page: Page) {
+  return page.getByLabel('New name')
 }
 
 test('a member renames the project, and the page refreshes with the new name', { timeout: 60_000 }, async () => {
@@ -117,8 +138,8 @@ test('a member renames the project, and the page refreshes with the new name', {
     await rename(page, '  Apollo ')
     await held.arrived
 
-    // The button stays pending while the request runs.
-    await page.getByRole('button', { name: 'Renaming…' }).and(page.locator(':disabled')).waitFor()
+    // React reports the form as pending while the request runs.
+    await page.getByRole('button', { name: 'Renaming…' }).waitFor()
     assert.equal(await projectName(page), 'Project alpha')
 
     held.release()
@@ -126,7 +147,7 @@ test('a member renames the project, and the page refreshes with the new name', {
 
     // The page refreshed before the action finished, so the name and the result appear together.
     assert.equal(await projectName(page), 'Apollo')
-    assert.deepEqual(requests.documents, [`${origin}/projects/alpha`])
+    assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha`])
     assert.equal(requests.actions, 1)
     assert.equal(requests.refreshes, 1)
 
@@ -136,18 +157,30 @@ test('a member renames the project, and the page refreshes with the new name', {
   })
 })
 
-test('an invalid name shows the schema’s message and doesn’t refresh the page', { timeout: 60_000 }, async () => {
+test('an invalid name keeps what was typed until the corrected name succeeds', { timeout: 60_000 }, async () => {
   await withExample(async ({ openPage }) => {
     const page = await openPage('ada')
     const requests = recordRequests(page)
     await openProject(page, 'alpha')
 
-    await rename(page, '   ')
-    await page.locator('#rename-result', { hasText: 'Enter a project name.' }).waitFor()
+    const tooLong = 'Apollo'.repeat(8)
+    await rename(page, tooLong)
+    await page.locator('#rename-result', { hasText: 'Use at most 40 characters.' }).waitFor()
 
+    // React reset the form, and the field's default is what was sent.
+    assert.equal(await nameField(page).inputValue(), tooLong)
     assert.equal(await projectName(page), 'Project alpha')
-    assert.equal(requests.actions, 1)
     assert.equal(requests.refreshes, 0)
+
+    await nameField(page).press('End')
+    await nameField(page).fill('Apollo')
+    await nameField(page).press('Enter')
+    await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+
+    assert.equal(await projectName(page), 'Apollo')
+    assert.equal(await nameField(page).inputValue(), '')
+    assert.equal(requests.actions, 2)
+    assert.equal(requests.submissions, 0)
   })
 })
 
@@ -161,7 +194,7 @@ test('an anonymous visitor who renames goes to sign in without loading a documen
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
 
     assert.equal(page.url(), `${origin}/sign-in?next=%2Fprojects%2Falpha`)
-    assert.deepEqual(requests.documents, [`${origin}/projects/alpha`])
+    assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha`])
   })
 })
 
@@ -291,5 +324,200 @@ test('losing the answer doesn’t undo a rename, and the browser doesn’t retry
 
     await page.getByRole('button', { name: 'Refresh page' }).click()
     await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+  })
+})
+
+test('a second form on the page runs its own action, chosen by its submit button', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    await page.getByRole('button', { name: 'Pause' }).click()
+    await page.locator('#status-result', { hasText: 'Marked paused' }).waitFor()
+    assert.equal(await page.locator('#project-status').textContent(), 'Status: paused')
+
+    await rename(page, 'Apollo')
+    await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+
+    // Each form shows only its own answers.
+    assert.equal(await page.locator('#status-result').textContent(), 'Marked paused')
+    assert.equal(requests.actions, 2)
+    assert.equal(requests.submissions, 0)
+  })
+})
+
+test('a route component can still call an action directly', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('ada')
+    await openProject(page, 'alpha')
+
+    await rename(page, 'Apollo')
+    await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+
+    await page.getByRole('button', { name: 'Restore name' }).click()
+    await page.locator('#project-name', { hasText: 'Project alpha' }).waitFor()
+  })
+})
+
+test('without JavaScript, a rename posts the form and redirects back to the page', { timeout: 60_000 }, async () => {
+  await withExample(
+    async ({ origin, openPage }) => {
+      const page = await openPage('ada', { javaScriptEnabled: false })
+      const requests = recordRequests(page)
+      await page.goto('/projects/alpha')
+
+      // The form submits on Enter, as any form does.
+      await nameField(page).fill('Apollo')
+      await nameField(page).press('Enter')
+      await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+
+      assert.equal(page.url(), `${origin}/projects/alpha`)
+      assert.deepEqual(requests.documents, [
+        `GET ${origin}/projects/alpha`,
+        `POST ${origin}/projects/alpha`,
+        `GET ${origin}/projects/alpha`,
+      ])
+
+      // The browser landed on the page with a GET, so reloading it doesn't send the form again.
+      await page.reload()
+      await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+      assert.equal(requests.submissions, 1)
+      assert.equal(requests.actions, 0)
+    },
+    { localData: true },
+  )
+})
+
+test(
+  'without JavaScript, an invalid name shows the page with its message and the name',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(
+      async ({ origin, openPage }) => {
+        const page = await openPage('ada', { javaScriptEnabled: false })
+        await page.goto('/projects/alpha')
+
+        const tooLong = 'Apollo'.repeat(8)
+        await nameField(page).fill(tooLong)
+        const answer = page.waitForResponse((response) => response.request().method() === 'POST')
+        await page.getByRole('button', { name: 'Rename', exact: true }).click()
+
+        assert.equal((await answer).status(), 422)
+        await page.locator('#rename-result', { hasText: 'Use at most 40 characters.' }).waitFor()
+        assert.equal(await nameField(page).inputValue(), tooLong)
+        assert.equal(await projectName(page), 'Project alpha')
+
+        // The corrected name succeeds from the page that showed the message.
+        await nameField(page).fill('Apollo')
+        await page.getByRole('button', { name: 'Rename', exact: true }).click()
+        await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+        assert.equal(page.url(), `${origin}/projects/alpha`)
+        assert.equal(await page.locator('#rename-result').textContent(), '')
+      },
+      { localData: true },
+    )
+  },
+)
+
+test('without JavaScript, a second form’s submit button chooses its action’s input', { timeout: 60_000 }, async () => {
+  await withExample(
+    async ({ openPage }) => {
+      const page = await openPage('ada', { javaScriptEnabled: false })
+      await page.goto('/projects/alpha')
+
+      await page.getByRole('button', { name: 'Pause' }).click()
+      await page.locator('#project-status', { hasText: 'Status: paused' }).waitFor()
+
+      await page.getByRole('button', { name: 'Mark active' }).click()
+      await page.locator('#project-status', { hasText: 'Status: active' }).waitFor()
+    },
+    { localData: true },
+  )
+})
+
+test(
+  'without JavaScript, the page for an invalid name shows content that a loader finished later',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(
+      async ({ openPage }) => {
+        const page = await openPage('ada', { javaScriptEnabled: false })
+        // The slow demo takes two seconds to read the project's update, after the page's first part is sent.
+        await page.goto('/projects/alpha?demo=slow')
+
+        // An ordinary page streams, and the update it streams in stays hidden without a script.
+        assert.equal(await page.locator('#update-pending').isVisible(), true)
+        assert.equal(await page.locator('#deferred').isVisible(), false)
+
+        await nameField(page).fill('   ')
+        const answer = page.waitForResponse((response) => response.request().method() === 'POST')
+        await page.getByRole('button', { name: 'Rename', exact: true }).click()
+
+        assert.equal((await answer).status(), 422)
+        await page.locator('#rename-result', { hasText: 'Enter a project name.' }).waitFor()
+        assert.equal(await nameField(page).inputValue(), '   ')
+        assert.equal(await page.locator('#deferred').textContent(), 'Update for alpha')
+        assert.equal(await page.locator('#deferred').isVisible(), true)
+        assert.equal(await page.locator('#update-pending').count(), 0)
+      },
+      { localData: true },
+    )
+  },
+)
+
+test(
+  'without JavaScript, an anonymous rename goes to sign in and an outsider is denied',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(
+      async ({ origin, openPage }) => {
+        const anonymous = await openPage(undefined, { javaScriptEnabled: false })
+        await anonymous.goto('/projects/alpha')
+        await rename(anonymous, 'Anonymous')
+        await anonymous.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
+        assert.equal(anonymous.url(), `${origin}/sign-in?next=%2Fprojects%2Falpha`)
+
+        const outsider = await openPage('grace', { javaScriptEnabled: false })
+        await outsider.goto('/projects/alpha')
+        const answer = outsider.waitForResponse((response) => response.request().method() === 'POST')
+        await rename(outsider, 'Outsider')
+
+        assert.equal((await answer).status(), 403)
+        await outsider.getByText('Only project members can change this project.').waitFor()
+
+        await outsider.goto('/projects/alpha')
+        assert.equal(await projectName(outsider), 'Project alpha')
+      },
+      { localData: true },
+    )
+  },
+)
+
+test('a rename submitted before the app hydrates posts the form once', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+
+    // Hold the app's scripts so React can't hydrate. The server's HTML still has the whole form.
+    const scripts = deferred<void>()
+    await page.route('**/assets/*.js', async (route) => {
+      await scripts.promise
+      await route.continue()
+    })
+
+    await page.goto('/projects/alpha', { waitUntil: 'commit' })
+    await nameField(page).fill('Apollo')
+    const redirected = page.waitForResponse((response) => response.request().method() === 'POST')
+    await nameField(page).press('Enter')
+
+    assert.equal((await redirected).status(), 303)
+    scripts.resolve()
+    await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+    await page.locator('#increment:enabled').waitFor()
+
+    assert.equal(requests.submissions, 1)
+    assert.equal(requests.actions, 0)
+    assert.equal(requests.documents.at(-1), `GET ${origin}/projects/alpha`)
   })
 })

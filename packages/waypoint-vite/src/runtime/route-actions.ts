@@ -1,4 +1,4 @@
-import type { ActionCall, ActionIssue, ActionOptions, ActionResult } from '@reduxjs/waypoint'
+import type { ActionCall, ActionIssue, ActionOptions, ActionResult, FormFields } from '@reduxjs/waypoint'
 import type { NavigationController } from '@reduxjs/waypoint/internal/navigation'
 
 import {
@@ -8,11 +8,24 @@ import {
   isJsonType,
   NavigationContext,
   redirectHeader,
+  registerFormTarget,
 } from '@reduxjs/waypoint/internal/navigation'
 import { useContext, useMemo } from 'react'
 
-/** RSC describes a route's actions to its client view: the server's name for their route and the page URL to post to. */
-export type RouteActions = { owner: string; names: readonly string[]; url: string }
+/** A native form submission that failed the schema of one of the route's actions, with only its preserved fields. */
+export type InvalidSubmission = { name: string; issues: readonly ActionIssue[]; values: FormFields }
+
+/**
+ * RSC describes a route's actions to its client view: the server's name for their route, the page URL to post to, the
+ * names of the fields each action preserves and, on a page that answers an invalid form submission, that submission.
+ */
+export type RouteActions = {
+  owner: string
+  names: readonly string[]
+  url: string
+  preserve?: Readonly<Record<string, readonly string[]>>
+  submission?: InvalidSubmission
+}
 
 export type BoundActions = Readonly<Record<string, ActionCall<unknown, unknown>>>
 
@@ -87,15 +100,32 @@ function requireHydration(): Promise<never> {
   return Promise.reject(new Error('Calling an action requires a hydrated Waypoint application.'))
 }
 
-/** Give a route view a callable for each of its actions. Server rendering creates them, but only the browser calls. */
+/**
+ * Give a route view a callable for each of its actions. Server rendering creates them, but only the browser calls.
+ * Each callable can also be a Form's action, so register what the Form's HTML needs to submit it natively.
+ */
 export function useRouteActions(actions: RouteActions | undefined): BoundActions | undefined {
   const controller = useContext(NavigationContext)
 
   return useMemo(() => {
     if (!actions) return undefined
 
-    const call = (name: string) => (input?: unknown, options?: ActionOptions) =>
-      controller ? callAction(controller, actions, name, input, options) : requireHydration()
+    const { owner, url, preserve, submission } = actions
+
+    const call = (name: string) => {
+      const callable = (input?: unknown, options?: ActionOptions) =>
+        controller ? callAction(controller, actions, name, input, options) : requireHydration()
+
+      registerFormTarget(callable, {
+        url,
+        identity: actionIdentity(owner, name),
+        // An action can be named like an Object.prototype member, so read only the server's own entries.
+        preserve: preserve && Object.hasOwn(preserve, name) ? preserve[name]! : [],
+        submission: submission?.name === name ? { status: 'invalid', ...submission } : undefined,
+      })
+
+      return callable
+    }
 
     return Object.freeze(Object.fromEntries(actions.names.map((name) => [name, call(name)])))
   }, [controller, actions])
