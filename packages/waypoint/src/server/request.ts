@@ -1,6 +1,6 @@
 import type { ParsedInputs, PendingProps, RequestMiddleware, RequestMiddlewareArgs } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
-import type { RequestContext } from '../request-context'
+import type { DocumentRendering, RequestContext } from '../request-context'
 import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
@@ -9,7 +9,7 @@ import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './m
 import type { RoutePresentation } from './module-runtime'
 
 import { releaseQueries } from '../internal/query-cache'
-import { createRequestContext } from '../request-context'
+import { createRequestContext, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
@@ -36,6 +36,8 @@ export interface MatchedDocument {
   waitForChange(): Promise<void>
   /** The native form submission this page answers because it failed its action's schema. */
   submission?: FormSubmission | undefined
+  /** How the page's HTML arrives, as middleware left `documentRendering` when the loaders started. */
+  rendering: DocumentRendering
 }
 
 export interface RenderLifetime {
@@ -331,6 +333,14 @@ function routeMiddleware(
  */
 type Pass = { request: Request; context: ReturnType<typeof createRequestContext> }
 
+/** Start a pass with the document rendering that its middleware can change. */
+function startPass(request: Request, rendering: DocumentRendering): Pass {
+  const context = createRequestContext()
+  context.middleware.set(documentRendering, rendering)
+
+  return { request, context }
+}
+
 /** The route that matched the URL, with its raw and parsed inputs. */
 type MatchedRoute = { match: RouteMatch; rawInputs: PendingProps; inputs: ReadonlyMap<string, ParsedInputs> }
 
@@ -452,7 +462,8 @@ export function createRequestHandler(
       // Middleware answered without waiting for next(), and that response has already ended.
       if (request.signal.aborted) return statusDocument(500)
 
-      const pass = { request: asPageRequest(request), context: createRequestContext() }
+      // A browser that submits a form natively may have JavaScript off, so the page arrives complete.
+      const pass = startPass(asPageRequest(request), 'complete')
 
       return runPass(pass, (args) => runRouteMiddleware(route, args, () => pageStep(pass, route, submission)))
     }
@@ -496,6 +507,7 @@ export function createRequestHandler(
         selectionSignal,
         context,
         submission,
+        rendering: context.get(documentRendering),
       }
 
       let response: Response | null
@@ -518,7 +530,7 @@ export function createRequestHandler(
       return page.respond(submission ? asInvalidSubmission(response) : response)
     }
 
-    const pass: Pass = { request, context: createRequestContext() }
+    const pass = startPass(request, 'streaming')
     const response = await runPass(pass, async (args) => {
       const route = await matchRoute()
       if (route instanceof Response) return route

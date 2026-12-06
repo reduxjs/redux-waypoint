@@ -24,6 +24,32 @@ export function createContextKey<Value>(name: string): ContextKey<Value> {
   return Object.freeze({ name })
 }
 
+export type DocumentRendering = 'streaming' | 'complete'
+
+/**
+ * How a document request's HTML arrives. `'streaming'` sends the page's first part as soon as it's ready, and a script
+ * moves content that streams in later into place. Middleware can set `'complete'` instead: Waypoint waits for all of
+ * the page's content and writes it in place, so the page shows everything without JavaScript and still hydrates when
+ * JavaScript is on. Use it for pages that must work without JavaScript, for crawlers, or for every page of an
+ * application that prefers conventional server rendering.
+ *
+ * Waypoint sets this key before the application middleware runs, to `'streaming'`, or to `'complete'` for the page
+ * that answers an invalid native form submission. It reads the key when the loaders start. Client navigations,
+ * refreshes, actions and HEAD requests ignore it.
+ *
+ * A complete document sends nothing until its content is ready, and `next()` resolves only then. A loader field that
+ * never settles keeps the request waiting until the client disconnects. A failure that no `Error` export presents
+ * answers with a 500 page, wherever it happens in the page. React still moves a Suspense boundary out of place when its
+ * content has an eagerly loaded image inside a `<ViewTransition>`, so that content needs JavaScript.
+ *
+ * @example
+ * // A page whose forms must work without JavaScript.
+ * const completeDocument: RequestMiddleware = ({ context }) => {
+ *   context.set(documentRendering, 'complete')
+ * }
+ */
+export const documentRendering = createContextKey<DocumentRendering>('document rendering')
+
 /** Server-only values that middleware provided for the current request. */
 export interface RequestContext {
   /** Throws when no middleware set this key during the request. */
