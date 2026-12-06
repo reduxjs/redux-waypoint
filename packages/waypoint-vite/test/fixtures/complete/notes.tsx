@@ -1,10 +1,12 @@
-import type { RouteProps } from '@reduxjs/waypoint'
+import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { action, Form } from '@reduxjs/waypoint'
 import { Suspense, use } from 'react'
 import * as v from 'valibot'
 
-type Module = typeof import('./complete-document')
+import { readUpstream } from './upstream'
+
+type Module = typeof import('./notes')
 
 export const actions = {
   save: action({
@@ -15,14 +17,11 @@ export const actions = {
 }
 
 /**
- * Both fields arrive after the page's shell. The report is long enough that React would move it out of place even if
- * it were ready. React moves the short stamp only when it streams in.
+ * Both fields arrive after the page's shell. The tests serve a report long enough that React would move it out of place
+ * even if it were ready. React moves the short remark only when it streams in.
  */
-export function loader() {
-  const report = new Promise<string>((resolve) => setTimeout(resolve, 20, 'Deferred report. '.repeat(2_000)))
-  const stamp = new Promise<string>((resolve) => setTimeout(resolve, 500, 'Stamped'))
-
-  return { report, stamp }
+export function loader({ request }: LoaderArgs<Module>) {
+  return { report: readUpstream(request, '/report'), remark: readUpstream(request, '/remark') }
 }
 
 export function select() {
@@ -33,8 +32,8 @@ function Report({ report }: { report: Promise<string> }) {
   return <p id="report">{use(report)}</p>
 }
 
-function Stamp({ stamp }: { stamp: Promise<string> }) {
-  return <p id="stamp">{use(stamp)}</p>
+function Remark({ remark }: { remark: Promise<string> }) {
+  return <p id="remark">{use(remark)}</p>
 }
 
 export default function Page({ loaderData, actions }: RouteProps<Module>) {
@@ -51,8 +50,8 @@ export default function Page({ loaderData, actions }: RouteProps<Module>) {
       <Suspense fallback={<p id="report-pending">Loading report</p>}>
         <Report report={loaderData.report} />
       </Suspense>
-      <Suspense fallback={<p id="stamp-pending">Stamping</p>}>
-        <Stamp stamp={loaderData.stamp} />
+      <Suspense fallback={<p id="remark-pending">Loading remark</p>}>
+        <Remark remark={loaderData.remark} />
       </Suspense>
     </>
   )

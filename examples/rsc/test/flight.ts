@@ -648,6 +648,53 @@ test(
   },
 )
 
+test(
+  'the edit page asks for a complete document, and a navigation to it still streams',
+  { timeout: 30_000 },
+  async () => {
+    await withProjectService(async (service, hold) => {
+      const detail = hold('alpha', 'detail')
+      const update = hold('alpha', 'update')
+
+      await withBuiltExample(
+        application,
+        async (origin) => {
+          const url = new URL('/projects/alpha/edit', origin)
+          const page = fetch(url, { signal: AbortSignal.timeout(15_000) })
+
+          const [detailRead, updateRead] = await Promise.all([detail.next(), update.next()])
+          const waiting = await Promise.race([page.then(() => 'answered'), delay(250, 'waiting')])
+          assert.equal(waiting, 'waiting', 'The page waits for every loader before it answers.')
+
+          detailRead.respond(200, 'Server detail for alpha')
+          updateRead.respond(200, 'Update for alpha')
+
+          const html = await (await page).text()
+          assert.match(html, /<textarea name="detail">Server detail for alpha<\/textarea>/)
+          assert.match(html, /<p id="deferred">Update for alpha<\/p>/)
+          assert.doesNotMatch(html, /<div hidden id="S:\d+">|<!--\$\?-->|\$RC\(|project-pending|update-pending/)
+
+          // Client navigation reads Flight, which streams whatever the page's documents ask for.
+          const navigation = await fetch(url, {
+            headers: { Accept: 'text/x-component' },
+            signal: AbortSignal.timeout(15_000),
+          })
+          const read = readDocument(navigation)
+          const [nextDetail, nextUpdate] = await Promise.all([detail.next(), update.next()])
+          assert.doesNotMatch(await read('"pattern":"/projects/:id/edit"'), /Server detail for alpha|Update for alpha/)
+
+          nextDetail.respond(200, 'Server detail for alpha')
+          nextUpdate.respond(200, 'Update for alpha')
+          const rest = await read()
+          assert.match(rest, /Server detail for alpha/)
+          assert.match(rest, /Update for alpha/)
+        },
+        { PROJECT_SERVICE_ORIGIN: service },
+      )
+    })
+  },
+)
+
 test('a form’s submit button chooses the input of the action that form names', { timeout: 15_000 }, async () => {
   const handle = await loadBuiltHandler()
   const setStatus = await formField(handle, 'setStatus')

@@ -14,7 +14,7 @@ import type {
 
 import type { Member } from '../fixtures/module-types/guarded'
 
-import { createContextKey } from '@reduxjs/waypoint'
+import { createContextKey, documentRendering } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
 import { currentMember, middleware } from '../fixtures/module-types/guarded'
@@ -58,6 +58,22 @@ test('the key alone decides the value type, so an object value can have literal 
   }
 
   expectTypeOf(grantAccess).toExtend<RequestMiddleware>()
+})
+
+test('middleware chooses a streamed or complete document, and loaders can read the choice', () => {
+  expectTypeOf(documentRendering).toEqualTypeOf<ContextKey<'streaming' | 'complete'>>()
+
+  const completeDocument: RequestMiddleware = ({ context }) => {
+    context.set(documentRendering, 'complete')
+
+    // @ts-expect-error A document either streams or arrives complete.
+    context.set(documentRendering, 'partial')
+  }
+
+  expectTypeOf(completeDocument).toExtend<RequestMiddleware>()
+  expectTypeOf(({ context }: LoaderArgs<Guarded>) => context.get(documentRendering)).returns.toEqualTypeOf<
+    'streaming' | 'complete'
+  >()
 })
 
 test('application middleware receives the request and context, but no URL inputs', () => {

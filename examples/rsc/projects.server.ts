@@ -22,6 +22,18 @@ export async function readProjectText(id: string, field: 'detail' | 'update', re
   return `Update for ${id}`
 }
 
+/** Edited project details, which replace the project service's own until the server process ends. */
+const projectDetails = new Map<string, string>()
+
+export async function readProjectDetail(id: string, request: Request) {
+  return projectDetails.get(id) ?? readProjectText(id, 'detail', request)
+}
+
+export function editProjectDetail(id: string, detail: string) {
+  projectDetails.set(id, detail)
+  return detail
+}
+
 /** Project names last as long as the server process. A real application keeps them in a database. */
 const projectNames = new Map<string, string>()
 
