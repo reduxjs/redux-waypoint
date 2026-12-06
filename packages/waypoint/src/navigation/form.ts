@@ -5,7 +5,8 @@ import type { ActionIssue, ActionResult } from '../modules/module-types'
 
 import { createElement, Fragment, startTransition, useContext, useRef, useState } from 'react'
 
-import { actionFieldName, readFormFields } from '../actions/form-fields'
+import { readFormFields } from '../actions/form-fields'
+import { withNativeSubmission } from './native-submission'
 import { NavigationContext } from './navigation-context'
 
 /**
@@ -169,21 +170,12 @@ export function Form<Call extends RouteActionCall>({
     }
   }
 
-  // React renders these attributes and an empty hidden field with this name into the server's HTML, so the browser can
-  // submit the form itself. React leaves them out of the page it hydrates.
-  const nativeSubmission = () => ({
-    name: actionFieldName(identity),
-    action: url,
-    method: 'POST',
-    encType: 'application/x-www-form-urlencoded',
-  })
-
   const result = answer && answer.visit === controller?.currentVisit() ? answer.result : null
   const contents = typeof children === 'function' ? children(result) : children
 
   return createElement(
     'form',
-    { ...formAttributes, action: Object.assign(submit, { $$FORM_ACTION: nativeSubmission }) },
+    { ...formAttributes, action: withNativeSubmission(submit, url, identity) },
     createElement(Fragment, { key: answer?.key ?? 0 }, contents),
   )
 }

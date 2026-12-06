@@ -19,6 +19,8 @@ function routeAction(submission?: Parameters<typeof registerFormTarget>[1]['subm
   return rename
 }
 
+// React DOM's server renderer writes these attributes and the hidden field from the Form's `$$FORM_ACTION`. The hook
+// isn't a documented API, so this test checks it against the React DOM version Waypoint supports.
 test('a Form’s HTML posts URL-encoded fields to the page and names the action in an empty hidden field', () => {
   const html = renderToStaticMarkup(
     createElement(
