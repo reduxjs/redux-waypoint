@@ -35,7 +35,8 @@ function isNavigating(controller: NavigationController) {
 
 /**
  * Send one action request and read Waypoint's answer. A success refreshes the current page before it resolves, unless
- * a navigation is loading. A redirect navigates only if the user is still on the page that called the action.
+ * a navigation is loading. A redirect navigates only if the visit that called the action is still showing, so a later
+ * visit to the same URL doesn't follow it.
  */
 export async function callAction(
   controller: NavigationController,
@@ -44,7 +45,7 @@ export async function callAction(
   input: unknown,
   { signal }: ActionOptions = {},
 ): Promise<ActionResult<unknown>> {
-  const startingPage = controller.currentPage()
+  const startingVisit = controller.currentVisit()
 
   const response = await fetch(url, {
     method: 'POST',
@@ -58,7 +59,7 @@ export async function callAction(
 
   const redirect = response.headers.get(redirectHeader)
   if (redirect !== null && isWebAddress(redirect)) {
-    if (controller.currentPage() === startingPage && !isNavigating(controller)) controller.navigate(redirect, false)
+    if (controller.currentVisit() === startingVisit && !isNavigating(controller)) controller.navigate(redirect, false)
     return { status: 'redirect', location: redirect }
   }
 

@@ -226,6 +226,50 @@ test('a redirect for a rename doesn’t replace a newer navigation', { timeout: 
   })
 })
 
+test('a redirect for a rename doesn’t apply after the user leaves and returns', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage()
+    await openProject(page, 'alpha')
+
+    const held = await holdRenames(page)
+    const responded = page.waitForResponse((response) => response.request().method() === 'POST')
+    await rename(page, 'Anonymous')
+    await held.arrived
+
+    await page.getByRole('link', { name: 'Beta', exact: true }).click()
+    await page.getByRole('heading', { name: 'Project details for beta' }).waitFor()
+    await page.goBack()
+    await page.getByRole('heading', { name: 'Project details for alpha' }).waitFor()
+
+    // The page shows the same URL, but the visit that called the action has ended.
+    held.release()
+    assert.equal((await responded).status(), 204)
+
+    await page.waitForLoadState('networkidle')
+    assert.equal(page.url(), `${origin}/projects/alpha`)
+  })
+})
+
+test('a refresh during a rename keeps its redirect', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, openPage }) => {
+    const page = await openPage()
+    await openProject(page, 'alpha')
+
+    const held = await holdRenames(page)
+    await rename(page, 'Anonymous')
+    await held.arrived
+
+    const refreshed = page.waitForResponse((response) => response.request().headers()['x-waypoint-revalidate'] === '1')
+    await page.getByRole('button', { name: 'Refresh page' }).click()
+    await refreshed
+    await page.getByRole('button', { name: 'Refresh page', exact: true }).waitFor()
+
+    held.release()
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
+    assert.equal(page.url(), `${origin}/sign-in?next=%2Fprojects%2Falpha`)
+  })
+})
+
 test('losing the answer doesn’t undo a rename, and the browser doesn’t retry it', { timeout: 60_000 }, async () => {
   await withExample(async ({ openPage }) => {
     const page = await openPage('ada')

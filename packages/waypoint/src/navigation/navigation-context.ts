@@ -20,8 +20,11 @@ export interface NavigationController {
   follow(event: MouseEvent<HTMLAnchorElement>, href: string, replace: boolean): void
   subscribe(listener: () => void): () => void
   getSnapshot(): NavigationState
-  /** The path and search of the committed page. A pending navigation doesn't change it until it commits. */
-  currentPage(): string
+  /**
+   * Identify the committed page visit. A refresh keeps it. Every navigation that commits replaces it, including a
+   * return to an earlier history entry, and a pending navigation doesn't change it until it commits.
+   */
+  currentVisit(): object
 }
 
 type NavigationProviderProps = { controller: NavigationController; children: ReactNode }

@@ -9,8 +9,9 @@ import { callAction } from '../src/runtime/route-actions'
 const owner = '0123456789abcdef0123456789abcdef'
 const actions = { owner, names: ['rename'], url: '/projects/alpha' }
 
+/** A controller showing one visit to `page`. The page only describes the visit, since visits don't compare URLs. */
 function controllerOn(page: string) {
-  let current = page
+  let current = { page }
   let navigation: NavigationState = idleNavigation
 
   const controller = {
@@ -19,13 +20,13 @@ function controllerOn(page: string) {
     follow: vi.fn(),
     subscribe: () => () => {},
     getSnapshot: () => navigation,
-    currentPage: () => current,
+    currentVisit: () => current,
   } satisfies NavigationController
 
   return {
     controller,
     moveTo(next: string) {
-      current = next
+      current = { page: next }
     },
     startNavigation(destination: string) {
       navigation = { state: 'loading', destination, action: 'push' }
@@ -96,6 +97,20 @@ describe('a redirect', () => {
 
     const calling = callAction(browser.controller, actions, 'rename', { name: 'Apollo' })
     browser.moveTo('/projects/beta')
+    response.resolve(redirectTo('/sign-in'))
+
+    expect((await calling).status).toBe('redirect')
+    expect(browser.controller.navigate).not.toHaveBeenCalled()
+  })
+
+  test('leaves a later visit to the same page', async () => {
+    const response = deferred<Response>()
+    vi.stubGlobal('fetch', () => response.promise)
+    const browser = controllerOn('/projects/alpha')
+
+    const calling = callAction(browser.controller, actions, 'rename', { name: 'Apollo' })
+    browser.moveTo('/projects/beta')
+    browser.moveTo('/projects/alpha')
     response.resolve(redirectTo('/sign-in'))
 
     expect((await calling).status).toBe('redirect')
