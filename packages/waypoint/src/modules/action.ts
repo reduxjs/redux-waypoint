@@ -37,8 +37,9 @@ export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Resu
    * Whether the page refreshes after a success, so its loaders read the change. Set it to `false` when the page that
    * calls the action doesn't show what it changes, or shows the result itself, for example from the result's `data`.
    * The page still refreshes if the user moves to another page, or a navigation or refresh starts, before the answer
-   * arrives, since what it shows next may have been rendered before the change. A redirect also refreshes the page,
-   * since the server may have changed more than the action's data, such as the session. Defaults to `true`.
+   * arrives, since what it shows next may have been rendered before the change. It also refreshes if the answer's body
+   * doesn't arrive, since the page can't show a result it didn't get. A redirect refreshes the page too, since the
+   * server may have changed more than the action's data, such as the session. Defaults to `true`.
    */
   readonly revalidate?: boolean
 }

@@ -1179,6 +1179,21 @@ describe('an action that doesn’t revalidate', () => {
     expect(show).not.toHaveBeenCalled()
   })
 
+  test('refreshes the page after all when its result never arrives', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"data":', { headers })),
+    )
+
+    await expect(callAction(controller, projectActions, 'note', { text: 'Saved' })).rejects.toThrow(SyntaxError)
+    await nextTask()
+
+    expect(fetches).toMatchObject([{ url: new URL('https://example.org/'), revalidate: true }])
+  })
+
   test('neither cancels nor delays the refresh that an earlier action is owed', async () => {
     const { controller } = browser()
     const fetches = holdFetches()

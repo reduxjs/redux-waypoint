@@ -87,7 +87,8 @@ async function untilRefreshed(refreshed: Promise<void>, signal: AbortSignal | un
  * commits, or a refresh for it fails, unless its action declines the refresh for the page that called it. A redirect
  * resolves right away, and navigates only if the visit that called the action is still showing, so a later visit to
  * the same URL doesn't follow it. A request whose answer never arrives refreshes nothing, because the handler may
- * still be running and a refresh could read the data from before its change.
+ * still be running and a refresh could read the data from before its change. A success whose body doesn't arrive
+ * rejects and refreshes the page, even if its action declined, since the caller can't show a result it didn't get.
  */
 export async function callAction(
   controller: NavigationController,
@@ -122,9 +123,14 @@ export async function callAction(
   if (response.ok && isJson(response)) {
     // The handler finished before the server answered, so the refresh is owed even if the body never arrives. A
     // navigation that starts while the body arrives reads the change. An answer that declines the refresh leaves the
-    // controller alone, so it neither waits for nor satisfies the refreshes that other answers are owed.
+    // controller alone while its body arrives, so it neither waits for nor satisfies the refreshes that other answers
+    // are owed.
     const refreshed = needsRefresh(response, controller, startingVisit) ? controller.revalidateAfterAction() : undefined
-    const { data } = (await response.json()) as { data: unknown }
+    const { data } = (await response.json().catch((error: unknown) => {
+      // Without a refresh of its own, this answer's page relies on the result, which never arrived.
+      if (!refreshed) void controller.revalidateAfterAction()
+      throw error
+    })) as { data: unknown }
 
     if (refreshed) await untilRefreshed(refreshed, signal)
     return { status: 'success', data }

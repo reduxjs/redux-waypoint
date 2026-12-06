@@ -111,6 +111,7 @@ test('a success refreshes the page once its status arrives, even if its body nev
 
   await body.writable.abort(new TypeError('network error'))
   await expect(calling).rejects.toThrow()
+  expect(controller.revalidateAfterAction).toHaveBeenCalledOnce()
 })
 
 test('aborting after a success arrives resolves with it while the page refreshes', async () => {
@@ -140,17 +141,46 @@ describe('a success whose action declines the refresh', () => {
     expect(controller.navigate).not.toHaveBeenCalled()
   })
 
-  test('rejects without a refresh if its body never arrives', async () => {
+  test('rejects and refreshes the page after all if its body never arrives', async () => {
     const body = new TransformStream<Uint8Array, Uint8Array>()
     const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
     answer(new Response(body.readable, { headers }))
     const { controller } = controllerOn('/projects/alpha')
 
     const calling = callAction(controller, actions, 'note', { text: 'Saved' })
-    await body.writable.abort(new TypeError('network error'))
-
-    await expect(calling).rejects.toThrow()
+    await settledYet(calling)
     expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+
+    // The action ran, but the page can't show a result it didn't get.
+    await body.writable.abort(new TypeError('network error'))
+    await expect(calling).rejects.toThrow('network error')
+    expect(controller.revalidateAfterAction).toHaveBeenCalledOnce()
+  })
+
+  test('rejects and refreshes the page after all if its body isn’t JSON', async () => {
+    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    answer(new Response('{"data":', { headers }))
+    const { controller } = controllerOn('/projects/alpha')
+
+    await expect(callAction(controller, actions, 'note', { text: 'Saved' })).rejects.toThrow(SyntaxError)
+    expect(controller.revalidateAfterAction).toHaveBeenCalledOnce()
+  })
+
+  test('refreshes the page only once when it already refreshes and its body never arrives', async () => {
+    const response = deferred<Response>()
+    vi.stubGlobal('fetch', () => response.promise)
+    const browser = controllerOn('/projects/alpha')
+    const body = new TransformStream<Uint8Array, Uint8Array>()
+
+    const calling = callAction(browser.controller, actions, 'note', { text: 'Saved' })
+    browser.startNavigation('/projects/beta')
+    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    response.resolve(new Response(body.readable, { headers }))
+    await vi.waitFor(() => expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce())
+
+    await body.writable.abort(new TypeError('network error'))
+    await expect(calling).rejects.toThrow('network error')
+    expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
   })
 
   test.each(['', 'page', 'NONE', 'none, page'])(

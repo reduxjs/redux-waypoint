@@ -94,8 +94,9 @@ export function createNavigationController(
   // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
   let committedVisit: object = {}
 
-  // Answers that refresh the page, which is every action's redirect or success except a success whose action declines
-  // the refresh while its page shows and nothing loads, and the ones the page doesn't show yet.
+  // Answers that refresh the page, and the ones the page doesn't show yet. That's every action's redirect or success,
+  // except a success whose action declines the refresh, if its status arrives while its page shows and nothing loads,
+  // and its body arrives too.
   let answeredActions = 0
   let awaitingRefresh: AwaitedAnswer[] = []
 
