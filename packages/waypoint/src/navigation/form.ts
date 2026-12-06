@@ -114,8 +114,8 @@ type Answer<Data> = { result: FormResult<Data>; visit: object | undefined; key: 
  *
  * After hydration, React runs the submission as a form action: `useFormStatus` reports it as pending, the submit
  * button's name and value are among the fields, and the form resets when it finishes. Waypoint calls the action with
- * the fields, so a success refreshes the page and a redirect navigates, as a call from the `actions` prop does. While a
- * submission is in flight, the Form ignores another.
+ * the fields, as a call from the `actions` prop does: a success stays pending until a page requested after the answer
+ * commits or a refresh for it fails, and a redirect navigates. While a submission is pending, the Form ignores another.
  *
  * Each field becomes a string, or an array of strings when the form sends it more than once. Empty fields stay empty
  * strings, line breaks are LF, and unchecked checkboxes are absent. Names aren't nested. The schema coerces fields to

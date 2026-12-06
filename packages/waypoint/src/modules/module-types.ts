@@ -92,13 +92,21 @@ export type ActionIssue = { readonly message: string; readonly path?: readonly (
 /**
  * The outcome of calling an action from the browser.
  *
- * - `success`: the handler finished, and Waypoint refreshed the current page unless a navigation was loading. `data`
- *   is the handler's result.
+ * - `success`: the handler finished, and `data` is its result. The promise resolves once a page that Waypoint requested
+ *   after the answer commits, or a refresh for it fails. If a navigation was loading, its destination commits first,
+ *   then refreshes if it started loading before the answer arrived. Content that streams in after the page commits,
+ *   such as a route behind its `Pending` view or a view's own Suspense boundary, can appear after the promise
+ *   resolves. If the refresh fails, the result is still `success`: the action ran and shouldn't be sent again.
  * - `invalid`: the input failed the action's schema. The handler didn't run.
  * - `redirect`: middleware or the handler answered with a redirect. Waypoint navigates to `location` if the page that
- *   called the action is still showing and no other navigation is loading.
+ *   called the action is still showing and no other navigation is loading. The handler may have changed data before
+ *   it redirected, so the page the user ends up on refreshes unless a page requested after the answer commits first,
+ *   as the redirect's own navigation does when it commits. A document load reads the change without one.
  * - `failed`: the server answered with an error status, for example 401 or 403 from middleware, 404 for an action
- *   the route doesn't declare, or 500 for an unexpected error, whose details stay on the server.
+ *   the route doesn't declare, or 500 for an unexpected error, whose details stay on the server. Waypoint doesn't
+ *   refresh the page.
+ *
+ * The other results resolve as soon as the answer arrives.
  */
 export type ActionResult<Data> =
   | { readonly status: 'success'; readonly data: Data }
@@ -109,7 +117,8 @@ export type ActionResult<Data> =
 export type ActionOptions = {
   /**
    * Stop waiting for the answer. If it hasn't arrived, the promise rejects with the abort reason. The server may have
-   * already run the action, so aborting doesn't undo it.
+   * already run the action, so aborting doesn't undo it. After a success has arrived in full, aborting stops waiting
+   * for the page to show the change: the promise resolves with the success, and the refresh continues.
    */
   signal?: HostInstance<'AbortSignal'>
 }
@@ -117,7 +126,9 @@ export type ActionOptions = {
 /**
  * Call the action on the server. The input is optional when the schema accepts undefined. The promise rejects only
  * when no answer arrives, for example after a network failure or an abort, or when the answer isn't one Waypoint
- * sent. Waypoint never retries an action.
+ * sent. The handler may still be running then, so Waypoint doesn't refresh the page. If a success's status arrives
+ * but its body doesn't, the promise rejects, and Waypoint still refreshes because the handler finished. Waypoint never
+ * retries an action.
  */
 export type ActionCall<Input, Data> = (
   ...args: undefined extends Input ? [input?: Input, options?: ActionOptions] : [input: Input, options?: ActionOptions]

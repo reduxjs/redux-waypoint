@@ -97,15 +97,15 @@ function recordRequests(page: Page) {
 }
 
 /**
- * Hold each rename request in the browser until the test releases it. `answer` decides what the browser receives,
- * after the request reaches the server.
+ * Hold each call of the project action `name` in the browser until the test releases it. `answer` decides what the
+ * browser receives, after the request reaches the server.
  */
-async function holdRenames(page: Page, answer = (route: Route) => route.continue()) {
+async function holdAction(page: Page, name: string, answer = (route: Route) => route.continue()) {
   const arrived = deferred<void>()
   const release = deferred<void>()
 
-  await page.route('**/projects/*', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback()
+  await page.route('**/projects/**', async (route) => {
+    if (!route.request().headers()['x-waypoint-action']?.endsWith(`:${name}`)) return route.fallback()
 
     arrived.resolve()
     await release.promise
@@ -113,6 +113,63 @@ async function holdRenames(page: Page, answer = (route: Route) => route.continue
   })
 
   return { arrived: arrived.promise, release: () => release.resolve() }
+}
+
+/**
+ * Hold the next navigation or refresh after the server has rendered it, so it shows the data it read then. The browser
+ * receives the page when the test releases it, unless a newer visit cancels it first. `delivered` tells which happened.
+ */
+async function holdPage(page: Page, kind: 'navigation' | 'refresh') {
+  const rendered = deferred<void>()
+  const release = deferred<void>()
+  const delivered = deferred<boolean>()
+  let held = false
+
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const headers = request.headers()
+    const isRefresh = headers['x-waypoint-revalidate'] === '1'
+    const isFlight = headers.accept === 'text/x-component'
+    if (held || !isFlight || isRefresh !== (kind === 'refresh')) return route.fallback()
+
+    held = true
+    page.on('requestfinished', (finished) => finished === request && delivered.resolve(true))
+    page.on('requestfailed', (failed) => failed === request && delivered.resolve(false))
+
+    const response = await route.fetch()
+    rendered.resolve()
+
+    await release.promise
+    await route.fulfill({ response }).catch(() => delivered.resolve(false))
+  })
+
+  return { rendered: rendered.promise, delivered: delivered.promise, release: () => release.resolve() }
+}
+
+/** Cut off the connection for the next refresh after the server has rendered it. */
+async function failRefresh(page: Page) {
+  const failed = deferred<void>()
+  let cut = false
+
+  await page.route('**/*', async (route) => {
+    if (cut || route.request().headers()['x-waypoint-revalidate'] !== '1') return route.fallback()
+
+    cut = true
+    await route.fetch()
+    await route.abort('connectionreset')
+    failed.resolve()
+  })
+
+  return { failed: failed.promise }
+}
+
+/** Mark the project's element, so a test can tell whether React kept it or replaced it. */
+function markProject(page: Page) {
+  return page.evaluate(`document.querySelector('#project').setAttribute('data-marked', '')`)
+}
+
+function submitButton(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true })
 }
 
 /** Open a project and wait until the app hydrates, so its forms submit through Waypoint. */
@@ -140,7 +197,7 @@ test('a member renames the project, and the page refreshes with the new name', {
     const requests = recordRequests(page)
     await openProject(page, 'alpha')
 
-    const held = await holdRenames(page)
+    const held = await holdAction(page, 'rename')
     await rename(page, '  Apollo ')
     await held.arrived
 
@@ -223,7 +280,7 @@ test('a navigation that starts during a rename keeps its destination', { timeout
     const page = await openPage('ada')
     await openProject(page, 'alpha')
 
-    const held = await holdRenames(page)
+    const held = await holdAction(page, 'rename')
     const responded = page.waitForResponse((response) => response.request().method() === 'POST')
     await rename(page, 'Apollo')
     await held.arrived
@@ -244,12 +301,189 @@ test('a navigation that starts during a rename keeps its destination', { timeout
   })
 })
 
+test(
+  'a rename answered while a navigation loads keeps the destination, then refreshes it with the new name',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, hold, openPage }) => {
+      hold('alpha', 'activity').succeed()
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openProject(page, 'alpha')
+      await markProject(page)
+
+      // The root layout's pinned summary is a query that only the browser makes.
+      const pinned = page.locator('#pinned-summary')
+      await pinned.filter({ hasText: 'open tasks' }).waitFor()
+      const pinnedSummary = await pinned.textContent()
+
+      const renaming = await holdAction(page, 'rename')
+      await rename(page, 'Apollo')
+      await renaming.arrived
+
+      // The server renders the activity page before the rename reaches it.
+      const navigation = await holdPage(page, 'navigation')
+      await page.getByRole('link', { name: 'Project activity' }).click()
+      await navigation.rendered
+
+      const answered = page.waitForResponse((response) => response.request().method() === 'POST')
+      renaming.release()
+      await answered
+
+      // The navigation the user chose keeps loading, and the form stays pending.
+      assert.equal(await page.getByRole('heading', { name: 'Activity' }).count(), 0)
+      assert.equal(await submitButton(page, 'Renaming…').isVisible(), true)
+
+      // The destination commits with the name the server read before the rename, then refreshes.
+      const refresh = await holdPage(page, 'refresh')
+      navigation.release()
+      await page.waitForURL(`${origin}/projects/alpha/activity`)
+      await refresh.rendered
+      assert.equal(await projectName(page), 'Project alpha')
+      assert.equal(await page.locator('#rename button').textContent(), 'Renaming…')
+
+      refresh.release()
+      await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+      await page.locator('#activity').waitFor()
+      await submitButton(page, 'Rename').waitFor()
+
+      // The answer belongs to the visit that submitted it, so the new page doesn't show it.
+      assert.equal(await page.locator('#rename-result').textContent(), '')
+      assert.equal(page.url(), `${origin}/projects/alpha/activity`)
+      assert.equal(await page.locator('#project[data-marked]').count(), 1)
+      assert.equal(await pinned.textContent(), pinnedSummary)
+      assert.equal(requests.refreshes, 1)
+      assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha`])
+    })
+  },
+)
+
+test('a status change answered during a rename’s refresh gets the refresh after it', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    const renaming = await holdAction(page, 'rename')
+    const pausing = await holdAction(page, 'setStatus')
+    await rename(page, 'Apollo')
+    await submitButton(page, 'Pause').click()
+    await Promise.all([renaming.arrived, pausing.arrived])
+
+    // The rename's refresh renders before the status changes.
+    const firstRefresh = await holdPage(page, 'refresh')
+    renaming.release()
+    await firstRefresh.rendered
+
+    const paused = page.waitForResponse(
+      (response) => response.request().headers()['x-waypoint-action']?.endsWith(':setStatus') === true,
+    )
+    pausing.release()
+    await paused
+
+    // The first refresh still commits, since it's newer than the page. It can't answer the status change.
+    const secondRefresh = await holdPage(page, 'refresh')
+    firstRefresh.release()
+    assert.equal(await firstRefresh.delivered, true)
+    await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+    assert.equal(await page.locator('#project-status').textContent(), 'Status: active')
+    assert.equal(await submitButton(page, 'Saving…').count(), 2)
+
+    // React shows both forms' answers once neither action is pending.
+    await secondRefresh.rendered
+    secondRefresh.release()
+    await page.locator('#status-result', { hasText: 'Marked paused' }).waitFor()
+    assert.equal(await page.locator('#rename-result').textContent(), 'Renamed to Apollo')
+    assert.equal(await page.locator('#project-status').textContent(), 'Status: paused')
+    assert.equal(requests.actions, 2)
+    assert.equal(requests.refreshes, 2)
+  })
+})
+
+test('a rename answered during Refresh page gets a refresh of its own', { timeout: 60_000 }, async () => {
+  await withExample(async ({ openPage }) => {
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    const renaming = await holdAction(page, 'rename')
+    await rename(page, 'Apollo')
+    await renaming.arrived
+
+    const refresh = await holdPage(page, 'refresh')
+    await page.getByRole('button', { name: 'Refresh page' }).click()
+    await refresh.rendered
+
+    const answered = page.waitForResponse((response) => response.request().method() === 'POST')
+    renaming.release()
+    await answered
+
+    // The refresh started before the answer, so it commits without the new name, and another refresh follows.
+    refresh.release()
+    assert.equal(await refresh.delivered, true)
+    await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+    assert.equal(await projectName(page), 'Apollo')
+    assert.equal(requests.refreshes, 2)
+  })
+})
+
+test('a navigation during a rename’s refresh replaces it and shows the new name', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, hold, openPage }) => {
+    hold('alpha', 'activity').succeed()
+    const page = await openPage('ada')
+    const requests = recordRequests(page)
+    await openProject(page, 'alpha')
+
+    const refresh = await holdPage(page, 'refresh')
+    await rename(page, 'Apollo')
+    await refresh.rendered
+
+    // The navigation starts after the answer, so it reads the new name and no second refresh follows.
+    await page.getByRole('link', { name: 'Project activity' }).click()
+    await page.locator('#activity').waitFor()
+    assert.equal(await projectName(page), 'Apollo')
+    await submitButton(page, 'Rename').waitFor()
+
+    refresh.release()
+    await page.waitForLoadState('networkidle')
+    assert.equal(page.url(), `${origin}/projects/alpha/activity`)
+    assert.equal(requests.refreshes, 1)
+  })
+})
+
+test(
+  'a refresh that fails after a rename keeps the page and still reports the rename',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openProject(page, 'alpha')
+
+      const refresh = await failRefresh(page)
+      await rename(page, 'Apollo')
+      await refresh.failed
+
+      // The rename ran, so the form reports it and doesn't invite sending it again.
+      await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+      assert.equal(await projectName(page), 'Project alpha')
+      assert.equal(requests.actions, 1)
+      assert.equal(requests.refreshes, 1)
+      assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha`])
+
+      await page.getByRole('button', { name: 'Refresh page' }).click()
+      await page.locator('#project-name', { hasText: 'Apollo' }).waitFor()
+    })
+  },
+)
+
 test('a redirect for a rename doesn’t replace a newer navigation', { timeout: 60_000 }, async () => {
   await withExample(async ({ origin, openPage }) => {
     const page = await openPage()
+    const requests = recordRequests(page)
     await openProject(page, 'alpha')
 
-    const held = await holdRenames(page)
+    const held = await holdAction(page, 'rename')
     const responded = page.waitForResponse((response) => response.request().method() === 'POST')
     await rename(page, 'Anonymous')
     await held.arrived
@@ -257,11 +491,16 @@ test('a redirect for a rename doesn’t replace a newer navigation', { timeout: 
     await page.getByRole('link', { name: 'Beta', exact: true }).click()
     await page.getByRole('heading', { name: 'Project details for beta' }).waitFor()
 
+    const refreshed = page.waitForResponse((response) => response.request().headers()['x-waypoint-revalidate'] === '1')
     held.release()
     assert.equal((await responded).status(), 204)
 
     await page.waitForLoadState('networkidle')
     assert.equal(page.url(), `${origin}/projects/beta`)
+
+    // The handler could have changed data before it redirected, so the page that stays refreshes.
+    await refreshed
+    assert.equal(requests.refreshes, 1)
   })
 })
 
@@ -270,7 +509,7 @@ test('a redirect for a rename doesn’t apply after the user leaves and returns'
     const page = await openPage()
     await openProject(page, 'alpha')
 
-    const held = await holdRenames(page)
+    const held = await holdAction(page, 'rename')
     const responded = page.waitForResponse((response) => response.request().method() === 'POST')
     await rename(page, 'Anonymous')
     await held.arrived
@@ -294,7 +533,7 @@ test('a refresh during a rename keeps its redirect', { timeout: 60_000 }, async 
     const page = await openPage()
     await openProject(page, 'alpha')
 
-    const held = await holdRenames(page)
+    const held = await holdAction(page, 'rename')
     await rename(page, 'Anonymous')
     await held.arrived
 
@@ -316,7 +555,7 @@ test('losing the answer doesn’t undo a rename, and the browser doesn’t retry
     await openProject(page, 'alpha')
 
     // The server renames the project, but the connection drops before the browser reads the answer.
-    const held = await holdRenames(page, async (route) => {
+    const held = await holdAction(page, 'rename', async (route) => {
       await route.fetch()
       await route.abort('connectionreset')
     })

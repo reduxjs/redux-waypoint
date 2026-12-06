@@ -6,7 +6,7 @@ import type { ReceivedUpdates } from '../src/runtime/state-updates'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { finishDelivery, refreshDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { prepareStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
@@ -14,6 +14,7 @@ import { deferred } from '../../waypoint/test/helpers/async'
 import { fetchDestination } from '../src/runtime/fetch-destination'
 import { DocumentRequired } from '../src/runtime/model'
 import { createNavigationController } from '../src/runtime/navigation'
+import { callAction } from '../src/runtime/route-actions'
 import { readStateUpdates } from '../src/runtime/state-updates'
 
 vi.mock('../src/runtime/fetch-destination', () => ({ fetchDestination: vi.fn() }))
@@ -33,20 +34,31 @@ function browser(
   const url = new URL('https://example.org/')
   const fallback = deferred<URL>()
 
+  const assign = (target: URL) => {
+    // Moving to a fragment of the same page keeps the document, as in a browser.
+    if (target.pathname + target.search === new URL(location.href).pathname + new URL(location.href).search) {
+      location.href = target.href
+    }
+    fallback.resolve(target)
+  }
+
   vi.stubGlobal('location', {
     href: url.href,
     origin: url.origin,
-    assign: vi.fn(fallback.resolve),
+    assign: vi.fn(assign),
     replace: vi.fn(fallback.resolve),
     reload: vi.fn(() => fallback.resolve(url)),
   })
   vi.stubGlobal('reportError', vi.fn())
-  vi.stubGlobal('window', { scrollTo: vi.fn() })
+  vi.stubGlobal('window', { scrollTo: vi.fn(), addEventListener: vi.fn() })
   const browserHistory = {
     state: entryState,
-    pushState: vi.fn(),
-    replaceState: vi.fn((state: object) => {
+    pushState: vi.fn((_state: object, _unused: string, address?: string | URL) => {
+      if (address) location.href = new URL(address, location.href).href
+    }),
+    replaceState: vi.fn((state: object, _unused?: string, address?: string | URL) => {
       browserHistory.state = state
+      if (address) location.href = new URL(address, location.href).href
     }),
   }
   vi.stubGlobal('history', browserHistory)
@@ -56,9 +68,9 @@ function browser(
   const initial = new AbortController()
   const shown = deferred<void>()
   const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
-  const { controller } = createNavigationController(store, show, initial)
+  const { controller, mount } = createNavigationController(store, show, initial)
 
-  return { store, initial, controller, show, shown, fallback }
+  return { store, initial, controller, mount, show, shown, fallback }
 }
 
 const next = new URL('https://example.org/next')
@@ -69,7 +81,7 @@ function nextTask() {
 }
 
 /** Resolve with `'waiting'` if the promise is still pending after the next task, or `'settled'` otherwise. */
-function settledYet(promise: Promise<void> | undefined) {
+function settledYet(promise: Promise<unknown> | undefined) {
   return Promise.race([promise?.then(() => 'settled'), nextTask().then(() => 'waiting')])
 }
 
@@ -610,4 +622,531 @@ test('a refresh that the store rejects keeps the page, and the query results it 
 
   const { select } = projectsApi.endpoints.getOpenTasks
   expect(select('alpha')(store.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
+})
+
+/** A fetch the test answers when it chooses. */
+type HeldFetch = {
+  url: URL
+  signal: AbortSignal
+  revalidate: boolean
+  /** Answer with the page at the fetch's URL, unless the test gives another answer. */
+  respond(answer?: Destination): void
+  fail(error: unknown): void
+}
+
+/** Hold every fetch until the test answers it, and list them in the order they started. */
+function holdFetches() {
+  const fetches: HeldFetch[] = []
+
+  vi.mocked(fetchDestination).mockImplementation((url, signal, revalidate = false) => {
+    const answer = deferred<Destination>()
+    fetches.push({
+      url,
+      signal,
+      revalidate,
+      respond: (given) => answer.resolve(given ?? (revalidate ? refreshedDestination(url) : destination(url))),
+      fail: answer.reject,
+    })
+
+    return answer.promise
+  })
+
+  return fetches
+}
+
+/**
+ * Answer a fetch, then let the controller commit it and start any refresh that follows. The commit schedules that
+ * check after the first task this waits for.
+ */
+async function respond(fetch: HeldFetch | undefined) {
+  fetch!.respond()
+  await nextTask()
+  await nextTask()
+}
+
+describe('after an action answers', () => {
+  test('the page refreshes once, and the action waits until the refresh commits', async () => {
+    const { controller, show } = browser()
+    const fetches = holdFetches()
+
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    expect(fetches).toMatchObject([{ url: new URL('https://example.org/'), revalidate: true }])
+    expect(await settledYet(refreshed)).toBe('waiting')
+
+    await respond(fetches[0])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(show).toHaveBeenCalledOnce()
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('answers that arrive together share one refresh', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const first = controller.revalidateAfterAction()
+    const second = controller.revalidateAfterAction()
+    await nextTask()
+    await respond(fetches[0])
+
+    expect(await settledYet(Promise.all([first, second]))).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('a navigation that is loading commits first, then its destination refreshes', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    controller.navigate('/next', false)
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+
+    // The navigation keeps loading, since the user chose it after the action started.
+    expect(fetches).toHaveLength(1)
+    expect(fetches[0]!.signal.aborted).toBe(false)
+    expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/next', action: 'push' })
+
+    // The server rendered the destination before the answer arrived, so it may not show the change.
+    await respond(fetches[0])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+    expect(await settledYet(refreshed)).toBe('waiting')
+    expect(fetches[1]).toMatchObject({ url: next, revalidate: true })
+
+    await respond(fetches[1])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(store.getState().waypoint.pathname).toBe('/next')
+  })
+
+  test('a navigation that starts after the answer shows the change without a refresh', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const refreshed = controller.revalidateAfterAction()
+    controller.navigate('/next', false)
+    await nextTask()
+    await respond(fetches[0])
+
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toMatchObject([{ url: next, revalidate: false }])
+  })
+
+  test('a refresh that started before the answer commits, and a second refresh follows for the answer', async () => {
+    const { controller, show } = browser()
+    const fetches = holdFetches()
+
+    controller.revalidate()
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    expect(fetches[0]!.signal.aborted).toBe(false)
+
+    await respond(fetches[0])
+    expect(show).toHaveBeenCalledOnce()
+    expect(await settledYet(refreshed)).toBe('waiting')
+
+    await respond(fetches[1])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('answers that arrive during an action’s refresh share the one refresh after it', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const first = controller.revalidateAfterAction()
+    await nextTask()
+    const second = controller.revalidateAfterAction()
+    const third = controller.revalidateAfterAction()
+    await nextTask()
+    expect(fetches).toHaveLength(1)
+
+    // The first refresh shows the first change, and steady answers can't keep replacing it.
+    await respond(fetches[0])
+    expect(await settledYet(first)).toBe('settled')
+    expect(await settledYet(Promise.race([second, third]))).toBe('waiting')
+
+    await respond(fetches[1])
+    expect(await settledYet(Promise.all([second, third]))).toBe('settled')
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('a navigation replaces an action’s refresh and shows the change when it commits', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    controller.navigate('/next', false)
+    expect(fetches[0]!.signal.aborted).toBe(true)
+
+    await respond(fetches[1])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('a refresh that a cancelled navigation replaced runs again for the page that stays', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    controller.navigate('/next', false)
+    const refreshed = controller.revalidateAfterAction()
+    await respond(fetches[0])
+    expect(fetches[1]).toMatchObject({ url: next, revalidate: true })
+
+    // The later navigation replaces the refresh, then ends without a commit when the address changes underneath it.
+    controller.navigate('/later', false)
+    location.href = 'https://example.org/next#notes'
+    await respond(fetches[2])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+    expect(await settledYet(refreshed)).toBe('waiting')
+
+    expect(fetches[3]).toMatchObject({ url: new URL('https://example.org/next#notes'), revalidate: true })
+    await respond(fetches[3])
+    expect(await settledYet(refreshed)).toBe('settled')
+  })
+
+  test('a link to a fragment that cancels the navigation leaves the page to refresh', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    controller.navigate('/next', false)
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    expect(fetches).toHaveLength(1)
+
+    // The browser only scrolls to a fragment of the same page, which still needs the change.
+    controller.navigate('#notes', false)
+    expect(location.assign).toHaveBeenCalledWith(new URL('https://example.org/#notes'))
+    await nextTask()
+
+    // The check waits until the browser has moved to the fragment, so the refresh reads the page's new address.
+    expect(fetches[0]!.signal.aborted).toBe(true)
+    expect(fetches[1]).toMatchObject({ url: new URL('https://example.org/#notes'), revalidate: true })
+    await respond(fetches[1])
+    expect(await settledYet(refreshed)).toBe('settled')
+  })
+
+  test.each([
+    ['fails to load', (fetch: HeldFetch) => fetch.fail(new Error('The refresh failed'))],
+    [
+      'answers with a different route',
+      (fetch: HeldFetch) => {
+        const changed = refreshedDestination(fetch.url)
+        changed.model.route = { pathname: '/', pattern: '/*' }
+        fetch.respond(changed)
+      },
+    ],
+    [
+      'can’t reach the store',
+      (fetch: HeldFetch, store: ReturnType<typeof browser>['store']) => {
+        vi.spyOn(store, 'dispatch').mockImplementationOnce(() => {
+          throw new Error('Rejected by middleware')
+        })
+        fetch.respond()
+      },
+    ],
+  ])('a refresh that %s keeps the page and stops trying for the answers it would have shown', async (_case, end) => {
+    const { controller, store, initial, show } = browser()
+    const fetches = holdFetches()
+
+    const first = controller.revalidateAfterAction()
+    await nextTask()
+    const second = controller.revalidateAfterAction()
+    await nextTask()
+
+    end(fetches[0]!, store)
+    await nextTask()
+    await nextTask()
+
+    // The action ran, so its call can still succeed. The answer that arrived during the refresh gets its own.
+    expect(await settledYet(first)).toBe('settled')
+    expect(await settledYet(second)).toBe('waiting')
+    expect(show).not.toHaveBeenCalled()
+    expect(initial.signal.aborted).toBe(false)
+    expect(location.assign).not.toHaveBeenCalled()
+    expect(location.reload).not.toHaveBeenCalled()
+
+    await respond(fetches[1])
+    expect(await settledYet(second)).toBe('settled')
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('a refresh that the server redirects reloads the page and stops waiting for every answer', async () => {
+    const { controller, fallback } = browser()
+    const fetches = holdFetches()
+
+    const first = controller.revalidateAfterAction()
+    await nextTask()
+    const second = controller.revalidateAfterAction()
+    fetches[0]!.fail(new DocumentRequired())
+    await fallback.promise
+    await nextTask()
+
+    // The reloaded document also reads the change that arrived during the refresh.
+    expect(location.reload).toHaveBeenCalledOnce()
+    expect(await settledYet(Promise.all([first, second]))).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('Back to an entry that Waypoint didn’t create reloads the page and stops waiting', async () => {
+    const { controller, mount, fallback } = browser()
+    const fetches = holdFetches()
+    mount()
+    const popstate = vi.mocked(window.addEventListener).mock.calls.find(([type]) => type === 'popstate')?.[1]
+    if (typeof popstate !== 'function') throw new Error('Expected a popstate listener')
+
+    controller.navigate('/next', false)
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+
+    // The browser has already moved to the entry, which has no Waypoint key.
+    history.replaceState(null, '')
+    location.href = 'https://example.org/elsewhere'
+    popstate(new Event('popstate'))
+    await fallback.promise
+    await nextTask()
+
+    expect(location.reload).toHaveBeenCalledOnce()
+    expect(fetches[0]!.signal.aborted).toBe(true)
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('leaving the document stops waiting, since the next one reads every change', async () => {
+    const { controller, mount } = browser()
+    const fetches = holdFetches()
+    const unmount = mount()
+
+    controller.navigate('/next', false)
+    const refreshed = controller.revalidateAfterAction()
+    unmount()
+    await nextTask()
+
+    expect(fetches[0]!.signal.aborted).toBe(true)
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('reloading the page after its delivery fails stops waiting, since the new document reads every change', async () => {
+    const { controller, shown, fallback } = browser()
+    const fetches = holdFetches()
+    const updates = respondWithControlledUpdates()
+    controller.navigate('/next', false)
+    await shown.promise
+
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    expect(fetches).toMatchObject([{ revalidate: true }])
+
+    updates.fail()
+    await fallback.promise
+    await nextTask()
+
+    expect(location.reload).toHaveBeenCalledOnce()
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  /**
+   * Start a navigation, then let an action answer while it loads. Return the answer's promise and a way to click a link
+   * that the browser follows itself, as it does for a link with an explicit target.
+   */
+  async function answerWhileLoading() {
+    const { controller } = browser()
+    const fetches = holdFetches()
+    controller.navigate('/next', false)
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+
+    async function followNatively(href: string) {
+      const link = {
+        href,
+        getAttribute: (name: string) => (name === 'target' ? '_self' : null),
+        hasAttribute: () => false,
+        relList: { contains: () => false },
+      }
+      const event = { cancelable: true, button: 0, currentTarget: link, preventDefault: vi.fn() }
+      controller.follow(event as unknown as Parameters<typeof controller.follow>[0], href, false)
+
+      // The browser follows the link and cancels the navigation that was loading.
+      expect(event.preventDefault).not.toHaveBeenCalled()
+      expect(fetches[0]!.signal.aborted).toBe(true)
+    }
+
+    return { fetches, refreshed, followNatively }
+  }
+
+  test.each([
+    ['another page', 'https://example.org/other'],
+    ['this page without a fragment', 'https://example.org/'],
+  ])(
+    'a link to %s that the browser loads stops waiting, since the new document reads every change',
+    async (_, href) => {
+      const { fetches, refreshed, followNatively } = await answerWhileLoading()
+
+      await followNatively(href)
+      await nextTask()
+
+      expect(await settledYet(refreshed)).toBe('settled')
+      expect(fetches).toHaveLength(1)
+    },
+  )
+
+  test.each([
+    ['a fragment of this page', 'https://example.org/#notes', 'https://example.org/#notes'],
+    ['an email address', 'mailto:team@example.org', 'https://example.org/'],
+  ])('a link to %s that keeps the document leaves the page to refresh', async (_, href, address) => {
+    const { fetches, refreshed, followNatively } = await answerWhileLoading()
+
+    await followNatively(href)
+    location.href = address
+    await nextTask()
+
+    expect(await settledYet(refreshed)).toBe('waiting')
+    expect(fetches[1]).toMatchObject({ url: new URL(address), revalidate: true })
+    await respond(fetches[1])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(2)
+  })
+
+  test('a refresh that fails after the address changed runs again for the new address', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const refreshed = controller.revalidateAfterAction()
+    await nextTask()
+    location.href = 'https://example.org/#notes'
+    fetches[0]!.fail(new Error('The refresh failed'))
+    await nextTask()
+    await nextTask()
+
+    expect(fetches[1]).toMatchObject({ url: new URL('https://example.org/#notes'), revalidate: true })
+    await respond(fetches[1])
+    expect(await settledYet(refreshed)).toBe('settled')
+  })
+})
+
+describe('an action that redirects', () => {
+  const projectActions = { owner: '0123456789abcdef0123456789abcdef', names: ['save'], url: '/' }
+
+  /**
+   * Call an action whose answer redirects to `to`. Return the answer's promise, which resolves once the page shows the
+   * action's change. The page's own requests still go through the held fetches.
+   */
+  async function redirectFrom(controller: ReturnType<typeof browser>['controller'], to: string) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 204, headers: { 'X-Waypoint-Redirect': to } })),
+    )
+    const answered = vi.spyOn(controller, 'revalidateAfterAction')
+
+    expect(await callAction(controller, projectActions, 'save', undefined)).toEqual({
+      status: 'redirect',
+      location: to,
+    })
+    expect(answered).toHaveBeenCalledOnce()
+    return { refreshed: answered.mock.results[0]!.value as Promise<void> }
+  }
+
+  test('shows the change when its navigation commits, with no refresh after it', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    const { refreshed } = await redirectFrom(controller, '/next')
+    await nextTask()
+    expect(fetches).toMatchObject([{ url: next, revalidate: false }])
+
+    await respond(fetches[0])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('to a fragment of the current page refreshes the page', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const { refreshed } = await redirectFrom(controller, '#saved')
+    expect(location.assign).toHaveBeenCalledWith(new URL('https://example.org/#saved'))
+    await nextTask()
+
+    expect(fetches).toMatchObject([{ url: new URL('https://example.org/#saved'), revalidate: true }])
+    await respond(fetches[0])
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test.each(['https://accounts.example.com/sign-out', '/next#saved'])(
+    'to %s loads its document without refreshing the page it leaves',
+    async (to) => {
+      const { controller } = browser()
+      const fetches = holdFetches()
+
+      const { refreshed } = await redirectFrom(controller, to)
+      await nextTask()
+
+      // The new document reads the change, and a refresh of the old page could reload over it.
+      expect(location.assign).toHaveBeenCalledWith(new URL(to, 'https://example.org/'))
+      expect(await settledYet(refreshed)).toBe('settled')
+      expect(fetches).toHaveLength(0)
+      expect(location.reload).not.toHaveBeenCalled()
+    },
+  )
+
+  test('loads the document without a refresh when its navigation fails', async () => {
+    const { controller } = browser()
+    const fetches = holdFetches()
+
+    const { refreshed } = await redirectFrom(controller, '/next')
+    fetches[0]!.fail(new DocumentRequired())
+    await nextTask()
+    await nextTask()
+
+    expect(location.assign).toHaveBeenCalledWith(next)
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(1)
+  })
+
+  test('refreshes the page that stays when its navigation ends without a commit', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    const { refreshed } = await redirectFrom(controller, '/next')
+
+    // The address changes while the redirect loads, so its navigation ends without a commit.
+    location.href = 'https://example.org/#marker'
+    await respond(fetches[0])
+
+    expect(store.getState().waypoint.pathname).toBe('/')
+    expect(await settledYet(refreshed)).toBe('waiting')
+    expect(fetches[1]).toMatchObject({ url: new URL('https://example.org/#marker'), revalidate: true })
+
+    await respond(fetches[1])
+    expect(await settledYet(refreshed)).toBe('settled')
+  })
+
+  test.each([
+    ['still loads', false],
+    ['ended and the page is refreshing', true],
+  ])('is answered by a later navigation while its own %s', async (_case, cancelled) => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+
+    const { refreshed } = await redirectFrom(controller, '/next')
+    if (cancelled) {
+      location.href = 'https://example.org/#marker'
+      await respond(fetches[0])
+      expect(fetches[1]).toMatchObject({ revalidate: true })
+    }
+
+    // The user's navigation replaces whatever is loading, and it started after the answer.
+    controller.navigate('/later', false)
+    expect(fetches.slice(0, -1).every(({ signal }) => signal.aborted)).toBe(true)
+    await respond(fetches.at(-1))
+
+    expect(store.getState().waypoint.pathname).toBe('/later')
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(cancelled ? 3 : 2)
+    expect(fetches.at(-1)).toMatchObject({ url: new URL('/later', next), revalidate: false })
+  })
 })

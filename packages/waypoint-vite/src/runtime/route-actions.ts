@@ -46,10 +46,28 @@ function isNavigating(controller: NavigationController) {
   return navigation.state === 'loading' && navigation.action !== 'revalidate'
 }
 
+/** Wait until the page shows the action's change, unless the caller stops waiting. The answer has already arrived. */
+async function untilRefreshed(refreshed: Promise<void>, signal: AbortSignal | undefined) {
+  if (!signal) return refreshed
+  if (signal.aborted) return
+
+  const waiting = new AbortController()
+  const stopped = new Promise<void>((resolve) => {
+    signal.addEventListener('abort', () => resolve(), { once: true, signal: waiting.signal })
+  })
+
+  try {
+    await Promise.race([refreshed, stopped])
+  } finally {
+    waiting.abort()
+  }
+}
+
 /**
- * Send one action request and read Waypoint's answer. A success refreshes the current page before it resolves, unless
- * a navigation is loading. A redirect navigates only if the visit that called the action is still showing, so a later
- * visit to the same URL doesn't follow it.
+ * Send one action request and read Waypoint's answer. A success resolves once a page requested after the answer
+ * commits, or a refresh for it fails. A redirect resolves right away, and navigates only if the visit that called the
+ * action is still showing, so a later visit to the same URL doesn't follow it. A request whose answer never arrives
+ * refreshes nothing, because the handler may still be running and a refresh could read the data from before its change.
  */
 export async function callAction(
   controller: NavigationController,
@@ -72,15 +90,22 @@ export async function callAction(
 
   const redirect = response.headers.get(redirectHeader)
   if (redirect !== null && isWebAddress(redirect)) {
+    // The handler may have changed data before it redirected. Count the answer before following the redirect, so the
+    // redirect's own navigation answers it when it commits, and the page refreshes if nothing newer commits, as after a
+    // redirect to a fragment.
+    void controller.revalidateAfterAction()
     if (controller.currentVisit() === startingVisit && !isNavigating(controller)) controller.navigate(redirect, false)
+
     return { status: 'redirect', location: redirect }
   }
 
   if (response.ok && isJson(response)) {
+    // The handler finished before the server answered, so the refresh is owed even if the body never arrives. A
+    // navigation that starts while the body arrives reads the change.
+    const refreshed = controller.revalidateAfterAction()
     const { data } = (await response.json()) as { data: unknown }
 
-    // The mutation can change whichever page is showing now. A newer refresh replaces this one.
-    await controller.revalidate()
+    await untilRefreshed(refreshed, signal)
     return { status: 'success', data }
   }
 
