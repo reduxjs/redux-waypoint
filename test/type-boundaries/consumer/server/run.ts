@@ -3,7 +3,7 @@ import type { ContextKey, RequestContext } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 
 // This entry runs directly in Node after emission, so its specifiers name the emitted files.
-import { loader } from './project.js'
+import { actions, loader } from './project.js'
 import { currentSession } from './session.js'
 import { createStore } from './store.js'
 
@@ -27,3 +27,16 @@ const result = loader({
 assert.deepEqual(await result.project, { id: '42', name: 'Project 42' })
 assert.equal(result.path, store.getState().waypoint.pathname)
 assert.deepEqual(result.session, { id: '7', name: 'Ada' })
+
+// Waypoint validates the input before it calls the handler, which receives the parsed value.
+const input = await actions.rename.input['~standard'].validate({ name: ' Renamed ', pinned: 'yes' })
+assert.ok(!input.issues)
+
+const renamed = await actions.rename.handler(input.value, {
+  params: { projectId: 42 },
+  search: { limit: 10 },
+  request: new Request('https://example.test/projects/42', { method: 'POST' }),
+  store,
+  context,
+})
+assert.deepEqual(renamed, { id: '42', name: 'Renamed', pinned: true, renamedBy: 'Ada' })

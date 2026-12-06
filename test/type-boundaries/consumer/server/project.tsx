@@ -1,7 +1,8 @@
-import type { LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppStore } from './store'
 
+import { action } from '@reduxjs/waypoint'
 import { basename } from 'node:path'
 import { findProject } from 'waypoint-probe-db'
 import { z } from 'zod'
@@ -25,6 +26,18 @@ export function loader({ params, request, store, context }: LoaderArgs<Module, A
     session: context.get(currentSession),
     revision: 1,
   }
+}
+
+// The schema reads `pinned` as text and parses it to a boolean, so the browser and the handler see different types.
+export const actions = {
+  rename: action({
+    input: z.object({ name: z.string().trim().min(1), pinned: z.stringbool().optional() }),
+    async handler({ name, pinned }, { params, context }: ActionArgs<Module, AppStore>) {
+      const row = findProject(params.projectId?.toFixed() ?? name)
+
+      return { id: row.id, name, pinned: pinned ?? false, renamedBy: context.get(currentSession).name }
+    },
+  }),
 }
 
 export function select(state: ReturnType<AppStore['getState']>, { loaderData, read }: SelectArgs<Module>) {
