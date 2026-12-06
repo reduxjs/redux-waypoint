@@ -11,8 +11,8 @@ import {
 } from '@reduxjs/waypoint/internal/navigation'
 import { useContext, useMemo } from 'react'
 
-/** RSC describes a route's actions to its client view: the route node that owns them and the page URL to post to. */
-export type RouteActions = { route: number; names: readonly string[]; url: string }
+/** RSC describes a route's actions to its client view: the server's name for their route and the page URL to post to. */
+export type RouteActions = { owner: string; names: readonly string[]; url: string }
 
 export type BoundActions = Readonly<Record<string, ActionCall<unknown, unknown>>>
 
@@ -39,7 +39,7 @@ function isNavigating(controller: NavigationController) {
  */
 export async function callAction(
   controller: NavigationController,
-  { route, url }: RouteActions,
+  { owner, url }: RouteActions,
   name: string,
   input: unknown,
   { signal }: ActionOptions = {},
@@ -48,7 +48,7 @@ export async function callAction(
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', [actionHeader]: actionIdentity(route, name) },
+    headers: { 'Content-Type': 'application/json', [actionHeader]: actionIdentity(owner, name) },
     body: input === undefined ? '' : JSON.stringify(input),
     // Waypoint names an action's redirect in a header. Any other redirect isn't an answer Waypoint sent.
     redirect: 'manual',

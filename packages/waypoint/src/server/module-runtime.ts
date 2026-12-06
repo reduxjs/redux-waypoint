@@ -83,7 +83,8 @@ export class RoutePresentation {
   private presented?: SettledSelection<DocumentState>
 
   constructor(
-    readonly node: number,
+    /** The name the browser uses for this node's actions, if its module declares any. */
+    readonly actionOwner: string | undefined,
     readonly file: string,
     readonly key: string,
     readonly location: RouteLocation,
@@ -177,6 +178,7 @@ export function prepareRouteModules(
   inputsByFile: ReadonlyMap<string, ParsedInputs>,
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
   signal: AbortSignal,
+  actionOwners: ReadonlyMap<number, string>,
 ) {
   const reader = createPromiseReader()
 
@@ -236,7 +238,8 @@ export function prepareRouteModules(
     const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)
     parent = location
 
-    const presentation = new RoutePresentation(node.id, node.file, key, location, module, inputs, owner, selection)
+    const actionOwner = actionOwners.get(node.id)
+    const presentation = new RoutePresentation(actionOwner, node.file, key, location, module, inputs, owner, selection)
     owner.members.push(presentation)
     return presentation
   })

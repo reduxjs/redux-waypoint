@@ -21,7 +21,7 @@ import { statusDocument } from './status-document'
 export type BoundAction = Action<StandardSchemaV1, unknown, ActionArgs<InputSchemas, DocumentStore>>
 
 /** An action request that passed the protocol checks. The middleware chain decides whether it runs. */
-export type ActionCall = { route: number; name: string; input: unknown; body: string }
+export type ActionCall = { owner: string; name: string; input: unknown; body: string }
 
 const noStore = { 'Cache-Control': 'no-store' }
 
@@ -48,6 +48,37 @@ export function readActions(value: unknown, owner: string): ReadonlyMap<string, 
   }
 
   return actions
+}
+
+/**
+ * Name a route node for the browser by a digest of its kind, pattern and module and those of its ancestors. A node ID
+ * is a position in the manifest, so a page rendered before a deploy could use it to name another route. A name from an
+ * earlier manifest matches only a node with the same ancestry, whose module and middleware are the same. The digest
+ * doesn't reveal module names.
+ */
+export async function actionOwner(routes: readonly RouteNode[], node: RouteNode) {
+  const ancestry: [RouteNode['kind'], string, string][] = []
+
+  let current: RouteNode | undefined = node
+
+  while (current) {
+    ancestry.unshift([current.kind, current.pattern, current.file])
+    current = current.parentId === null ? undefined : routes[current.parentId]
+  }
+
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(ancestry)))
+
+  return Array.from(new Uint8Array(digest, 0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** Name each route node whose module declares actions, by its node ID. */
+export async function nameActionOwners(
+  routes: readonly RouteNode[],
+  bindings: ReadonlyMap<string, BoundModule>,
+): Promise<ReadonlyMap<number, string>> {
+  const owners = routes.filter((node) => bindings.get(node.file)!.actions?.size)
+
+  return new Map(await Promise.all(owners.map(async (node) => [node.id, await actionOwner(routes, node)] as const)))
 }
 
 /**
@@ -126,6 +157,7 @@ function publicIssue({ message, path }: StandardSchemaV1.Issue): ActionIssue {
 
 type ActionContext = {
   chain: readonly RouteNode[]
+  owners: ReadonlyMap<number, string>
   bindings: ReadonlyMap<string, BoundModule>
   inputsByFile: ReadonlyMap<string, ParsedInputs>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
@@ -140,9 +172,9 @@ type ActionContext = {
  */
 export async function runAction(
   call: ActionCall,
-  { chain, bindings, inputsByFile, args, createStore, signal }: ActionContext,
+  { chain, owners, bindings, inputsByFile, args, createStore, signal }: ActionContext,
 ): Promise<Response> {
-  const owner = chain.find((node) => node.id === call.route)
+  const owner = chain.find((node) => owners.get(node.id) === call.owner)
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
   if (!owner || !action) return statusDocument(404)
 

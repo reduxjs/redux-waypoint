@@ -1,4 +1,4 @@
-/** The browser names the action to run as `<route node ID>:<URI-encoded action name>`. */
+/** The browser names the action to run as `<owner>:<URI-encoded action name>`. The server names each owner. */
 export const actionHeader = 'X-Waypoint-Action'
 
 /** A fetch can't read the Location of a redirect it doesn't follow, so action answers name it here instead. */
@@ -15,16 +15,16 @@ export function isJsonType(contentType: string | null) {
   return contentType?.split(';')[0]?.trim().toLowerCase() === 'application/json'
 }
 
-export function actionIdentity(route: number, name: string) {
-  return `${route}:${encodeURIComponent(name)}`
+export function actionIdentity(owner: string, name: string) {
+  return `${owner}:${encodeURIComponent(name)}`
 }
 
 export function readActionIdentity(header: string | null) {
-  const match = header && /^(0|[1-9]\d{0,8}):(.+)$/.exec(header)
+  const match = header && /^([0-9a-f]{32}):(.+)$/.exec(header)
   if (!match) return undefined
 
   try {
-    return { route: Number(match[1]), name: decodeURIComponent(match[2]!) }
+    return { owner: match[1]!, name: decodeURIComponent(match[2]!) }
   } catch {
     return undefined
   }

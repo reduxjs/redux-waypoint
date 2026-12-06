@@ -5,7 +5,6 @@ import { test } from 'node:test'
 import { readDocument } from '../../../packages/waypoint/test/helpers/async.ts'
 import { withProjectService } from '../../../test/project-service.ts'
 import { withBuiltExample } from '../../../test/with-waypoint-server.ts'
-import { routes } from '../routes.ts'
 
 const application = new URL('../', import.meta.url)
 
@@ -427,18 +426,26 @@ test('disconnecting a member’s pending document closes its members read', { ti
   })
 })
 
-const projectRoute = routes.find((node) => node.file === './routes/project.tsx')!.id
-const detailRoute = routes.find((node) => node.file === './routes/detail.server.tsx')!.id
+/** Read the name the server gives the project route's actions from a page's Flight data, as the browser does. */
+async function projectActions(handle: RequestHandler) {
+  const page = await handle(
+    new Request('https://example.test/projects/alpha', { headers: { accept: 'text/x-component' } }),
+  )
+  const owner = /"owner":"([0-9a-f]{32})"/.exec(await page.text())?.[1]
+  assert.ok(owner)
+
+  return { owner, rename: `${owner}:rename` }
+}
 
 /** Call an action the way the browser does: a same-origin JSON POST to the page that names the action. */
-function actionRequest(path: string, input: unknown, { user, headers, identity }: ActionRequestOptions = {}) {
+function actionRequest(path: string, identity: string, input: unknown, { user, headers }: ActionRequestOptions = {}) {
   return new Request(new URL(path, 'https://example.test'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Origin: 'https://example.test',
       'Sec-Fetch-Site': 'same-origin',
-      'X-Waypoint-Action': identity ?? `${projectRoute}:rename`,
+      'X-Waypoint-Action': identity,
       ...(user && { Cookie: `demo-user=${user}` }),
       ...headers,
     },
@@ -446,7 +453,7 @@ function actionRequest(path: string, input: unknown, { user, headers, identity }
   })
 }
 
-type ActionRequestOptions = { user?: string; headers?: Record<string, string>; identity?: string }
+type ActionRequestOptions = { user?: string; headers?: Record<string, string> }
 
 async function projectName(handle: RequestHandler, id: string) {
   const response = await handle(
@@ -457,8 +464,9 @@ async function projectName(handle: RequestHandler, id: string) {
 
 test('a member renames a project, and the next document loads the new name', { timeout: 15_000 }, async () => {
   const handle = await loadBuiltHandler()
+  const { rename } = await projectActions(handle)
 
-  const response = await handle(actionRequest('/projects/beta/summary', { name: '  Beacon ' }, { user: 'ada' }))
+  const response = await handle(actionRequest('/projects/beta/summary', rename, { name: '  Beacon ' }, { user: 'ada' }))
 
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('Cache-Control'), 'no-store')
@@ -468,9 +476,10 @@ test('a member renames a project, and the next document loads the new name', { t
 
 test('only project members can rename a project', { timeout: 15_000 }, async () => {
   const handle = await loadBuiltHandler()
+  const { rename } = await projectActions(handle)
 
-  const anonymous = await handle(actionRequest('/projects/gamma', { name: 'Anonymous' }))
-  const outsider = await handle(actionRequest('/projects/gamma', { name: 'Outsider' }, { user: 'ada' }))
+  const anonymous = await handle(actionRequest('/projects/gamma', rename, { name: 'Anonymous' }))
+  const outsider = await handle(actionRequest('/projects/gamma', rename, { name: 'Outsider' }, { user: 'ada' }))
 
   // The browser can't read a redirect it doesn't follow, so the sign-in address arrives in a header.
   assert.equal(anonymous.status, 204)
@@ -481,8 +490,9 @@ test('only project members can rename a project', { timeout: 15_000 }, async () 
 
 test('a rename with an invalid name returns the issues and changes nothing', { timeout: 15_000 }, async () => {
   const handle = await loadBuiltHandler()
+  const { rename } = await projectActions(handle)
 
-  const response = await handle(actionRequest('/projects/alpha', { name: '   ' }, { user: 'ada' }))
+  const response = await handle(actionRequest('/projects/alpha', rename, { name: '   ' }, { user: 'ada' }))
 
   assert.equal(response.status, 422)
   assert.deepEqual(await response.json(), { issues: [{ message: 'Enter a project name.', path: ['name'] }] })
@@ -491,27 +501,28 @@ test('a rename with an invalid name returns the issues and changes nothing', { t
 
 test('requests that aren’t a valid action call never rename a project', { timeout: 15_000 }, async () => {
   const handle = await loadBuiltHandler()
-  const rename = { name: 'Changed' }
+  const { owner, rename } = await projectActions(handle)
+  const input = { name: 'Changed' }
 
   const rejected = {
-    'a cross-site request': [403, { headers: { 'Sec-Fetch-Site': 'cross-site' } }],
-    'a form submission': [415, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }],
-    'an undeclared action': [404, { identity: `${projectRoute}:delete` }],
-    'another route’s action': [404, { identity: `${detailRoute}:rename` }],
+    'a cross-site request': [403, rename, { 'Sec-Fetch-Site': 'cross-site' }],
+    'a form submission': [415, rename, { 'Content-Type': 'application/x-www-form-urlencoded' }],
+    'an undeclared action': [404, `${owner}:delete`, {}],
+    'an owner the server never named': [404, `${'0'.repeat(32)}:rename`, {}],
   } as const
 
-  for (const [kind, [status, options]] of Object.entries(rejected)) {
-    const response = await handle(actionRequest('/projects/alpha', rename, { ...options, user: 'ada' }))
+  for (const [kind, [status, identity, headers]] of Object.entries(rejected)) {
+    const response = await handle(actionRequest('/projects/alpha', identity, input, { headers, user: 'ada' }))
 
     assert.equal(response.status, status, kind)
   }
 
   // The project route doesn't match this page, so the page can't run its action.
-  assert.equal((await handle(actionRequest('/note/alpha', rename, { user: 'ada' }))).status, 404)
+  assert.equal((await handle(actionRequest('/note/alpha', rename, input, { user: 'ada' }))).status, 404)
 
   const get = await handle(
     new Request('https://example.test/projects/alpha', {
-      headers: { accept: 'text/html', Cookie: 'demo-user=ada', 'X-Waypoint-Action': `${projectRoute}:rename` },
+      headers: { accept: 'text/html', Cookie: 'demo-user=ada', 'X-Waypoint-Action': rename },
     }),
   )
 

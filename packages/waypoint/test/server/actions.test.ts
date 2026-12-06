@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentStore } from '../../src/server/module-binding'
@@ -6,7 +8,9 @@ import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
 import { action, createContextKey, defineRoutes, index, layout, route } from '../../src'
+import { actionIdentity } from '../../src/actions/protocol'
 import { releaseQueries } from '../../src/internal/query-cache'
+import { actionOwner } from '../../src/server/actions'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -18,9 +22,15 @@ vi.mock('../../src/internal/query-cache', async (importOriginal) => {
 
 const viewer = createContextKey<string>('viewer')
 
-/** Name the first node that uses `file`, as the browser does from the route it rendered. */
-function nodeOf(routes: readonly RouteNode[], file: string) {
-  return routes.find((node) => node.file === file)!.id
+/** Name an action of the first node that uses `file`, as the page that renders the node names it for the browser. */
+async function actionOf(routes: readonly RouteNode[], file: string, name: string) {
+  return actionIdentity(
+    await actionOwner(
+      routes,
+      routes.find((node) => node.file === file)!,
+    ),
+    name,
+  )
 }
 
 /** An empty header value leaves that header out. */
@@ -49,7 +59,7 @@ function captureErrorLog() {
 }
 
 /** A project store that persists between requests, like a database. */
-function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
+async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   const names = new Map([['alpha', 'Alpha']])
   const stores: DocumentStore[] = []
   const events: string[] = []
@@ -108,14 +118,14 @@ function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
     applicationMiddleware,
   )
 
-  const rename = `${nodeOf(routes, 'project')}:rename`
+  const rename = await actionOf(routes, 'project', 'rename')
 
   return { handle, names, stores, events, rename, routes }
 }
 
 describe('a declared action', () => {
   test('runs after middleware with validated input, parsed params, the request context and a new store', async () => {
-    const app = projectsApp()
+    const app = await projectsApp()
 
     const response = await app.handle(
       post('/projects/alpha', app.rename, { name: '  Renamed ' }, { 'X-Viewer': 'Ada' }),
@@ -134,7 +144,7 @@ describe('a declared action', () => {
   })
 
   test('answers invalid input with the schema issues and doesn’t run the handler', async () => {
-    const app = projectsApp()
+    const app = await projectsApp()
 
     const response = await app.handle(post('/projects/alpha', app.rename, { name: '   ' }, { 'X-Viewer': 'Ada' }))
 
@@ -145,7 +155,7 @@ describe('a declared action', () => {
   })
 
   test('middleware can deny the action before it runs', async () => {
-    const app = projectsApp()
+    const app = await projectsApp()
 
     const response = await app.handle(post('/projects/alpha', app.rename, { name: 'Renamed' }))
 
@@ -157,7 +167,7 @@ describe('a declared action', () => {
   })
 
   test('a Response the handler throws answers the action', async () => {
-    const app = projectsApp()
+    const app = await projectsApp()
 
     const response = await app.handle(post('/projects/alpha', app.rename, { name: 'Renamed' }, { 'X-Viewer': 'Grace' }))
 
@@ -166,7 +176,7 @@ describe('a declared action', () => {
   })
 
   test('a redirect keeps the headers middleware set and names its location in a header', async () => {
-    const app = projectsApp([
+    const app = await projectsApp([
       async (_args, next) => {
         const response = await next()
         response.headers.append('Set-Cookie', 'flash=left; Path=/')
@@ -174,7 +184,7 @@ describe('a declared action', () => {
       },
     ])
 
-    const leave = `${nodeOf(app.routes, 'project')}:leave`
+    const leave = await actionOf(app.routes, 'project', 'leave')
     const response = await app.handle(post('/projects/alpha', leave, undefined, { 'X-Viewer': 'Ada' }))
 
     expect(response.status).toBe(204)
@@ -186,7 +196,7 @@ describe('a declared action', () => {
 
   test('an unexpected error answers with a 500 page that doesn’t reveal it', async () => {
     const report = captureErrorLog()
-    const app = projectsApp()
+    const app = await projectsApp()
 
     try {
       const response = await app.handle(
@@ -202,7 +212,7 @@ describe('a declared action', () => {
   })
 
   test('each request gets its own context and store', async () => {
-    const app = projectsApp()
+    const app = await projectsApp()
     const first = post('/projects/alpha', app.rename, { name: 'First' }, { 'X-Viewer': 'Ada' })
     const second = post('/projects/alpha', app.rename, { name: 'Second' }, { 'X-Viewer': 'Grace' })
 
@@ -237,7 +247,7 @@ describe('a declared action', () => {
     })
 
     const disconnect = new AbortController()
-    const base = post('/', `${nodeOf(routes, 'home')}:save`)
+    const base = post('/', await actionOf(routes, 'home', 'save'))
     vi.mocked(releaseQueries).mockClear()
     const pending = handle(new Request(base, { signal: disconnect.signal }))
 
@@ -255,34 +265,63 @@ describe('a declared action', () => {
 })
 
 describe('action identity', () => {
-  const routes = defineRoutes([layout('projects', [index('overview')])])
+  const archive = (owner: string) => ({ archive: action({ input: z.undefined(), handler: () => owner }) })
+
+  const routes = defineRoutes([layout('projects', [index('overview'), route('settings', 'settings')])])
   const handle = createDocumentHandler(routes, {
-    projects: {
-      actions: { archive: action({ input: z.undefined(), handler: () => 'layout' }) },
-      default: ({ children }) => children,
-    },
-    overview: {
-      actions: { archive: action({ input: z.undefined(), handler: () => 'index' }) },
-      default: () => null,
-    },
+    projects: { actions: archive('layout'), default: ({ children }) => children },
+    overview: { actions: archive('index'), default: () => null },
+    settings: { actions: archive('settings'), default: () => null },
   })
 
   test('a layout and an index that share a URL each run their own action', async () => {
-    const layoutAction = await handle(post('/', `${nodeOf(routes, 'projects')}:archive`))
-    const indexAction = await handle(post('/', `${nodeOf(routes, 'overview')}:archive`))
+    const layoutAction = await handle(post('/', await actionOf(routes, 'projects', 'archive')))
+    const indexAction = await handle(post('/', await actionOf(routes, 'overview', 'archive')))
 
     expect(await layoutAction.json()).toEqual({ data: 'layout' })
     expect(await indexAction.json()).toEqual({ data: 'index' })
   })
 
   test.each([
-    ['an undeclared name', `${nodeOf(routes, 'overview')}:missing`],
-    ['an inherited property', `${nodeOf(routes, 'overview')}:toString`],
-    ['a route outside the matched chain', '99:archive'],
-  ])('rejects %s', async (_case, identity) => {
-    const response = await handle(post('/', identity))
+    ['an undeclared name', 'overview', 'missing'],
+    ['an inherited property', 'overview', 'toString'],
+    ['a route outside the matched chain', 'settings', 'archive'],
+  ])('rejects %s', async (_case, file, name) => {
+    const response = await handle(post('/', await actionOf(routes, file, name)))
 
     expect(response.status).toBe(404)
+  })
+
+  describe('from a page that an earlier manifest rendered', () => {
+    const earlier = defineRoutes([layout('projects', [index('overview')])])
+    const modules = {
+      account: { actions: archive('account'), default: () => null },
+      projects: { actions: archive('layout'), default: ({ children }: { children: ReactNode }) => children },
+      filters: { actions: archive('filters'), default: ({ children }: { children: ReactNode }) => children },
+      overview: { actions: archive('index'), default: () => null },
+    }
+
+    test('still runs its own route’s action after other routes move it to a new position', async () => {
+      // The overview was node 1. Now the projects layout is, and it declares an action with the same name.
+      const later = defineRoutes([route('account', 'account'), layout('projects', [index('overview')])])
+      const response = await createDocumentHandler(
+        later,
+        modules,
+      )(post('/', await actionOf(earlier, 'overview', 'archive')))
+
+      expect(await response.json()).toEqual({ data: 'index' })
+    })
+
+    test('runs no action once its route has a new ancestry', async () => {
+      // The overview was node 1. Now a new layout is, and it declares an action with the same name.
+      const later = defineRoutes([layout('projects', [layout('filters', [index('overview')])])])
+      const response = await createDocumentHandler(
+        later,
+        modules,
+      )(post('/', await actionOf(earlier, 'overview', 'archive')))
+
+      expect(response.status).toBe(404)
+    })
   })
 
   test('the module must declare each action with action()', () => {
@@ -308,11 +347,11 @@ describe('action requests', () => {
     createDefaultStore,
     [guard],
   )
-  const save = `${nodeOf(routes, 'home')}:save`
+  const save = actionOf(routes, 'home', 'save')
 
   test('trusts the browser’s same-origin check when a proxy rewrites the Host', async () => {
     handler.mockClear()
-    const request = post('/', save, { saved: true }, { Origin: 'https://app.example' })
+    const request = post('/', await save, { saved: true }, { Origin: 'https://app.example' })
 
     expect((await handle(request)).status).toBe(200)
     expect(handler).toHaveBeenCalledOnce()
@@ -321,7 +360,7 @@ describe('action requests', () => {
   test('rejects a body larger than 1 MiB before middleware runs', async () => {
     guard.mockClear()
 
-    const response = await handle(post('/', save, 'x'.repeat(1024 * 1024)))
+    const response = await handle(post('/', await save, 'x'.repeat(1024 * 1024)))
 
     expect(response.status).toBe(413)
     expect(guard).not.toHaveBeenCalled()
@@ -335,7 +374,7 @@ describe('action requests', () => {
     ['with a malformed identity', 400, { 'X-Waypoint-Action': 'save' }],
   ])('rejects a request %s before middleware runs', async (_case, status, headers) => {
     guard.mockClear()
-    const response = await handle(post('/', save, {}, headers))
+    const response = await handle(post('/', await save, {}, headers))
 
     expect(response.status).toBe(status)
     expect(guard).not.toHaveBeenCalled()
@@ -343,7 +382,7 @@ describe('action requests', () => {
   })
 
   test('rejects a body that isn’t JSON', async () => {
-    const request = new Request(post('/', save), { body: '{' })
+    const request = new Request(post('/', await save), { body: '{' })
 
     expect((await handle(request)).status).toBe(400)
     expect(handler).not.toHaveBeenCalled()
@@ -354,7 +393,7 @@ describe('action requests', () => {
   })
 
   test('accepts a client that sends neither fetch metadata nor an origin', async () => {
-    const request = post('/', save, { saved: true }, { Origin: '', 'Sec-Fetch-Site': '' })
+    const request = post('/', await save, { saved: true }, { Origin: '', 'Sec-Fetch-Site': '' })
 
     expect(await (await handle(request)).json()).toEqual({ data: undefined })
     expect(handler).toHaveBeenCalledWith({ saved: true }, expect.anything())
@@ -362,7 +401,7 @@ describe('action requests', () => {
 
   test('GET and HEAD render the page without running an action', async () => {
     handler.mockClear()
-    const headers = { 'X-Waypoint-Action': save }
+    const headers = { 'X-Waypoint-Action': await save }
 
     const page = await handle(new Request('https://example.com/', { headers }))
     const head = await handle(new Request('https://example.com/', { method: 'HEAD', headers }))
@@ -382,14 +421,14 @@ describe('action requests', () => {
   test('an application without actions doesn’t accept POST', async () => {
     const pages = createDocumentHandler(defineRoutes([index('home')]), { home: { default: () => 'Home' } })
 
-    const response = await pages(post('/', save, {}))
+    const response = await pages(post('/', await save, {}))
 
     expect(response.status).toBe(405)
     expect(response.headers.get('Allow')).toBe('GET, HEAD')
   })
 
   test('rejects an action whose route inputs fail validation', async () => {
-    const app = projectsApp()
+    const app = await projectsApp()
 
     const response = await app.handle(post('/projects/BAD', app.rename, { name: 'x' }, { 'X-Viewer': 'Ada' }))
 

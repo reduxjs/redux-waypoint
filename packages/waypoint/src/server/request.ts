@@ -11,7 +11,7 @@ import type { RoutePresentation } from './module-runtime'
 import { releaseQueries } from '../internal/query-cache'
 import { createRequestContext } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
-import { readActionCall, runAction, withVisibleRedirect } from './actions'
+import { nameActionOwners, readActionCall, runAction, withVisibleRedirect } from './actions'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
@@ -304,11 +304,15 @@ export function createRequestHandler(
   // An application without actions answers POST like any other unsupported method, without reading its body.
   const acceptsActions = [...bindings.values()].some((module) => module.actions?.size)
   const allowed = acceptsActions ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']
+  const actionOwners = nameActionOwners(routes, bindings)
 
   return async (incoming: Request): Promise<Response> => {
     if (!allowed.includes(incoming.method)) {
       return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
     }
+
+    // Hashing is asynchronous, so a request may wait for the names that pages and actions use for action owners.
+    const owners = acceptsActions ? await actionOwners : new Map<number, string>()
 
     incoming.signal.throwIfAborted()
 
@@ -373,6 +377,7 @@ export function createRequestHandler(
 
       return runAction(call, {
         chain: match.chain,
+        owners,
         bindings,
         inputsByFile,
         args: { request, context: loaderContext },
@@ -406,7 +411,7 @@ export function createRequestHandler(
       lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
       const loaderArgs = { request: page.request, params: match.params, store, context: loaderContext }
-      const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal)
+      const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal, owners)
       const document: MatchedDocument = {
         ...routeModules,
         initialState,

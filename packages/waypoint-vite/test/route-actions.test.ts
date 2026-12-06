@@ -6,7 +6,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { callAction } from '../src/runtime/route-actions'
 
-const actions = { route: 4, names: ['rename'], url: '/projects/alpha' }
+const owner = '0123456789abcdef0123456789abcdef'
+const actions = { owner, names: ['rename'], url: '/projects/alpha' }
 
 function controllerOn(page: string) {
   let current = page
@@ -56,7 +57,7 @@ test('posts the input as JSON to the page and refreshes it before resolving a su
   expect(controller.revalidate).toHaveBeenCalledOnce()
   expect(fetch).toHaveBeenCalledExactlyOnceWith('/projects/alpha', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': '4:rename' },
+    headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': `${owner}:rename` },
     body: '{"name":"Apollo"}',
     redirect: 'manual',
     cache: 'no-store',

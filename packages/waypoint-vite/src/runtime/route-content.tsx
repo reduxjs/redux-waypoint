@@ -16,11 +16,11 @@ import { NavigationFailure } from './selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
 
-/** The browser calls a route's actions at the page URL and names the route node that declares them. */
-function routeActions({ node, module, location }: MatchedRoute): RouteActions | undefined {
-  if (!module.actions?.size) return undefined
+/** The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. */
+function routeActions({ actionOwner, module, location }: MatchedRoute): RouteActions | undefined {
+  if (!actionOwner || !module.actions) return undefined
 
-  return { route: node, names: [...module.actions.keys()], url: location.pathname + location.search }
+  return { owner: actionOwner, names: [...module.actions.keys()], url: location.pathname + location.search }
 }
 
 /**
