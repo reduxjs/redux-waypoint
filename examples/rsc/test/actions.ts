@@ -38,6 +38,7 @@ async function withExample(run: (example: Example) => Promise<void>, { localData
     for (const id of ['alpha', 'beta', 'gamma']) {
       hold(id, 'update').succeed()
       hold(id, 'detail').succeed()
+      hold(id, 'activity').succeed()
     }
 
     await withBuiltExample(
@@ -305,8 +306,7 @@ test(
   'a rename answered while a navigation loads keeps the destination, then refreshes it with the new name',
   { timeout: 60_000 },
   async () => {
-    await withExample(async ({ origin, hold, openPage }) => {
-      hold('alpha', 'activity').succeed()
+    await withExample(async ({ origin, openPage }) => {
       const page = await openPage('ada')
       const requests = recordRequests(page)
       await openProject(page, 'alpha')
@@ -428,8 +428,7 @@ test('a rename answered during Refresh page gets a refresh of its own', { timeou
 })
 
 test('a navigation during a rename’s refresh replaces it and shows the new name', { timeout: 60_000 }, async () => {
-  await withExample(async ({ origin, hold, openPage }) => {
-    hold('alpha', 'activity').succeed()
+  await withExample(async ({ origin, openPage }) => {
     const page = await openPage('ada')
     const requests = recordRequests(page)
     await openProject(page, 'alpha')
@@ -814,6 +813,7 @@ test(
       await saveDetail(page)
       await page.locator('#edit-result', { hasText: 'Saved' }).waitFor()
       assert.equal(await detailField(page).inputValue(), 'Hydrated detail')
+      assert.equal(requests.refreshes, 1)
 
       await page.getByRole('link', { name: 'Beta', exact: true }).click()
       await page.locator('#project-name', { hasText: 'Project beta' }).waitFor()
@@ -821,6 +821,307 @@ test(
       assert.equal(page.url(), `${origin}/projects/beta`)
       assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha/edit`])
       assert.equal(requests.actions, 1)
+    })
+  },
+)
+
+/** Open the project's edit page and wait until the app hydrates, so its forms submit through Waypoint. */
+async function openEditPage(page: Page, id: string) {
+  await page.goto(`/projects/${id}/edit`)
+  await page.locator('#increment:enabled').waitFor()
+}
+
+/** Pause a project as Ada in another tab. A page that is already open shows it only once that page refreshes. */
+async function pauseElsewhere(openPage: Example['openPage'], id: string) {
+  const other = await openPage('ada')
+  await openEditPage(other, id)
+  await submitButton(other, 'Pause').click()
+  await other.locator('#status-result', { hasText: 'Marked paused' }).waitFor()
+  await other.context().close()
+}
+
+function projectStatus(page: Page) {
+  return page.locator('#project-status').textContent()
+}
+
+function progressField(page: Page) {
+  return page.getByRole('textbox', { name: 'Progress' })
+}
+
+function logProgress(page: Page) {
+  return page.getByRole('button', { name: 'Log progress' }).click()
+}
+
+function progressAnswered(page: Page) {
+  return page.waitForResponse(
+    (response) => response.request().headers()['x-waypoint-action']?.endsWith(':logProgress') === true,
+  )
+}
+
+test(
+  'logged progress shows its answer with no refresh, and a rename on the same page still refreshes it',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, hold, openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+      await markProject(page)
+
+      // The page shows this status only after something refreshes it.
+      await pauseElsewhere(openPage, 'alpha')
+      // The project's loader reads its update each time the server renders the page, so a refresh reads it again.
+      const update = hold('alpha', 'update')
+      update.succeed()
+
+      await progressField(page).fill('   ')
+      await logProgress(page)
+      await page.locator('#progress-result', { hasText: 'Describe the progress.' }).waitFor()
+      assert.equal(await progressField(page).inputValue(), '   ')
+
+      // The form is pending until the answer arrives, then shows the entry the server logged, which it trimmed.
+      const logging = await holdAction(page, 'logProgress')
+      await progressField(page).fill('  Wrote the brief  ')
+      await logProgress(page)
+      await logging.arrived
+      await page.getByRole('button', { name: 'Logging…' }).waitFor()
+
+      logging.release()
+      await page.locator('#progress-result', { hasText: 'Logged “Wrote the brief”' }).waitFor()
+      await page.getByRole('button', { name: 'Log progress' }).waitFor()
+      assert.equal(await progressField(page).inputValue(), '')
+      assert.equal(await projectStatus(page), 'Status: active')
+      assert.equal(requests.actions, 2)
+      assert.equal(requests.refreshes, 0)
+      assert.equal(update.requests, 0)
+
+      await rename(page, 'Apollo')
+      await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+      assert.equal(await projectName(page), 'Apollo')
+      assert.equal(await projectStatus(page), 'Status: paused')
+      assert.equal(requests.actions, 3)
+      assert.equal(requests.refreshes, 1)
+      assert.equal(update.requests, 1)
+
+      // Neither action loads a document or replaces the project's element.
+      assert.equal(await page.locator('#project[data-marked]').count(), 1)
+      assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha/edit`])
+
+      await page.getByRole('link', { name: 'Project activity' }).click()
+      await page.locator('#progress', { hasText: 'Wrote the brief' }).waitFor()
+    })
+  },
+)
+
+test(
+  'logged progress whose answer is lost shows the failure, and refreshes the page once the server logged it',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+      await pauseElsewhere(openPage, 'alpha')
+
+      // When no answer arrives, the browser can't tell whether the action ran, so nothing refreshes.
+      const aborting = await holdAction(page, 'logProgress', (route) => route.abort('connectionreset'))
+      aborting.release()
+      await progressField(page).fill('Never sent')
+      await logProgress(page)
+      await page.locator('#progress-result', { hasText: 'Logging failed.' }).waitFor()
+      assert.equal(await progressField(page).inputValue(), '')
+      assert.equal(requests.refreshes, 0)
+
+      // The server logged this one, but its answer is cut short. The page can't show what it didn't get, so it
+      // refreshes, and the status the other tab set appears.
+      const cutting = await holdAction(page, 'logProgress', async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, body: '{"data":' })
+      })
+      await progressField(page).fill('Cut short')
+      await logProgress(page)
+      await cutting.arrived
+      await page.getByRole('button', { name: 'Logging…' }).waitFor()
+
+      cutting.release()
+      await page.getByRole('button', { name: 'Log progress' }).waitFor()
+      assert.equal(await page.locator('#progress-result').textContent(), 'Logging failed.')
+      assert.equal(await progressField(page).inputValue(), '')
+      await page.locator('#project-status', { hasText: 'Status: paused' }).waitFor()
+      assert.equal(requests.actions, 2)
+      assert.equal(requests.refreshes, 1)
+
+      await page.getByRole('link', { name: 'Project activity' }).click()
+      await page.locator('#progress', { hasText: 'Cut short' }).waitFor()
+      assert.deepEqual(await page.locator('#progress li').allTextContents(), ['Cut short'])
+    })
+  },
+)
+
+test(
+  'progress logged while a rename runs starts no refresh, and the rename still gets its own',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const renaming = await holdAction(page, 'rename')
+      await rename(page, 'Apollo')
+      await renaming.arrived
+
+      await progressField(page).fill('Wrote the brief')
+      const logged = progressAnswered(page)
+      await logProgress(page)
+      await logged
+
+      // React shows the results of overlapping form submissions together, once the rename's refresh commits.
+      renaming.release()
+      await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+      await page.locator('#progress-result', { hasText: 'Logged “Wrote the brief”' }).waitFor()
+      assert.equal(await projectName(page), 'Apollo')
+      await page.waitForLoadState('networkidle')
+      assert.equal(requests.actions, 2)
+      assert.equal(requests.refreshes, 1)
+    })
+  },
+)
+
+test(
+  'progress logged while the visitor opens the activity page refreshes the page they reach',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const logging = await holdAction(page, 'logProgress')
+      await progressField(page).fill('Wrote the brief')
+      await logProgress(page)
+      await logging.arrived
+
+      // The activity page shows the log, and the server renders it before the entry is logged.
+      const navigation = await holdPage(page, 'navigation')
+      await page.getByRole('link', { name: 'Project activity' }).click()
+      await navigation.rendered
+
+      const logged = progressAnswered(page)
+      logging.release()
+      await logged
+
+      // The action declines the refresh only for the edit page, which shows the answer itself.
+      navigation.release()
+      assert.equal(await navigation.delivered, true)
+      await page.locator('#progress', { hasText: 'Wrote the brief' }).waitFor()
+
+      assert.equal(page.url(), `${origin}/projects/alpha/activity`)
+      assert.equal(requests.refreshes, 1)
+    })
+  },
+)
+
+test(
+  'progress logged during Refresh page gets one more refresh, since that one started first',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const refresh = await holdPage(page, 'refresh')
+      await page.getByRole('button', { name: 'Refresh page' }).click()
+      await refresh.rendered
+      await pauseElsewhere(openPage, 'alpha')
+
+      await progressField(page).fill('Wrote the brief')
+      const logged = progressAnswered(page)
+      await logProgress(page)
+      await logged
+
+      // The held refresh read the page before the entry, so the form stays pending through one more refresh.
+      const nextRefresh = await holdPage(page, 'refresh')
+      refresh.release()
+      assert.equal(await refresh.delivered, true)
+      await nextRefresh.rendered
+      await page.getByRole('button', { name: 'Refreshing page…' }).waitFor()
+      await page.getByRole('button', { name: 'Logging…' }).waitFor()
+      assert.equal(await projectStatus(page), 'Status: active')
+
+      nextRefresh.release()
+      assert.equal(await nextRefresh.delivered, true)
+      await page.locator('#progress-result', { hasText: 'Logged “Wrote the brief”' }).waitFor()
+      assert.equal(await projectStatus(page), 'Status: paused')
+      assert.equal(requests.refreshes, 2)
+    })
+  },
+)
+
+test(
+  'signed-out progress redirects like any action and refreshes the page that stays',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage()
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const held = await holdAction(page, 'logProgress')
+      await progressField(page).fill('Wrote the brief')
+      await logProgress(page)
+      await held.arrived
+
+      await page.getByRole('link', { name: 'Beta', exact: true }).click()
+      await page.getByRole('heading', { name: 'Project details for beta' }).waitFor()
+      await pauseElsewhere(openPage, 'beta')
+
+      // The project's middleware sends a signed-out visitor to sign in before the action runs. Like any action's
+      // redirect, it could follow a change to the session, so the page that stays refreshes.
+      const answered = progressAnswered(page)
+      held.release()
+      assert.equal((await answered).status(), 204)
+
+      await page.locator('#project-status', { hasText: 'Status: paused' }).waitFor()
+      await page.waitForLoadState('networkidle')
+      assert.equal(page.url(), `${origin}/projects/beta`)
+      assert.equal(requests.refreshes, 1)
+    })
+  },
+)
+
+test(
+  'without JavaScript, logging progress posts the form and redirects back to the edit page',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage('ada', { javaScriptEnabled: false })
+      const requests = recordRequests(page)
+      await page.goto('/projects/alpha/edit')
+
+      await progressField(page).fill('   ')
+      const invalid = page.waitForResponse((response) => response.request().method() === 'POST')
+      await logProgress(page)
+      assert.equal((await invalid).status(), 422)
+      await page.locator('#progress-result', { hasText: 'Describe the progress.' }).waitFor()
+      assert.equal(await progressField(page).inputValue(), '   ')
+
+      await progressField(page).fill('Wrote the brief')
+      await logProgress(page)
+      await page.locator('#progress-result', { hasText: 'Describe the progress.' }).waitFor({ state: 'detached' })
+      assert.equal(await progressField(page).inputValue(), '')
+      assert.deepEqual(requests.documents, [
+        `GET ${origin}/projects/alpha/edit`,
+        `POST ${origin}/projects/alpha/edit`,
+        `POST ${origin}/projects/alpha/edit`,
+        `GET ${origin}/projects/alpha/edit`,
+      ])
+
+      // The activity page streams in behind its Pending view, so a page with JavaScript reads the log.
+      const viewer = await openPage()
+      await viewer.goto('/projects/alpha/activity')
+      await viewer.locator('#progress', { hasText: 'Wrote the brief' }).waitFor()
     })
   },
 )

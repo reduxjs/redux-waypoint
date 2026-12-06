@@ -589,6 +589,48 @@ test('requests that aren’t a valid action call never rename a project', { time
   assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
 })
 
+test('logged progress answers without asking the browser to refresh the page', { timeout: 15_000 }, async () => {
+  const handle = await loadBuiltHandler()
+  const page = await handle(
+    new Request('https://example.test/projects/gamma/edit', { headers: { accept: 'text/x-component' } }),
+  )
+  const owner = /"owner":"([0-9a-f]{32})","names":\["editDetail","logProgress"\]/.exec(await page.text())?.[1]
+  assert.ok(owner)
+
+  const logged = await handle(
+    actionRequest('/projects/gamma/edit', `${owner}:logProgress`, { entry: ' Wrote the brief ' }, { user: 'grace' }),
+  )
+  assert.equal(logged.status, 200)
+  assert.equal(logged.headers.get('X-Waypoint-Action-Revalidate'), 'none')
+  assert.deepEqual(await logged.json(), { data: { entry: 'Wrote the brief' } })
+
+  // A saved detail keeps the default, since the edit page shows it, so the browser refreshes the page after it.
+  const saved = await handle(
+    actionRequest(
+      '/projects/gamma/edit',
+      `${owner}:editDetail`,
+      { detail: 'Server detail for gamma' },
+      { user: 'grace' },
+    ),
+  )
+  assert.equal(saved.status, 200)
+  assert.equal(saved.headers.has('X-Waypoint-Action-Revalidate'), false)
+
+  // A denial from the project's middleware is an ordinary answer, and logs nothing.
+  const denied = await handle(
+    actionRequest('/projects/gamma/edit', `${owner}:logProgress`, { entry: 'Outsider' }, { user: 'ada' }),
+  )
+  assert.equal(denied.status, 403)
+  assert.equal(denied.headers.has('X-Waypoint-Action-Revalidate'), false)
+
+  const activity = await handle(
+    new Request('https://example.test/projects/gamma/activity', { headers: { accept: 'text/x-component' } }),
+  )
+  const payload = await activity.text()
+  assert.match(payload, /Wrote the brief/)
+  assert.doesNotMatch(payload, /Outsider/)
+})
+
 /** Submit a form the way a browser without JavaScript does: a URL-encoded POST from this site's page. */
 function formSubmission(path: string, fields: [string, string][], { user, headers }: ActionRequestOptions = {}) {
   return new Request(new URL(path, 'https://example.test'), {

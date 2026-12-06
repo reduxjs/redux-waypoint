@@ -1,13 +1,13 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { readProjectText } from '../projects.server'
+import { readProjectProgress, readProjectText } from '../projects.server'
 
 type Module = typeof import('./activity')
 
-/** The project's activity takes longer to read than the project itself. */
+/** The project's activity takes longer to read than the project itself. Members log progress on the edit page. */
 export function loader({ params, request }: LoaderArgs<Module>) {
   if (!params.id) throw new Error('Expected a project ID')
-  return { activity: readProjectText(params.id, 'activity', request) }
+  return { progress: readProjectProgress(params.id), activity: readProjectText(params.id, 'activity', request) }
 }
 
 /**
@@ -22,6 +22,14 @@ export default function Activity({ data }: RouteProps<Module>) {
   return (
     <section aria-label="Activity">
       <h2>Activity</h2>
+      {data.progress.length > 0 && (
+        <ul id="progress">
+          {/* The log only grows at its end, so an entry's position identifies it. */}
+          {data.progress.map((entry, index) => (
+            <li key={index}>{entry}</li>
+          ))}
+        </ul>
+      )}
       <p id="activity">{data.activity}</p>
     </section>
   )
