@@ -72,36 +72,39 @@ export function renderRouteChain(
     return slots ? store.getState() : undefined
   }
 
-  /** Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. */
+  /**
+   * Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. The view can show
+   * in a descendant's place, so it gets the location of the route that declared it for its relative links.
+   */
   function renderFailure(id: number, route: MatchedRoute, retryable: boolean, through: number) {
     const { boundary } = route.owner
     const snapshot = documentSnapshot()
 
-    if (boundary && views.has(boundary.file)) {
+    if (!boundary) {
       return (
-        <BoundaryView
-          id={id}
-          component={boundary.component}
-          snapshot={snapshot}
-          through={through}
-          inputs={encodeRouteInputs(boundary.inputs, encodeRecord)}
-          retryable={retryable}
-          failed
-        />
+        <Presented id={id} slot="view" snapshot={snapshot} through={through} failed>
+          <h1>Internal Server Error</h1>
+        </Presented>
       )
     }
 
-    const view = boundary ? (
-      createElement(boundary.component, { ...boundary.inputs, error: publicModuleError() })
+    const view = views.has(boundary.file) ? (
+      <BoundaryView
+        id={id}
+        component={boundary.component}
+        snapshot={snapshot}
+        through={through}
+        inputs={encodeRouteInputs(boundary.inputs, encodeRecord)}
+        retryable={retryable}
+        failed
+      />
     ) : (
-      <h1>Internal Server Error</h1>
-    )
-
-    return (
       <Presented id={id} slot="view" snapshot={snapshot} through={through} failed>
-        {view}
+        {createElement(boundary.component, { ...boundary.inputs, error: publicModuleError() })}
       </Presented>
     )
+
+    return <RouteLocationProvider location={boundary.location}>{view}</RouteLocationProvider>
   }
 
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {

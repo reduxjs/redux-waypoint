@@ -1,4 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { ReactNode } from 'react'
+
+import type { RenderDocument } from '../../src/server/request'
 
 import { createElement } from 'react'
 import * as v from 'valibot'
@@ -149,6 +152,25 @@ test('a reused module validates once and inherited failures render with the owni
   const response = await handle(request('/12'))
   expect(await response.text()).toContain('<p>12.000</p>')
   expect(parse).toHaveBeenCalledOnce()
+})
+
+test('an inherited Error view uses the location of the route occurrence that declared it', async () => {
+  let bases: unknown
+  const render: RenderDocument = async (document, lifetime) => {
+    lifetime.finishSelections()
+    bases = document.routes.map((route) => route.owner.boundary?.location.bases)
+    return new Response(null)
+  }
+
+  // The same file declares the Error view at two levels, so each occurrence owns the routes below it.
+  const routes = defineRoutes([route('a/:x', 'group', [route('b/:y', 'group', [route('c', 'page')])])])
+  const modules = {
+    group: { Error: () => null, default: ({ children }: { children: ReactNode }) => children },
+    page: { default: () => null },
+  }
+  await createRequestHandler(routes, modules, createDefaultStore, render)(request('/a/1/b/2/c'))
+
+  expect(bases).toEqual([['/a/1'], ['/a/1', '/a/1/b/2'], ['/a/1', '/a/1/b/2']])
 })
 
 test.each(['/', '/?size=private-value', '/?size=1&size=2', '/?size=%', '/?bad%FF=value', '/?size=%C3%28'])(

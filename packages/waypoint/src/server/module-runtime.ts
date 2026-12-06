@@ -12,8 +12,16 @@ import { parsePath } from '../routing/path'
 import { startModuleLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
 
-/** Render the Error component with the inputs of the file that declared it. */
-type ErrorBoundary = { component: NonNullable<BoundModule['Error']>; file: string; inputs: ParsedInputs }
+/**
+ * Render the Error component with the inputs and location of the route that declared it. It can show in a
+ * descendant's place, and its relative links still start at the declaring route.
+ */
+type ErrorBoundary = {
+  component: NonNullable<BoundModule['Error']>
+  file: string
+  inputs: ParsedInputs
+  location: RouteLocation
+}
 type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
 
 /**
@@ -24,7 +32,9 @@ type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
  *   Error view for a browser without JavaScript.
  * - `boundary`: the routes React reveals together with the owner, because neither the route nor one between them
  *   exports Pending. Waiting for them doesn't delay the page. A route behind a Pending appears later, and its failure
- *   shows the owner's Error where that route would be, even if the failure was known when the owner appeared.
+ *   shows the owner's Error where that route would be, even if the failure was known when the owner appeared. React
+ *   moves content that arrives after the owner's HTML into place with a script, so without JavaScript the Pending view
+ *   can stay. A page whose content must all show without JavaScript asks for a complete document.
  * - `module`: none. A navigation's browser can replace the owner's view when a layout renders the failed route.
  */
 export type PresentationScope = 'region' | 'boundary' | 'module'
@@ -252,17 +262,17 @@ export function prepareRouteModules(
     const inputs = inputsByFile.get(node.file)!
     const selection = loadModuleOnce(node.file, module, inputs)
 
+    const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)
+    parent = location
+
     // The nearest ancestor with an Error export handles failures, starting with the node itself. A Pending export
     // after the owner starts a boundary that React can reveal later than the owner's view.
     if (module.Error) {
-      owner = new ErrorOwner({ component: module.Error, file: node.file, inputs })
+      owner = new ErrorOwner({ component: module.Error, file: node.file, inputs, location })
       revealedWithOwner = true
     } else if (module.Pending) {
       revealedWithOwner = false
     }
-
-    const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)
-    parent = location
 
     const actionOwner = actionOwners.get(node.id)
     const presentation = new RoutePresentation(
