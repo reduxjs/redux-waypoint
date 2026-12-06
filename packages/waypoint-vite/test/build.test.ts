@@ -288,6 +288,32 @@ test.each([
   )
 })
 
+test('a server-only route that exports actions fails before it serves a request', async () => {
+  const directory = await mkdtemp(join(root, '.registered-route-'))
+  const file = join(directory, 'report.server.tsx')
+  await writeFile(file, 'export const actions = {}\nexport default () => null')
+
+  const path = './' + normalizePath(relative(root, file))
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint({ routes: defineRoutes([route('report', path)]) })],
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+
+  try {
+    const rsc = server.environments.rsc
+    if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+
+    await expect(rsc.runner.import(entries.rsc)).rejects.toThrow(`Server-only route "${path}" cannot export actions`)
+  } finally {
+    await server.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
 test('a route that forwards a missing server module member fails before it serves a request', async () => {
   // The server module exports `viewerMiddleware`, so this member is undefined. Vite doesn't typecheck the route, and
   // the production build only warns about the missing member.
@@ -433,7 +459,8 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     expect(ssrProject).not.toHaveProperty('loader')
     expect(ssrProject).not.toHaveProperty('middleware')
     expect(ssrProject).not.toHaveProperty('actions')
-    expect(ssrProject.default({ ...inputs, data, loaderData, children: null })).toBe('Project 42')
+    const actions = { rename: () => Promise.reject(new Error('Rendering never calls an action.')) }
+    expect(ssrProject.default({ ...inputs, data, loaderData, actions, children: null })).toBe('Project 42')
     expect(ssrProject.Pending()).toBe('Project pending')
     expect(ssrProject.Error()).toBe('Project unavailable')
     expect(ssrProject.select(store.getState(), context)).toEqual(data)

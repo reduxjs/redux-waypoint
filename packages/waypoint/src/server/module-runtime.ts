@@ -83,6 +83,7 @@ export class RoutePresentation {
   private presented?: SettledSelection<DocumentState>
 
   constructor(
+    readonly node: number,
     readonly file: string,
     readonly key: string,
     readonly location: RouteLocation,
@@ -235,7 +236,7 @@ export function prepareRouteModules(
     const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)
     parent = location
 
-    const presentation = new RoutePresentation(node.file, key, location, module, inputs, owner, selection)
+    const presentation = new RoutePresentation(node.id, node.file, key, location, module, inputs, owner, selection)
     owner.members.push(presentation)
     return presentation
   })

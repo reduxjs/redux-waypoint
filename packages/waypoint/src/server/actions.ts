@@ -141,7 +141,7 @@ type ActionContext = {
 export async function runAction(
   call: ActionCall,
   { chain, bindings, inputsByFile, args, createStore, signal }: ActionContext,
-) {
+): Promise<Response> {
   const owner = chain.find((node) => node.id === call.route)
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
   if (!owner || !action) return statusDocument(404)
@@ -175,7 +175,7 @@ export async function runAction(
  * The browser's fetch doesn't follow an action's redirect, so it couldn't read where the redirect goes. Answer with
  * the location in a header instead, and keep the other headers, such as cookies.
  */
-export function withVisibleRedirect(response: Response) {
+export function withVisibleRedirect(response: Response): Response {
   const location = response.headers.get('Location')
   if (response.status < 300 || response.status >= 400 || location === null) return response
 

@@ -10,7 +10,8 @@ export type NavigationState =
 
 /** The hydrated app provides this controller. During SSR a Link works as an ordinary anchor. */
 export interface NavigationController {
-  revalidate(): void
+  /** Resolves when the refresh commits, fails, or a newer visit replaces it. */
+  revalidate(): Promise<void>
   navigate(href: string, replace: boolean): void
   /**
    * Handle an eligible Link click. The browser handles modified clicks, downloads, and links targeting other
@@ -19,6 +20,8 @@ export interface NavigationController {
   follow(event: MouseEvent<HTMLAnchorElement>, href: string, replace: boolean): void
   subscribe(listener: () => void): () => void
   getSnapshot(): NavigationState
+  /** The path and search of the committed page. A pending navigation doesn't change it until it commits. */
+  currentPage(): string
 }
 
 type NavigationProviderProps = { controller: NavigationController; children: ReactNode }

@@ -3,6 +3,7 @@ import type { DocumentReader, InputSchemas, ParsedInputs } from '@reduxjs/waypoi
 import type { ComponentType } from 'react'
 
 import type { BrowserSelector, DocumentState, DocumentStore } from './model'
+import type { BoundActions } from './route-actions'
 
 import { createRouteSelection } from '@reduxjs/waypoint/internal/selection'
 import { createElement, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
@@ -14,6 +15,7 @@ export type ViewFields = RouteProps<InputSchemas & { loader: () => Record<string
 
 type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   caller?: Record<string, unknown> | undefined
+  actions?: BoundActions | undefined
   inputs: ParsedInputs
   component: ComponentType<ViewFields>
   file: string
@@ -42,6 +44,7 @@ export function SelectedRoute({
   data,
   loaderData,
   inputs,
+  actions,
   children,
 }: SelectedRouteProps) {
   const selection = useMemo(
@@ -95,5 +98,5 @@ export function SelectedRoute({
     }
   }
 
-  return createElement(component, { children, ...caller, ...fields, ...inputs })
+  return createElement(component, { children, ...caller, ...fields, ...(actions && { actions }), ...inputs })
 }

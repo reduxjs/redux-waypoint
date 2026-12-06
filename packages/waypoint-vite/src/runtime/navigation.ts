@@ -251,11 +251,13 @@ export function createNavigationController(
 
     getSnapshot: () => state,
 
-    revalidate() {
+    currentPage: () => pathAndSearch(history.current.url),
+
+    async revalidate() {
       // The page asking to refresh may still be on screen while a new destination loads.
       if (pending && pending.action !== 'revalidate') return
 
-      void navigateTo(new URL(location.href), 'revalidate')
+      await navigateTo(new URL(location.href), 'revalidate')
     },
 
     navigate(href, replace) {

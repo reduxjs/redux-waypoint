@@ -12,6 +12,7 @@ import type {
   FlightRecord,
   Slot,
 } from './model'
+import type { RouteActions } from './route-actions'
 import type { ViewFields } from './selected-route'
 
 import { useRevalidate } from '@reduxjs/waypoint'
@@ -29,6 +30,7 @@ import {
 import { Provider } from 'react-redux'
 
 import { decodeRouteInputs, publicModuleError } from './model'
+import { useRouteActions } from './route-actions'
 import { SelectedRoute } from './selected-route'
 import { DiscoveryFailure, SelectionErrorBoundary } from './selection-boundary'
 
@@ -165,6 +167,7 @@ type ModuleViewProps = {
   data: FlightRecord
   loaderData: FlightRecord
   inputs: FlightInputs
+  actions?: RouteActions | undefined
   snapshot: DocumentState | undefined
   through: number
   children?: ReactNode
@@ -180,6 +183,7 @@ export function ModuleView({
   data,
   loaderData,
   inputs: encodedInputs,
+  actions: declaredActions,
   snapshot,
   through,
   children,
@@ -189,10 +193,12 @@ export function ModuleView({
   const { reader, pageIdentity, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
+  const actions = useRouteActions(declaredActions)
 
   const fields = {
     data: decodeRecord(data),
     loaderData: decodeRecord(loaderData),
+    ...(actions && { actions }),
     children,
   }
 
