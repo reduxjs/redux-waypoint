@@ -17,6 +17,19 @@ type ErrorBoundary = { component: NonNullable<BoundModule['Error']>; file: strin
 type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
 
 /**
+ * Which routes of its Error region a ready Error owner waits for before it presents its own view, so that it can show
+ * their failures in its place.
+ *
+ * - `region`: every route in the region. A complete document sends nothing early, and only the server can place an
+ *   Error view for a browser without JavaScript.
+ * - `boundary`: the routes React reveals together with the owner, because neither the route nor one between them
+ *   exports Pending. Waiting for them doesn't delay the page. A route behind a Pending appears later, and its failure
+ *   shows the owner's Error where that route would be, even if the failure was known when the owner appeared.
+ * - `module`: none. A navigation's browser can replace the owner's view when a layout renders the failed route.
+ */
+export type PresentationScope = 'region' | 'boundary' | 'module'
+
+/**
  * Suspended views wait on the same promise. When it resolves, each view reads its selection again to get the
  * current data.
  */
@@ -58,17 +71,23 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
   return { wait, wake }
 }
 
-/** An Error owner can only reveal its layout once every member it would replace is ready. */
+/**
+ * The route whose Error view shows the failures of its members: itself and descendants without their own Error. The
+ * root owner has no Error view, so the document handler answers its members' failures.
+ */
 class ErrorOwner {
   readonly members: RoutePresentation[] = []
 
   constructor(readonly boundary?: ErrorBoundary) {}
 
-  /** Show a known failure even if another loader in this region is still pending. */
-  readiness(): RegionReadiness {
+  /** Show a known failure in scope even if another loader in scope is still pending. */
+  readiness(scope: PresentationScope): RegionReadiness {
     let status: 'ready' | 'pending' = 'ready'
+    if (scope === 'module') return { status }
 
     for (const member of this.members) {
+      if (scope === 'boundary' && !member.revealedWithOwner) continue
+
       const readiness = member.current()
       if (readiness.status === 'failed') return readiness
       if (readiness.status === 'pending') status = 'pending'
@@ -91,6 +110,8 @@ export class RoutePresentation {
     readonly module: BoundModule,
     readonly inputs: ParsedInputs,
     readonly owner: ErrorOwner,
+    /** Whether React reveals this route with its Error owner's view: neither it nor a route between them has Pending. */
+    readonly revealedWithOwner: boolean,
     private readonly selection: ModuleSelection<DocumentState>,
   ) {}
 
@@ -100,21 +121,19 @@ export class RoutePresentation {
   }
 
   /**
-   * Save the result when this node is ready to render. If a child fails while this node is still pending, its
-   * boundary can show the error immediately. During SSR, wait before sending a ready boundary's HTML because a
-   * later failure could replace it.
+   * Save the result when this node is ready to render. While this node is pending, a failure anywhere in its Error
+   * region shows in its place, even if its own loader never settles. A ready Error owner first waits for the members
+   * in `scope`, so it can show their failures instead of its view.
    */
-  present(scope: 'region' | 'module' = 'region'): SettledSelection<DocumentState> | { status: 'pending' } {
+  present(scope: PresentationScope): SettledSelection<DocumentState> | { status: 'pending' } {
     if (this.presented) return this.presented
 
     let result = this.selection.current()
-    const consultRegion = result.status === 'pending' || (scope === 'region' && !!this.module.Error)
+    const waitFor = result.status === 'pending' ? 'region' : this.module.Error ? scope : 'module'
+    const region = this.owner.readiness(waitFor)
 
-    if (consultRegion) {
-      const region = this.owner.readiness()
-      if (region.status === 'pending') return { status: 'pending' }
-      if (region.status === 'failed') result = region
-    }
+    if (region.status === 'pending') return { status: 'pending' }
+    if (region.status === 'failed') result = region
 
     if (result.status !== 'pending') this.presented = result
     return result
@@ -201,7 +220,7 @@ export function prepareRouteModules(
 
     if (result.status === 'failed') {
       console.error(`Module "${file}" failed.`, result.error)
-      if (root.readiness().status === 'failed') reportRootFailure(null)
+      if (root.readiness('region').status === 'failed') reportRootFailure(null)
     }
 
     changes.wake()
@@ -226,20 +245,37 @@ export function prepareRouteModules(
   const urlSegments = pathname.slice(1).split('/')
   let parent: RouteLocation = { pathname, search, bases: [] }
   let owner = root
+  let revealedWithOwner = true
 
   const routes = chain.map((node) => {
     const module = bindings.get(node.file)!
     const inputs = inputsByFile.get(node.file)!
     const selection = loadModuleOnce(node.file, module, inputs)
 
-    // The nearest ancestor with an Error export handles failures, starting with the node itself.
-    if (module.Error) owner = new ErrorOwner({ component: module.Error, file: node.file, inputs })
+    // The nearest ancestor with an Error export handles failures, starting with the node itself. A Pending export
+    // after the owner starts a boundary that React can reveal later than the owner's view.
+    if (module.Error) {
+      owner = new ErrorOwner({ component: module.Error, file: node.file, inputs })
+      revealedWithOwner = true
+    } else if (module.Pending) {
+      revealedWithOwner = false
+    }
 
     const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)
     parent = location
 
     const actionOwner = actionOwners.get(node.id)
-    const presentation = new RoutePresentation(actionOwner, node.file, key, location, module, inputs, owner, selection)
+    const presentation = new RoutePresentation(
+      actionOwner,
+      node.file,
+      key,
+      location,
+      module,
+      inputs,
+      owner,
+      revealedWithOwner,
+      selection,
+    )
     owner.members.push(presentation)
     return presentation
   })

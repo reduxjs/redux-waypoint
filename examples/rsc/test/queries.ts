@@ -124,9 +124,9 @@ test('a document sends one summary that its selector, component and hook all reu
     const page = await openPage()
     await page.goto('/projects/alpha/summary', { waitUntil: 'commit' })
 
-    // The summary route has no Error view, so the project's Error would show anything it throws. The document streams
-    // the project's Pending until the summary is ready.
-    await page.locator('#project-pending').waitFor()
+    // The summary has its own Pending, so the document streams the project with it until the summary is ready.
+    await page.locator('#summary-pending').waitFor()
+    assert.equal(await page.locator('#project').count(), 1)
     await alpha.started.promise
     alpha.succeed()
 
@@ -384,7 +384,7 @@ test('ending a response aborts the summary request its server store started', { 
     const closing = await openPage()
     await closing.goto('/projects/alpha/summary', { waitUntil: 'commit' })
     const abandoned = await alpha.next()
-    await closing.locator('#project-pending').waitFor()
+    await closing.locator('#summary-pending').waitFor()
 
     // Let the pinned summary load first, so closing the page cancels only the document.
     await showing(closing, 'pinned-summary', 'Gamma: 3 open tasks').waitFor()

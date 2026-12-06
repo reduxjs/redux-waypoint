@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { DocumentStore } from '../../src/server/module-binding'
-import type { RoutePresentation } from '../../src/server/module-runtime'
+import type { PresentationScope, RoutePresentation } from '../../src/server/module-runtime'
 
 import { createElement, Suspense } from 'react'
 import { Provider } from 'react-redux'
@@ -10,10 +10,11 @@ type RouteViewProps = {
   route: RoutePresentation
   children: ReactNode
   waitForChange: () => Promise<void>
+  scope: PresentationScope
 }
 
-function ModuleView({ route, children, store, waitForChange }: RouteViewProps & { store: DocumentStore }) {
-  const result = route.present()
+function ModuleView({ route, children, store, waitForChange, scope }: RouteViewProps & { store: DocumentStore }) {
+  const result = route.present(scope)
   if (result.status === 'failed') {
     const boundary = route.owner.boundary
     return boundary
@@ -40,9 +41,10 @@ export function renderRouteModules(
   routes: readonly RoutePresentation[],
   store: DocumentStore,
   waitForChange: () => Promise<void>,
+  scope: PresentationScope = 'region',
 ): ReactNode {
   return routes.reduceRight<ReactNode>((children, route) => {
-    const view = createElement(ModuleView, { route, children, store, waitForChange })
+    const view = createElement(ModuleView, { route, children, store, waitForChange, scope })
 
     if (!route.module.Pending) return view
 

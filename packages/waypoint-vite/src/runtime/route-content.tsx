@@ -56,16 +56,16 @@ function NavigationView({ render }: { render: () => ReactNode }) {
  * this request. React keys use the route node and its matched path so layouts can persist across visits.
  */
 export function renderRouteChain(
-  { routes, store, waitForChange, submission }: MatchedDocument,
+  { routes, store, waitForChange, submission, rendering }: MatchedDocument,
   views: ClientViews,
   updates: StateUpdates,
   slots?: DocumentSlots,
 ) {
   const encodeRecord = createFlightRecordEncoder()
 
-  // SSR waits for errors a boundary would need to show before sending its HTML. Navigation can check each module
-  // as it's reached.
-  const presentationScope = slots ? 'region' : 'module'
+  // An Error owner in a streamed document waits only for the routes React reveals with it. A complete document has
+  // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
+  const presentationScope = !slots ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
 
   /** Use the server's Redux snapshot for hydration. After navigation, the view uses the live browser store. */
   function documentSnapshot() {
@@ -115,7 +115,7 @@ export function renderRouteChain(
       const fallback = renderFailure(id, route, outcome.producer !== undefined, through)
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
-      // shouldn't replace the layout.
+      // shouldn't replace the layout. A document has already sent the owner's view, so the owner's Error shows here.
       if (!slots && !route.module.Error) return <NavigationFailure fallback={fallback} />
 
       return fallback

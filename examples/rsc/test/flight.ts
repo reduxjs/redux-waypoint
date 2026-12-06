@@ -183,16 +183,17 @@ test('a failed summary stays selectable data while OpenTasks opts into its Error
       new Request('https://example.test/projects/alpha/summary', { headers: { accept: 'text/html' } }),
     )
 
-    // The project's Error would handle a summary failure, so the project waits for the summary before it renders.
+    // The summary has its own Pending, so the project streams before the summary is ready.
     const read = readDocument(response)
-    const shell = await read('Loading project details')
+    const shell = await read('Loading summary')
+    assert.match(shell, /<article id="project">/)
 
     summary.fail()
     const html = shell + (await read())
 
     assert.match(html, /<p id="summary-failed">Summary unavailable<\/p>/)
     assert.match(html, /<p role="alert" id="open-tasks-error">Open tasks unavailable<button>Retry open tasks<\/button>/)
-    assert.doesNotMatch(html, /id="project-error"|id="summary-pending"/)
+    assert.doesNotMatch(html, /id="project-error"/)
 
     assert.match(unescaped(html), /"getProjectSummary\("alpha"\)":\{"status":"rejected"[^}]*"error":\{"status":503\}/)
     assert.doesNotMatch(html, /Internal service failure/)
