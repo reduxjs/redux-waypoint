@@ -91,24 +91,45 @@ export async function nameActionOwners(
 }
 
 /**
- * A browser sends `Sec-Fetch-Site` when it supports it, and `Origin` with every POST. Trust the browser's own
- * comparison when it sends one, since a proxy can rewrite the Host of the request URL. Otherwise compare hosts only,
- * because a proxy that terminates TLS can change the scheme.
- *
- * Another site can't make a browser send Waypoint's action header without a CORS preflight, so a request with the
- * header and neither origin header comes from a client that no other site directs. Any site can submit a form, so a
- * form submission must say where it came from. A browser reports a submission that the user repeated, such as by
- * reloading the page it answered, as `none`, which no other site can cause.
+ * Waypoint's fetch names the action in a header, and another site can't make a browser send that header without a
+ * CORS preflight that Waypoint never approves. Trust the browser's own comparison when it sends `Sec-Fetch-Site`,
+ * since a proxy can rewrite the Host of the request URL. Otherwise compare hosts only, because a proxy that terminates
+ * TLS can change the scheme. A request with neither header comes from a client that no other site directs.
  */
-function isSameOrigin(request: Request, isForm: boolean) {
+function isSameOriginCall(request: Request) {
   const site = request.headers.get('Sec-Fetch-Site')
-  if (site !== null) return site === 'same-origin' || (isForm && site === 'none')
+  if (site !== null) return site === 'same-origin'
 
   const origin = request.headers.get('Origin')
-  if (origin === null) return !isForm
+  if (origin === null) return true
 
   try {
     return new URL(origin).host === new URL(request.url).host
+  } catch {
+    // An opaque origin is the string "null".
+    return false
+  }
+}
+
+/**
+ * Any site can submit a form, so a native submission must say it came from this origin. Current browsers send
+ * `Sec-Fetch-Site` with requests to HTTPS and localhost. A reload that resubmits the form is `same-origin` in Chromium
+ * and `none` in Firefox, which no other site can cause.
+ *
+ * Without fetch metadata, the `Origin` must match the request URL's whole origin, its scheme and port included, so a
+ * page on `http://` can't submit to `https://` on the same host. The hosting adapter decides the request URL, and
+ * Waypoint never reads `X-Forwarded-*`. Behind a proxy that terminates TLS, the URL is `http://`, so a browser without
+ * fetch metadata can't submit natively there. A missing or opaque origin fails.
+ */
+function isSameOriginSubmission(request: Request) {
+  const site = request.headers.get('Sec-Fetch-Site')
+  if (site !== null) return site === 'same-origin' || site === 'none'
+
+  const origin = request.headers.get('Origin')
+  if (origin === null) return false
+
+  try {
+    return new URL(origin).origin === new URL(request.url).origin
   } catch {
     // An opaque origin is the string "null".
     return false
@@ -148,7 +169,7 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
   const contentType = incoming.headers.get('Content-Type')
   if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming)
 
-  if (!isSameOrigin(incoming, false)) return statusDocument(403)
+  if (!isSameOriginCall(incoming)) return statusDocument(403)
   if (!isJsonType(contentType)) return statusDocument(415)
 
   const identity = readActionIdentity(incoming.headers.get(actionHeader))
@@ -166,7 +187,7 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
 
 /** Read a native form submission. One field names the action, and the others become the action's input. */
 async function readFormSubmission(incoming: Request): Promise<ActionCall | Response> {
-  if (!isSameOrigin(incoming, true)) return statusDocument(403)
+  if (!isSameOriginSubmission(incoming)) return statusDocument(403)
 
   const body = await waitForRequestWork(readLimitedBody(incoming), incoming.signal)
   if (body === undefined) return statusDocument(413)

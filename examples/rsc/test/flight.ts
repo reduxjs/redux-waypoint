@@ -628,6 +628,11 @@ test('form submissions that aren’t a valid action call never rename a project'
       [[field, ''], name],
       { 'Sec-Fetch-Site': '', Origin: 'https://evil.test' },
     ],
+    'a submission from the same host over HTTP': [
+      403,
+      [[field, ''], name],
+      { 'Sec-Fetch-Site': '', Origin: 'http://example.test' },
+    ],
     'a submission that doesn’t say where it came from': [
       403,
       [[field, ''], name],

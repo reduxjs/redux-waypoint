@@ -441,10 +441,19 @@ describe('native form submission checks', () => {
     expect(handler).toHaveBeenCalledOnce()
   })
 
-  test('compares the origin’s host when the browser sends no fetch metadata', async () => {
+  test('compares the whole origin when the browser sends no fetch metadata', async () => {
     handler.mockClear()
 
     const response = await handle(submit('/', [named(await overview)], { 'Sec-Fetch-Site': '' }))
+
+    expect(response.status).toBe(303)
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
+  test('trusts the browser’s same-origin check when the page’s referrer policy hides its origin', async () => {
+    handler.mockClear()
+
+    const response = await handle(submit('/', [named(await overview)], { Origin: 'null' }))
 
     expect(response.status).toBe(303)
     expect(handler).toHaveBeenCalledOnce()
@@ -454,6 +463,9 @@ describe('native form submission checks', () => {
     ['from another site', 403, { 'Sec-Fetch-Site': 'cross-site' }],
     ['from a sibling subdomain', 403, { 'Sec-Fetch-Site': 'same-site' }],
     ['from another origin', 403, { Origin: 'https://attacker.example', 'Sec-Fetch-Site': '' }],
+    ['from the same host over HTTP', 403, { Origin: 'http://example.com', 'Sec-Fetch-Site': '' }],
+    ['from the same host on another port', 403, { Origin: 'https://example.com:8443', 'Sec-Fetch-Site': '' }],
+    ['from a sibling subdomain’s origin', 403, { Origin: 'https://app.example.com', 'Sec-Fetch-Site': '' }],
     ['from an opaque origin', 403, { Origin: 'null', 'Sec-Fetch-Site': '' }],
     // Any site can submit a form, so a submission that doesn't say where it came from isn't trusted.
     ['with neither fetch metadata nor an origin', 403, { Origin: '', 'Sec-Fetch-Site': '' }],
