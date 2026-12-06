@@ -96,8 +96,8 @@ type ProjectActions = RouteProps<Module>['actions']
 type SubmitButtonProps = { label: string; pendingLabel: string; name?: string; value?: string }
 
 /**
- * React reports the form's submission as pending until its answer arrives and, after a success, until the page shows
- * the change or a refresh for it fails.
+ * React reports the form's submission as pending until its answer arrives and, after a success, until a page requested
+ * after the answer commits or a refresh for it fails.
  */
 function SubmitButton({ label, pendingLabel, ...button }: SubmitButtonProps) {
   const { pending } = useFormStatus()

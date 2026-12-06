@@ -92,13 +92,16 @@ export type ActionIssue = { readonly message: string; readonly path?: readonly (
 /**
  * The outcome of calling an action from the browser.
  *
- * - `success`: the handler finished, and `data` is its result. The promise resolves once the page shows the change. If
- *   a navigation was loading, its destination commits first, then refreshes if it started loading before the answer
- *   arrived. If the refresh fails, the result is still `success`: the action ran and shouldn't be sent again.
+ * - `success`: the handler finished, and `data` is its result. The promise resolves once a page that Waypoint requested
+ *   after the answer commits, or a refresh for it fails. If a navigation was loading, its destination commits first,
+ *   then refreshes if it started loading before the answer arrived. Content that streams in after the page commits,
+ *   such as a route behind its `Pending` view or a view's own Suspense boundary, can appear after the promise
+ *   resolves. If the refresh fails, the result is still `success`: the action ran and shouldn't be sent again.
  * - `invalid`: the input failed the action's schema. The handler didn't run.
  * - `redirect`: middleware or the handler answered with a redirect. Waypoint navigates to `location` if the page that
- *   called the action is still showing and no other navigation is loading. Otherwise it refreshes whichever page
- *   the user ends up on, since the handler may have changed data before it redirected.
+ *   called the action is still showing and no other navigation is loading. The handler may have changed data before
+ *   it redirected, so the page the user ends up on refreshes unless a page requested after the answer commits first,
+ *   as the redirect's own navigation does when it commits. A document load reads the change without one.
  * - `failed`: the server answered with an error status, for example 401 or 403 from middleware, 404 for an action
  *   the route doesn't declare, or 500 for an unexpected error, whose details stay on the server. Waypoint doesn't
  *   refresh the page.

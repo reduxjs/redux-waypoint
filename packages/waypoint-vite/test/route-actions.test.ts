@@ -118,17 +118,21 @@ test('aborting after a success arrives resolves with it while the page refreshes
 })
 
 describe('a redirect', () => {
-  test('navigates from the page that called the action', async () => {
+  test('navigates from the page that called the action without waiting for the page to show the change', async () => {
     answer(redirectTo('/sign-in?next=%2Fprojects%2Falpha'))
     const { controller } = controllerOn('/projects/alpha')
 
+    // The test never refreshes the page, and the result still arrives.
     const result = await callAction(controller, actions, 'rename', { name: 'Apollo' })
 
     expect(result).toEqual({ status: 'redirect', location: '/sign-in?next=%2Fprojects%2Falpha' })
     expect(controller.navigate).toHaveBeenCalledWith('/sign-in?next=%2Fprojects%2Falpha', false)
 
-    // The navigation starts after the answer, so it reads any change the handler made.
-    expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+    // The answer counts before the navigation starts, so the navigation's commit shows the change.
+    expect(controller.revalidateAfterAction).toHaveBeenCalledOnce()
+    expect(controller.revalidateAfterAction.mock.invocationCallOrder[0]).toBeLessThan(
+      controller.navigate.mock.invocationCallOrder[0]!,
+    )
   })
 
   test('leaves a page the user reached while the action ran', async () => {

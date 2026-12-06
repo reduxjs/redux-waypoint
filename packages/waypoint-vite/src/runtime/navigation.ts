@@ -31,9 +31,13 @@ function pathAndSearch(url: URL) {
   return url.pathname + url.search
 }
 
-function openDocument(url: URL, replace: boolean) {
-  if (replace) location.replace(url)
-  else location.assign(url)
+/**
+ * The browser replaces this document when it opens a web URL, unless the URL only adds or changes a fragment of this
+ * page. Other schemes, such as `mailto:`, go to another application and keep the page.
+ */
+function loadsDocument(url: URL) {
+  const fragmentOfPage = url.href.includes('#') && url.href.split('#')[0] === location.href.split('#')[0]
+  return /^https?:$/.test(url.protocol) && !fragmentOfPage
 }
 
 /** Keep fragment handling, credentials and cross-origin destinations with the browser. */
@@ -115,6 +119,23 @@ export function createNavigationController(
     pending = undefined
     publish(idleNavigation)
     refreshForActionsLater()
+  }
+
+  /**
+   * Hand a URL to the browser. A new document reads every answered change, so the page it replaces owes no refresh. A
+   * URL that keeps this document, such as a fragment of this page, still leaves the page to refresh if an answer waits.
+   */
+  function openDocument(url: URL, replace: boolean) {
+    if (loadsDocument(url)) settleActions(answeredActions)
+
+    if (replace) location.replace(url)
+    else location.assign(url)
+  }
+
+  /** Load this page's document again, which reads every answered change. */
+  function reloadDocument() {
+    settleActions(answeredActions)
+    location.reload()
   }
 
   /**
@@ -251,7 +272,7 @@ export function createNavigationController(
       if ((pending && pending.action !== 'revalidate') || !history.claimReload()) return
 
       cancelPending()
-      location.reload()
+      reloadDocument()
     }
   }
 
@@ -273,7 +294,7 @@ export function createNavigationController(
       openDocument(visit.url, visit.action !== 'push')
     } else if (error instanceof DocumentRequired) {
       // The refresh URL keeps the hash, so replacing the location with it would only scroll to the fragment.
-      location.reload()
+      reloadDocument()
     }
   }
 
@@ -351,6 +372,9 @@ export function createNavigationController(
       if (target != null || needsDocument(href, url) || hasNativeLinkBehavior(link)) {
         history.rememberScroll()
         cancelPending()
+
+        // A document the link loads reads every answered change.
+        if (loadsDocument(url)) settleActions(answeredActions)
         return
       }
 
@@ -386,7 +410,7 @@ export function createNavigationController(
         void navigateTo(url, 'traverse', target)
       } else {
         cancelPending()
-        location.reload()
+        reloadDocument()
       }
     }
 

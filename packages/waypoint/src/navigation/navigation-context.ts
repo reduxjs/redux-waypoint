@@ -16,7 +16,8 @@ export interface NavigationController {
    * Refresh the page for an action whose answer just arrived, since its change may show anywhere. A loading navigation
    * keeps its destination, and the page refreshes after it commits if it started loading before the answer. An answer
    * never restarts a loading refresh: the answers that arrive meanwhile share one refresh after it ends. Resolves once a
-   * page requested after the answer commits, or a refresh for it fails. It never rejects.
+   * page requested after the answer commits, a refresh for it fails, or the browser loads another document, which
+   * reads the change. It never rejects.
    */
   revalidateAfterAction(): Promise<void>
   navigate(href: string, replace: boolean): void
