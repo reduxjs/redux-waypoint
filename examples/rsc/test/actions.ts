@@ -825,6 +825,209 @@ test(
   },
 )
 
+/** Open the project's edit page and wait until the app hydrates, so its forms submit through Waypoint. */
+async function openEditPage(page: Page, id: string) {
+  await page.goto(`/projects/${id}/edit`)
+  await page.locator('#increment:enabled').waitFor()
+}
+
+function detailAnswered(page: Page) {
+  return page.waitForResponse(
+    (response) => response.request().headers()['x-waypoint-action']?.endsWith(':editDetail') === true,
+  )
+}
+
+test(
+  'a saved detail shows the answer with no refresh, and a rename on the same page still refreshes it',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, hold, openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+      await markProject(page)
+
+      // The project's loader reads its update each time the server renders the page, so a refresh reads it again.
+      const update = hold('alpha', 'update')
+      update.succeed()
+
+      await detailField(page).fill('   ')
+      await saveDetail(page)
+      await page.locator('#edit-result', { hasText: 'Describe the project.' }).waitFor()
+
+      // The form is pending until the answer arrives, then shows the detail the server saved, which it trimmed.
+      const saving = await holdAction(page, 'editDetail')
+      await detailField(page).fill('  Ready for launch  ')
+      await saveDetail(page)
+      await saving.arrived
+      await page.getByRole('button', { name: 'Saving detail…' }).waitFor()
+
+      saving.release()
+      await page.locator('#edit-result', { hasText: 'Saved' }).waitFor()
+      await page.getByRole('button', { name: 'Save detail' }).waitFor()
+      assert.equal(await detailField(page).inputValue(), 'Ready for launch')
+      assert.equal(requests.actions, 2)
+      assert.equal(requests.refreshes, 0)
+      assert.equal(update.requests, 0)
+
+      // A save that never reaches the server leaves the form showing the detail saved last.
+      await page.route('**/projects/**', (route) =>
+        route.request().headers()['x-waypoint-action']?.endsWith(':editDetail')
+          ? route.abort('connectionreset')
+          : route.fallback(),
+      )
+      await detailField(page).fill('Never sent')
+      await saveDetail(page)
+      await page.locator('#edit-result', { hasText: 'Saving failed.' }).waitFor()
+      assert.equal(await detailField(page).inputValue(), 'Ready for launch')
+      assert.equal(requests.refreshes, 0)
+
+      await rename(page, 'Apollo')
+      await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+      assert.equal(await projectName(page), 'Apollo')
+      assert.equal(await detailField(page).inputValue(), 'Ready for launch')
+      assert.equal(requests.actions, 4)
+      assert.equal(requests.refreshes, 1)
+      assert.equal(update.requests, 1)
+
+      // Both changes reach the page without loading a document or replacing the project's element.
+      assert.equal(await page.locator('#project[data-marked]').count(), 1)
+      assert.deepEqual(requests.documents, [`GET ${origin}/projects/alpha/edit`])
+
+      await page.getByRole('link', { name: 'Alpha', exact: true }).click()
+      await page.getByText('Ready for launch').waitFor()
+    })
+  },
+)
+
+test(
+  'a detail saved while a rename runs starts no refresh, and the rename still gets its own',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const renaming = await holdAction(page, 'rename')
+      await rename(page, 'Apollo')
+      await renaming.arrived
+
+      await detailField(page).fill('Ready for launch')
+      const saved = detailAnswered(page)
+      await saveDetail(page)
+      await saved
+
+      // React shows the results of overlapping form submissions together, once the rename's refresh commits.
+      renaming.release()
+      await page.locator('#rename-result', { hasText: 'Renamed to Apollo' }).waitFor()
+      await page.locator('#edit-result', { hasText: 'Saved' }).waitFor()
+      assert.equal(await projectName(page), 'Apollo')
+      assert.equal(await detailField(page).inputValue(), 'Ready for launch')
+      await page.waitForLoadState('networkidle')
+      assert.equal(requests.actions, 2)
+      assert.equal(requests.refreshes, 1)
+    })
+  },
+)
+
+test(
+  'a detail saved while the visitor leaves the edit page refreshes the page they reach',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const saving = await holdAction(page, 'editDetail')
+      await detailField(page).fill('Ready for launch')
+      await saveDetail(page)
+      await saving.arrived
+
+      // The project's page shows the detail too, and the server renders it before the save runs.
+      const navigation = await holdPage(page, 'navigation')
+      await page.getByRole('link', { name: 'Alpha', exact: true }).click()
+      await navigation.rendered
+
+      const saved = detailAnswered(page)
+      saving.release()
+      await saved
+
+      // The action declines the refresh only for the edit page, which shows the saved detail itself.
+      navigation.release()
+      assert.equal(await navigation.delivered, true)
+      await page.locator('#server-content', { hasText: 'Ready for launch' }).waitFor()
+
+      assert.equal(page.url(), `${origin}/projects/alpha`)
+      assert.equal(requests.refreshes, 1)
+    })
+  },
+)
+
+test(
+  'a detail saved during Refresh page gets one more refresh, since that one started first',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ openPage }) => {
+      const page = await openPage('ada')
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const refresh = await holdPage(page, 'refresh')
+      await page.getByRole('button', { name: 'Refresh page' }).click()
+      await refresh.rendered
+
+      await detailField(page).fill('Ready for launch')
+      const saved = detailAnswered(page)
+      await saveDetail(page)
+      await saved
+
+      // The held refresh read the detail before the save. The form stays pending until the refresh after it commits.
+      refresh.release()
+      assert.equal(await refresh.delivered, true)
+      await page.locator('#edit-result', { hasText: 'Saved' }).waitFor()
+
+      assert.equal(await detailField(page).inputValue(), 'Ready for launch')
+      assert.equal(requests.refreshes, 2)
+    })
+  },
+)
+
+test(
+  'a signed-out save of a detail redirects like any action and refreshes the page that stays',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, openPage }) => {
+      const page = await openPage()
+      const requests = recordRequests(page)
+      await openEditPage(page, 'alpha')
+
+      const held = await holdAction(page, 'editDetail')
+      await detailField(page).fill('Ready for launch')
+      await saveDetail(page)
+      await held.arrived
+
+      await page.getByRole('link', { name: 'Beta', exact: true }).click()
+      await page.getByRole('heading', { name: 'Project details for beta' }).waitFor()
+
+      // The project's middleware sends a signed-out visitor to sign in before the action runs. Like any action's
+      // redirect, it could follow a change to the session, so the page that stays refreshes.
+      const refreshed = page.waitForResponse(
+        (response) => response.request().headers()['x-waypoint-revalidate'] === '1',
+      )
+      const responded = detailAnswered(page)
+      held.release()
+      assert.equal((await responded).status(), 204)
+
+      await refreshed
+      await page.waitForLoadState('networkidle')
+      assert.equal(page.url(), `${origin}/projects/beta`)
+      assert.equal(requests.refreshes, 1)
+    })
+  },
+)
+
 test('a rename submitted before the app hydrates posts the form once', { timeout: 60_000 }, async () => {
   await withExample(async ({ origin, openPage }) => {
     const page = await openPage('ada')
