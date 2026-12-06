@@ -34,22 +34,6 @@ const project = createSlice({
 
 export const { rename, applyUpdate, noteLoaded, toggleNoteIds } = project.actions
 
-/**
- * Project details by project ID. The edit page's loader adds the detail it read, and the page adds a detail it saved,
- * since a save doesn't refresh the page.
- */
-const projectDetails = createSlice({
-  name: 'projectDetails',
-  initialState: {} as Record<string, string>,
-  reducers: {
-    detailChanged(state, { payload }: PayloadAction<{ id: string; detail: string }>) {
-      state[payload.id] = payload.detail
-    },
-  },
-})
-
-export const { detailChanged } = projectDetails.actions
-
 const service = createSlice({
   name: 'service',
   initialState: { origin: '' },
@@ -65,7 +49,6 @@ export const { serviceConfigured } = service.actions
 const createStore = defineStore({
   reducer: {
     project: project.reducer,
-    projectDetails: projectDetails.reducer,
     service: service.reducer,
     [projectsApi.reducerPath]: projectsApi.reducer,
   },

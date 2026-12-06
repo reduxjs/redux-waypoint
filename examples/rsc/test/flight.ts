@@ -589,37 +589,6 @@ test('requests that aren’t a valid action call never rename a project', { time
   assert.equal(await projectName(handle, 'alpha'), 'Project alpha')
 })
 
-test('a saved detail answers without asking the browser to refresh the page', { timeout: 15_000 }, async () => {
-  const handle = await loadBuiltHandler()
-  const { rename } = await projectActions(handle)
-  const page = await handle(
-    new Request('https://example.test/projects/gamma/edit', { headers: { accept: 'text/x-component' } }),
-  )
-  const owner = /"owner":"([0-9a-f]{32})","names":\["editDetail"\]/.exec(await page.text())?.[1]
-  assert.ok(owner)
-
-  const saved = await handle(
-    actionRequest('/projects/gamma/edit', `${owner}:editDetail`, { detail: ' Shipping soon ' }, { user: 'grace' }),
-  )
-  assert.equal(saved.status, 200)
-  assert.equal(saved.headers.get('X-Waypoint-Action-Revalidate'), 'none')
-  assert.deepEqual(await saved.json(), { data: { detail: 'Shipping soon' } })
-
-  // The rename keeps the default, so the browser refreshes the page after it.
-  const renamed = await handle(
-    actionRequest('/projects/gamma/edit', rename, { name: 'Project gamma' }, { user: 'grace' }),
-  )
-  assert.equal(renamed.status, 200)
-  assert.equal(renamed.headers.has('X-Waypoint-Action-Revalidate'), false)
-
-  // A denial from the project's middleware is an ordinary answer.
-  const denied = await handle(
-    actionRequest('/projects/gamma/edit', `${owner}:editDetail`, { detail: 'Outsider' }, { user: 'ada' }),
-  )
-  assert.equal(denied.status, 403)
-  assert.equal(denied.headers.has('X-Waypoint-Action-Revalidate'), false)
-})
-
 /** Submit a form the way a browser without JavaScript does: a URL-encoded POST from this site's page. */
 function formSubmission(path: string, fields: [string, string][], { user, headers }: ActionRequestOptions = {}) {
   return new Request(new URL(path, 'https://example.test'), {
