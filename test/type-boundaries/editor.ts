@@ -82,7 +82,7 @@ async function startEditor(root: string, tsc: string) {
       assert.ok(!done, `Language server ${child.killed ? 'timed out' : 'closed'} during ${method}: ${stderr}`)
 
       if (value.method) {
-        // Acknowledge registrations and use the server's default workspace settings.
+        // Acknowledge registrations, including file watchers, and use the server's default workspace settings.
         const result = value.method === 'workspace/configuration' ? value.params?.items.map(() => null) : null
         write({ id: value.id, result })
         continue
@@ -147,7 +147,12 @@ async function inspect(root: string, tsc: string, mode: Mode) {
       processId: process.pid,
       rootUri,
       workspaceFolders: [{ name: 'consumer', uri: rootUri }],
-      capabilities: { textDocument: { diagnostic: {}, hover: { contentFormat: ['markdown'] } } },
+      capabilities: {
+        textDocument: { diagnostic: {}, hover: { contentFormat: ['markdown'] } },
+        // Watch files for the server, as editors do. Without this, TypeScript 7.0 starts its own watcher on Windows and
+        // macOS, and closing it during shutdown can hang or panic. Nothing on disk changes while a session is open.
+        workspace: { didChangeWatchedFiles: { dynamicRegistration: true } },
+      },
     })
 
     editor.send('initialized', {})
