@@ -62,7 +62,7 @@ function ChildSuspended() {
 }
 
 /** The controls hydrate on their own, so the project's Suspense boundary receives no update until its data changes. */
-function Controls({ save }: { save: RouteProps<Module>['actions']['save'] }) {
+function Controls({ id, save }: { id: string; save: RouteProps<Module>['actions']['save'] }) {
   const dispatch = useDispatch()
   const revalidate = useRevalidate()
   const navigation = useNavigation()
@@ -86,6 +86,9 @@ function Controls({ save }: { save: RouteProps<Module>['actions']['save'] }) {
       <button disabled={!hydrated} onClick={() => save({})}>
         Save project
       </button>
+      <Link to="/projects/:id/activity" params={{ id }}>
+        Project activity
+      </Link>
       {['p1', 'p2', 'p3'].map((id) => (
         <Fragment key={id}>
           <Link to="/projects/:id/overview" params={{ id }}>{`${id} overview`}</Link>
@@ -96,7 +99,7 @@ function Controls({ save }: { save: RouteProps<Module>['actions']['save'] }) {
   )
 }
 
-export default function Project({ data, loaderData, actions, children }: RouteProps<Module>) {
+export default function Project({ params, data, loaderData, actions, children }: RouteProps<Module>) {
   return (
     <main>
       <link rel="icon" href="data:," />
@@ -104,7 +107,7 @@ export default function Project({ data, loaderData, actions, children }: RoutePr
       <p id="project-title">{data.title}</p>
       <p id="project-update">{data.update}</p>
       <p id="project-visit">Visit {loaderData.visit}</p>
-      <Controls save={actions.save} />
+      <Controls id={params.id} save={actions.save} />
       <Suspense fallback={<ChildSuspended />}>{children}</Suspense>
     </main>
   )

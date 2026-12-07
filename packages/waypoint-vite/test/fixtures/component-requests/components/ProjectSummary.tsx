@@ -10,6 +10,9 @@ type Inputs = { projectId: string }
 export { summaryProps as props } from './summary.schema'
 
 export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  // A failure's message can hold server details. The browser receives only that the component failed.
+  if (props.projectId === 'private') throw new Error('private summary failure')
+
   const summary = store.dispatch(projectsApi.endpoints.getSummary.initiate(props.projectId))
 
   return { summaryLoaded: summary.then(() => {}) }

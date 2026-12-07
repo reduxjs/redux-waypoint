@@ -110,7 +110,7 @@ export async function withProjectService(run: (origin: string, hold: HoldRead) =
       return
     }
 
-    // Only the example's signed-in users have a credential for project members.
+    // Only the workspace fixture's signed-in users have a credential for project members.
     const membersId = /^\/projects\/([^/]+)\/members$/.exec(path)?.[1]
     if (membersId !== undefined) {
       if (!request.headers.authorization?.startsWith('Bearer demo-token-')) {
