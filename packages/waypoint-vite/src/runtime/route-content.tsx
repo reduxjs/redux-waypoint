@@ -60,9 +60,8 @@ export function renderRouteChain(
   views: ClientViews,
   updates: StateUpdates,
   slots?: DocumentSlots,
+  encodeRecord = createFlightRecordEncoder(),
 ) {
-  const encodeRecord = createFlightRecordEncoder()
-
   // An Error owner in a streamed document waits only for the routes React reveals with it. A complete document has
   // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
   const presentationScope = !slots ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
@@ -125,6 +124,7 @@ export function renderRouteChain(
     }
 
     const clientView = views.get(route.file)
+    const { kind, pattern } = route.node
 
     if (!clientView) {
       return (
@@ -134,6 +134,7 @@ export function renderRouteChain(
           snapshot={documentSnapshot()}
           through={through}
           ownsErrors={!!route.module.Error}
+          route={{ kind, pattern, file: route.file }}
         >
           {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
         </Presented>
@@ -148,6 +149,7 @@ export function renderRouteChain(
         id={id}
         component={route.module.default}
         select={clientView.select}
+        route={{ kind, pattern }}
         file={route.file}
         Error={route.module.Error}
         data={encodeRecord(outcome.fields.data)}

@@ -9,6 +9,7 @@ import type {
   RenderLifetime,
   RouteNode,
 } from '@reduxjs/waypoint/internal/server'
+import type { ReactNode } from 'react'
 
 import type { ComponentModules, ComponentRequest } from './component-request'
 import type {
@@ -21,11 +22,12 @@ import type {
   RenderHtml,
   StoreFactory,
 } from './model'
+import type { RouteScopeClient } from './presentation'
 
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
-import { createRequestHandler, readRefreshComponents } from '@reduxjs/waypoint/internal/server'
+import { createRequestHandler, originalFields, readRefreshComponents } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
@@ -33,8 +35,9 @@ import { componentRequest } from './component-request'
 import { ShownFrame } from './component-view'
 import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
-import { flightType } from './model'
+import { createFlightRecordEncoder, encodeRouteInputs, flightType } from './model'
 import { discoverNavigationComponents } from './navigation-discovery'
+import { RouteScope } from './presentation'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
@@ -76,19 +79,84 @@ function encodeDelivery(
   }
 }
 
+type FlightRecordEncoder = ReturnType<typeof createFlightRecordEncoder>
+
+type PresentedRoute = { route: MatchedDocument['routes'][number]; client?: RouteScopeClient | undefined }
+
+/**
+ * A shown frame's views can read the routes above them. Wait for the client routes the page presents, from the root
+ * until one fails, and give the frames what each route's view renders. The tree reaches a route below a server-only
+ * route only if that route's Server Component renders its children, so the scope ends at the first server-only route
+ * and never sends or waits for data the page might not render. The tree's encoder lets Flight send each record once.
+ */
+async function PresentedRoutes({
+  document,
+  views,
+  encodeRecord,
+  children,
+}: {
+  document: MatchedDocument
+  views: ClientViews
+  encodeRecord: FlightRecordEncoder
+  children: ReactNode
+}) {
+  const presented: PresentedRoute[] = []
+
+  for (const route of document.routes) {
+    if (!views.has(route.file)) {
+      presented.push({ route })
+      break
+    }
+
+    let outcome = route.present('module')
+    while (outcome.status === 'pending') {
+      await document.waitForChange()
+      outcome = route.present('module')
+    }
+
+    if (outcome.status === 'failed') break
+
+    const client = {
+      data: encodeRecord(outcome.fields.data),
+      loaderData: encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record)),
+      inputs: encodeRouteInputs(route.inputs, encodeRecord),
+    }
+    presented.push({ route, client })
+  }
+
+  return presented.reduceRight<ReactNode>((content, { route, client }) => {
+    const place = { kind: route.node.kind, pattern: route.node.pattern, file: route.file }
+
+    return (
+      <RouteScope route={place} client={client}>
+        {content}
+      </RouteScope>
+    )
+  }, children)
+}
+
 /**
  * Discovery renders the frames a refresh names beside the route tree. Give them the tree's component scope, so a
- * managed component inside one reaches its own frame, and the location of the destination's deepest route.
+ * managed component inside one reaches its own frame, the location of the destination's deepest route, and the routes
+ * the page presents.
  */
-function shownContent(components: ComponentRequest, document: MatchedDocument, keys: readonly string[]) {
+function shownContent(
+  components: ComponentRequest,
+  document: MatchedDocument,
+  keys: readonly string[],
+  views: ClientViews,
+  encodeRecord: FlightRecordEncoder,
+) {
   // A matched destination always has at least one node in its ancestor chain.
   const deepestRoute = document.routes.at(-1)!
 
   return components.root(
     <RouteLocationProvider location={deepestRoute.location}>
-      {keys.map((key) => (
-        <ShownFrame key={key} frameKey={key} />
-      ))}
+      <PresentedRoutes document={document} views={views} encodeRecord={encodeRecord}>
+        {keys.map((key) => (
+          <ShownFrame key={key} frameKey={key} />
+        ))}
+      </PresentedRoutes>
     </RouteLocationProvider>,
   )
 }
@@ -123,7 +191,8 @@ async function navigationResponse(
   const clientView = views.get(outerRoute.file)
   const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
 
-  const root = renderRouteChain(document, views, updates)
+  const encodeRecord = createFlightRecordEncoder()
+  const root = renderRouteChain(document, views, updates, undefined, encodeRecord)
   const frames = components && new ComponentFrameWriter(components.render)
 
   // A refresh renders the components the page shows, including those the browser loaded on its own, and commits once
@@ -139,7 +208,8 @@ async function navigationResponse(
     ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
-    ...(components && shownFrames.length > 0 && { shown: shownContent(components, document, shownFrames) }),
+    ...(components &&
+      shownFrames.length > 0 && { shown: shownContent(components, document, shownFrames, views, encodeRecord) }),
     route: state.waypoint,
     changes: checkpoint ? { slices: {} } : stateChanges(document.initialState, state),
     modules: outerModules.filter(Boolean),
