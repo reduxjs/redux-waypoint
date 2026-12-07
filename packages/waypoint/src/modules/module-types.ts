@@ -74,8 +74,8 @@ export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = 
 
 /**
  * The second argument of an action handler: the route's parsed inputs, the request, the request context and a store
- * created for this request. The store's state isn't sent to the browser. After a successful action, the browser
- * refreshes the page, so loaders read the change from where the action saved it.
+ * created for this request. The store's state isn't sent to the browser. After a successful action, unless it declares
+ * `revalidate: false`, the browser refreshes the page, so loaders read the change from where the action saved it.
  *
  * `request.signal` aborts when the client disconnects, but the handler keeps running. Pass the signal only to work
  * that is safe to stop partway through.
@@ -96,7 +96,9 @@ export type ActionIssue = { readonly message: string; readonly path?: readonly (
  *   after the answer commits, or a refresh for it fails. If a navigation was loading, its destination commits first,
  *   then refreshes if it started loading before the answer arrived. Content that streams in after the page commits,
  *   such as a route behind its `Pending` view or a view's own Suspense boundary, can appear after the promise
- *   resolves. If the refresh fails, the result is still `success`: the action ran and shouldn't be sent again.
+ *   resolves. If the refresh fails, the result is still `success`: the action ran and shouldn't be sent again. An
+ *   action declared with `revalidate: false` resolves as soon as its answer arrives and doesn't refresh the page,
+ *   unless the user left the page, or a navigation or refresh started, before the answer arrived.
  * - `invalid`: the input failed the action's schema. The handler didn't run.
  * - `redirect`: middleware or the handler answered with a redirect. Waypoint navigates to `location` if the page that
  *   called the action is still showing and no other navigation is loading. The handler may have changed data before
@@ -118,7 +120,7 @@ export type ActionOptions = {
   /**
    * Stop waiting for the answer. If it hasn't arrived, the promise rejects with the abort reason. The server may have
    * already run the action, so aborting doesn't undo it. After a success has arrived in full, aborting stops waiting
-   * for the page to show the change: the promise resolves with the success, and the refresh continues.
+   * for the page to show the change: the promise resolves with the success, and any refresh continues.
    */
   signal?: HostInstance<'AbortSignal'>
 }
@@ -127,7 +129,8 @@ export type ActionOptions = {
  * Call the action on the server. The input is optional when the schema accepts undefined. The promise rejects only
  * when no answer arrives, for example after a network failure or an abort, or when the answer isn't one Waypoint
  * sent. The handler may still be running then, so Waypoint doesn't refresh the page. If a success's status arrives
- * but its body doesn't, the promise rejects, and Waypoint still refreshes because the handler finished. Waypoint never
+ * but its body doesn't, the promise rejects, and Waypoint still refreshes because the handler finished. That includes
+ * an action declared with `revalidate: false`, since the page can't show a result it didn't get. Waypoint never
  * retries an action.
  */
 export type ActionCall<Input, Data> = (

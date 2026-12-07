@@ -37,6 +37,18 @@ export function editProjectDetail(id: string, detail: string) {
   return detail
 }
 
+/** The progress that members logged for each project, oldest first. It lasts as long as the server process. */
+const progressLogs = new Map<string, readonly string[]>()
+
+export function readProjectProgress(id: string) {
+  return progressLogs.get(id) ?? []
+}
+
+export function logProjectProgress(id: string, entry: string) {
+  progressLogs.set(id, [...readProjectProgress(id), entry])
+  return entry
+}
+
 /** Project names last as long as the server process. A real application keeps them in a database. */
 const projectNames = new Map<string, string>()
 

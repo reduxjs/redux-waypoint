@@ -33,6 +33,15 @@ export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Resu
    * back. The schema's issues always do, so their messages must not repeat a secret value either.
    */
   readonly preserve?: readonly InputField<Schema>[]
+  /**
+   * Whether the page refreshes after a success, so its loaders read the change. Set it to `false` when the page that
+   * calls the action doesn't show what it changes, or shows the result itself, for example from the result's `data`.
+   * The page still refreshes if the user moves to another page, or a navigation or refresh starts, before the answer
+   * arrives, since what it shows next may have been rendered before the change. It also refreshes if the answer's body
+   * doesn't arrive, since the page can't show a result it didn't get. A redirect refreshes the page too, since the
+   * server may have changed more than the action's data, such as the session. Defaults to `true`.
+   */
+  readonly revalidate?: boolean
 }
 
 /** Action results travel to the browser as JSON. A handler can also return nothing. */
@@ -80,7 +89,8 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  * Declare a server action. The handler receives the validated input and, as its second argument, the route's parsed
  * `params` and `search`, the request, the request context and the request's store. Annotate that argument with
  * `ActionArgs<Module, AppStore>` to type them. The client calls the action through the route component's `actions`
- * prop, with the schema's input type, and receives the handler's result.
+ * prop, with the schema's input type, and receives the handler's result. After a success, the page refreshes, so its
+ * loaders read the change, unless the action sets `revalidate: false`.
  *
  * @example
  * export const actions = {
@@ -103,11 +113,15 @@ export function action<Schema extends StandardSchemaV1, Result, Args = ActionArg
   const preserve: readonly InputField<Schema>[] = declaration.preserve ?? []
   if (!isFieldList(preserve)) throw new TypeError('An action’s preserve option must be an array of field names.')
 
+  const revalidate = declaration.revalidate ?? true
+  if (typeof revalidate !== 'boolean') throw new TypeError('An action’s revalidate option must be true or false.')
+
   // Copy the names, so a later change to the declared array can't change what a page shows.
   const declared = Object.freeze({
     input: declaration.input,
     handler: declaration.handler,
     preserve: Object.freeze([...preserve]),
+    revalidate,
   })
   declaredActions.add(declared)
 

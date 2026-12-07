@@ -20,7 +20,10 @@ interface Visit {
   target: HistoryEntry | undefined
   /** Abort the pending Flight fetch and stop reading its updates, including after the visit commits. */
   request: AbortController
-  /** How many action answers had arrived when the visit started. The server rendered it after each of their changes. */
+  /**
+   * How many action answers that refresh the page had arrived when the visit started. The server rendered it after
+   * each of their changes.
+   */
   answeredBefore: number
 }
 
@@ -91,7 +94,9 @@ export function createNavigationController(
   // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
   let committedVisit: object = {}
 
-  // Answers to actions that may have changed what the server renders, and the ones the page doesn't show yet.
+  // Answers that refresh the page, and the ones the page doesn't show yet. That's every action's redirect or success,
+  // except a success whose action declines the refresh, if its status arrives while its page shows and nothing loads,
+  // and its body arrives too.
   let answeredActions = 0
   let awaitingRefresh: AwaitedAnswer[] = []
 

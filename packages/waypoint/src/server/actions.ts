@@ -9,6 +9,7 @@ import type { BoundModule, DocumentStore } from './module-binding'
 import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
 import {
   actionHeader,
+  actionRevalidateHeader,
   invalidStatus,
   isFormType,
   isJsonType,
@@ -272,7 +273,11 @@ export async function runAction(
   try {
     const data = await waitForRequestWork(running, signal)
 
-    return call.answer === 'document' ? seeOther(args.request) : Response.json({ data }, { headers: noStore })
+    if (call.answer === 'document') return seeOther(args.request)
+
+    // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.
+    const headers = action.revalidate === false ? { ...noStore, [actionRevalidateHeader]: 'none' } : noStore
+    return Response.json({ data }, { headers })
   } catch (error) {
     if (signal.aborted || error instanceof Response) throw error
 
@@ -308,7 +313,8 @@ export function withVisibleRedirect(response: Response): Response {
   void response.body?.cancel().catch(() => {})
 
   const headers = new Headers(response.headers)
-  for (const name of ['Location', 'Content-Type', 'Content-Length']) headers.delete(name)
+  // A redirect may follow a change to the session or other server state, so it always refreshes the page.
+  for (const name of ['Location', 'Content-Type', 'Content-Length', actionRevalidateHeader]) headers.delete(name)
   headers.set(redirectHeader, location)
   headers.set('Cache-Control', 'no-store')
 

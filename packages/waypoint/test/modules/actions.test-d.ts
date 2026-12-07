@@ -1,4 +1,4 @@
-import type { ActionArgs, ActionResult, RouteProps } from '@reduxjs/waypoint'
+import type { ActionArgs, ActionCall, ActionResult, RouteProps } from '@reduxjs/waypoint'
 
 import { action } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
@@ -121,4 +121,11 @@ test('preserving fields doesn’t change how the browser calls the action', () =
 
   expectTypeOf(declared.handler).parameter(0).toEqualTypeOf<{ name: string }>()
   expectTypeOf(declared.preserve).toEqualTypeOf<readonly 'name'[] | undefined>()
+})
+
+test('declining the refresh after a success doesn’t change how the browser calls the action', () => {
+  expectTypeOf<Actions['note']>().toEqualTypeOf<ActionCall<{ text: string }, { text: string }>>()
+
+  // @ts-expect-error The option is a boolean, not a policy name.
+  action({ input: z.object({ note: z.string() }), revalidate: 'none', handler() {} })
 })

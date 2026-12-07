@@ -32,3 +32,22 @@ describe('an action’s preserved fields', () => {
     expect(() => action(declaration as never)).toThrow('An action’s preserve option must be an array of field names.')
   })
 })
+
+describe('an action’s revalidate option', () => {
+  test('defaults to true and keeps the declared value', () => {
+    const input = z.object({ name: z.string() })
+
+    expect(action({ input, handler() {} }).revalidate).toBe(true)
+    expect(action({ input, revalidate: true, handler() {} }).revalidate).toBe(true)
+    expect(action({ input, revalidate: false, handler() {} }).revalidate).toBe(false)
+  })
+
+  test.each([
+    ['a policy name', 'none'],
+    ['a number', 0],
+  ])('must be true or false, not %s', (_case, revalidate) => {
+    const declaration = { input: z.object({ name: z.string() }), revalidate, handler() {} }
+
+    expect(() => action(declaration as never)).toThrow('An action’s revalidate option must be true or false.')
+  })
+})
