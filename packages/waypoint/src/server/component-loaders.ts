@@ -5,7 +5,7 @@ import type { ObservedRecord } from '../modules/promise-reader'
 import type { ModuleSelector } from '../modules/selection'
 import type { DocumentState, DocumentStore } from '../store'
 
-import { parseComponentInputs } from '../modules/component-inputs'
+import { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
 import { InvalidComponentProps } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
 import { startModuleLoader } from './load-module'
@@ -17,19 +17,39 @@ type ComponentInputs = PendingProps & { props: Props }
 export interface ComponentDataModule {
   loader?: (args: LoaderArgs<unknown, DocumentStore, Props>) => unknown
   select?: ModuleSelector<DocumentState, ComponentInputs>
-  /** Lets the browser load the component. Its loader runs only for caller props that pass this schema. */
+  /**
+   * Lets the browser load the component. Its loader runs only for caller props that this schema accepts without
+   * changing them.
+   */
   props?: StandardSchemaV1
 }
 
 /**
- * Check the caller's props, then start the loader with them. The schema only admits props: the loader, selector and
- * views all receive the same caller props, so a loader and a selector never disagree about a value or a query key. A
- * synchronous schema keeps a synchronous loader synchronous.
+ * A schema can coerce, transform, strip or add fields and still report success. Compare its output as the JSON that
+ * serializeComponentInputs writes for the caller's props, so key order, undefined fields and `-0` aren't changes. An
+ * output that isn't a JSON record never matches.
+ */
+function isUnchangedProps(output: unknown, caller: string) {
+  if (typeof output !== 'object' || output === null) return false
+
+  try {
+    return serializeComponentInputs(output as Props) === caller
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Check the caller's props, then start the loader with them. The schema may reject props but not change them, so its
+ * output must serialize to the caller's normalized props. The loader, selector and views all receive the caller's
+ * props, so they never disagree about a value or a query key, and every value they read is one the schema accepted as
+ * it was. A synchronous schema keeps a synchronous loader synchronous.
  */
 function startComponentLoader(
   file: string,
   module: ComponentDataModule,
   args: LoaderArgs<unknown, DocumentStore, Props>,
+  caller: string,
   reader: ReturnType<typeof createPromiseReader>,
   recordKey: string,
 ): ObservedRecord | Promise<ObservedRecord> {
@@ -38,6 +58,9 @@ function startComponentLoader(
 
   function admit(result: StandardSchemaV1.Result<unknown>) {
     if (result.issues) throw new InvalidComponentProps(`Managed component "${file}" received props its schema rejects.`)
+    if (!isUnchangedProps(result.value, caller)) {
+      throw new InvalidComponentProps(`The props schema of managed component "${file}" changed the props it accepted.`)
+    }
 
     return start()
   }
@@ -71,7 +94,7 @@ export function componentLoaders(
 
     let record = records.get(recordKey)
     if (!record) {
-      record = startComponentLoader(file, module, { ...loaderArgs, ...inputs }, reader, recordKey)
+      record = startComponentLoader(file, module, { ...loaderArgs, ...inputs }, caller, reader, recordKey)
 
       // Handle a rejection even if nothing ever renders this component's result.
       if (record instanceof Promise) void record.catch(() => {})

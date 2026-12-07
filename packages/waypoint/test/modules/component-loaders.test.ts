@@ -157,16 +157,70 @@ function standardSchema(validate: StandardSchemaV1['~standard']['validate']): St
   return { '~standard': { version: 1, vendor: 'test', validate } }
 }
 
-test('a props schema admits the caller props, and the loader receives them as the caller wrote them', () => {
+test('a props schema that accepts the caller props as they are starts the loader with them', () => {
   const start = homeLoaders()
   const loader = vi.fn(({ props }: { props: object }) => ({ props }))
-  const props = z.object({ projectId: z.string().transform(Number) })
+  const props = z.strictObject({ projectId: z.string() })
 
   const selection = start('ProjectCard', { loader, props }, serializeComponentInputs({ projectId: '42' }))
 
   expect(loader).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ props: { projectId: '42' } }))
   // A synchronous schema keeps a synchronous loader ready during the same render.
   expect(selection.current()).toMatchObject({ status: 'ready', fields: { data: { props: { projectId: '42' } } } })
+})
+
+test.each<[string, StandardSchemaV1, Record<string, unknown>]>([
+  ['a typed coercion', z.object({ limit: z.coerce.number<number>() }), { limit: '10' }],
+  ['a trimming schema', z.object({ projectId: z.string().trim() }), { projectId: ' 42 ' }],
+  ['a transform', z.object({ projectId: z.string().transform(Number) }), { projectId: '42' }],
+  [
+    'a default that adds a field',
+    z.object({ projectId: z.string(), limit: z.number().default(10) }),
+    { projectId: '42' },
+  ],
+  ['a schema that strips unknown props', z.object({ projectId: z.string() }), { projectId: '42', archived: true }],
+  ['a schema whose output is not JSON', z.object({ since: z.coerce.date() }), { since: '2026-01-01' }],
+  ['a schema whose output is not a record', standardSchema(() => ({ value: null })), { projectId: '42' }],
+  [
+    'an asynchronous schema that adds a field',
+    standardSchema(async (value) => ({ value: { ...(value as object), limit: 10 } })),
+    { projectId: '42' },
+  ],
+  [
+    'an asynchronous transform',
+    z.object({ projectId: z.string().transform(async (id) => Number(id)) }),
+    { projectId: '42' },
+  ],
+])(
+  'props that %s accepts only by changing them never start the loader and fail with no producer to retry',
+  async (_, props, callerProps) => {
+    const start = homeLoaders()
+    const loader = vi.fn(() => ({}))
+
+    const selection = start('ProjectCard', { loader, props }, serializeComponentInputs(callerProps))
+    const pending = selection.current()
+    if (pending.status !== 'pending') throw new Error('Expected a pending selection')
+
+    const changed = 'The props schema of managed component "ProjectCard" changed the props it accepted.'
+    await expect(pending.work).rejects.toStrictEqual(new InvalidComponentProps(changed))
+    expect(loader).not.toHaveBeenCalled()
+    expect(selection.current()).toMatchObject({
+      status: 'failed',
+      error: expect.any(InvalidComponentProps),
+      producer: undefined,
+    })
+  },
+)
+
+test('a schema output that differs only in key order, undefined fields or -0 still admits the props', () => {
+  const loader = vi.fn(() => ({}))
+  const props = standardSchema(() => ({ value: { offset: -0, label: undefined, projectId: '42' } }))
+
+  const caller = serializeComponentInputs({ projectId: '42', offset: 0 })
+  const selection = homeLoaders()('Filters', { loader, props }, caller)
+
+  expect(loader).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ props: { offset: 0, projectId: '42' } }))
+  expect(selection.current()).toMatchObject({ status: 'ready' })
 })
 
 test('an asynchronous props schema starts the loader once it admits the props', async () => {

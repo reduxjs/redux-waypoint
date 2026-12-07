@@ -73,7 +73,9 @@ type ServerArgs<Context> = {
  * `props` schema, for props the page didn't render. That request goes to the page's URL and runs the application and
  * route middleware, then only this loader, with a new store of its own that no route loader has seeded. Only the RTK
  * Query results it settles reach the browser. The browser chooses the URL and the props, so the loader must authorize
- * its props, `params` and `search` against what middleware put in `context`.
+ * its props, `params` and `search` against what middleware put in `context`. The `props` schema must accept props as
+ * they are. Props that it accepts only by coercing, transforming, removing or defaulting a field fail with the
+ * component's Error, without a retry, and the loader doesn't run. Apply a default in the loader or the view instead.
  */
 export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
   ModuleInputs<Module> &
@@ -290,25 +292,32 @@ type ComparableProps<Value> = Value extends readonly unknown[]
     ? { [Key in keyof Value]: ComparableProps<Value[Key]> | ({} extends Pick<Value, Key> ? undefined : never) }
     : Value
 
+/** Whether the declared inputs and a schema's type accept each other, compared as the JSON the component receives. */
+type SameProps<Declared, Schema> = [ComparableProps<Declared>] extends [ComparableProps<Schema>]
+  ? [ComparableProps<Schema>] extends [ComparableProps<Declared>]
+    ? true
+    : false
+  : false
+
 /**
- * A `props` schema only decides whether the caller's props may load, and every part of the component receives the
- * props as the caller wrote them. The schema must therefore accept exactly the declared inputs.
+ * A `props` schema only decides whether the caller's props may load. It may reject props but not change them, so both
+ * its input and its output must accept exactly the declared inputs. Types can't show a schema that changes a value
+ * without changing its type, such as one that trims a string or coerces to the same type, so Waypoint also rejects
+ * those props when it validates them.
  */
 type SchemaAdmits<Module, Inputs> = Module extends { props: infer Schema }
   ? Schema extends StandardSchemaV1
-    ? [ComparableProps<Inputs>] extends [ComparableProps<StandardSchemaV1.InferInput<Schema>>]
-      ? [ComparableProps<StandardSchemaV1.InferInput<Schema>>] extends [ComparableProps<Inputs>]
-        ? true
-        : false
+    ? SameProps<Inputs, StandardSchemaV1.InferInput<Schema>> extends true
+      ? SameProps<Inputs, StandardSchemaV1.InferOutput<Schema>>
       : false
     : false
   : true
 
 /**
  * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
- * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input differs from the declared
- * inputs give `never`. At runtime, Waypoint omits undefined object fields, requires finite numbers, and normalizes
- * `-0` to `0`.
+ * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input or output differs from
+ * the declared inputs give `never`. At runtime, Waypoint omits undefined object fields, requires finite numbers, and
+ * normalizes `-0` to `0`.
  */
 export type ComponentProps<Module, Inputs extends object> =
   Extract<keyof Inputs, ReservedProp> extends never

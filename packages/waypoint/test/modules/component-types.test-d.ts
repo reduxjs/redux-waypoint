@@ -1,7 +1,9 @@
 import type { ComponentProps, LoaderArgs, RequestContext, SelectArgs } from '@reduxjs/waypoint'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
+import * as v from 'valibot'
 import { expectTypeOf, test } from 'vitest'
+import { z } from 'zod'
 
 type Module = typeof import('../../../../test/type-boundaries/consumer/browser/project-card')
 type Inputs = { projectId: string; options?: { labels?: readonly string[] } | undefined }
@@ -36,12 +38,29 @@ test('a props schema that accepts exactly the declared inputs keeps the componen
   expectTypeOf<ComponentProps<Admitting, Inputs>['data']>().toEqualTypeOf<{ heading: string; count: number }>()
 })
 
-test('a props schema only admits props, so its output never changes what the component receives', () => {
-  type Transforming = WithProps<StandardSchemaV1<Inputs, { projectId: number }>>
+test('a props schema whose output differs from the declared inputs gives never', () => {
+  type Optional = { projectId: string; limit?: number }
+  type Defaulting = StandardSchemaV1<{ projectId: string; limit?: number | undefined }, Required<Optional>>
 
-  expectTypeOf<ComponentProps<Transforming, Inputs>['projectId']>().toEqualTypeOf<string>()
-  expectTypeOf<LoaderArgs<Transforming, unknown, Inputs>['props']>().toEqualTypeOf<Inputs>()
-  expectTypeOf<SelectArgs<Transforming, Inputs>['props']>().toEqualTypeOf<Inputs>()
+  expectTypeOf<ComponentProps<WithProps<StandardSchemaV1<Inputs, { projectId: number }>>, Inputs>>().toBeNever()
+  expectTypeOf<ComponentProps<WithProps<Defaulting>, Optional>>().toBeNever()
+
+  const zodDefault = z.object({ projectId: z.string(), limit: z.number().default(10) })
+  const zodTransform = z.object({ projectId: z.string().transform(Number) })
+  const valibotDefault = v.object({ projectId: v.string(), limit: v.optional(v.number(), 10) })
+
+  expectTypeOf<ComponentProps<WithProps<typeof zodDefault>, Optional>>().toBeNever()
+  expectTypeOf<ComponentProps<WithProps<typeof zodTransform>, { projectId: string }>>().toBeNever()
+  expectTypeOf<ComponentProps<WithProps<typeof valibotDefault>, Optional>>().toBeNever()
+})
+
+test('a props schema that may change a value without changing its type passes the type check', () => {
+  // Waypoint rejects the changed props when it validates them. See component-loaders.test.ts.
+  const trimming = z.object({ projectId: z.string().trim() })
+  const coercing = z.object({ limit: z.coerce.number<number>() })
+
+  expectTypeOf<ComponentProps<WithProps<typeof trimming>, { projectId: string }>>().not.toBeNever()
+  expectTypeOf<ComponentProps<WithProps<typeof coercing>, { limit: number }>>().not.toBeNever()
 })
 
 test('a props schema whose input disagrees with the declared inputs gives never', () => {
@@ -59,6 +78,7 @@ test('a props schema whose input disagrees with the declared inputs gives never'
 
 test('a props schema with optional fields admits declared optional inputs', () => {
   type Optional = { projectId: string; limit?: number; filter?: { labels?: readonly string[] } }
+  type OptionalLabels = { projectId: string; labels?: readonly string[] }
   // Schema libraries add `undefined` to optional fields, which the declared inputs leave out.
   type SchemaInput = { projectId: string; limit?: number | undefined; filter?: { labels?: string[] | undefined } }
   type Admitting = WithProps<StandardSchemaV1<SchemaInput>>
@@ -67,4 +87,11 @@ test('a props schema with optional fields admits declared optional inputs', () =
   expectTypeOf<ComponentProps<Admitting, Optional>>().not.toBeNever()
   expectTypeOf<ComponentProps<Admitting, Optional>['limit']>().toEqualTypeOf<number | undefined>()
   expectTypeOf<ComponentProps<RequiresLimit, Optional>>().toBeNever()
+
+  // zod's `.optional()` and valibot's `v.optional(x)` leave both the input and the output optional.
+  const zodOptional = z.object({ projectId: z.string(), limit: z.number().optional() })
+  const valibotOptional = v.object({ projectId: v.string(), labels: v.optional(v.array(v.string())) })
+
+  expectTypeOf<ComponentProps<WithProps<typeof zodOptional>, Omit<Optional, 'filter'>>>().not.toBeNever()
+  expectTypeOf<ComponentProps<WithProps<typeof valibotOptional>, OptionalLabels>>().not.toBeNever()
 })
