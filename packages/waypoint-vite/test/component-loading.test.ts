@@ -109,17 +109,29 @@ function stubFetch() {
   return { fetch, answer: (request: number, response: Response) => answers[request]!(response) }
 }
 
-/** A controller showing one page. A test starts a navigation or refresh with `startLoading`. */
+/**
+ * A controller showing one page. A test starts a navigation or refresh with `startLoading`, then ends it with
+ * `cancelLoading`, which keeps the page, or `commitLoading`, which replaces it.
+ */
 function controllerOnPage() {
-  const visit = {}
+  const listeners = new Set<() => void>()
+  let visit = {}
   let state: NavigationState = idleNavigation
+
+  function publish(next: NavigationState) {
+    state = next
+    for (const notify of listeners) notify()
+  }
 
   const navigation = {
     revalidate: vi.fn(async () => {}),
     revalidateAfterAction: vi.fn(async () => {}),
     navigate: vi.fn(),
     follow: vi.fn(),
-    subscribe: () => () => {},
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
     getSnapshot: () => state,
     currentVisit: () => visit,
   } satisfies NavigationController
@@ -127,7 +139,14 @@ function controllerOnPage() {
   return {
     navigation,
     startLoading(action: NavigationAction | 'revalidate') {
-      state = { state: 'loading', destination: '/projects/beta', action }
+      publish({ state: 'loading', destination: '/projects/beta', action })
+    },
+    cancelLoading() {
+      publish(idleNavigation)
+    },
+    commitLoading() {
+      visit = {}
+      publish(idleNavigation)
     },
   }
 }
@@ -139,15 +158,20 @@ function controllerOnPage() {
 function delivery() {
   const store = createStore(route)
   const page = new AbortController()
-  const { navigation, startLoading } = controllerOnPage()
+  const { navigation, ...loading } = controllerOnPage()
   const components = createComponentLoads(store, page.signal, navigation)
 
-  return { store, page, navigation, startLoading, components }
+  return { store, page, navigation, ...loading, components }
 }
 
 /** An answer from middleware that sends the page to `/login`. */
 function redirectToLogin() {
   return new Response(null, { status: 204, headers: { 'X-Waypoint-Redirect': '/login' } })
+}
+
+/** Resolve after the tasks already queued have run. */
+function nextTask() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 /** Resolve with `'waiting'` if the promise is still pending after the next task, or `'settled'` otherwise. */
@@ -277,6 +301,54 @@ test.each(['push', 'traverse'] as const)(
     expect(navigation.navigate).not.toHaveBeenCalled()
   },
 )
+
+test('a redirect that waited for a navigation moves the page once that navigation ends without leaving it', async () => {
+  const { answer } = stubFetch()
+  const { navigation, startLoading, cancelLoading, components } = delivery()
+
+  startLoading('push')
+  const entry = components.load(file, alpha)
+  answer(0, redirectToLogin())
+  await settledYet(entry.loaded)
+  cancelLoading()
+  // The redirect waits one more task after the navigation ends.
+  await nextTask()
+
+  expect(await settledYet(entry.loaded)).toBe('waiting')
+  expect(navigation.navigate).toHaveBeenCalledExactlyOnceWith('/login', false)
+})
+
+test('a redirect that waited for a navigation moves no page once that navigation replaces it', async () => {
+  const { answer } = stubFetch()
+  const { navigation, startLoading, commitLoading, components } = delivery()
+
+  startLoading('traverse')
+  const entry = components.load(file, alpha)
+  answer(0, redirectToLogin())
+  await settledYet(entry.loaded)
+  commitLoading()
+  await nextTask()
+
+  expect(await settledYet(entry.loaded)).toBe('waiting')
+  expect(navigation.navigate).not.toHaveBeenCalled()
+})
+
+test('a redirect that waited for a navigation moves no page once its delivery ends', async () => {
+  const { answer } = stubFetch()
+  const { page, navigation, startLoading, cancelLoading, components } = delivery()
+
+  startLoading('push')
+  const entry = components.load(file, alpha)
+  answer(0, redirectToLogin())
+  await settledYet(entry.loaded)
+  page.abort()
+  cancelLoading()
+  // The redirect waits one more task after the navigation ends.
+  await nextTask()
+
+  expect(await settledYet(entry.loaded)).toBe('waiting')
+  expect(navigation.navigate).not.toHaveBeenCalled()
+})
 
 test('a redirect while the page refreshes still moves the page, since a refresh keeps it', async () => {
   const { answer } = stubFetch()

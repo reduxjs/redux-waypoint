@@ -41,6 +41,30 @@ function fenceUpdates(received: ReceivedUpdates, failed: Promise<never>): Loaded
   }
 }
 
+/** Wait until no Link or Back navigation is loading, or until `signal` aborts. */
+async function navigationSettled(navigation: NavigationController, signal: AbortSignal) {
+  while (isNavigating(navigation) && !signal.aborted) {
+    await nextNavigationChange(navigation, signal)
+    // Wait one more task, as the refresh that actions are owed does, so a navigation that fell back to a document load
+    // has already handed the browser its address.
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+}
+
+/** Resolve when the navigation state next changes, or when `signal` aborts. */
+function nextNavigationChange(navigation: NavigationController, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    function changed() {
+      unsubscribe()
+      signal.removeEventListener('abort', changed)
+      resolve()
+    }
+
+    const unsubscribe = navigation.subscribe(changed)
+    signal.addEventListener('abort', changed, { once: true })
+  })
+}
+
 /** Unique across deliveries, so a request boundary that a navigation keeps mounted starts over for the new request. */
 let nextId = 0
 
@@ -67,7 +91,8 @@ type CachedRequest = { entry: ComponentEntry; lifetime: AbortController }
  * The delivery's own response is 0, and its component requests count up from 1 in the order they're sent. For each
  * RTK Query entry, a result from an earlier request never replaces one from a later request, whichever arrives first.
  *
- * A redirect from middleware moves the page only while its request is live and no Link or Back navigation is loading.
+ * A redirect from middleware moves the page only while its request is live. It waits for a Link or Back navigation
+ * that is loading, and applies only if that navigation ends without leaving the page.
  */
 export function createComponentLoads(
   store: DocumentStore,
@@ -82,6 +107,8 @@ export function createComponentLoads(
   // Requests go to the page that owns this delivery. During a Back or Forward, `location` can show the destination
   // before it replaces this page.
   const page = location.pathname + location.search
+  // A navigation that commits replaces the visit before it ends this delivery. A refresh keeps it.
+  const visit = navigation.currentVisit()
 
   /** Ask the page's URL for the component, then apply its RTK Query results as they arrive. */
   async function request(requested: ComponentRequest): Promise<LoadedComponent> {
@@ -99,11 +126,13 @@ export function createComponentLoads(
     })
 
     // Middleware may redirect, for example when the session ended. Like an action's redirect, it moves only the page
-    // that asked: never a page that replaced this request's delivery, and never while a navigation is loading. That
-    // navigation decides where the user goes, and the component stays pending until it replaces the page.
+    // that asked, never a page that replaced this request's delivery. A navigation that is loading decides where the
+    // user goes, so the redirect waits for it. If it ends without leaving the page, the redirect still applies.
     const redirect = answer.headers.get(redirectHeader)
     if (redirect !== null && isWebAddress(redirect)) {
-      if (!requestSignal.aborted && !isNavigating(navigation)) navigation.navigate(redirect, false)
+      await navigationSettled(navigation, requestSignal)
+      if (!requestSignal.aborted && navigation.currentVisit() === visit) navigation.navigate(redirect, false)
+
       return abandoned
     }
 
