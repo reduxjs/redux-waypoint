@@ -1,0 +1,265 @@
+import type { Request } from 'playwright-core'
+
+import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { withProjectService } from '../../../../test/project-service.ts'
+import { withBrowserFixture } from './fixture.ts'
+
+const routes = defineRoutes([
+  layout('./visibility/layout.tsx', [
+    index('./visibility/home.tsx'),
+    route('shell', './visibility/shell.tsx'),
+    route('selected', './visibility/selected.tsx'),
+    route('streamed', './visibility/streamed.tsx', [route('child', './visibility/streamed-child.tsx')]),
+    route('omitting', './visibility/omitting.tsx', [route('child', './visibility/omitted-child.tsx')]),
+    route('abandoned', './visibility/abandoned.tsx'),
+    route('deferred', './visibility/deferred.tsx'),
+    route('failing', './visibility/failing.tsx'),
+  ]),
+])
+
+/**
+ * Record each element React hides behind a Suspense fallback, which it does with an inline `display: none`, and the ID
+ * of each element the page ever shows. These tests compile without DOM types, so the script is a string.
+ */
+const recordPage = `
+  window.hidden = []
+  window.attached = []
+  new MutationObserver((records) => {
+    for (const { type, target, addedNodes } of records) {
+      if (type === 'attributes' && target.style.display === 'none') window.hidden.push(target.id || target.localName)
+
+      for (const node of addedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue
+        for (const element of [node, ...node.querySelectorAll('[id]')]) {
+          if (element.id) window.attached.push(element.id)
+        }
+      }
+    }
+  }).observe(document, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true })
+`
+
+/**
+ * Hold each client module that the page loads for the first time after `holdModules()`, until `releaseModules()`, as a
+ * slow network would. Flight loads modules through the loader that plugin-rsc installs, so wrap it once installed.
+ */
+const holdableModules = `
+  let gate
+  window.heldModules = 0
+  window.holdModules = () => {
+    let release
+    gate = new Promise((resolve) => (release = resolve))
+    window.releaseModules = () => {
+      gate = undefined
+      release()
+    }
+  }
+
+  let load
+  Object.defineProperty(globalThis, '__vite_rsc_client_require__', {
+    configurable: true,
+    get: () => load,
+    set(installed) {
+      // Waypoint wraps the held loader in turn.
+      if (load) {
+        load = installed
+        return
+      }
+
+      const modules = new Map()
+      load = (id) => {
+        if (!modules.has(id)) {
+          const module = installed(id)
+          const held = gate && typeof module?.then === 'function'
+          if (held) window.heldModules++
+          modules.set(id, held ? Promise.all([module, gate]).then(([loaded]) => loaded) : module)
+        }
+
+        return modules.get(id)
+      }
+    },
+  })
+`
+
+function isFlight(request: Request) {
+  return request.headers().accept === 'text/x-component'
+}
+
+test('a navigation keeps a page on screen until its destination can show', { timeout: 120_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(10_000)
+      await page.addInitScript(recordPage)
+      await page.addInitScript(holdableModules)
+
+      const errors: string[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+
+      const link = (name: string) => page.getByRole('link', { name, exact: true })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const heading = (name: string) => page.getByRole('heading', { name, exact: true })
+      const navigation = page.getByLabel('Navigation')
+
+      await page.goto(origin)
+      await page.locator('main[data-hydrated="true"]').waitFor()
+      await button('Layout count 0').click()
+
+      // Each destination keeps the layout, so its count stays where the user left it.
+      const layoutCount = button('Layout count 1')
+      await layoutCount.waitFor()
+
+      await t.test('the current page stays while the destination’s shell loads', async () => {
+        const read = hold('shell', 'detail')
+        const response = page.waitForResponse((response) => isFlight(response.request()))
+        await link('Shell').click()
+        await Promise.all([read.started.promise, response])
+
+        assert.equal(page.url(), `${origin}/`)
+        assert.equal(await heading('Home').isVisible(), true)
+        assert.equal(await navigation.textContent(), 'loading')
+
+        read.succeed()
+        await heading('Server detail for shell').waitFor()
+        assert.equal(page.url(), `${origin}/shell`)
+        assert.equal(await layoutCount.isVisible(), true)
+      })
+
+      await t.test('a selection reads data that arrived with its destination in the first render', async () => {
+        const read = hold('selected', 'detail')
+        await link('Selected').click()
+        await read.started.promise
+        assert.equal(await heading('Server detail for shell').isVisible(), true)
+
+        read.succeed()
+        await heading('Server detail for selected').waitFor()
+        assert.equal(await layoutCount.isVisible(), true)
+
+        await link('Shell').click()
+        await heading('Server detail for shell').waitFor()
+      })
+
+      await t.test('a first visit waits for its code, then shows its layout and Pending, then the rest', async () => {
+        await page.evaluate('holdModules()')
+        const read = hold('streamed', 'detail')
+        await link('Streamed').click()
+        await Promise.all([page.waitForFunction('window.heldModules > 0'), read.started.promise])
+
+        assert.equal(page.url(), `${origin}/shell`)
+        assert.equal(await heading('Server detail for shell').isVisible(), true)
+        assert.equal(await navigation.textContent(), 'loading')
+
+        await page.evaluate('releaseModules()')
+        await page.getByText('Child pending').waitFor()
+        assert.equal(page.url(), `${origin}/streamed/child`)
+        assert.equal(await heading('Streamed layout').isVisible(), true)
+        assert.equal(await layoutCount.isVisible(), true)
+
+        read.succeed()
+        await page.getByText('Server detail for streamed').waitFor()
+        assert.equal(await heading('Streamed layout').isVisible(), true)
+      })
+
+      await t.test('a layout that omits its child does not wait for it', async () => {
+        const read = hold('omitted', 'detail')
+
+        try {
+          await link('Omitting').click()
+          await heading('Child omitted').waitFor()
+          assert.equal(await layoutCount.isVisible(), true)
+        } finally {
+          read.succeed()
+        }
+      })
+
+      await t.test('a newer navigation replaces one whose code is still loading', async () => {
+        await page.evaluate('holdModules()')
+        const held = await page.evaluate<number>('window.heldModules')
+        await link('Abandoned').click()
+        await page.waitForFunction(`window.heldModules > ${held}`)
+
+        await link('Home').click()
+        await heading('Home').waitFor()
+        assert.equal(page.url(), `${origin}/`)
+        assert.equal(await layoutCount.isVisible(), true)
+
+        // The abandoned page's code finishes loading, but that page never shows.
+        await page.evaluate('releaseModules()')
+        await link('Shell').click()
+        await heading('Server detail for shell').waitFor()
+        assert.equal((await page.evaluate<string[]>('window.attached')).includes('abandoned'), false)
+
+        await link('Abandoned').click()
+        await heading('Abandoned').waitFor()
+      })
+
+      await t.test('a refresh keeps the page on screen while its deferred detail still loads', async () => {
+        const read = hold('deferred', 'detail')
+        await link('Deferred').click()
+        await page.getByText('Detail pending').waitFor()
+        await read.next()
+
+        await button('Refresh').click()
+        await read.next()
+
+        // The server reads the detail again for the refresh. Until it arrives, the page keeps its content and fallback.
+        assert.equal(await navigation.textContent(), 'loading')
+        assert.equal(await heading('Deferred page').isVisible(), true)
+        assert.equal(await page.getByText('Detail pending').isVisible(), true)
+
+        read.succeed()
+        await page.getByText('Server detail for deferred').waitFor()
+        await navigation.filter({ hasText: 'idle' }).waitFor()
+        assert.equal(await heading('Deferred page').isVisible(), true)
+        assert.equal(await layoutCount.isVisible(), true)
+      })
+
+      await t.test('Back and Forward keep the page on screen until the entry they return to is ready', async () => {
+        await link('Shell').click()
+        await heading('Server detail for shell').waitFor()
+        await link('Home').click()
+        await heading('Home').waitFor()
+
+        const read = hold('shell', 'detail')
+        await page.evaluate('history.back()')
+        await read.started.promise
+        assert.equal(await heading('Home').isVisible(), true)
+
+        read.succeed()
+        await heading('Server detail for shell').waitFor()
+        assert.equal(page.url(), `${origin}/shell`)
+        assert.equal(await layoutCount.isVisible(), true)
+
+        await page.evaluate('history.forward()')
+        await heading('Home').waitFor()
+        assert.equal(page.url(), `${origin}/`)
+        assert.equal(await layoutCount.isVisible(), true)
+      })
+
+      await t.test('a destination whose data fails shows its Error in place, and its retry recovers', async () => {
+        const read = hold('failing', 'detail')
+        await link('Failing').click()
+        await page.getByText('Failing pending').waitFor()
+
+        read.fail()
+        await page.getByText('Failing error: Unable to load this route.').waitFor()
+        assert.equal(page.url(), `${origin}/failing`)
+        assert.equal(await layoutCount.isVisible(), true)
+
+        const retried = hold('failing', 'detail')
+        await button('Retry').click()
+        await retried.started.promise
+        assert.equal(await page.getByText('Failing error: Unable to load this route.').isVisible(), true)
+
+        retried.succeed()
+        await page.getByText('Server detail for failing').waitFor()
+        assert.equal(await layoutCount.isVisible(), true)
+      })
+
+      assert.deepEqual(await page.evaluate<string[]>('window.hidden'), [])
+      assert.deepEqual(errors, [])
+    })
+  })
+})
