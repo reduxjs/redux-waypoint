@@ -12,8 +12,11 @@ export type ProjectMembers = { id: string; members: string[] }
  */
 export type ProjectServiceError = { status: number | string }
 
-/** The store passes the signed-in user's credential as the thunk extra argument, so it never becomes state. */
-export type ServiceExtra = { serviceToken: string | null }
+/**
+ * The store passes the signed-in user's credential as the thunk extra argument, so it never becomes state. A server
+ * store also gets the service origin there, so it can query the service before any loader configures it.
+ */
+export type ServiceExtra = { serviceToken: string | null; serviceOrigin: string | null }
 
 // The store module imports this one, so describe only the state the base query reads.
 type ServiceState = { service: { origin: string } }
@@ -47,7 +50,8 @@ function sampleData(path: string) {
 
 /** Read from the project service that the server configured. Without one, answer with sample data. */
 const projectServiceQuery: BaseQueryFn<string, unknown, ProjectServiceError> = async (path, api, extraOptions) => {
-  const { origin } = (api.getState() as ServiceState).service
+  const origin =
+    (api.extra as ServiceExtra | undefined)?.serviceOrigin ?? (api.getState() as ServiceState).service.origin
   if (!origin) return sampleData(path)
 
   const result = await fetchProjectService(new URL(path, origin).href, api, extraOptions)

@@ -336,7 +336,7 @@ test(
           'https://example.test/sign-in?next=%2Fprojects%2Falpha%2Fmembers',
           kind,
         )
-        assert.equal(response.headers.get('Vary'), 'Accept', kind)
+        assert.equal(response.headers.get('Vary'), 'Accept, X-Waypoint-Component', kind)
         assert.equal(response.body, null, kind)
       }
 
@@ -872,5 +872,158 @@ test('the project actions and their schemas stay out of the browser build', asyn
       /Enter a project name|Choose a status|renameProject|setProjectStatus|Only project members can change/,
       file,
     )
+  }
+})
+
+const membersComponent = 'components/ProjectMembers.tsx'
+
+/** Ask for a managed component the way the browser does: a same-origin GET to the page it appears on. */
+function componentRequest(
+  path: string,
+  props: string,
+  { user, file = membersComponent, headers, method = 'GET' }: ComponentRequestOptions = {},
+) {
+  return new Request(new URL(path, 'https://example.test'), {
+    method,
+    headers: {
+      Accept: 'text/x-component',
+      'Sec-Fetch-Site': 'same-origin',
+      'X-Waypoint-Component': encodeURIComponent(file),
+      'X-Waypoint-Component-Props': encodeURIComponent(props),
+      ...(user && { Cookie: `demo-user=${user}` }),
+      ...headers,
+    },
+  })
+}
+
+type ComponentRequestOptions = { user?: string; file?: string; headers?: Record<string, string>; method?: string }
+
+test('a member loads the members of another of their projects', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    const alpha = hold('alpha', 'members')
+    const beta = hold('beta', 'members')
+    beta.succeed()
+
+    const handle = await loadBuiltHandler()
+    const response = await handle(componentRequest('/projects/alpha/members', '{"projectId":"beta"}', { user: 'ada' }))
+
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('Content-Type'), 'text/x-component')
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(response.headers.get('Vary'), 'Accept, X-Waypoint-Component')
+
+    // The component's own store sends its query result, and the page's route loader never ran.
+    const body = await response.text()
+    assert.match(unescaped(body), /"getProjectMembers\("beta"\)":\{"status":"fulfilled"/)
+    assert.match(body, /Lead for beta/)
+    assert.equal(alpha.requests, 0)
+    assert.equal((await beta.next()).authorization, 'Bearer demo-token-ada')
+  })
+})
+
+test('a component loader authorizes the props it receives, whatever page they arrive on', async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    const gamma = hold('gamma', 'members')
+
+    const handle = await loadBuiltHandler()
+    const pages = ['/projects/alpha/members', '/projects/gamma']
+
+    for (const page of pages) {
+      const response = await handle(componentRequest(page, '{"projectId":"gamma"}', { user: 'ada' }))
+      const body = await response.text()
+
+      // The component answers with its Error, and nothing about gamma's members.
+      assert.equal(response.status, 200, page)
+      assert.match(body, /"failed":true/, page)
+      assert.doesNotMatch(body, /Lead for gamma|Only members of gamma/, page)
+    }
+
+    assert.equal(gamma.requests, 0)
+  })
+})
+
+test('a component request passes the page’s middleware first', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    const beta = hold('beta', 'members')
+
+    const handle = await loadBuiltHandler()
+    const anonymous = await handle(componentRequest('/projects/alpha/members', '{"projectId":"beta"}'))
+    const outsider = await handle(
+      componentRequest('/projects/alpha/members', '{"projectId":"gamma"}', { user: 'grace' }),
+    )
+
+    // The browser can't read a redirect it doesn't follow, so the sign-in address arrives in a header.
+    assert.equal(anonymous.status, 204)
+    assert.equal(
+      anonymous.headers.get('X-Waypoint-Redirect'),
+      'https://example.test/sign-in?next=%2Fprojects%2Falpha%2Fmembers',
+    )
+    assert.equal(outsider.status, 403)
+    assert.equal(await outsider.text(), 'Only project members can see this page.')
+    assert.equal(beta.requests, 0)
+  })
+})
+
+test('requests that aren’t a valid component call never run a loader', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    const beta = hold('beta', 'members')
+    const update = hold('beta', 'update')
+
+    const handle = await loadBuiltHandler()
+    const valid = '{"projectId":"beta"}'
+
+    const rejected: Record<string, [number, Request]> = {
+      'a POST': [405, componentRequest('/projects/alpha/members', valid, { user: 'ada', method: 'POST' })],
+      'a cross-site request': [
+        403,
+        componentRequest('/projects/alpha/members', valid, {
+          user: 'ada',
+          headers: { 'Sec-Fetch-Site': 'cross-site' },
+        }),
+      ],
+      'props too large to read': [
+        431,
+        componentRequest('/projects/alpha/members', JSON.stringify({ projectId: 'b'.repeat(5000) }), { user: 'ada' }),
+      ],
+      // ProjectNote has no props schema, so the browser can't load it.
+      'a component that doesn’t opt in': [
+        404,
+        componentRequest('/projects/alpha/members', valid, { user: 'ada', file: 'components/ProjectNote.tsx' }),
+      ],
+      'a path the server never built': [
+        404,
+        componentRequest('/projects/alpha/members', valid, { user: 'ada', file: 'routes/members.tsx' }),
+      ],
+      'malformed props': [400, componentRequest('/projects/alpha/members', '{"projectId":', { user: 'ada' })],
+      'props that aren’t an object': [400, componentRequest('/projects/alpha/members', '["beta"]', { user: 'ada' })],
+    }
+
+    for (const [kind, [status, request]] of Object.entries(rejected)) {
+      const response = await handle(request)
+      assert.equal(response.status, status, kind)
+    }
+
+    // Props the schema rejects reach the component's Error, which offers no retry.
+    const invalid = await handle(componentRequest('/projects/alpha/members', '{"projectId":1}', { user: 'ada' }))
+    const body = await invalid.text()
+    assert.equal(invalid.status, 200)
+    assert.match(body, /"retryable":false,"failed":true/)
+
+    assert.equal(beta.requests, 0)
+    assert.equal(update.requests, 0)
+  })
+})
+
+test('the members component’s loader and authorization stay out of the browser build', async () => {
+  const assets = new URL('../dist/client/assets/', import.meta.url)
+
+  for (const file of await readdir(assets)) {
+    const code = await readFile(new URL(file, assets), 'utf8')
+
+    assert.doesNotMatch(code, /can see its members|strictObject/, file)
   }
 })
