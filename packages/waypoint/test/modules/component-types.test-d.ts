@@ -95,3 +95,18 @@ test('a props schema with optional fields admits declared optional inputs', () =
   expectTypeOf<ComponentProps<WithProps<typeof zodOptional>, Omit<Optional, 'filter'>>>().not.toBeNever()
   expectTypeOf<ComponentProps<WithProps<typeof valibotOptional>, OptionalLabels>>().not.toBeNever()
 })
+
+test('a props schema that removes a key the declared inputs allow gives never', () => {
+  type WithLimit = { projectId: string; limit?: number }
+  type WithFilter = { filter?: { labels: readonly string[]; limit?: number } }
+
+  // zod's and valibot's `object` remove keys they don't declare, so passing `limit` would always fail.
+  const zodWithoutLimit = z.object({ projectId: z.string() })
+  const valibotWithoutLimit = v.object({ projectId: v.string() })
+  const zodNestedWithoutLimit = z.object({ filter: z.object({ labels: z.array(z.string()) }).optional() })
+
+  expectTypeOf<ComponentProps<WithProps<typeof zodWithoutLimit>, WithLimit>>().toBeNever()
+  expectTypeOf<ComponentProps<WithProps<typeof valibotWithoutLimit>, WithLimit>>().toBeNever()
+  expectTypeOf<ComponentProps<WithProps<typeof zodNestedWithoutLimit>, WithFilter>>().toBeNever()
+  expectTypeOf<ComponentProps<WithProps<StandardSchemaV1<{ projectId: string }>>, WithLimit>>().toBeNever()
+})

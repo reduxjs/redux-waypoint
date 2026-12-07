@@ -297,10 +297,32 @@ type ComparableProps<Value> = Value extends readonly unknown[]
     ? { [Key in keyof Value]: ComparableProps<Value[Key]> | ({} extends Pick<Value, Key> ? undefined : never) }
     : Value
 
-/** Whether the declared inputs and a schema's type accept each other, compared as the JSON the component receives. */
+/**
+ * Accepting each other ignores an optional key that only one side has, and schemas such as zod's and valibot's
+ * `object` remove keys they don't declare. Require the same keys in every nested record and array item.
+ */
+type SameKeys<Declared, Schema> = [Declared, Schema] extends [
+  readonly (infer DeclaredItem)[],
+  readonly (infer SchemaItem)[],
+]
+  ? SameKeys<DeclaredItem, SchemaItem>
+  : [Declared, Schema] extends [object, object]
+    ? [Exclude<keyof Declared, keyof Schema> | Exclude<keyof Schema, keyof Declared>] extends [never]
+      ? false extends {
+          [Key in keyof Declared]-?: SameKeys<NonNullable<Declared[Key]>, NonNullable<Schema[Key & keyof Schema]>>
+        }[keyof Declared]
+        ? false
+        : true
+      : false
+    : true
+
+/**
+ * Whether the declared inputs and a schema's type accept each other with the same keys, compared as the JSON the
+ * component receives.
+ */
 type SameProps<Declared, Schema> = [ComparableProps<Declared>] extends [ComparableProps<Schema>]
   ? [ComparableProps<Schema>] extends [ComparableProps<Declared>]
-    ? true
+    ? SameKeys<Declared, Schema>
     : false
   : false
 
