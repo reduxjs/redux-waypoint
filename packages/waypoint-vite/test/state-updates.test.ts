@@ -763,7 +763,7 @@ function controlledComponentUpdates(store: DocumentStore, recover: (error: unkno
 
   return {
     updates,
-    attach: () => updates.attachQueries(store, recover),
+    attach: () => updates.attachQueries(store, 1, recover),
     send: (frame: StateChanges) => controller.enqueue(frame),
     end: () => controller.close(),
     fail: () => controller.error(new Error('The update stream failed')),

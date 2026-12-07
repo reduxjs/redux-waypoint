@@ -42,38 +42,52 @@ function fenceUpdates(received: ReceivedUpdates, failed: Promise<never>): Loaded
 /** Unique across deliveries, so a request boundary that a navigation keeps mounted starts over for the new request. */
 let nextId = 0
 
+/** One component request: what to ask for, its place in the delivery's order, its lifetime, and how it fails. */
+type ComponentRequest = {
+  file: string
+  caller: string
+  response: number
+  signal: AbortSignal
+  failed: Promise<never>
+  fail: (error: unknown) => void
+}
+
+/** A request in the cache, and the lifetime that its delivery or a retry ends. */
+type CachedRequest = { entry: ComponentEntry; lifetime: AbortController }
+
 /**
  * Load managed components the server didn't render for this delivery. The cache lasts as long as its delivery: a
  * navigation or refresh that replaces the delivery aborts its requests, and their results and Redux updates never
- * reach the page that replaced it. Equivalent props share one request, which runs to the end even if the component
- * unmounts, so a component that mounts again shows it without asking again.
+ * reach the page that replaced it. A retry ends the request it replaces sooner, so none of that request's later update
+ * frames reach the store. Equivalent props share one request, which runs to the end even if the component unmounts,
+ * so a component that mounts again shows it without asking again.
+ *
+ * The delivery's own response is 0, and its component requests count up from 1 in the order they're sent. For each
+ * RTK Query entry, a result from an earlier request never replaces one from a later request, whichever arrives first.
  */
 export function createComponentLoads(
   store: DocumentStore,
   signal: AbortSignal,
   follow: (href: string) => void,
 ): ComponentLoads {
-  const entries = new Map<string, ComponentEntry>()
+  const requests = new Map<string, CachedRequest>()
   const listeners = new Set<() => void>()
   let version = 0
+  let sent = 0
 
   // Requests go to the page that owns this delivery. During a Back or Forward, `location` can show the destination
   // before it replaces this page.
   const page = location.pathname + location.search
 
   /** Ask the page's URL for the component, then apply its RTK Query results as they arrive. */
-  async function request(
-    file: string,
-    caller: string,
-    failed: Promise<never>,
-    fail: (error: unknown) => void,
-  ): Promise<LoadedComponent> {
+  async function request(requested: ComponentRequest): Promise<LoadedComponent> {
+    const { file, caller, response, signal: requestSignal, failed, fail } = requested
     const props = encodeURIComponent(caller)
     if (props.length > maxComponentHeaderLength) throw new Error(`The props for "${file}" are too large to send.`)
 
-    const response = await fetch(page, {
+    const answer = await fetch(page, {
       headers: { Accept: flightType, [componentHeader]: encodeURIComponent(file), [componentPropsHeader]: props },
-      signal,
+      signal: requestSignal,
       mode: 'same-origin',
       cache: 'no-store',
       // Waypoint names a redirect in a header. Any other redirect isn't an answer Waypoint sent.
@@ -81,23 +95,23 @@ export function createComponentLoads(
     })
 
     // Middleware may redirect, for example when the session ended. The page goes where it says.
-    const redirect = response.headers.get(redirectHeader)
+    const redirect = answer.headers.get(redirectHeader)
     if (redirect !== null && isWebAddress(redirect)) {
       follow(redirect)
       return abandoned
     }
 
-    const mediaType = response.headers.get('Content-Type')?.split(';')[0]
-    if (response.status !== 200 || mediaType !== flightType || !response.body) {
-      throw new Error(`Managed component "${file}" failed to load (${response.status}).`)
+    const mediaType = answer.headers.get('Content-Type')?.split(';')[0]
+    if (answer.status !== 200 || mediaType !== flightType || !answer.body) {
+      throw new Error(`Managed component "${file}" failed to load (${answer.status}).`)
     }
 
-    const { content, updates } = await createFromReadableStream<FlightDelivery>(response.body)
+    const { content, updates } = await createFromReadableStream<FlightDelivery>(answer.body)
     if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
 
     // Apply results as soon as they arrive, so a view never waits for frames nobody is applying.
-    const received = readStateUpdates(updates, signal)
-    void received.attachQueries(store, (error) => {
+    const received = readStateUpdates(updates, requestSignal)
+    void received.attachQueries(store, response, (error) => {
       reportError(error)
       fail(error)
     })
@@ -112,8 +126,8 @@ export function createComponentLoads(
   function load(file: string, caller: string): ComponentEntry {
     const key = JSON.stringify([file, caller])
 
-    let entry = entries.get(key)
-    if (entry) return entry
+    const cached = requests.get(key)
+    if (cached) return cached.entry
 
     let fail!: (error: unknown) => void
     const failed = new Promise<never>((_, reject) => {
@@ -121,23 +135,34 @@ export function createComponentLoads(
     })
     void failed.catch(() => {})
 
-    const loaded = signal.aborted
+    // A request ends with its delivery, or sooner when a retry replaces it.
+    const lifetime = new AbortController()
+    const requestSignal = AbortSignal.any([signal, lifetime.signal])
+
+    const loaded = requestSignal.aborted
       ? abandoned
-      : request(file, caller, failed, fail).catch((error: unknown) => {
-          if (signal.aborted) return abandoned
+      : request({ file, caller, response: ++sent, signal: requestSignal, failed, fail }).catch((error: unknown) => {
+          if (requestSignal.aborted) return abandoned
           throw error
         })
 
-    entry = { id: nextId++, loaded }
-    entries.set(key, entry)
+    const entry = { id: nextId++, loaded }
+    requests.set(key, { entry, lifetime })
 
     return entry
   }
 
-  /** Load the component again if this failed request is still its current one. Every occurrence then reads anew. */
+  /**
+   * Load the component again if this failed request is still its current one, and end the failed request so none of
+   * its later frames reach the store. Every occurrence then reads anew.
+   */
   function retry(file: string, caller: string, failed: ComponentEntry) {
     const key = JSON.stringify([file, caller])
-    if (entries.get(key) === failed) entries.delete(key)
+    const cached = requests.get(key)
+    if (cached?.entry === failed) {
+      requests.delete(key)
+      cached.lifetime.abort()
+    }
 
     version++
     for (const notify of listeners) notify()

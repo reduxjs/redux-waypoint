@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
   deliverChanges,
+  deliverQueries,
   refreshDelivery,
   restoreSlices,
   startDelivery,
@@ -115,7 +116,10 @@ function refresh(browser: ProjectService, changes: StateChanges) {
   deliverChanges(browser.store, refreshDelivery(changes, {}))
 }
 
-/** A response's changes reach the browser when a page starts, in the page's update frames, or in a refresh. */
+/**
+ * A response's changes reach the browser when a page starts, in the page's update frames, in a refresh, or in a
+ * component response for the page that is shown.
+ */
 const deliveries: Record<string, (browser: ProjectService, changes: StateChanges) => void> = {
   'a navigation': navigate,
   'an update frame'(browser, changes) {
@@ -124,6 +128,9 @@ const deliveries: Record<string, (browser: ProjectService, changes: StateChanges
     deliverChanges(browser.store, restoreSlices(page.meta, changes))
   },
   'a refresh': refresh,
+  'a component response'(browser, changes) {
+    deliverQueries(browser.store, changes.queries, 1)
+  },
 }
 
 test('changed settled entries are delivered with only their public fields', async () => {
@@ -239,27 +246,30 @@ test('a delivered result replaces a settled browser result or failure', async ()
   expect(browser.summary('beta')).not.toHaveProperty('error')
 })
 
-test('a delivered result wins over a browser request already running for its key, without aborting it', async () => {
-  const browser = createProjectService()
-  const owner = browser.subscribe('alpha')
-  const joined = browser.subscribe('alpha')
-  const [request] = browser.requests
+test.each(Object.entries(deliveries))(
+  'a result delivered in %s wins over a browser request already running for its key, without aborting it',
+  async (_, deliver) => {
+    const browser = createProjectService()
+    const owner = browser.subscribe('alpha')
+    const joined = browser.subscribe('alpha')
+    const [request] = browser.requests
 
-  navigate(browser, await serverChanges({ alpha: { openTasks: 5 } }))
+    deliver(browser, await serverChanges({ alpha: { openTasks: 5 } }))
 
-  // The delivered data shows at once, while the entry keeps fetching.
-  expect(browser.summary('alpha')).toMatchObject({ status: 'pending', data: { openTasks: 5 } })
-  expect(request?.signal.aborted).toBe(false)
+    // The delivered data shows at once, while the entry keeps fetching.
+    expect(browser.summary('alpha')).toMatchObject({ status: 'pending', data: { openTasks: 5 } })
+    expect(request?.signal.aborted).toBe(false)
 
-  // Refetching joins the running request rather than starting another.
-  void owner.refetch()
-  expect(browser.requests).toHaveLength(1)
+    // Refetching joins the running request rather than starting another.
+    void owner.refetch()
+    expect(browser.requests).toHaveLength(1)
 
-  request?.respond(2)
-  await expect(owner).resolves.toMatchObject({ data: { openTasks: 5 } })
-  await expect(joined).resolves.toMatchObject({ data: { openTasks: 5 } })
-  expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 5 } })
-})
+    request?.respond(2)
+    await expect(owner).resolves.toMatchObject({ data: { openTasks: 5 } })
+    await expect(joined).resolves.toMatchObject({ data: { openTasks: 5 } })
+    expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 5 } })
+  },
+)
 
 test('a browser request that was running when a result arrived can still fail next to the delivered data', async () => {
   const browser = createProjectService()
@@ -276,15 +286,30 @@ test('a browser request that was running when a result arrived can still fail ne
   })
 })
 
-test('a browser request started after a delivery wins over it', async () => {
+test.each(Object.entries(deliveries))('a browser request started after %s wins over its result', async (_, deliver) => {
   const browser = createProjectService()
-  navigate(browser, await serverChanges({ alpha: { openTasks: 5 } }))
+  deliver(browser, await serverChanges({ alpha: { openTasks: 5 } }))
 
   const refetched = browser.subscribe('alpha', { forceRefetch: true })
   browser.requests[0]!.respond(8)
   await refetched
 
   expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 8 } })
+})
+
+test('a browser request that starts after a later component response also wins over an earlier one', async () => {
+  const browser = createProjectService()
+  deliverQueries(browser.store, (await serverChanges({ alpha: { openTasks: 5 } })).queries, 2)
+
+  const refetched = browser.subscribe('alpha', { forceRefetch: true })
+  browser.requests[0]!.respond(8)
+  await refetched
+
+  // The earlier component response arrives last, after the browser's own result.
+  deliverQueries(browser.store, (await serverChanges({ alpha: { openTasks: 3 } })).queries, 1)
+
+  expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 8 } })
+  expect(browser.requests).toHaveLength(1)
 })
 
 test.each(Object.entries(deliveries))(

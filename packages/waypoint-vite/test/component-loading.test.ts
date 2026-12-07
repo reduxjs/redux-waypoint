@@ -21,6 +21,8 @@ const route = { pathname: '/projects/alpha', pattern: '/projects/:id' }
 const file = 'components/ProjectMembers.tsx'
 const alpha = serializeComponentInputs({ project: 'alpha' })
 const beta = serializeComponentInputs({ project: 'beta' })
+// Another input whose loader also asks RTK Query for the alpha project's members.
+const alphaFirstFive = serializeComponentInputs({ project: 'alpha', limit: 5 })
 
 const projectsApi = createApi({
   reducerPath: 'projectsApi',
@@ -37,11 +39,15 @@ const createStore = defineStore({
 })
 
 const selectAlphaMembers = projectsApi.endpoints.getMembers.select('alpha')
+const selectBetaMembers = projectsApi.endpoints.getMembers.select('beta')
 
-/** An update frame with the members of the alpha project, as a component's loader leaves them in RTK Query. */
-function alphaMembersFrame(data: string[]): StateChanges {
-  const entry = { status: 'fulfilled', endpointName: 'getMembers', arg: 'alpha', data } as const
-  return { slices: {}, queries: { projectsApi: { 'getMembers("alpha")': entry } } }
+/** An update frame with the members of each project, as a component's loader leaves them in RTK Query. */
+function membersFrame(members: Record<string, string[]>): StateChanges {
+  const entries = Object.entries(members).map(([project, data]) => [
+    `getMembers("${project}")`,
+    { status: 'fulfilled', endpointName: 'getMembers', arg: project, data } as const,
+  ])
+  return { slices: {}, queries: { projectsApi: Object.fromEntries(entries) } }
 }
 
 let nextPayload = 0
@@ -138,11 +144,15 @@ test('asks the page for the component by name and props without caching or follo
       'X-Waypoint-Component': 'components%2FProjectMembers.tsx',
       'X-Waypoint-Component-Props': '%7B%22project%22%3A%22alpha%22%7D',
     },
-    signal: page.signal,
+    signal: expect.any(AbortSignal),
     mode: 'same-origin',
     cache: 'no-store',
     redirect: 'manual',
   })
+
+  // The request ends with its delivery.
+  page.abort()
+  expect(fetch.mock.calls[0]![1].signal?.aborted).toBe(true)
 })
 
 test('equivalent props share one request, while different props each ask for their own', () => {
@@ -185,7 +195,7 @@ test('a view waits until the store has applied the update frames sent ahead of i
   const firstFrame = fence.reached(1)
   expect(firstFrame).toBeInstanceOf(Promise)
 
-  updates.send(alphaMembersFrame(['Ada', 'Grace']))
+  updates.send(membersFrame({ alpha: ['Ada', 'Grace'] }))
   await firstFrame
 
   expect(selectAlphaMembers(store.getState())).toMatchObject({ status: 'fulfilled', data: ['Ada', 'Grace'] })
@@ -265,16 +275,115 @@ test('update frames that arrive after the delivery ends never reach the store', 
   answer(0, componentResponse('Members of alpha', updates.stream))
   const { updates: fence } = await entry.loaded
 
-  updates.send(alphaMembersFrame(['Ada']))
+  updates.send(membersFrame({ alpha: ['Ada'] }))
   await fence.reached(1)
 
   // The next frame is already on its way when a navigation replaces the delivery.
-  updates.send(alphaMembersFrame(['Ada', 'Grace']))
+  updates.send(membersFrame({ alpha: ['Ada', 'Grace'] }))
   page.abort()
   await settledYet(undefined)
 
   expect(selectAlphaMembers(store.getState())).toMatchObject({ data: ['Ada'] })
   expect(fence.reached(2)).toBeUndefined()
+  expect(reportError).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['the later response arrives first', [1, 0]],
+  ['the responses arrive in the order they were sent', [0, 1]],
+])('a later component request keeps the members it delivered when %s', async (_, arrivalOrder) => {
+  const { answer } = stubFetch()
+  const { store, components } = delivery()
+
+  // Both inputs load the alpha project's members. The browser sends the earlier request first.
+  const requests = [
+    { entry: components.load(file, alpha), updates: controlledUpdates(), members: ['Ada'] },
+    { entry: components.load(file, alphaFirstFive), updates: controlledUpdates(), members: ['Ada', 'Grace'] },
+  ]
+
+  const fences = []
+  for (const index of arrivalOrder) {
+    const { entry, updates, members } = requests[index]!
+    answer(index, componentResponse('Members of alpha', updates.stream))
+    const { updates: fence } = await entry.loaded
+    fences.push(fence)
+
+    updates.send(membersFrame({ alpha: members }))
+    await fence.reached(1)
+  }
+
+  expect(selectAlphaMembers(store.getState())).toMatchObject({ status: 'fulfilled', data: ['Ada', 'Grace'] })
+  // The earlier response's view still renders, and reads the members the later one delivered.
+  for (const fence of fences) expect(fence.reached(1)).toBeUndefined()
+  expect(reportError).not.toHaveBeenCalled()
+})
+
+test('an earlier component request still delivers the entries a later one did not', async () => {
+  const { answer } = stubFetch()
+  const { store, components } = delivery()
+  const earlierUpdates = controlledUpdates()
+  const laterUpdates = controlledUpdates()
+
+  const earlier = components.load(file, alpha)
+  const later = components.load(file, alphaFirstFive)
+
+  answer(1, componentResponse('First five members of alpha', laterUpdates.stream))
+  const { updates: laterFence } = await later.loaded
+  laterUpdates.send(membersFrame({ alpha: ['Ada', 'Grace'] }))
+  await laterFence.reached(1)
+
+  answer(0, componentResponse('Members of alpha', earlierUpdates.stream))
+  const { updates: earlierFence } = await earlier.loaded
+  earlierUpdates.send(membersFrame({ alpha: ['Ada'], beta: ['Linus'] }))
+  await earlierFence.reached(1)
+
+  expect(selectAlphaMembers(store.getState())).toMatchObject({ data: ['Ada', 'Grace'] })
+  expect(selectBetaMembers(store.getState())).toMatchObject({ status: 'fulfilled', data: ['Linus'] })
+})
+
+test('a retry ends the request it replaces, so its later frames never reach the store', async () => {
+  const { fetch, answer } = stubFetch()
+  const { store, page, components } = delivery()
+  const updates = controlledUpdates()
+
+  const replaced = components.load(file, alpha)
+  answer(0, componentResponse('Members of alpha', updates.stream))
+  const { updates: fence } = await replaced.loaded
+
+  updates.send(membersFrame({ alpha: ['Ada'] }))
+  await fence.reached(1)
+
+  // The next frame is already on its way when an occurrence retries.
+  updates.send(membersFrame({ alpha: ['Ada', 'Grace'] }))
+  components.retry(file, alpha, replaced)
+  components.load(file, alpha)
+  await settledYet(undefined)
+
+  expect(selectAlphaMembers(store.getState())).toMatchObject({ data: ['Ada'] })
+  expect(fetch.mock.calls[0]![1].signal?.aborted).toBe(true)
+  expect(fetch.mock.calls[1]![1].signal?.aborted).toBe(false)
+  expect(page.signal.aborted).toBe(false)
+  expect(reportError).not.toHaveBeenCalled()
+})
+
+test('a retry after the content fails to decode ends the update stream that is still open', async () => {
+  const { fetch, answer } = stubFetch()
+  const { store, components } = delivery()
+  const updates = controlledUpdates()
+
+  const failed = components.load(file, alpha)
+  const unexpected = { content: flightStream({}), updates: updates.stream }
+  answer(0, new Response(flightStream(unexpected), { headers: { 'Content-Type': 'text/x-component' } }))
+  await expect(failed.loaded).rejects.toThrow('Unexpected Waypoint component.')
+
+  // A frame is already on its way when the Error view retries.
+  updates.send(membersFrame({ alpha: ['Ada'] }))
+  components.retry(file, alpha, failed)
+  components.load(file, alpha)
+  await settledYet(undefined)
+
+  expect(selectAlphaMembers(store.getState())).toMatchObject({ status: 'uninitialized' })
+  expect(fetch.mock.calls[0]![1].signal?.aborted).toBe(true)
   expect(reportError).not.toHaveBeenCalled()
 })
 

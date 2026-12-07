@@ -110,9 +110,10 @@ export interface ReceivedUpdates {
 
   /**
    * Like `attach`, for a component response, which adds RTK Query results to the page that is shown. Its frames apply
-   * until the signal aborts, and it starts and finishes no route delivery.
+   * until the signal aborts, and it starts and finishes no route delivery. `response` is this response's place among
+   * the delivery's component requests.
    */
-  attachQueries(store: DocumentStore, recover: (error: unknown) => void): Promise<void>
+  attachQueries(store: DocumentStore, response: number, recover: (error: unknown) => void): Promise<void>
 
   /**
    * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the delivery
@@ -246,9 +247,9 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
       )
     },
 
-    attachQueries(store, recover) {
+    attachQueries(store, response, recover) {
       return attachOwner(
-        { owns: () => true, deliver: (frame) => deliverQueries(store, frame.queries), finish() {} },
+        { owns: () => true, deliver: (frame) => deliverQueries(store, frame.queries, response), finish() {} },
         recover,
       )
     },
