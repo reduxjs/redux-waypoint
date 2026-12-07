@@ -1,11 +1,15 @@
 import type { Middleware, UnknownAction } from '@reduxjs/toolkit'
 
+import type { DeliveredQuery, QueryChanges } from '../../src/internal/hydration'
+
 import { combineReducers, isAction } from '@reduxjs/toolkit'
 import { createApi, fakeBaseQuery, setupListeners } from '@reduxjs/toolkit/query'
 import { describe, expect, test } from 'vitest'
 
 import {
   deliverChanges,
+  deliverComponentQueries,
+  deliverQueries,
   finishDelivery,
   refreshDelivery,
   restoreSlices,
@@ -232,4 +236,136 @@ test('replaying the logged actions, including the upserts each delivery dispatch
 
   expect(logged.filter(projectsApi.util.upsertQueryEntries.match)).toHaveLength(2)
   expect(replayed).toEqual(browser.getState())
+})
+
+describe('a component response', () => {
+  /** Fulfilled summaries as a response delivers them, by project ID and number of open tasks. */
+  function summaryQueries(openTasks: Record<string, number>): QueryChanges {
+    const entries = Object.entries(openTasks).map(([id, count]) => [
+      `getSummary("${id}")`,
+      { status: 'fulfilled', endpointName: 'getSummary', arg: id, data: { id, openTasks: count } } as const,
+    ])
+    return { projectsApi: Object.fromEntries(entries) }
+  }
+
+  /** A failed summary as a response delivers it. */
+  function failedSummaryQuery(id: string, status: number): QueryChanges {
+    const entry: DeliveredQuery = {
+      status: 'rejected',
+      endpointName: 'getSummary',
+      arg: id,
+      error: { status },
+      requestId: id,
+      startedTimeStamp: 0,
+    }
+    return { projectsApi: { [`getSummary("${id}")`]: entry } }
+  }
+
+  /** A browser store in the middle of a route delivery, with an edited draft and a delivered summary. */
+  async function browserDuringDelivery() {
+    const logged: UnknownAction[] = []
+    const log: Middleware = () => (next) => (action) => {
+      if (isAction(action)) logged.push(action)
+      return next(action)
+    }
+
+    const browser = createQueryStore(log)
+    const document = startDelivery(route, { slices: {} })
+    deliverChanges(browser, document)
+    deliverChanges(browser, restoreSlices(document.meta, (await serverChanges('alpha')).changes))
+    browser.dispatch({ type: 'edit' })
+    logged.length = 0
+
+    return { browser, document, logged }
+  }
+
+  test('adds its fulfilled and rejected cache entries to the page that is shown', async () => {
+    const { browser } = await browserDuringDelivery()
+    const alpha = browser.getState().projectsApi.queries['getSummary("alpha")']
+
+    deliverQueries(browser, (await serverChanges('beta', 'missing')).changes.queries, 1)
+
+    const { queries } = browser.getState().projectsApi
+    expect(queries['getSummary("beta")']).toMatchObject({ status: 'fulfilled', data: { id: 'beta', openTasks: 4 } })
+    expect(queries['getSummary("missing")']).toMatchObject({ status: 'rejected', error: { status: 404 } })
+    expect(queries['getSummary("alpha")']).toBe(alpha)
+  })
+
+  test('leaves whole slices and the route delivery that is loading alone', async () => {
+    const { browser, document, logged } = await browserDuringDelivery()
+    const before = browser.getState()
+
+    // The component's server store also changed a whole slice, which never reaches the browser this way.
+    const { changes } = await serverChanges('beta', 'missing')
+    expect(changes.slices).toHaveProperty('visits')
+    deliverQueries(browser, changes.queries, 1)
+
+    const after = browser.getState()
+    expect(after.waypoint).toBe(before.waypoint)
+    expect(after).toMatchObject({ visits: before.visits, draft: 'Edited locally' })
+    expect(after.waypoint).toMatchObject({ delivery: { id: document.meta }, localEdits: ['draft'] })
+    expect(logged.filter(({ type }) => type.startsWith('@@waypoint/'))).toEqual([
+      deliverComponentQueries(changes.queries!),
+    ])
+
+    // The route delivery that was loading still applies its own changes and finishes.
+    deliverChanges(browser, restoreSlices(document.meta, { slices: { visits: 7 } }))
+    browser.dispatch(finishDelivery(document.meta))
+    expect(browser.getState()).toMatchObject({ visits: 7, waypoint: { serverSlices: ['visits'] } })
+    expect(browser.getState().waypoint).not.toHaveProperty('delivery')
+  })
+
+  test('with no cache entries changes nothing', async () => {
+    const { browser, logged } = await browserDuringDelivery()
+    const before = browser.getState()
+
+    deliverQueries(browser, undefined, 1)
+
+    expect(browser.getState()).toBe(before)
+    expect(logged).toEqual([])
+  })
+
+  test("the page's own update frames never replace an entry that a component response delivered", async () => {
+    const { browser, document, logged } = await browserDuringDelivery()
+
+    deliverQueries(browser, summaryQueries({ beta: 4 }), 1)
+    const pageFrame = { slices: { visits: 7 }, queries: summaryQueries({ beta: 9, gamma: 5 }) }
+    deliverChanges(browser, restoreSlices(document.meta, pageFrame))
+
+    const cached = browser.getState().projectsApi.queries
+    expect(cached['getSummary("beta")']).toMatchObject({ data: { openTasks: 4 } })
+    expect(cached['getSummary("gamma")']).toMatchObject({ data: { openTasks: 5 } })
+    expect(browser.getState().visits).toBe(7)
+    expect(logged.filter(restoreSlices.match)).toEqual([
+      restoreSlices(document.meta, { slices: { visits: 7 }, queries: summaryQueries({ gamma: 5 }) }),
+    ])
+  })
+
+  test("an earlier component response's failure leaves a later result alone", async () => {
+    const { browser } = await browserDuringDelivery()
+
+    deliverQueries(browser, summaryQueries({ beta: 4 }), 2)
+    deliverQueries(browser, failedSummaryQuery('beta', 503), 1)
+
+    const beta = browser.getState().projectsApi.queries['getSummary("beta")']
+    expect(beta).toMatchObject({ status: 'fulfilled', data: { openTasks: 4 } })
+    expect(beta).not.toHaveProperty('error')
+  })
+
+  test('a refresh starts the order over', async () => {
+    const { browser } = await browserDuringDelivery()
+    const openTasks = () => browser.getState().projectsApi.queries['getSummary("beta")']?.data
+
+    deliverQueries(browser, summaryQueries({ beta: 4 }), 2)
+
+    const refresh = refreshDelivery({ slices: {}, queries: summaryQueries({ beta: 9 }) }, {})
+    deliverChanges(browser, refresh)
+    expect(openTasks()).toMatchObject({ openTasks: 9 })
+
+    deliverChanges(browser, restoreSlices(refresh.meta, { slices: {}, queries: summaryQueries({ beta: 10 }) }))
+    expect(openTasks()).toMatchObject({ openTasks: 10 })
+
+    deliverQueries(browser, summaryQueries({ beta: 11 }), 1)
+    expect(openTasks()).toMatchObject({ openTasks: 11 })
+  })
 })

@@ -10,6 +10,8 @@ export type ComponentFile = {
   /** All three builds use this filename relative to the app root to identify the component. */
   file: string
   loader: boolean
+  /** A `props` schema lets the browser load the component with a request of its own. */
+  props: boolean
 }
 
 /**
@@ -17,7 +19,7 @@ export type ComponentFile = {
  * have middleware or actions, but managing a file that exports them reports the mistake instead of shipping the file
  * whole.
  */
-const managedExports = ['loader', 'middleware', 'actions', 'select', 'Pending', 'Error']
+const managedExports = ['loader', 'props', 'middleware', 'actions', 'select', 'Pending', 'Error']
 
 /** Look for JSX or TSX components and skip their client, server, and schema companion files. */
 export function isComponentSource(file: string) {
@@ -41,7 +43,7 @@ export function componentExports(file: string) {
   const isManaged = exportNames.has('default') && managedExports.some((name) => exportNames.has(name))
   if (!isManaged) return
 
-  return { loader: exportNames.has('loader') }
+  return { loader: exportNames.has('loader'), props: exportNames.has('props') }
 }
 
 /**

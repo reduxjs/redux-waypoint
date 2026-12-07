@@ -36,6 +36,18 @@ import { DiscoveryFailure, SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
+/**
+ * The retry for content that the browser loaded with a request of its own. Its Error views load the component again,
+ * where other content refreshes the page.
+ */
+export const ComponentRetry = createContext<(() => void) | undefined>(undefined)
+
+/** Retry the failed request: the component's own, or the page's. */
+function useRetry() {
+  const revalidate = useRevalidate()
+  return useContext(ComponentRetry) ?? revalidate
+}
+
 export function useDocument() {
   const context = useContext(DocumentContext)
 
@@ -74,6 +86,20 @@ export function DocumentProvider({
       </Suspense>
     </DocumentContext.Provider>
   )
+}
+
+/** Render a component response's content, whose views wait for that response's own update frames. */
+export function DeliveredComponent({
+  updates,
+  children,
+}: {
+  updates: DocumentContextValue['updates']
+  children: ReactNode
+}) {
+  const context = useDocument()
+  const delivered = useMemo(() => ({ ...context, updates }), [context, updates])
+
+  return <DocumentContext.Provider value={delivered}>{children}</DocumentContext.Provider>
 }
 
 /** Keep the same React position when a hydrated SSR slot receives a ready navigation view. */
@@ -188,7 +214,7 @@ export function ModuleView({
   through,
   children,
 }: ModuleViewProps) {
-  const revalidate = useRevalidate()
+  const retry = useRetry()
   const provider = useSlotProviderProps(id, 'view', snapshot, through)
   const { reader, pageIdentity, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
@@ -228,7 +254,7 @@ export function ModuleView({
         <ErrorView
           {...callerProps}
           {...inputs}
-          {...(retryable ? { retry: revalidate } : {})}
+          {...(retryable ? { retry } : {})}
           error={publicModuleError(caller !== undefined)}
         />
       )}
@@ -282,7 +308,7 @@ type BoundaryViewProps = {
 
 /** Render Pending or Error with the module's inputs. Neither view needs resolved loader data. */
 export function BoundaryView(props: BoundaryViewProps) {
-  const revalidate = useRevalidate()
+  const retry = useRetry()
   const reportFailure = useContext(DiscoveryFailure)
   if (props.failed) reportFailure?.()
 
@@ -294,7 +320,7 @@ export function BoundaryView(props: BoundaryViewProps) {
   const view = props.failed
     ? createElement(props.component, {
         ...viewProps,
-        ...(props.retryable ? { retry: revalidate } : {}),
+        ...(props.retryable ? { retry } : {}),
         error: publicModuleError(props.caller !== undefined),
       })
     : createElement(props.component, viewProps)

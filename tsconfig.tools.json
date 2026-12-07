@@ -7,8 +7,11 @@
     "jsxImportSource": "@reduxjs/waypoint",
     "skipLibCheck": true
   },
-  // This suite imports the browser controller and is checked with its DOM compilation environment.
-  "exclude": ["packages/waypoint-vite/test/navigation-lifetime.test.ts"],
+  // These suites import browser runtime modules and are checked with their DOM compilation environment.
+  "exclude": [
+    "packages/waypoint-vite/test/navigation-lifetime.test.ts",
+    "packages/waypoint-vite/test/component-loading.test.ts"
+  ],
   "include": [
     "*.config.ts",
     "packages/*/*.config.ts",

@@ -1,14 +1,34 @@
 import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
-import type { BrowserSelector, FlightInputs, FlightRecord } from './model'
+import type { BrowserSelector, ComponentEntry, ComponentLoads, FlightInputs, FlightRecord } from './model'
 import type { ViewFields } from './selected-route'
 
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
-import { createContext, Suspense, useContext, useId } from 'react'
+import {
+  Component,
+  createContext,
+  Suspense,
+  use,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useSyncExternalStore,
+} from 'react'
 
-import { BoundaryView, ModuleView, useCallerInputs, useDocument, useHydrating, useRouteInputs } from './presentation'
+import { publicModuleError } from './model'
+import {
+  BoundaryView,
+  ComponentRetry,
+  DeliveredComponent,
+  ModuleView,
+  useCallerInputs,
+  useDocument,
+  useHydrating,
+  useRouteInputs,
+} from './presentation'
 
 export type ComponentViews = {
   default: ComponentType<ViewFields>
@@ -19,6 +39,12 @@ export type ComponentViews = {
 
 type Scope = { inputs: FlightInputs; document: boolean }
 
+/**
+ * Where a component's loader can start. Without a loader there is nothing to start. A loader runs while the server
+ * renders a page, and a component that declares a `props` schema can also load when the browser asks for it.
+ */
+export type ComponentLoading = 'none' | 'server' | 'browser'
+
 const ComponentScope = createContext<Scope | undefined>(undefined)
 export const ComponentProvider = ComponentScope.Provider
 
@@ -28,16 +54,69 @@ export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
   return <p role="alert">{error.message}</p>
 }
 
+/** Show the module's Error view in place of a component response that failed to arrive or to render. */
+class RequestBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  override render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+/**
+ * A refresh names the components the page shows, which may live outside the route tree, for example behind browser
+ * state. SSR discovery renders their frames, so the refresh commits with their content.
+ */
+export function ShownFrame({ frameKey }: { frameKey: string }) {
+  return useDocument().readComponent?.(frameKey, true)
+}
+
+/** A response's views wait for its own update frames. */
+function Loaded({ entry }: { entry: ComponentEntry }) {
+  const { content, updates } = use(entry.loaded)
+
+  return <DeliveredComponent updates={updates}>{content}</DeliveredComponent>
+}
+
 /**
  * The generated facade owns the boundary. Each occurrence renders its own component,
- * even when two occurrences get their data from the same navigation frame.
+ * even when two occurrences get their data from the same navigation frame or browser request.
  */
-export function bindComponent(file: string, view: ComponentViews, hasLoader: boolean) {
+export function bindComponent(file: string, view: ComponentViews, loading: ComponentLoading) {
   const ErrorView = view.Error ?? DefaultComponentError
+  const hasLoader = loading !== 'none'
 
   /**
-   * Reuse the result SSR produced for this position. A component with only a selector can also render for the
-   * first time in the browser.
+   * Load the component with a request of its own. A failed request shows the Error view, and its retry, like a retry
+   * of an Error view inside the response, asks again for this component alone.
+   */
+  function Requested({ caller, scope, components }: { caller: string; scope: Scope; components: ComponentLoads }) {
+    const inputs = useRouteInputs(scope.inputs)
+    const callerProps = useCallerInputs(caller)
+
+    // A retry replaces the failed request, and every occurrence of these props then reads the new one.
+    useSyncExternalStore(components.subscribe, components.getVersion, components.getVersion)
+    const entry = components.load(file, caller)
+    const retry = useCallback(() => components.retry(file, caller, entry), [components, caller, entry])
+
+    const failure = <ErrorView {...callerProps} {...inputs} error={publicModuleError(true)} retry={retry} />
+
+    return (
+      <RequestBoundary key={entry.id} fallback={failure}>
+        <ComponentRetry.Provider value={retry}>
+          <Loaded entry={entry} />
+        </ComponentRetry.Provider>
+      </RequestBoundary>
+    )
+  }
+
+  /**
+   * Reuse the result the server rendered for this position or these props. Otherwise a component with a `props`
+   * schema loads with a request of its own, and a component with only a selector renders in the browser.
    */
   function Content({ caller, frameKey, scope }: { caller: string; frameKey: string; scope: Scope }) {
     const context = useDocument()
@@ -50,28 +129,39 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
 
     const waitForFrame = hydrating || (!scope.document && hasLoader)
     const serverContent = context.readComponent?.(frameKey, waitForFrame)
-    if (serverContent !== undefined) return serverContent
 
-    // Only the server can start a loader. This delivery didn't render these inputs.
+    // The server rendered this content as part of the page, so its Error views retry by refreshing the page, even
+    // inside a component that the browser loaded.
+    if (serverContent !== undefined) {
+      return <ComponentRetry.Provider value={undefined}>{serverContent}</ComponentRetry.Provider>
+    }
+
+    if (loading === 'browser' && context.components) {
+      return <Requested caller={caller} scope={scope} components={context.components} />
+    }
+
+    // Only the server can start this loader. This delivery didn't render these inputs.
     if (hasLoader) {
       const error = { message: 'No server result is available for these component inputs.' }
       return <ErrorView {...callerProps} {...inputs} error={error} />
     }
 
     return (
-      <ModuleView
-        key={caller}
-        file={file}
-        caller={caller}
-        component={view.default}
-        select={view.select}
-        Error={ErrorView}
-        data={emptyRecord}
-        loaderData={emptyRecord}
-        inputs={scope.inputs}
-        snapshot={undefined}
-        through={0}
-      />
+      <ComponentRetry.Provider value={undefined}>
+        <ModuleView
+          key={caller}
+          file={file}
+          caller={caller}
+          component={view.default}
+          select={view.select}
+          Error={ErrorView}
+          data={emptyRecord}
+          loaderData={emptyRecord}
+          inputs={scope.inputs}
+          snapshot={undefined}
+          through={0}
+        />
+      </ComponentRetry.Provider>
     )
   }
 
@@ -81,9 +171,14 @@ export function bindComponent(file: string, view: ComponentViews, hasLoader: boo
     const scope = useContext(ComponentScope)
     if (!scope) throw new Error('Managed components require a Waypoint document.')
 
+    const { showComponent } = useDocument()
+
     // Only hydration replays the same render tree. A navigation can retain a different
     // layout tree in the browser, so look up the server result by its loader inputs.
     const caller = serializeComponentInputs(props)
+
+    // A refresh renders every loadable component the page shows, so they don't load again after it commits.
+    useEffect(() => (loading === 'browser' ? showComponent?.(file, caller) : undefined), [showComponent, caller])
     const frameKey = JSON.stringify(scope.document ? [id, file, caller] : [file, caller])
     const content = <Content key={caller} frameKey={frameKey} caller={caller} scope={scope} />
 

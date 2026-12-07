@@ -1,4 +1,4 @@
-import type { ComponentDataModule, MatchedDocument } from '@reduxjs/waypoint/internal/server'
+import type { ComponentDataModule, ComponentDocument } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
 import type { ComponentViews } from './component-view'
@@ -37,7 +37,7 @@ export function serverComponent(file: string) {
  * each component starts loading when rendering reaches its JSX.
  */
 export function componentRequest(
-  document: MatchedDocument,
+  document: ComponentDocument,
   request: Request,
   modules: ComponentModules,
   updates: StateUpdates,

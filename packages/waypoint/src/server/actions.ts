@@ -95,12 +95,13 @@ export async function nameActionOwners(
 }
 
 /**
- * Waypoint's fetch names the action in a header, and another site can't make a browser send that header without a
- * CORS preflight that Waypoint never approves. Trust the browser's own comparison when it sends `Sec-Fetch-Site`,
- * since a proxy can rewrite the Host of the request URL. Otherwise compare hosts only, because a proxy that terminates
- * TLS can change the scheme. A request with neither header comes from a client that no other site directs.
+ * Waypoint's fetch names the action or component in a header, and another site can't make a browser send that header
+ * without a CORS preflight that Waypoint never approves. Trust the browser's own comparison when it sends
+ * `Sec-Fetch-Site`, since a proxy can rewrite the Host of the request URL. Otherwise compare hosts only, because a
+ * proxy that terminates TLS can change the scheme. A request with neither header comes from a client that no other
+ * site directs.
  */
-function isSameOriginCall(request: Request) {
+export function isSameOriginCall(request: Request) {
   const site = request.headers.get('Sec-Fetch-Site')
   if (site !== null) return site === 'same-origin'
 

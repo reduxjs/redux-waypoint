@@ -36,8 +36,10 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
   }
 }
 
-/** A layout may first render its children after a loader has dispatched. Discover those children with
- * the current request store. The resulting HTML is discarded, so there is no hydration snapshot to replay.
+/**
+ * A layout may first render its children after a loader has dispatched. Discover those children with the current
+ * request store. Discovery also renders the components a refresh names, in the scope the server gave them. The
+ * resulting HTML is discarded, so there is no hydration snapshot to replay.
  */
 async function renderDiscovery(
   flight: ReadableStream<Uint8Array>,
@@ -65,7 +67,10 @@ async function renderDiscovery(
 
     return (
       <DiscoveryFailure.Provider value={reportPresentationFailure}>
-        <DocumentProvider context={context}>{model.root}</DocumentProvider>
+        <DocumentProvider context={context}>
+          {model.root}
+          {model.shown}
+        </DocumentProvider>
       </DiscoveryFailure.Provider>
     )
   }

@@ -154,6 +154,136 @@ test.each(['middleware', 'actions'])('a managed component cannot export %s', asy
   }
 })
 
+const componentRequests = fileURLToPath(new URL('./fixtures/component-requests/', import.meta.url))
+
+test('a browser-loadable component keeps its props schema and its validator out of the client build', async () => {
+  const { main, chunks, loaded } = await buildClient(
+    "export * from '/components/ProjectSummary.tsx'; export { default } from '/components/ProjectSummary.tsx'",
+    [{ file: './page.tsx' }],
+    componentRequests,
+  )
+
+  expect(main.exports.sort()).toEqual(['default', 'select'])
+  expect(loaded.filter((id) => id.endsWith('/summary.schema.ts') || id.includes('/valibot/'))).toEqual([])
+  for (const chunk of chunks) expect(chunk.code).not.toContain('waypoint-props-only')
+})
+
+test('a component facade loads in the browser only when the component declares props for its loader', async () => {
+  const { chunks } = await buildClient(
+    `
+    export { default as ProjectSummary } from '/components/ProjectSummary.tsx'
+    export { default as SummaryHeading } from '/components/SummaryHeading.tsx'
+    export { default as VisitCount } from '/components/VisitCount.tsx'
+  `,
+    [{ file: './page.tsx' }],
+    componentRequests,
+  )
+
+  const code = chunks.map((chunk) => chunk.code).join('\n')
+  const loading = Object.fromEntries(
+    Array.from(code.matchAll(/bindComponent\("components\/(\w+)\.tsx", \w+, "(\w+)"\)/g), ([, name, mode]) => [
+      name,
+      mode,
+    ]),
+  )
+
+  expect(loading).toEqual({ ProjectSummary: 'browser', SummaryHeading: 'server', VisitCount: 'none' })
+})
+
+/** Build a browser import of `components/Picker.tsx` in an app with these files, relative to its root. */
+async function buildComponentApp(files: Record<string, string>, routeFiles: readonly { file: string }[] = []) {
+  const app = await mkdtemp(join(root, '.component-props-'))
+
+  try {
+    for (const [file, code] of Object.entries(files)) {
+      await mkdir(join(app, file, '..'), { recursive: true })
+      await writeFile(join(app, file), code)
+    }
+
+    return await buildClient("export { default } from '/components/Picker.tsx'", routeFiles, app)
+  } finally {
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
+const pickerProps = `
+  import * as v from 'valibot'
+  export const pickerProps = v.strictObject({ projectId: v.literal('waypoint-props-only') })
+`
+
+const pickerView = `
+  export function loader({ props }) { return { projectId: props.projectId } }
+  export default function Picker({ projectId }) { return projectId }
+`
+
+test('a component without a loader cannot export props', async () => {
+  await expect(
+    buildComponentApp({
+      'components/Picker.tsx': 'export const props = {}\nexport default function Picker() { return null }',
+    }),
+  ).rejects.toThrow('Reusable component "components/Picker.tsx" exports props but no loader to load with them.')
+})
+
+test('a route cannot export props', async () => {
+  await expect(
+    buildRegisteredRoute("export { search as props } from '../index.schema'\nexport default () => null"),
+  ).rejects.toThrow(/Route ".*route\.tsx" cannot export props; only managed components receive caller props\./)
+})
+
+test.each([
+  [
+    'a server module',
+    { 'components/picker.server.ts': pickerProps },
+    "export { pickerProps as props } from './picker.server'",
+  ],
+  [
+    'a shared schema module',
+    { 'components/picker.schema.ts': pickerProps },
+    "export { pickerProps as props } from './picker.schema'",
+  ],
+  [
+    'another managed component',
+    {
+      'components/Source.tsx': `${pickerProps}\nexport { pickerProps as props }\n${pickerView.replace('Picker', 'Source')}`,
+    },
+    "export { props } from './Source'",
+  ],
+])(
+  'a component can forward props from %s without loading the schema in the client',
+  async (_source, files, forward) => {
+    const { loaded, chunks } = await buildComponentApp({ ...files, 'components/Picker.tsx': forward + pickerView })
+
+    expect(loaded.filter((id) => /\.(?:server|schema)\.ts$|\/valibot\//.test(id))).toEqual([])
+    for (const chunk of chunks) expect(chunk.code).not.toContain('waypoint-props-only')
+  },
+)
+
+test.each([
+  [
+    'a plain module',
+    { 'components/labels.ts': "export const title = 'Title'" },
+    "export { title as props } from './labels'",
+  ],
+  [
+    'another export of a managed component',
+    { 'components/Source.tsx': `export const select = () => ({})\n${pickerView.replace('Picker', 'Source')}` },
+    "export { select as props } from './Source'",
+  ],
+  [
+    'the params of a registered route',
+    { 'route.tsx': `${pickerProps}\nexport { pickerProps as params }\nexport default () => null` },
+    "export { params as props } from '../route'",
+  ],
+])('a component cannot forward props from %s', async (_source, files, forward) => {
+  const routeFiles = 'route.tsx' in files ? [{ file: './route.tsx' }] : []
+
+  await expect(
+    buildComponentApp({ ...files, 'components/Picker.tsx': forward + pickerView }, routeFiles),
+  ).rejects.toThrow(
+    /Forwarded props in ".*Picker\.tsx" must come from a \.server module, a shared \.schema module, or the props of another managed component\./,
+  )
+})
+
 test.each(['loader', 'middleware', 'actions'])(
   'importing the %s from a client entry fails at build time',
   async (name) => {
@@ -723,6 +853,76 @@ test('development rebinds an ordinary component when it gains or loses a loader'
     await writeFile(file, ordinary)
 
     await heading().toBe('Ordinary')
+  } finally {
+    await server.close()
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+}, 45_000)
+
+test('development lets the browser load a component only while it declares props', async () => {
+  const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+
+  const app = await mkdtemp(join(artifacts, 'component-props-'))
+  const components = join(app, 'components')
+  const routes = join(app, 'routes')
+  await Promise.all([mkdir(components), mkdir(routes)])
+
+  const file = join(components, 'Title.tsx')
+  const loaderOnly = `
+    export function loader({ props }) { return { title: 'Loaded ' + props.name } }
+    export default function Title({ loaderData }) { return <h1>{loaderData.title}</h1> }
+  `
+  const schema = "import * as v from 'valibot'\nexport const props = v.strictObject({ name: v.string() })\n"
+
+  await writeFile(file, loaderOnly)
+  await writeFile(
+    join(routes, 'index.tsx'),
+    'import Title from \'../components/Title\'; export default function Page() { return <Title name="page" /> }',
+  )
+
+  const server = await createServer({
+    root: app,
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint()],
+    server: { host: '127.0.0.1', port: 0 },
+  })
+
+  try {
+    await server.listen()
+
+    /** Ask for the component the way the browser does, and read the title it loaded, if any. */
+    const componentRequest = () =>
+      expect.poll(
+        async () => {
+          const origin = server.resolvedUrls?.local[0]
+          if (!origin) return
+
+          const response = await fetch(origin, {
+            headers: {
+              Accept: 'text/x-component',
+              'Sec-Fetch-Site': 'same-origin',
+              'X-Waypoint-Component': encodeURIComponent('components/Title.tsx'),
+              'X-Waypoint-Component-Props': encodeURIComponent('{"name":"browser"}'),
+            },
+            signal: AbortSignal.timeout(4000),
+          })
+          const body = await response.text()
+
+          return { status: response.status, title: body.match(/Loaded browser/)?.[0] }
+        },
+        { timeout: 12_000, interval: 100 },
+      )
+
+    await componentRequest().toEqual({ status: 404, title: undefined })
+
+    await writeFile(file, schema + loaderOnly)
+    await componentRequest().toEqual({ status: 200, title: 'Loaded browser' })
+
+    await writeFile(file, loaderOnly)
+    await componentRequest().toEqual({ status: 404, title: undefined })
   } finally {
     await server.close()
     await rm(app, { recursive: true, force: true, maxRetries: 3 })

@@ -35,14 +35,14 @@ function isJson(response: Response) {
 }
 
 /** A Location header can only name a web address. A `javascript:` URL here would run in the page. */
-function isWebAddress(href: string) {
+export function isWebAddress(href: string) {
   // A relative address stays on this site. The base only resolves it.
   const { protocol } = new URL(href, 'https://relative.invalid')
   return protocol === 'http:' || protocol === 'https:'
 }
 
-/** A navigation that started after the action, by Link or Back, decides where the user goes. */
-function isNavigating(controller: NavigationController) {
+/** A loading navigation by Link or Back decides where the user goes. A refresh keeps the page, so it doesn't. */
+export function isNavigating(controller: NavigationController) {
   const navigation = controller.getSnapshot()
   return navigation.state === 'loading' && navigation.action !== 'revalidate'
 }

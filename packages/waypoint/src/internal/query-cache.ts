@@ -179,11 +179,70 @@ export function writeRejectedQueries<State extends Record<string, unknown>>(
   return next
 }
 
+/** One cache entry across APIs, by reducer path and query cache key. */
+function entryId(reducerPath: string, queryCacheKey: string) {
+  return `${reducerPath}\0${queryCacheKey}`
+}
+
+/**
+ * The newest response that delivered each cache entry for the shown delivery. The delivery's own response is 0, and
+ * its component requests count up from 1 in the order the browser sends them.
+ */
+const newestResponses = new WeakMap<Store, Map<string, number>>()
+
+/** A delivery that starts or refreshes a page is the first response for it, so the order starts over. */
+export function startResponseOrder(store: Store) {
+  newestResponses.set(store, new Map())
+}
+
+/**
+ * Keep the delivered entries that no later response has delivered, and record this response as theirs. Returns the
+ * same object when it keeps every entry, and `undefined` when it keeps none.
+ *
+ * Server responses for one delivery are ordered by when the browser sent their requests. An entry that a later
+ * response delivered keeps its result when an earlier response delivers it again. The browser's own RTK Query requests
+ * are not part of this order. RTK Query doesn't expose the order in which a store starts its requests, so a delivered
+ * result applies when it arrives, as `upsertDeliveredQueries` describes.
+ */
+export function claimDeliveredQueries(
+  store: Store,
+  queries: QueryChanges | undefined,
+  response: number,
+): QueryChanges | undefined {
+  if (!queries) return undefined
+
+  let newest = newestResponses.get(store)
+  if (!newest) newestResponses.set(store, (newest = new Map()))
+
+  let claimed: QueryChanges | undefined
+  let droppedAny = false
+  for (const [reducerPath, entries] of Object.entries(queries)) {
+    for (const [queryCacheKey, entry] of Object.entries(entries)) {
+      const id = entryId(reducerPath, queryCacheKey)
+      if ((newest.get(id) ?? 0) > response) {
+        droppedAny = true
+        continue
+      }
+
+      newest.set(id, response)
+      claimed ??= {}
+      claimed[reducerPath] ??= {}
+      claimed[reducerPath][queryCacheKey] = entry
+    }
+  }
+
+  return droppedAny ? claimed : queries
+}
+
 /**
  * Apply delivered results through each API's public upsert, so RTK Query computes their tags and starts their cache
- * lifecycles. A delivered result wins over browser requests already running for its key, and a request the browser
- * starts afterward wins over it. A running request keeps its request state, so the entry is still fetching until that
- * request settles. If that request fails, RTK Query records its error next to the delivered data.
+ * lifecycles. Callers first drop the entries that a later response delivered (see `claimDeliveredQueries`).
+ *
+ * Against the browser's own requests, a delivered result applies when it arrives. It wins over browser requests already
+ * running for its key, and a request the browser starts afterward wins over it. An upsert records when a result
+ * arrives, not when its server request was sent, so a browser request that starts and finishes while a server request
+ * is in flight is replaced by that response's result. A running request keeps its request state, so the entry is still
+ * fetching until that request settles. If that request fails, RTK Query records its error next to the delivered data.
  */
 export function upsertDeliveredQueries(store: DocumentStore, queries: QueryChanges) {
   const state: Record<string, unknown> = store.getState()
@@ -278,7 +337,7 @@ export function retainDeliveredQueries(store: DocumentStore, queries: QueryChang
       if (!endpoint || !isRetainable(slice.queries[queryCacheKey])) continue
 
       // RTK Query drops every subscriber when an entry is removed, so a stored subscription may have ended.
-      const id = `${api.reducerPath}\0${queryCacheKey}`
+      const id = entryId(api.reducerPath, queryCacheKey)
       if (page.get(id)?.isSubscribed()) continue
 
       const previousSubscription = previous?.get(id)

@@ -7,8 +7,10 @@ import { createAction, nanoid } from '@reduxjs/toolkit'
 
 import {
   changedQueries,
+  claimDeliveredQueries,
   isQuerySlice,
   retainDeliveredQueries,
+  startResponseOrder,
   upsertDeliveredQueries,
   writeRejectedQueries,
 } from './query-cache'
@@ -79,6 +81,12 @@ export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: st
 }))
 
 export const finishDelivery = createAction<string>('@@waypoint/delivery/finish')
+
+/**
+ * Record the failed cache entries that a component response delivered. A component response adds to the page that is
+ * shown, so it starts no delivery and leaves every other slice alone.
+ */
+export const deliverComponentQueries = createAction<QueryChanges>('@@waypoint/delivery/component-queries')
 
 export type DeliveryAction =
   | ReturnType<typeof startDelivery>
@@ -163,6 +171,8 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
       return isCurrentDelivery(state, action) ? applyChanges(state, action.payload) : state
     }
 
+    if (deliverComponentQueries.match(action)) return writeRejectedQueries(state, action.payload)
+
     if (finishDelivery.match(action)) {
       if (delivery?.id !== action.payload) return state
 
@@ -174,18 +184,57 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
   }
 }
 
+/** A delivery's request was sent before any component request for its page. */
+const deliveryResponse = 0
+
+/** Drop the update's cache entries that a component response for the shown delivery has delivered since. */
+function withoutNewerQueries(store: DocumentStore, update: ReturnType<typeof restoreSlices>) {
+  const { slices, queries } = update.payload
+  if (!queries || !isCurrentDelivery(store.getState(), update)) return update
+
+  const claimed = claimDeliveredQueries(store, queries, deliveryResponse)
+  if (claimed === queries) return update
+
+  return restoreSlices(update.meta, claimed ? { slices, queries: claimed } : { slices })
+}
+
 /**
  * Apply a delivery in the browser. RTK Query results go through their APIs first. RTK auto-batches those upserts, so
  * the unbatched Waypoint action that follows sends the delivery's only immediate store notification. Once the store
  * accepts the delivery, its entries stay subscribed while their page is shown. RTK Query copies those subscriptions
  * into the store later, on its own timer.
+ *
+ * The delivery's own response comes before the component requests made for its page. Its update frames never replace
+ * an entry that one of those component responses delivered. A delivery that starts or refreshes a page starts that
+ * order over once the store accepts it.
  */
-export function deliverChanges(store: DocumentStore, action: DeliveryAction) {
+export function deliverChanges(store: DocumentStore, delivered: DeliveryAction) {
+  const action = restoreSlices.match(delivered) ? withoutNewerQueries(store, delivered) : delivered
   const { queries } = restoreSlices.match(action) ? action.payload : action.payload.changes
   if (queries && isCurrentDelivery(store.getState(), action)) upsertDeliveredQueries(store, queries)
 
   store.dispatch(action)
 
   if (store.getState().waypoint.delivery?.id !== action.meta) return
+  // The page's component requests start after this commit, and the previous delivery's stop with it.
+  if (!restoreSlices.match(action)) startResponseOrder(store)
   retainDeliveredQueries(store, queries, startDelivery.match(action))
+}
+
+/**
+ * Apply the RTK Query results that a component response delivered, as a delivery applies its own. They're kept for the
+ * page that is shown. Whole slices never arrive this way: a component's own store starts from reducer defaults, so its
+ * slices would overwrite the page's state instead of adding to it.
+ *
+ * `response` is this response's place in the shown delivery's order: the delivery's own response is 0, and its
+ * component requests count up from 1 in the order the browser sends them. For each entry, a result from an earlier
+ * response never replaces one from a later response, whichever arrives first.
+ */
+export function deliverQueries(store: DocumentStore, queries: QueryChanges | undefined, response: number) {
+  const claimed = claimDeliveredQueries(store, queries, response)
+  if (!claimed) return
+
+  upsertDeliveredQueries(store, claimed)
+  store.dispatch(deliverComponentQueries(claimed))
+  retainDeliveredQueries(store, claimed, false)
 }

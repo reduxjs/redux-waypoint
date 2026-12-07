@@ -81,8 +81,10 @@ export function createNavigationController(
     readComponent: Destination['readComponent'],
     revalidating: boolean,
     updates: Destination['updates'],
+    signal: AbortSignal,
   ) => void,
   initialDelivery: AbortController,
+  shownComponents: () => string | undefined = () => undefined,
 ) {
   const history = navigationHistory()
   const listeners = new Set<() => void>()
@@ -221,7 +223,7 @@ export function createNavigationController(
 
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
-        show(model.root, readComponent, revalidating, updates)
+        show(model.root, readComponent, revalidating, updates, request.signal)
       })
 
       if (!revalidating) history.scroll(action)
@@ -312,7 +314,13 @@ export function createNavigationController(
     const visit = beginVisit(url, action, target)
 
     try {
-      const destination = await fetchDestination(url, visit.request.signal, action === 'revalidate')
+      const revalidating = action === 'revalidate'
+      const destination = await fetchDestination(
+        url,
+        visit.request.signal,
+        revalidating,
+        revalidating ? shownComponents() : undefined,
+      )
 
       if (location.href === startingHref) commitDestination(visit, destination)
       else cancelPending(visit)
@@ -469,9 +477,18 @@ export function createNavigationController(
       activeDelivery.abort()
     }
 
+    /**
+     * Leaving ended the page's delivery, even if the browser kept the page to show again on Back or Forward. Refresh a
+     * restored page, so it has a live delivery that can stream and load components again.
+     */
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) void navigateTo(new URL(location.href), 'revalidate')
+    }
+
     window.navigation?.addEventListener('navigate', beforeTraversal, { signal })
     window.addEventListener('popstate', popstate, { signal })
     window.addEventListener('pagehide', leave, { signal })
+    window.addEventListener('pageshow', restore, { signal })
 
     return () => {
       mounted.abort()

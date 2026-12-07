@@ -1,6 +1,6 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
-import { currentUser, demoUsers, serviceToken, sessionCookie } from './session'
+import { currentUser, demoUsers, serviceOrigin, serviceToken, sessionCookie } from './session'
 
 function readCookie(request: Request, name: string) {
   for (const cookie of request.headers.get('Cookie')?.split(';') ?? []) {
@@ -19,6 +19,7 @@ const session: RequestMiddleware = async ({ request, context }, next) => {
   // Demo only: the example's project service accepts this made-up credential. A real application uses a token issued
   // to the signed-in user.
   context.set(serviceToken, user && `demo-token-${user.id}`)
+  context.set(serviceOrigin, process.env.PROJECT_SERVICE_ORIGIN ?? '')
 
   if (!user) return
 

@@ -15,17 +15,22 @@ type Handler = (request: Request) => Promise<Response>
 
 let handle: Handler
 let handleQueries: Handler
+let handleComponents: Handler
 const directories: string[] = []
 
 /** Build the fixture application with these routes and store module, then return its request handler. */
-async function buildFixture(routes: ReturnType<typeof defineRoutes>, store: string): Promise<Handler> {
+async function buildFixture(
+  routes: ReturnType<typeof defineRoutes>,
+  store: string,
+  root = './fixtures/',
+): Promise<Handler> {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
   const directory = await mkdtemp(join(artifacts, 'presentation-'))
   directories.push(directory)
 
   const builder = await createBuilder({
-    root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
+    root: fileURLToPath(new URL(root, import.meta.url)),
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
@@ -49,6 +54,11 @@ beforeAll(async () => {
 
   handle = await buildFixture(routes, './presentation-store.ts')
   handleQueries = await buildFixture(defineRoutes([route('summary/:id', './query-summary.tsx')]), './query-store.ts')
+  handleComponents = await buildFixture(
+    defineRoutes([route('projects/:id', './page.tsx')]),
+    '../query-store.ts',
+    './fixtures/component-requests/',
+  )
 }, 60_000)
 
 afterAll(async () => {
@@ -421,4 +431,79 @@ test('a refresh checkpoint sends settled RTK Query entries, and its state has no
   expect(Object.keys(checkpoint.state)).toEqual(['visits', 'waypoint'])
   expect(checkpoint.changes.slices).toEqual({ visits: 1 })
   expect(Object.keys(checkpoint.changes.queries.projectsApi)).toEqual(settledSummaries)
+})
+
+test('a component request answers with the component and the RTK Query entry its loader settles', async () => {
+  const response = await handleComponents(
+    new Request('http://localhost/projects/alpha', {
+      headers: {
+        Accept: 'text/x-component',
+        'Sec-Fetch-Site': 'same-origin',
+        'X-Waypoint-Component': encodeURIComponent('components/ProjectSummary.tsx'),
+        'X-Waypoint-Component-Props': encodeURIComponent('{"projectId":"beta"}'),
+      },
+    }),
+  )
+
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Content-Type')).toBe('text/x-component')
+  expect(response.headers.get('Cache-Control')).toBe('no-store')
+
+  const flight = await response.text()
+
+  // The page's route loader never ran, so neither its visit nor its summary of alpha arrives.
+  expect(updateFrames(flight)).toEqual([
+    {
+      slices: {},
+      queries: {
+        projectsApi: {
+          'getSummary("beta")': {
+            status: 'fulfilled',
+            endpointName: 'getSummary',
+            arg: 'beta',
+            data: { id: 'beta', openTasks: 3 },
+          },
+        },
+      },
+    },
+  ])
+
+  // The component's view renders the caller's props and waits for the frame with its query result.
+  const [[, , , view]] = flightRow(flight, '"file":"components/ProjectSummary.tsx"')
+  expect(view).toMatchObject({
+    caller: '{"projectId":"beta"}',
+    data: { entries: [['openTasks', 3]] },
+    through: 1,
+  })
+})
+
+test('a refresh discovers the managed components inside a component it names', async () => {
+  const shown = [['components/SummaryCard.tsx', '{"projectId":"beta"}']]
+  const response = await handleComponents(
+    new Request('http://localhost/projects/alpha', {
+      headers: {
+        Accept: 'text/x-component',
+        'X-Waypoint-Revalidate': '1',
+        'X-Waypoint-Refresh-Components': encodeURIComponent(JSON.stringify(shown)),
+      },
+    }),
+  )
+  const flight = await response.text()
+
+  // Discovery rendered the card without failing, so the refresh can commit with beta's summary.
+  const checkpoint = flightRow(flight, '{"state":')
+  expect(Object.keys(checkpoint.changes.queries.projectsApi)).toEqual(['getSummary("alpha")', 'getSummary("beta")'])
+
+  // The summary inside the card has a frame with the navigation key, though the refresh never named it.
+  const summaryKey = JSON.stringify(['components/ProjectSummary.tsx', '{"projectId":"beta"}'])
+  expect(flight).toContain(JSON.stringify({ key: summaryKey }).slice(1, -1))
+
+  // The page also renders alpha's summary, so look for the view with beta's props.
+  const summaryViews = flight
+    .split('\n')
+    .filter((row) => row.includes('"file":"components/ProjectSummary.tsx"'))
+    .map((row) => flightRow(row, '"file":"components/ProjectSummary.tsx"')[0][3])
+  const betaSummary = summaryViews.find((view) => view.caller === '{"projectId":"beta"}')
+
+  expect(betaSummary).toMatchObject({ data: { entries: [['openTasks', 3]] } })
 })

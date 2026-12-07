@@ -5,13 +5,17 @@ import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { ActionCall, FormSubmission } from './actions'
+import type { ComponentCall, IsLoadable } from './component-requests'
 import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 
 import { releaseQueries } from '../internal/query-cache'
+import { componentHeader } from '../modules/component-protocol'
+import { createPromiseReader } from '../modules/promise-reader'
 import { createRequestContext, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
+import { readComponentCall } from './component-requests'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
@@ -57,6 +61,23 @@ export type RenderDocument = (
   lifetime: RenderLifetime,
   request: Request,
 ) => Promise<Response | null>
+
+/**
+ * What a component the browser asked for loads with: the matched route's raw inputs, the sealed context and a store of
+ * its own. No route loader runs for it.
+ */
+export type ComponentDocument = Pick<MatchedDocument, 'reader' | 'rawInputs' | 'selectionSignal' | 'store' | 'context'>
+
+/** The renderer that answers component requests, and the components the browser may ask for. */
+export interface ComponentEndpoint {
+  isLoadable: IsLoadable
+  render(
+    call: ComponentCall,
+    component: ComponentDocument,
+    lifetime: RenderLifetime,
+    request: Request,
+  ): Promise<Response>
+}
 
 /**
  * A body owns its work through its last byte, including deferred Flight data sent after the HTML renderer is ready.
@@ -345,10 +366,10 @@ function startPass(request: Request, rendering: DocumentRendering): Pass {
 type MatchedRoute = { match: RouteMatch; rawInputs: PendingProps; inputs: ReadonlyMap<string, ParsedInputs> }
 
 /**
- * Serve GET and HEAD requests with a page, and POST requests with an action. Application middleware runs first, then
- * route matching and input validation, then the middleware of each matched route. The store and loaders, or the
- * action, start only after every middleware continues. Renderers share module execution, failure ownership and
- * request cleanup.
+ * Serve GET and HEAD requests with a page, and POST requests with an action. A GET that names a managed component
+ * loads only that component, under the page's route. Application middleware runs first, then route matching and input
+ * validation, then the middleware of each matched route. The store and loaders, the action, or the component start
+ * only after every middleware continues. Renderers share module execution, failure ownership and request cleanup.
  */
 export function createRequestHandler(
   routes: readonly RouteNode[],
@@ -356,6 +377,7 @@ export function createRequestHandler(
   createStore: (route: RouteState, snapshot?: undefined, context?: RequestContext) => DocumentStore,
   render: RenderDocument,
   applicationMiddleware: readonly RequestMiddleware[] = [],
+  components?: ComponentEndpoint,
 ) {
   const matchRoutes = createRouteMatcher(routes)
   const bindings = bindModules(routes, modules)
@@ -376,9 +398,20 @@ export function createRequestHandler(
 
     incoming.signal.throwIfAborted()
 
+    // A component request passes its own protocol checks. Without an endpoint, no component can load this way.
+    let component: { call: ComponentCall; endpoint: ComponentEndpoint } | undefined
+    if (incoming.headers.has(componentHeader)) {
+      if (!components) return statusDocument(404)
+
+      const call = readComponentCall(incoming, components.isLoadable)
+      if (call instanceof Response) return call
+
+      component = { call, endpoint: components }
+    }
+
     // Only a POST can run an action, and only after the request passes the protocol checks.
     let action: ActionCall | undefined
-    if (incoming.method === 'POST') {
+    if (incoming.method === 'POST' && !component) {
       const call = await readActionCall(incoming)
       if (call instanceof Response) return call
 
@@ -451,6 +484,44 @@ export function createRequestHandler(
         showInvalid: (submission) => showInvalid(route, submission),
         signal,
       })
+    }
+
+    /**
+     * Every middleware has continued, so seal the context and load the component with a store of its own. Its loader
+     * sees the route's raw inputs, as during a page render, but no route loader runs. The component's response owns its
+     * work through its last byte, like a page's.
+     */
+    async function componentStep(
+      { call, endpoint }: { call: ComponentCall; endpoint: ComponentEndpoint },
+      pass: Pass,
+      route: MatchedRoute,
+    ) {
+      // Middleware answered without waiting for next(), and that response has already ended.
+      if (pass.request.signal.aborted) return statusDocument(500)
+
+      pass.context.seal()
+
+      page = startPage(pass.request)
+      const { selectionSignal, lifetime } = page
+      const context = pass.context.loaders
+
+      const { pattern } = route.match.chain.at(-1)!
+      const store = createStore({ pathname, pattern }, undefined, context)
+      lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
+
+      const document = { reader: createPromiseReader(), rawInputs: route.rawInputs, selectionSignal, store, context }
+
+      let response: Response
+      try {
+        response = await endpoint.render(call, document, lifetime, page.request)
+      } catch (error) {
+        if (signal.aborted) throw error
+
+        lifetime.onError(error)
+        return statusDocument(500)
+      }
+
+      return page.respond(response)
     }
 
     /**
@@ -535,8 +606,19 @@ export function createRequestHandler(
       const route = await matchRoute()
       if (route instanceof Response) return route
 
-      return runRouteMiddleware(route, args, () => (action ? actionStep(action, pass, route) : pageStep(pass, route)))
+      return runRouteMiddleware(route, args, () => {
+        if (component) return componentStep(component, pass, route)
+
+        return action ? actionStep(action, pass, route) : pageStep(pass, route)
+      })
     })
+
+    // The browser's fetch can't follow a redirect either, and no cache keeps the answer, whatever middleware chose for
+    // the page.
+    if (component) {
+      const answer = withoutStorage(withVisibleRedirect(response))
+      return deliver(page?.sendsFailedBody(answer) ? replaceFailedBody(answer) : answer, false)
+    }
 
     // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
     if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)

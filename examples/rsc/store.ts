@@ -6,7 +6,7 @@ import { createSlice } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
 import { projectsApi } from './projects-api'
-import { serviceToken } from './session'
+import { serviceOrigin, serviceToken } from './session'
 
 export type Update = { baseRevision: number; title: string; description: string }
 
@@ -53,8 +53,12 @@ const createStore = defineStore({
     [projectsApi.reducerPath]: projectsApi.reducer,
   },
   middleware(getDefaultMiddleware, context) {
-    // Only server request stores receive the request context. Browser queries send no credential.
-    const extraArgument: ServiceExtra = { serviceToken: context?.get(serviceToken) ?? null }
+    // Only server request stores receive the request context. Browser queries send no credential, and read the service
+    // origin that the root loader put in state.
+    const extraArgument: ServiceExtra = {
+      serviceToken: context?.get(serviceToken) ?? null,
+      serviceOrigin: context?.get(serviceOrigin) ?? null,
+    }
 
     return getDefaultMiddleware({ thunk: { extraArgument } }).concat(projectsApi.middleware)
   },

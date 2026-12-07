@@ -6,11 +6,13 @@ import type { ReceivedUpdates } from '../src/runtime/state-updates'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { finishDelivery, refreshDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
+import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { prepareStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
+import { createComponentLoads } from '../src/runtime/component-loading'
 import { fetchDestination } from '../src/runtime/fetch-destination'
 import { DocumentRequired } from '../src/runtime/model'
 import { createNavigationController } from '../src/runtime/navigation'
@@ -18,6 +20,8 @@ import { callAction } from '../src/runtime/route-actions'
 import { readStateUpdates } from '../src/runtime/state-updates'
 
 vi.mock('../src/runtime/fetch-destination', () => ({ fetchDestination: vi.fn() }))
+// Component requests here only redirect, so none of their answers reaches the Flight decoder.
+vi.mock('@vitejs/plugin-rsc/browser', () => ({ createFromReadableStream: vi.fn() }))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -30,6 +34,7 @@ const createStore = prepareStore({ reducer: { visits: visits.reducer } })
 function browser(
   store = createStore(home, { waypoint: home, visits: 0 }),
   entryState: object = { waypointEntry: 'initial' },
+  shownComponents?: () => string | undefined,
 ) {
   const url = new URL('https://example.org/')
   const fallback = deferred<URL>()
@@ -45,6 +50,9 @@ function browser(
   vi.stubGlobal('location', {
     href: url.href,
     origin: url.origin,
+    // Component requests go to the page that their delivery shows.
+    pathname: url.pathname,
+    search: url.search,
     assign: vi.fn(assign),
     replace: vi.fn(fallback.resolve),
     reload: vi.fn(() => fallback.resolve(url)),
@@ -68,7 +76,7 @@ function browser(
   const initial = new AbortController()
   const shown = deferred<void>()
   const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
-  const { controller, mount } = createNavigationController(store, show, initial)
+  const { controller, mount } = createNavigationController(store, show, initial, shownComponents)
 
   return { store, initial, controller, mount, show, shown, fallback }
 }
@@ -202,10 +210,11 @@ test('a superseded response cannot install its component or update readers with 
   controller.navigate('/next', false)
   const oldRequest = vi.mocked(fetchDestination).mock.lastCall![1]
   controller.navigate('/latest', false)
+  const latestRequest = vi.mocked(fetchDestination).mock.lastCall![1]
   await shown.promise
 
   expect(oldRequest.aborted).toBe(true)
-  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false, latest.updates)
+  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false, latest.updates, latestRequest)
 
   earlier.resolve({ ...destination(), readComponent: () => 'Earlier component' })
   await earlier.promise
@@ -280,6 +289,48 @@ test.each(['before', 'after'] as const)(
   },
 )
 
+test('only a refresh names the loadable components the page shows', async () => {
+  const shownComponents = vi.fn(() => 'shown components')
+  const { controller, shown } = browser(undefined, undefined, shownComponents)
+  const here = new URL(location.href)
+  vi.mocked(fetchDestination).mockResolvedValueOnce(refreshedDestination(here))
+
+  await controller.revalidate()
+  await shown.promise
+
+  const request = vi.mocked(fetchDestination).mock.lastCall![1]
+  expect(fetchDestination).toHaveBeenCalledWith(here, request, true, 'shown components')
+
+  vi.mocked(fetchDestination).mockResolvedValueOnce(destination())
+  controller.navigate('/next', false)
+
+  expect(vi.mocked(fetchDestination).mock.lastCall).toEqual([next, expect.any(AbortSignal), false, undefined])
+  expect(shownComponents).toHaveBeenCalledOnce()
+})
+
+test('a page the browser restores from its back/forward cache refreshes to stream again', async () => {
+  const { mount, initial, shown } = browser()
+  mount()
+  const listener = (type: string) => vi.mocked(window.addEventListener).mock.calls.find(([name]) => name === type)?.[1]
+  const pagehide = listener('pagehide')
+  const pageshow = listener('pageshow')
+  if (typeof pagehide !== 'function' || typeof pageshow !== 'function') throw new Error('Expected page listeners')
+
+  // The first show of a page is no restore.
+  pageshow(Object.assign(new Event('pageshow'), { persisted: false }))
+  expect(fetchDestination).not.toHaveBeenCalled()
+
+  pagehide(new Event('pagehide'))
+  expect(initial.signal.aborted).toBe(true)
+
+  const here = new URL(location.href)
+  vi.mocked(fetchDestination).mockResolvedValueOnce(refreshedDestination(here))
+  pageshow(Object.assign(new Event('pageshow'), { persisted: true }))
+  await shown.promise
+
+  expect(fetchDestination).toHaveBeenCalledWith(here, expect.any(AbortSignal), true, undefined)
+})
+
 test('a refresh keeps the page usable and commits without changing history or scroll', async () => {
   const { controller, store, initial, show, shown } = browser()
   const refresh = deferred<Destination>()
@@ -292,7 +343,7 @@ test('a refresh keeps the page usable and commits without changing history or sc
   expect(initial.signal.aborted).toBe(false)
 
   const request = vi.mocked(fetchDestination).mock.lastCall![1]
-  expect(fetchDestination).toHaveBeenCalledWith(here, request, true)
+  expect(fetchDestination).toHaveBeenCalledWith(here, request, true, undefined)
   refresh.resolve(refreshedDestination(here))
   await shown.promise
 
@@ -376,7 +427,8 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
   second.resolve(refreshedDestination(here))
   await Promise.all([first.promise, second.promise])
 
-  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false, navigated.updates)
+  const navigationRequest = vi.mocked(fetchDestination).mock.calls[2]![1]
+  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false, navigated.updates, navigationRequest)
   expect(history.pushState).toHaveBeenCalledOnce()
 })
 
@@ -1148,6 +1200,103 @@ describe('an action that redirects', () => {
     expect(await settledYet(refreshed)).toBe('settled')
     expect(fetches).toHaveLength(cancelled ? 3 : 2)
     expect(fetches.at(-1)).toMatchObject({ url: new URL('/later', next), revalidate: false })
+  })
+})
+
+describe('a component request that redirects', () => {
+  /**
+   * Load a component for the delivery that `signal` ends, and hold its answer. `redirect()` answers as middleware that
+   * sends the page to `to`. As in a browser, ending the request before it answers rejects it.
+   */
+  function componentRedirect({ store, controller }: ReturnType<typeof browser>, signal: AbortSignal, to: string) {
+    const answer = deferred<Response>()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_page: string, init: RequestInit) => {
+        init.signal?.addEventListener('abort', () => answer.reject(init.signal?.reason), { once: true })
+        return answer.promise
+      }),
+    )
+
+    const components = createComponentLoads(store, signal, controller)
+    const entry = components.load('components/ProjectMembers.tsx', serializeComponentInputs({ project: 'alpha' }))
+
+    return {
+      entry,
+      redirect: () => answer.resolve(new Response(null, { status: 204, headers: { 'X-Waypoint-Redirect': to } })),
+    }
+  }
+
+  test.each(['/sign-in', 'https://accounts.example.com/sign-in'])(
+    'to %s leaves a navigation that is loading, which commits where the user asked',
+    async (to) => {
+      const page = browser()
+      const { initial, controller, store } = page
+      const fetches = holdFetches()
+      const { entry, redirect } = componentRedirect(page, initial.signal, to)
+
+      controller.navigate('/next', false)
+      redirect()
+      await nextTask()
+
+      expect(fetches).toHaveLength(1)
+      expect(fetches[0]!.signal.aborted).toBe(false)
+      expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/next', action: 'push' })
+      expect(location.assign).not.toHaveBeenCalled()
+
+      await respond(fetches[0])
+      expect(store.getState().waypoint.pathname).toBe('/next')
+      expect(initial.signal.aborted).toBe(true)
+      expect(await settledYet(entry.loaded)).toBe('waiting')
+    },
+  )
+
+  test.each([
+    ['nothing loads', false],
+    ['the page refreshes', true],
+  ])('moves the page it shows while %s', async (_case, refreshing) => {
+    const page = browser()
+    const { initial, controller, store } = page
+    const fetches = holdFetches()
+    const { redirect } = componentRedirect(page, initial.signal, '/sign-in')
+
+    if (refreshing) void controller.revalidate()
+    redirect()
+    await nextTask()
+
+    // A refresh keeps the page, so the redirect replaces it.
+    expect(fetches).toHaveLength(refreshing ? 2 : 1)
+    expect(fetches.slice(0, -1).every(({ signal }) => signal.aborted)).toBe(true)
+    expect(fetches.at(-1)).toMatchObject({ url: new URL('/sign-in', next), revalidate: false })
+
+    await respond(fetches.at(-1))
+    expect(store.getState().waypoint.pathname).toBe('/sign-in')
+  })
+
+  test.each([
+    ['refresh', '/'],
+    ['navigation', '/next'],
+  ])('after a %s replaces its delivery, moves no page', async (replacement, shows) => {
+    const page = browser()
+    const { initial, controller, store } = page
+    const fetches = holdFetches()
+    const { entry, redirect } = componentRedirect(page, initial.signal, '/sign-in')
+
+    if (replacement === 'refresh') void controller.revalidate()
+    else controller.navigate('/next', false)
+
+    // Each answer resumes its reader one microtask later, so the replacement commits and ends the delivery before the
+    // component request reads its redirect. The request's fetch has already resolved, so ending it can't reject it.
+    fetches[0]!.respond()
+    redirect()
+    await nextTask()
+    await nextTask()
+
+    expect(initial.signal.aborted).toBe(true)
+    expect(fetches).toHaveLength(1)
+    expect(location.assign).not.toHaveBeenCalled()
+    expect(store.getState().waypoint.pathname).toBe(shows)
+    expect(await settledYet(entry.loaded)).toBe('waiting')
   })
 })
 

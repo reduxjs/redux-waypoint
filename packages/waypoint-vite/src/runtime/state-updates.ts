@@ -1,13 +1,14 @@
 import type { Deferred } from './deferred'
 import type { DocumentState, DocumentStore, StateChanges } from './model'
 
-import { finishDelivery, restoreSlices, stateChanges } from '@reduxjs/waypoint/internal/hydration'
+import { deliverQueries, finishDelivery, restoreSlices, stateChanges } from '@reduxjs/waypoint/internal/hydration'
 
 import { deferred } from './deferred'
 
 /**
  * A finite Flight sequence of net reducer changes. Its owner decides when to sample
- * the request store and closes the sequence when its rendering work ends.
+ * the request store and closes the sequence when its rendering work ends. A component response sends only RTK Query
+ * entries, and reports the whole slices it leaves out to `dropSlices`.
  */
 export class StateUpdates {
   private unsubscribe: (() => void) | undefined
@@ -26,7 +27,10 @@ export class StateUpdates {
   private previous?: DocumentState
   private position = 0
 
-  constructor(private readonly store: DocumentStore) {}
+  constructor(
+    private readonly store: DocumentStore,
+    private readonly dropSlices?: (keys: readonly string[]) => void,
+  ) {}
 
   /** Remember the first snapshot. For later snapshots, send the slices and settled cache entries that changed. */
   capture(state = this.store.getState()) {
@@ -36,7 +40,14 @@ export class StateUpdates {
     this.previous = state
     if (!previous || previous === state) return
 
-    const changes = stateChanges(previous, state)
+    let changes = stateChanges(previous, state)
+    if (this.dropSlices) {
+      const dropped = Object.keys(changes.slices)
+      if (dropped.length) this.dropSlices(dropped)
+
+      changes = changes.queries ? { slices: {}, queries: changes.queries } : { slices: {} }
+    }
+
     if (!Object.keys(changes.slices).length && !changes.queries) return
 
     this.controller.enqueue(changes)
@@ -96,6 +107,13 @@ export interface ReceivedUpdates {
     deliver: DeliverUpdate,
     recover: (error: unknown) => void,
   ): Promise<void>
+
+  /**
+   * Like `attach`, for a component response, which adds RTK Query results to the page that is shown. Its frames apply
+   * until the signal aborts, and it starts and finishes no route delivery. `response` is this response's place among
+   * the delivery's component requests.
+   */
+  attachQueries(store: DocumentStore, response: number, recover: (error: unknown) => void): Promise<void>
 
   /**
    * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the delivery
@@ -158,9 +176,11 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   // A read error waits for attach, which reports it only while the delivery is current.
   void reading.catch(() => {})
 
-  async function apply(store: DocumentStore, deliveryId: string, deliver: DeliverUpdate) {
-    const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
-    const isCurrent = () => ownsDelivery() && !signal?.aborted
+  /** Who applies the frames: whether they still own the store, how to apply one, and what ends their ownership. */
+  type Owner = { owns(): boolean; deliver(frame: StateChanges): void; finish(): void }
+
+  async function apply({ owns, deliver, finish }: Owner) {
+    const isCurrent = () => owns() && !signal?.aborted
 
     // Later frames skip the buffer. A frame for a replaced or aborted delivery stops reading.
     receive = (frame) => {
@@ -169,7 +189,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
         return
       }
 
-      deliver(restoreSlices(deliveryId, frame))
+      deliver(frame)
       applied++
       release()
     }
@@ -193,7 +213,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
       if (!isCurrent()) status = 'retired'
       release()
 
-      if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+      finish()
     }
 
     if (status === 'reading') status = 'complete'
@@ -202,14 +222,36 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   let attached: Promise<void> | undefined
   let recoverDelivery: ((error: unknown) => void) | undefined
 
+  function attachOwner(owner: Owner, recover: (error: unknown) => void) {
+    if (!attached) {
+      recoverDelivery = recover
+      attached = apply(owner).catch(recover)
+    }
+
+    return attached
+  }
+
   return {
     attach(store, deliveryId, deliver, recover) {
-      if (!attached) {
-        recoverDelivery = recover
-        attached = apply(store, deliveryId, deliver).catch(recover)
-      }
+      const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
 
-      return attached
+      return attachOwner(
+        {
+          owns: ownsDelivery,
+          deliver: (frame) => deliver(restoreSlices(deliveryId, frame)),
+          finish: () => {
+            if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+          },
+        },
+        recover,
+      )
+    },
+
+    attachQueries(store, response, recover) {
+      return attachOwner(
+        { owns: () => true, deliver: (frame) => deliverQueries(store, frame.queries, response), finish() {} },
+        recover,
+      )
     },
 
     reached(position) {

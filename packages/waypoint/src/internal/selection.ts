@@ -13,6 +13,12 @@ export type { InputSchemas, ParsedInputs } from '../modules/module-types'
 export type { ModuleSelector } from '../modules/selection'
 
 export { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
+export {
+  componentHeader,
+  componentPropsHeader,
+  maxComponentHeaderLength,
+  refreshComponentsHeader,
+} from '../modules/component-protocol'
 
 /** One promise for React to retry, shared by the renders waiting on these dependencies. */
 type Retry = { promise: Promise<void>; resolve: () => void; dependencies: WeakSet<TrackedPromise> }
