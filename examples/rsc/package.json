@@ -6,12 +6,9 @@
     "build": "vite build",
     "dev": "vite",
     "start": "waypoint-server",
-    "test:browser": "node --test test/browser.ts test/navigation.ts test/components.ts test/queries.ts test/members.ts test/actions.ts test/activity.ts test/component-requests.ts",
-    "test:flight": "node --test test/flight.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@reduxjs/toolkit": "catalog:",
     "@reduxjs/waypoint": "workspace:*",
     "@reduxjs/waypoint-server": "workspace:*",
     "react": "catalog:",
@@ -25,7 +22,6 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-rsc": "catalog:",
-    "playwright-core": "catalog:",
     "vite": "catalog:"
   }
 }

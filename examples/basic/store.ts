@@ -1,20 +1,21 @@
 import { createSlice } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
-const projectList = createSlice({
-  name: 'projectList',
-  initialState: { alphabetical: false },
+/** A display preference. The server never sees it: it lives in the browser's Redux store. */
+const preferences = createSlice({
+  name: 'preferences',
+  initialState: { hideCompleted: false },
   reducers: {
-    sortByName(state) {
-      state.alphabetical = true
+    toggleHideCompleted(state) {
+      state.hideCompleted = !state.hideCompleted
     },
   },
 })
 
-export const { sortByName } = projectList.actions
+export const { toggleHideCompleted } = preferences.actions
 
-const createStore = defineStore({ reducer: { projectList: projectList.reducer } })
+const createStore = defineStore({ reducer: { preferences: preferences.reducer } })
 
 export default createStore
 
-export type AppStore = ReturnType<typeof createStore>
+export type AppState = ReturnType<ReturnType<typeof createStore>['getState']>

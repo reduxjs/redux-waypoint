@@ -1,16 +1,12 @@
 import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 
+/**
+ * Files ending in `.server.tsx` render as Server Components: only their output reaches the browser. The other routes
+ * are client components that hydrate and respond to the reader.
+ */
 export const routes = defineRoutes([
-  layout('./routes/root.tsx', [
-    route('notes', './routes/notes-layout.tsx', [route(':id', './routes/notes.tsx')]),
-    route('note/:id', './routes/note.server.tsx'),
-    route('projects/:id', './routes/project.tsx', [
-      index('./routes/detail.server.tsx'),
-      route('summary', './routes/summary.tsx'),
-      route('members', './routes/members.tsx'),
-      route('edit', './routes/edit.tsx'),
-      route('activity', './routes/activity.tsx'),
-    ]),
-    route('sign-in', './routes/sign-in.tsx'),
+  layout('./routes/reader.tsx', [
+    index('./routes/articles.server.tsx'),
+    route('articles/:slug', './routes/article.server.tsx', [index('./routes/read-toggle.tsx')]),
   ]),
 ])

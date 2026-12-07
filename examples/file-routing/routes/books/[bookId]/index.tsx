@@ -1,0 +1,42 @@
+import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+
+import { Link } from '@reduxjs/waypoint'
+import { z } from 'zod'
+
+import { findBook } from '../../../books.server'
+
+type Module = typeof import('./index')
+
+/**
+ * `routes/books/[bookId]/index.tsx` renders at `/books/:bookId`. The `[bookId]` directory names the parameter, and
+ * this schema validates it: a book ID is lowercase words joined by hyphens.
+ */
+export const params = z.object({ bookId: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/) })
+
+export function loader({ params }: LoaderArgs<Module>) {
+  return { book: findBook(params.bookId) }
+}
+
+export default function Book({ data }: RouteProps<Module>) {
+  if (!data.book) {
+    return (
+      <>
+        <p>There's no book with that ID in the catalog.</p>
+        <Link to="/books">Back to the catalog</Link>
+      </>
+    )
+  }
+
+  return (
+    <article>
+      <h2>{data.book.title}</h2>
+      <p>
+        {data.book.author}, {data.book.year}. Filed under {data.book.genre}.
+      </p>
+      <p>{data.book.summary}</p>
+      <Link to="/books" search={{ genre: data.book.genre }}>
+        More {data.book.genre} books
+      </Link>
+    </article>
+  )
+}

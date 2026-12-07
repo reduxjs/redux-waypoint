@@ -285,50 +285,7 @@ importers:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2))
 
-  examples/basic:
-    dependencies:
-      '@reduxjs/toolkit':
-        specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
-      '@reduxjs/waypoint':
-        specifier: workspace:*
-        version: link:../../packages/waypoint
-      '@reduxjs/waypoint-server':
-        specifier: workspace:*
-        version: link:../../packages/waypoint-server
-      react:
-        specifier: 'catalog:'
-        version: 19.3.1
-      react-dom:
-        specifier: 'catalog:'
-        version: 19.3.1(react@19.3.1)
-      react-redux:
-        specifier: 'catalog:'
-        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      valibot:
-        specifier: 'catalog:'
-        version: 1.5.0(typescript@7.0.2)
-    devDependencies:
-      '@reduxjs/waypoint-vite':
-        specifier: workspace:*
-        version: link:../../packages/waypoint-vite
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.2
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.3.3
-      '@vitejs/plugin-rsc':
-        specifier: 'catalog:'
-        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
-      playwright-core:
-        specifier: 'catalog:'
-        version: 1.65.1
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.8(@types/node@24.19.2)
-
-  examples/rsc:
+  examples/activity-feed:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
@@ -367,9 +324,378 @@ importers:
       '@vitejs/plugin-rsc':
         specifier: 'catalog:'
         version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
-      playwright-core:
+      vite:
         specifier: 'catalog:'
-        version: 1.65.1
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/ancestor-data:
+    dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/basic:
+    dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/file-routing:
+    dependencies:
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/forms:
+    dependencies:
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/managed-components:
+    dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/middleware:
+    dependencies:
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/rsc:
+    dependencies:
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/rtk-query:
+    dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)
+
+  examples/streaming:
+    dependencies:
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-server
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      react-redux:
+        specifier: 'catalog:'
+        version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.3)
+      '@vitejs/plugin-rsc':
+        specifier: 'catalog:'
+        version: 0.5.39(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.3.8(@types/node@24.19.2))
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@24.19.2)
