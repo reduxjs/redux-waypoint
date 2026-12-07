@@ -119,10 +119,6 @@ async function navigationResponse(
   const { store } = document
   const state = store.getState()
 
-  // Include the outer route's client modules so the browser can load them before switching pages.
-  const clientView = views.get(outerRoute.file)
-  const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
-
   const root = renderRouteChain(document, views, updates)
   const frames = components && new ComponentFrameWriter(components.render)
 
@@ -134,15 +130,16 @@ async function navigationResponse(
     frames?.reach(key, file, caller)
     shownFrames.push(key)
   }
+  const shell = deferred<void>()
   const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
+    shell: shell.promise,
     ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     ...(components && shownFrames.length > 0 && { shown: shownContent(components, document, shownFrames) }),
     route: state.waypoint,
     changes: checkpoint ? { slices: {} } : stateChanges(document.initialState, state),
-    modules: outerModules.filter(Boolean),
   }
 
   if (!checkpoint) updates.follow()
@@ -163,11 +160,14 @@ async function navigationResponse(
     checkpoint.resolve({ state: withoutQuerySlices(state), changes: stateChanges(document.initialState, state) })
   }
 
+  // The browser waits for SSR to render the destination's shell, so its own render of the shell doesn't suspend.
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
-    return frames || checkpoint
-      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh)
-      : flight
+    return discoverNavigationComponents(flight, store, lifetime.signal, renderHtml, {
+      finishShell: shell.resolve,
+      frames,
+      finishRefresh: checkpoint && finishRefresh,
+    })
   }
 
   const body = encodeDelivery(renderContent, updates, lifetime.signal, lifetime.finishSelections)

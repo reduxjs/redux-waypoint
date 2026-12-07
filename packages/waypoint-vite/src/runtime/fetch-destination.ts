@@ -24,7 +24,7 @@ function isDestinationFor(model: FlightDestination, url: URL) {
     typeof model.route.pattern === 'string' &&
     !!model.root &&
     !!model.changes?.slices &&
-    Array.isArray(model.modules)
+    typeof model.shell?.then === 'function'
   )
 }
 
@@ -45,9 +45,10 @@ async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
 }
 
 /**
- * Fetch a destination and wait for the client modules that Flight started loading while it decoded the destination.
- * A navigation commits in one synchronous render, where a component whose module is still loading suspends and hides
- * everything up to the nearest Pending or Suspense boundary, which may be the whole document.
+ * Fetch a destination and wait until React can show it. A navigation commits in one synchronous render, where content
+ * that suspends hides everything up to the nearest Pending or Suspense boundary, which may be the whole document. So
+ * wait for the server to render the destination's shell, and for the client modules that Flight started loading
+ * meanwhile. Content inside a boundary keeps streaming, and its fallback shows until it arrives.
  */
 export async function fetchDestination(
   url: URL,
@@ -60,6 +61,7 @@ export async function fetchDestination(
   try {
     const destination = await readDestination(url, signal, revalidate, shownComponents)
 
+    await untilAborted(destination.model.shell, signal)
     await untilAborted(moduleLoads.settled(), signal)
 
     return destination

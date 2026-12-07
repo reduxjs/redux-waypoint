@@ -8,6 +8,14 @@ import { discoverNavigationComponents } from '../src/runtime/navigation-discover
 const createStore = defineStore()
 const route = { pathname: '/', pattern: '/' }
 
+/** Resolve with `'waiting'` if the promise is still pending after the next task, or `'settled'` otherwise. */
+function settledYet(promise: Promise<unknown>) {
+  return Promise.race([
+    promise.then(() => 'settled'),
+    new Promise((resolve) => setTimeout(resolve)).then(() => 'waiting'),
+  ])
+}
+
 test('an SSR entry that fails before reading releases its copy of Flight', async () => {
   const failure = new Error('SSR entry failed')
   const report = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -22,13 +30,20 @@ test('an SSR entry that fails before reading releases its copy of Flight', async
 
   try {
     const frames = new ComponentFrameWriter(() => null)
-    const browser = discoverNavigationComponents(flight, frames, createStore(route), new AbortController().signal, () =>
-      Promise.reject(failure),
+    const shell = deferred<void>()
+    const browser = discoverNavigationComponents(
+      flight,
+      createStore(route),
+      new AbortController().signal,
+      () => Promise.reject(failure),
+      { finishShell: shell.resolve, frames },
     )
     const reader = browser.getReader()
 
-    // A missing frame can now use its local error view. The browser still receives the destination.
+    // A missing frame can now use its local error view. The browser still receives the destination and stops waiting
+    // for its shell.
     expect(await frames.stream.getReader().read()).toMatchObject({ done: true })
+    await shell.promise
     expect(await reader.read()).toEqual({ done: false, value: first })
     expect(report).toHaveBeenCalledWith(failure)
     expect(cancel).not.toHaveBeenCalled()
@@ -48,7 +63,6 @@ test('SSR can finish even when the navigation has more Flight data to send', asy
 
   const browser = discoverNavigationComponents(
     flight.readable,
-    frames,
     createStore(route),
     new AbortController().signal,
     async (input, { onAllReady }) => {
@@ -61,6 +75,7 @@ test('SSR can finish even when the navigation has more Flight data to send', asy
       onAllReady()
       return new ReadableStream({ start: (controller) => controller.close() })
     },
+    { finishShell() {}, frames },
   )
 
   await released.promise
@@ -81,7 +96,6 @@ test.each([true, false])('route-only refresh waits for SSR and reports successfu
 
   const browser = discoverNavigationComponents(
     flight,
-    undefined,
     createStore(route),
     new AbortController().signal,
     async (_input, options) => {
@@ -91,11 +105,43 @@ test.each([true, false])('route-only refresh waits for SSR and reports successfu
       options.onAllReady()
       return new ReadableStream({ start: (controller) => controller.close() })
     },
-    ready.resolve,
+    { finishShell() {}, finishRefresh: ready.resolve },
   )
 
   // Flight is available to decode while React is still waiting for a selected dependency.
   expect((await browser.getReader().read()).done).toBe(true)
   allowRender.resolve()
   await expect(ready.promise).resolves.toBe(successful)
+})
+
+test.each([
+  ['a navigation', false],
+  ['a navigation with component frames', true],
+])('%s finishes its shell when SSR writes the first HTML', async (_name, withFrames) => {
+  const shell = deferred<void>()
+  const html = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = html.writable.getWriter()
+  const frames = withFrames ? new ComponentFrameWriter(() => null) : undefined
+  const flight = new ReadableStream<Uint8Array>({ start: (controller) => controller.close() })
+  let rendering: AbortSignal | undefined
+
+  discoverNavigationComponents(
+    flight,
+    createStore(route),
+    new AbortController().signal,
+    async (_input, { signal }) => {
+      rendering = signal
+      return html.readable
+    },
+    { finishShell: shell.resolve, frames },
+  )
+
+  // React resolves the HTML stream before it writes the shell, which waits for the document's content.
+  expect(await settledYet(shell.promise)).toBe('waiting')
+
+  await writer.write(new Uint8Array([60]))
+  await shell.promise
+
+  // Only component frames need SSR to render the rest of the page.
+  expect(rendering?.aborted).toBe(!withFrames)
 })

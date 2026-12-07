@@ -1,17 +1,30 @@
 import type { ComponentFrameWriter } from './component-frames'
 import type { DocumentStore, RenderHtml } from './model'
 
+/** What the browser waits for SSR to finish. */
+type DiscoveryResults = {
+  /** Runs once React has rendered the destination's shell, or once discovery ends without it. */
+  finishShell(): void
+  /** The frames of the components SSR reaches. Discovery closes them once React has rendered every view. */
+  frames?: ComponentFrameWriter | undefined
+  /** Runs once a refresh's tree has rendered, with whether all of its views rendered successfully. */
+  finishRefresh?: ((successful: boolean) => void) | undefined
+}
+
 /**
  * SSR visits the same Flight tree the browser receives. Return the browser's stream immediately so a slow
  * component can show Pending. SSR can finish before Flight does, for example when a layout omits a child.
+ *
+ * React writes the first HTML bytes once everything above the destination's first Pending or Suspense boundary has
+ * rendered. That is the shell the browser waits for. Discovery continues past it only for component frames or a
+ * refresh.
  */
 export function discoverNavigationComponents(
   flight: ReadableStream<Uint8Array>,
-  frames: ComponentFrameWriter | undefined,
   store: DocumentStore,
   requestSignal: AbortSignal,
   renderHtml: RenderHtml,
-  finishRefresh?: (successful: boolean) => void,
+  { finishShell, frames, finishRefresh }: DiscoveryResults,
 ) {
   const [browser, discovery] = flight.tee()
   const finished = new AbortController()
@@ -26,7 +39,13 @@ export function discoverNavigationComponents(
     successful = false
   }
 
+  function shellRendered() {
+    finishShell()
+    if (!frames && !finishRefresh) finished.abort()
+  }
+
   function finish() {
+    finishShell()
     frames?.close()
     finishRefresh?.(successful && !signal.aborted)
     finishRefresh = undefined
@@ -52,7 +71,7 @@ export function discoverNavigationComponents(
         onAllReady: finish,
       })
 
-      await html.pipeTo(new WritableStream(), { signal })
+      await html.pipeTo(new WritableStream({ write: shellRendered }), { signal })
     } catch (error) {
       report(error)
     } finally {

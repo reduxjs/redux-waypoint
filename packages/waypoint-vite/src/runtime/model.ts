@@ -42,6 +42,11 @@ export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
 export type RefreshCheckpoint = { state: DocumentState; changes: StateChanges }
 
 export type FlightDestination = {
+  /**
+   * Settles once SSR has rendered everything above the destination's first Pending or Suspense boundary that React
+   * reaches, or once SSR stops early. React can then render the same content in the browser without suspending.
+   */
+  shell: Promise<void>
   /** Refreshes wait for the reached tree to render successfully before replacing the current page. */
   refreshCheckpoint?: Promise<RefreshCheckpoint | null>
   root: ReactNode
@@ -53,8 +58,6 @@ export type FlightDestination = {
   shown?: ReactNode
   route: DocumentState['waypoint']
   changes: StateChanges
-  /** Flight resolves the shell's client references before releasing the destination model. */
-  modules: readonly unknown[]
 }
 
 /** A component the browser asked for. Its view waits for the update frames sent ahead of it, like a page's. */
