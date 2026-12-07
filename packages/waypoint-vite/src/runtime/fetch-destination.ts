@@ -6,6 +6,7 @@ import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
 import { DocumentRequired, flightType } from './model'
+import { collectModuleLoads } from './module-loads'
 import { readStateUpdates } from './state-updates'
 
 export interface Destination {
@@ -27,15 +28,55 @@ function isDestinationFor(model: FlightDestination, url: URL) {
   )
 }
 
+/** Wait for `work`, unless the visit ends first. */
+async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
+  signal.throwIfAborted()
+
+  const waiting = new AbortController()
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true, signal: waiting.signal })
+  })
+
+  try {
+    return await Promise.race([work, aborted])
+  } finally {
+    waiting.abort()
+  }
+}
+
 /**
- * Decode the destination shell first. Deferred content and slice updates still belong to this request. A refresh
- * names the loadable components the page shows, so the server renders them before the refresh commits.
+ * Fetch a destination and wait for the client modules that Flight started loading while it decoded the destination.
+ * A navigation commits in one synchronous render, where a component whose module is still loading suspends and hides
+ * everything up to the nearest Pending or Suspense boundary, which may be the whole document.
  */
 export async function fetchDestination(
   url: URL,
   signal: AbortSignal,
   revalidate = false,
   shownComponents?: string,
+): Promise<Destination> {
+  const moduleLoads = collectModuleLoads()
+
+  try {
+    const destination = await readDestination(url, signal, revalidate, shownComponents)
+
+    await untilAborted(moduleLoads.settled(), signal)
+
+    return destination
+  } finally {
+    moduleLoads.stop()
+  }
+}
+
+/**
+ * Decode the destination shell first. Deferred content and slice updates still belong to this request. A refresh
+ * names the loadable components the page shows, so the server renders them before the refresh commits.
+ */
+async function readDestination(
+  url: URL,
+  signal: AbortSignal,
+  revalidate: boolean,
+  shownComponents: string | undefined,
 ): Promise<Destination> {
   const headers: Record<string, string> = { Accept: flightType }
   if (revalidate) headers['X-Waypoint-Revalidate'] = '1'
