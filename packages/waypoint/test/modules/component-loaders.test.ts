@@ -238,6 +238,30 @@ test('an asynchronous props schema starts the loader once it admits the props', 
   expect(selection.current()).toMatchObject({ status: 'ready', fields: { data: { title: 'Launch' } } })
 })
 
+test('a response that stops selecting while an asynchronous props schema runs never starts the loader', async () => {
+  const { request, store, context } = documentArgs('https://example.com/', '/')
+  const selections = new AbortController()
+  const start = componentLoaders({ request, store, context }, { params: {}, search: {} }, selections.signal)
+  const validation = deferred<StandardSchemaV1.Result<unknown>>()
+  const loader = vi.fn(() => ({}))
+  const props = standardSchema(() => validation.promise)
+
+  const selection = start('ProjectCard', { loader, props }, serializeComponentInputs({ projectId: '42' }))
+  const pending = selection.current()
+  if (pending.status !== 'pending') throw new Error('Expected the schema to settle later')
+
+  const ended = new Error('The response ended')
+  selections.abort(ended)
+  await expect(pending.work).rejects.toBe(ended)
+
+  validation.resolve({ value: { projectId: '42' } })
+  // The check that admits the props was attached to this promise first, so it has run once this await resumes.
+  await validation.promise
+
+  expect(loader).not.toHaveBeenCalled()
+  expect(selection.current()).toMatchObject({ status: 'failed', error: ended })
+})
+
 test.each([
   ['a synchronous', z.object({ projectId: z.string() })],
   ['an asynchronous', z.object({ projectId: z.string() }).refine(async () => true)],

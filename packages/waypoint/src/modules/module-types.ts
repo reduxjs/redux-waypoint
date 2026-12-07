@@ -76,6 +76,11 @@ type ServerArgs<Context> = {
  * its props, `params` and `search` against what middleware put in `context`. The `props` schema must accept props as
  * they are. Props that it accepts only by coercing, transforming, removing or defaulting a field fail with the
  * component's Error, without a retry, and the loader doesn't run. Apply a default in the loader or the view instead.
+ *
+ * A component loader starts only while its response is still choosing what to show. When a component has an
+ * asynchronous `props` schema and the response ends or finishes rendering before the schema decides, the loader never
+ * runs and starts no RTK Query requests. Waypoint can't stop the schema itself, so it may still finish its work. Once a
+ * loader has started, its RTK Query requests run until the response ends, as a route loader's do.
  */
 export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
   ModuleInputs<Module> &

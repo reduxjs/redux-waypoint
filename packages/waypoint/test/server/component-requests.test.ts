@@ -1,8 +1,11 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+
 import type { RequestMiddleware } from '../../src'
 import type { ComponentDataModule } from '../../src/server/component-loaders'
 import type { ComponentDocument, ComponentEndpoint } from '../../src/server/request'
 import type { DocumentStore } from '../../src/store'
 
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -11,7 +14,8 @@ import { releaseQueries } from '../../src/internal/query-cache'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { readComponentCall, readRefreshComponents } from '../../src/server/component-requests'
 import { createRequestHandler } from '../../src/server/request'
-import { createDefaultStore } from '../../src/store'
+import { createDefaultStore, prepareStore } from '../../src/store'
+import { deferred } from '../helpers/async'
 
 vi.mock('../../src/internal/query-cache', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/internal/query-cache')>()
@@ -354,6 +358,120 @@ describe('a component request to the request handler', () => {
 
     await response.text()
     expect(releaseQueries).toHaveBeenCalledWith(store)
+  })
+
+  /**
+   * A project page whose members component has an asynchronous props schema that the test settles by hand. The
+   * component's loader requests the members with RTK Query. The endpoint renders the component and answers with an
+   * open body, as a Flight stream that waits on the component does.
+   */
+  function slowSchemaApp() {
+    const upstream: string[] = []
+    const api = createApi({
+      reducerPath: 'membersApi',
+      baseQuery: fakeBaseQuery(),
+      endpoints: (build) => ({
+        getMembers: build.query<string[], string>({
+          queryFn(role) {
+            upstream.push(role)
+            return { data: ['Ada'] }
+          },
+        }),
+      }),
+    })
+
+    const prepare = prepareStore({
+      reducer: { [api.reducerPath]: api.reducer },
+      middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
+      apis: [api],
+    })
+
+    /** The request's store, with the members API's types, so the loader can dispatch its endpoints. */
+    let store: ReturnType<typeof prepare> | undefined
+    const createStore: typeof prepare = (...args) => {
+      store = prepare(...args)
+      return store
+    }
+
+    const requests: Promise<unknown>[] = []
+    const validation = deferred<StandardSchemaV1.Result<unknown>>()
+    const loader = vi.fn<NonNullable<ComponentDataModule['loader']>>(({ props }) => {
+      requests.push(store!.dispatch(api.endpoints.getMembers.initiate(String(props.role))))
+      return {}
+    })
+    const slowMembers: ComponentDataModule = {
+      props: { '~standard': { version: 1, vendor: 'test', validate: () => validation.promise } },
+      loader,
+    }
+
+    const render = vi.fn<ComponentEndpoint['render']>(async (call, document, _lifetime, request) => {
+      const { store, context, rawInputs, selectionSignal, reader } = document
+      const start = componentLoaders({ request, store, context }, rawInputs, selectionSignal, reader)
+      start(call.file, slowMembers, call.caller).current()
+
+      return new Response(new ReadableStream())
+    })
+
+    const handle = createRequestHandler(
+      defineRoutes([route('projects/:id', 'project')]),
+      { project: { default: () => null } },
+      createStore,
+      async () => new Response('The project page'),
+      [],
+      { isLoadable, render },
+    )
+
+    return {
+      handle,
+      validation,
+      loader,
+      upstream,
+      requests,
+      store: () => store!,
+      runningQueries: () => store!.dispatch(api.util.getRunningQueriesThunk()),
+    }
+  }
+
+  test('starts the loader once an asynchronous props schema admits the props while the response is open', async () => {
+    const app = slowSchemaApp()
+
+    const response = await app.handle(componentRequest('/projects/alpha', { props: '{"role":"owner"}' }))
+    expect(app.loader).not.toHaveBeenCalled()
+
+    app.validation.resolve({ value: { role: 'owner' } })
+    await app.validation.promise
+    await Promise.all(app.requests)
+
+    expect(app.loader).toHaveBeenCalledOnce()
+    expect(app.upstream).toEqual(['owner'])
+
+    await response.body!.cancel()
+  })
+
+  type EndResponse = (response: Response, client: AbortController) => unknown
+
+  test.each<{ name: string; end: EndResponse }>([
+    { name: 'its body is canceled', end: (response) => response.body!.cancel() },
+    { name: 'the client disconnects', end: (_response, client) => client.abort() },
+  ])('starts no loader or RTK Query request when $name while the props schema runs', async ({ end }) => {
+    const app = slowSchemaApp()
+    const client = new AbortController()
+    const request = new Request(componentRequest('/projects/alpha', { props: '{"role":"owner"}' }), {
+      signal: client.signal,
+    })
+
+    const response = await app.handle(request)
+    await end(response, client)
+    expect(releaseQueries).toHaveBeenCalledWith(app.store())
+
+    app.validation.resolve({ value: { role: 'owner' } })
+    // The check that admits the props was attached to this promise first, so it has run once this await resumes.
+    await app.validation.promise
+
+    expect(app.loader).not.toHaveBeenCalled()
+    expect(app.upstream).toEqual([])
+    expect(app.store().getState().membersApi.queries).toEqual({})
+    expect(app.runningQueries()).toEqual([])
   })
 
   test('turns a middleware redirect into a 204 that names it, since fetch can’t follow it visibly', async () => {

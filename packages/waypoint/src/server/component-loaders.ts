@@ -19,7 +19,7 @@ export interface ComponentDataModule {
   select?: ModuleSelector<DocumentState, ComponentInputs>
   /**
    * Lets the browser load the component. Its loader runs only for caller props that this schema accepts without
-   * changing them.
+   * changing them, and only if the response is still selecting views when the schema decides.
    */
   props?: StandardSchemaV1
 }
@@ -39,24 +39,35 @@ function isUnchangedProps(output: unknown, caller: string) {
   }
 }
 
+/** Where a component's loader record lives in this response, and the signal that ends the response's selections. */
+type RecordContext = {
+  reader: ReturnType<typeof createPromiseReader>
+  recordKey: string
+  signal: AbortSignal
+}
+
 /**
  * Check the caller's props, then start the loader with them. The schema may reject props but not change them, so its
  * output must serialize to the caller's normalized props. The loader, selector and views all receive the caller's
  * props, so they never disagree about a value or a query key, and every value they read is one the schema accepted as
  * it was. A synchronous schema keeps a synchronous loader synchronous.
+ *
+ * An asynchronous schema can finish after the response stops selecting views. By then no selection can read the
+ * loader's record and the store may have released its queries, so the loader starts only while `signal` is live.
  */
 function startComponentLoader(
   file: string,
   module: ComponentDataModule,
   args: LoaderArgs<unknown, DocumentStore, Props>,
   caller: string,
-  reader: ReturnType<typeof createPromiseReader>,
-  recordKey: string,
+  { reader, recordKey, signal }: RecordContext,
 ): ObservedRecord | Promise<ObservedRecord> {
   const start = () => startModuleLoader(file, module.loader, args, reader, recordKey)
   if (!module.props) return start()
 
   function admit(result: StandardSchemaV1.Result<unknown>) {
+    // Check the signal first, so a request that was abandoned never reports its props as invalid.
+    signal.throwIfAborted()
     if (result.issues) throw new InvalidComponentProps(`Managed component "${file}" received props its schema rejects.`)
     if (!isUnchangedProps(result.value, caller)) {
       throw new InvalidComponentProps(`The props schema of managed component "${file}" changed the props it accepted.`)
@@ -76,6 +87,9 @@ function startComponentLoader(
 /**
  * Cache loader results for this response by filename and normalized caller props. Rendering the same component
  * twice with equivalent props runs the loader once. Each occurrence still has its own selection.
+ *
+ * `signal` ends when the response stops selecting views. A component reached or admitted after that never starts its
+ * loader.
  */
 export function componentLoaders(
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'request' | 'store' | 'context'>,
@@ -94,7 +108,7 @@ export function componentLoaders(
 
     let record = records.get(recordKey)
     if (!record) {
-      record = startComponentLoader(file, module, { ...loaderArgs, ...inputs }, caller, reader, recordKey)
+      record = startComponentLoader(file, module, { ...loaderArgs, ...inputs }, caller, { reader, recordKey, signal })
 
       // Handle a rejection even if nothing ever renders this component's result.
       if (record instanceof Promise) void record.catch(() => {})
