@@ -8,6 +8,7 @@
     "modules/actions.test-d.ts",
     "modules/middleware.test-d.ts",
     "modules/module-types.test-d.ts",
+    "modules/route-data.test-d.ts",
     "navigation/link.test-d.ts"
   ]
 }

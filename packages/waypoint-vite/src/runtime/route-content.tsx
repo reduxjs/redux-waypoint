@@ -6,7 +6,7 @@ import type { ClientViews } from './model'
 import type { RouteActions } from './route-actions'
 import type { StateUpdates } from './state-updates'
 
-import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
+import { RouteAncestry, RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { originalFields } from '@reduxjs/waypoint/internal/server'
 import { createElement, Suspense } from 'react'
 
@@ -74,7 +74,8 @@ export function renderRouteChain(
 
   /**
    * Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. The view can show
-   * in a descendant's place, so it gets the location of the route that declared it for its relative links.
+   * in a descendant's place, so it gets the location of the route that declared it for its relative links, and reads
+   * only the routes above that route.
    */
   function renderFailure(id: number, route: MatchedRoute, retryable: boolean, through: number) {
     const { boundary } = route.owner
@@ -104,7 +105,11 @@ export function renderRouteChain(
       </Presented>
     )
 
-    return <RouteLocationProvider location={boundary.location}>{view}</RouteLocationProvider>
+    return (
+      <RouteLocationProvider location={boundary.location}>
+        <RouteAncestry depth={boundary.depth}>{view}</RouteAncestry>
+      </RouteLocationProvider>
+    )
   }
 
   function renderModule(id: number, route: MatchedRoute, children: ReactNode) {
@@ -125,6 +130,7 @@ export function renderRouteChain(
     }
 
     const clientView = views.get(route.file)
+    const { kind, pattern } = route.node
 
     if (!clientView) {
       return (
@@ -134,6 +140,7 @@ export function renderRouteChain(
           snapshot={documentSnapshot()}
           through={through}
           ownsErrors={!!route.module.Error}
+          route={{ kind, pattern, file: route.file }}
         >
           {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
         </Presented>
@@ -148,6 +155,7 @@ export function renderRouteChain(
         id={id}
         component={route.module.default}
         select={clientView.select}
+        route={{ kind, pattern }}
         file={route.file}
         Error={route.module.Error}
         data={encodeRecord(outcome.fields.data)}

@@ -1,4 +1,5 @@
 import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
+import type { RouteEntry } from '@reduxjs/waypoint/internal/navigation'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
@@ -16,7 +17,8 @@ import type { RouteActions } from './route-actions'
 import type { ViewFields } from './selected-route'
 
 import { useRevalidate } from '@reduxjs/waypoint'
-import { parseComponentInputs } from '@reduxjs/waypoint/internal/selection'
+import { RouteDataProvider } from '@reduxjs/waypoint/internal/navigation'
+import { createRouteEntry, fixedRouteView, parseComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import {
   createContext,
   createElement,
@@ -31,7 +33,7 @@ import { Provider } from 'react-redux'
 
 import { decodeRouteInputs, publicModuleError } from './model'
 import { useRouteActions } from './route-actions'
-import { SelectedRoute } from './selected-route'
+import { SelectedRoute, ShownRoute } from './selected-route'
 import { DiscoveryFailure, SelectionErrorBoundary } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
@@ -162,6 +164,7 @@ export function Presented({
   children,
   ownsErrors,
   failed,
+  route,
 }: {
   id: number
   slot: Slot
@@ -169,17 +172,45 @@ export function Presented({
   through: number
   failed?: boolean
   ownsErrors?: boolean
+  /** A server-only route's view. Its data stays on the server, so the routes below it learn only where it is. */
+  route?: RouteEntry | undefined
   children: ReactNode
 }) {
   const reportFailure = useContext(DiscoveryFailure)
   if (failed) reportFailure?.()
 
   const provider = useSlotProviderProps(id, slot, snapshot, through)
+  const content = ownsErrors ? (
+    <SelectionErrorBoundary delivery={children}>{children}</SelectionErrorBoundary>
+  ) : (
+    children
+  )
 
   return (
     <Provider {...provider}>
-      {ownsErrors ? <SelectionErrorBoundary delivery={children}>{children}</SelectionErrorBoundary> : children}
+      {route ? <RouteDataProvider route={route}>{content}</RouteDataProvider> : content}
     </Provider>
+  )
+}
+
+/** Where a client route sits in the route tree. Managed components have none. */
+type RoutePlace = Pick<RouteEntry, 'kind' | 'pattern'>
+
+/** Describe a client route to the routes below it, with the inputs and loader record of this delivery. */
+function useRouteEntry(
+  place: RoutePlace | undefined,
+  file: string,
+  inputs: ReturnType<typeof useRouteInputs>,
+  loaderData: Record<string, unknown>,
+) {
+  const { reader } = useDocument()
+  const kind = place?.kind
+  const pattern = place?.pattern
+
+  return useMemo(
+    () =>
+      kind && pattern !== undefined ? createRouteEntry({ kind, pattern }, file, inputs, loaderData, reader) : undefined,
+    [kind, pattern, file, inputs, loaderData, reader],
   )
 }
 
@@ -196,12 +227,14 @@ type ModuleViewProps = {
   actions?: RouteActions | undefined
   snapshot: DocumentState | undefined
   through: number
+  route?: RoutePlace | undefined
   children?: ReactNode
 }
 
 export function ModuleView({
   id,
   caller,
+  route: place,
   file,
   select,
   component,
@@ -227,12 +260,18 @@ export function ModuleView({
     ...(actions && { actions }),
     children,
   }
+  const route = useRouteEntry(place, file, inputs, fields.loaderData)
+  const fixedView = useMemo(
+    () => (select ? undefined : fixedRouteView({ data: fields.data, loaderData: fields.loaderData })),
+    [select, fields.data, fields.loaderData],
+  )
 
   const view = select ? (
     <SelectedRoute
       {...fields}
       inputs={inputs}
       caller={callerProps}
+      route={route}
       file={file}
       select={select}
       component={component}
@@ -243,7 +282,9 @@ export function ModuleView({
       discoveringComponents={discoveringComponents}
     />
   ) : (
-    createElement(component, { ...fields, ...callerProps, ...inputs })
+    <ShownRoute route={route} view={fixedView}>
+      {createElement(component, { ...fields, ...callerProps, ...inputs })}
+    </ShownRoute>
   )
 
   // A new loader record starts a new delivery. An error from the old record shouldn't hide the new content.

@@ -370,6 +370,7 @@ type MatchedRoute = { match: RouteMatch; rawInputs: PendingProps; inputs: Readon
  * loads only that component, under the page's route. Application middleware runs first, then route matching and input
  * validation, then the middleware of each matched route. The store and loaders, the action, or the component start
  * only after every middleware continues. Renderers share module execution, failure ownership and request cleanup.
+ * `browserFiles` names the route files whose selectors also run in the browser.
  */
 export function createRequestHandler(
   routes: readonly RouteNode[],
@@ -378,6 +379,7 @@ export function createRequestHandler(
   render: RenderDocument,
   applicationMiddleware: readonly RequestMiddleware[] = [],
   components?: ComponentEndpoint,
+  browserFiles: ReadonlySet<string> = new Set(),
 ) {
   const matchRoutes = createRouteMatcher(routes)
   const bindings = bindModules(routes, modules)
@@ -569,7 +571,15 @@ export function createRequestHandler(
       lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
       const loaderArgs = { request: page.request, params: match.params, store, context }
-      const routeModules = prepareRouteModules(match.chain, bindings, inputs, loaderArgs, selectionSignal, owners)
+      const routeModules = prepareRouteModules(
+        match.chain,
+        bindings,
+        inputs,
+        loaderArgs,
+        selectionSignal,
+        owners,
+        browserFiles,
+      )
       const document: MatchedDocument = {
         ...routeModules,
         initialState,

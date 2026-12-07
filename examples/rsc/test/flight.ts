@@ -484,6 +484,113 @@ test('disconnecting a member’s pending document closes its members read', { ti
   })
 })
 
+test('the members page names the project its address names', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    const handle = await loadBuiltHandler()
+    const members = { alpha: 'ada', beta: 'ada', gamma: 'grace' }
+
+    for (const [id, user] of Object.entries(members)) {
+      hold(id, 'update').succeed()
+      hold(id, 'members').succeed()
+
+      const document = await handle(membersRequest(id, { headers: { accept: 'text/html' }, user }))
+      const html = await document.text()
+      const navigation = await handle(membersRequest(id, { headers: { accept: 'text/x-component' }, user }))
+      const flight = await navigation.text()
+
+      assert.match(html, new RegExp(`<h2>Members of <!-- -->${id}</h2>`), id)
+      assert.match(html, new RegExp(`<li>Lead for ${id}</li>`), id)
+
+      // The heading and the members query read the project's params, so the members loader sends no project ID.
+      assert.match(flight, new RegExp(`Lead for ${id}`), id)
+      assert.doesNotMatch(flight, /projectId/, id)
+    }
+  })
+})
+
+test('a members document compares with the project that ?compare= names', { timeout: 15_000 }, async (t) => {
+  await withProjectService(async (service, hold) => {
+    t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+    hold('alpha', 'update').succeed()
+    hold('alpha', 'members').succeed()
+    hold('beta', 'members').succeed()
+
+    const handle = await loadBuiltHandler()
+    const request = (search: string) =>
+      new Request(`https://example.test/projects/alpha/members${search}`, {
+        headers: { accept: 'text/html', Cookie: 'demo-user=ada' },
+      })
+
+    const comparing = await (await handle(request('?compare=beta'))).text()
+    assert.match(comparing, /<button aria-pressed="true">beta<\/button>/)
+    assert.match(comparing, /<ul aria-label="Members of beta"><li>Lead for beta<\/li>/)
+
+    const alone = await (await handle(request(''))).text()
+    assert.match(alone, /<button aria-pressed="true">No project<\/button>/)
+    assert.doesNotMatch(alone, /Members of beta/)
+  })
+})
+
+test(
+  'a project’s server-only detail links to the edit page of the project its address names',
+  { timeout: 15_000 },
+  async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+      const handle = await loadBuiltHandler()
+
+      for (const id of ['alpha', 'beta']) {
+        hold(id, 'update').succeed()
+        hold(id, 'detail').succeed()
+
+        const address = `https://example.test/projects/${id}`
+        const html = await (await handle(new Request(address, { headers: { accept: 'text/html' } }))).text()
+        const flight = await (await handle(new Request(address, { headers: { accept: 'text/x-component' } }))).text()
+
+        assert.match(html, new RegExp(`<p id="server-content">Server detail for ${id}</p>`), id)
+        assert.match(html, new RegExp(`<a href="/projects/${id}/edit">Edit detail</a>`), id)
+
+        // The detail's select reads the ID from the project's params.
+        assert.ok(flight.includes(`{"to":"/projects/:id/edit","params":{"id":"${id}"},"children":"Edit detail"}`), id)
+      }
+    })
+  },
+)
+
+test(
+  'the activity document shows the project’s name, then the update from the project’s own read',
+  { timeout: 15_000 },
+  async (t) => {
+    await withProjectService(async (service, hold) => {
+      t.mock.property(process, 'env', { ...process.env, PROJECT_SERVICE_ORIGIN: service })
+      const update = hold('alpha', 'update')
+      hold('alpha', 'activity').succeed()
+
+      const handle = await loadBuiltHandler()
+      const response = await handle(
+        new Request('https://example.test/projects/alpha/activity', { headers: { accept: 'text/html' } }),
+      )
+
+      // The activity streams while the project's update is still being read.
+      const read = readDocument(response)
+      const shell = await read('Loading the latest update')
+      await update.started.promise
+
+      assert.match(shell, /<h2>Activity for <!-- -->Project alpha<\/h2>/)
+      assert.match(shell, /<p id="activity-title">Project alpha<\/p>/)
+      assert.doesNotMatch(shell, /id="activity-update"/)
+
+      update.succeed()
+      const html = await read()
+
+      assert.match(html, /<p id="activity-update">Latest: <!-- -->Update for alpha<\/p>/)
+      assert.match(html, /<p id="deferred">Update for alpha<\/p>/)
+      assert.equal(update.requests, 1)
+    })
+  },
+)
+
 /** Read the name the server gives the project route's actions from a page's Flight data, as the browser does. */
 async function projectActions(handle: RequestHandler) {
   const page = await handle(

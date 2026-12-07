@@ -1,6 +1,7 @@
 export type { RouteLocation } from '../navigation/destination'
 export type { FormTarget } from '../navigation/form'
 export type { NavigationAction, NavigationController, NavigationState } from '../navigation/navigation-context'
+export type { RenderedData, RouteEntry, RouteView } from '../navigation/route-data'
 
 export {
   actionHeader,
@@ -12,4 +13,11 @@ export {
 } from '../actions/protocol'
 export { registerFormTarget } from '../navigation/form'
 export { idleNavigation, NavigationContext, NavigationProvider } from '../navigation/navigation-context'
+export {
+  isUnknownRouteAncestry,
+  RouteAncestry,
+  RouteDataProvider,
+  UnknownAncestry,
+  useEnclosingRoutes,
+} from '../navigation/route-data'
 export { RouteLocationProvider } from '../navigation/route-location-context'

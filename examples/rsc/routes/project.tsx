@@ -35,12 +35,16 @@ const membersChange: RequestMiddleware<Module> = ({ request, params, context }) 
     return Response.redirect(signIn, 303)
   }
 
-  if (!params.id || !user.projects.includes(params.id)) {
+  if (!user.projects.includes(params.id)) {
     return new Response('Only project members can change this project.', { status: 403 })
   }
 }
 
 export const middleware: RequestMiddleware<Module>[] = [membersChange]
+
+/** The routes below a project read its ID and the project the members page compares it with. */
+export const params = z.object({ id: z.string() })
+export const search = z.object({ compare: z.string().optional() })
 
 export const actions = {
   rename: action({
@@ -49,14 +53,14 @@ export const actions = {
     preserve: ['name'],
     handler({ name }, { params }: ActionArgs<Module, AppStore>) {
       // The middleware has already checked that the user is a member of this project.
-      return { name: renameProject(params.id!, name) }
+      return { name: renameProject(params.id, name) }
     },
   }),
   // The submit button that sends the form names the status.
   setStatus: action({
     input: z.object({ status: z.enum(['active', 'paused'], 'Choose a status.') }),
     handler({ status }, { params }: ActionArgs<Module, AppStore>) {
-      return { status: setProjectStatus(params.id!, status) }
+      return { status: setProjectStatus(params.id, status) }
     },
   }),
 }

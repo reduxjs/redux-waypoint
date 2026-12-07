@@ -1,12 +1,14 @@
 import type { RouteProps } from '@reduxjs/waypoint'
+import type { RouteEntry, RouteView } from '@reduxjs/waypoint/internal/navigation'
 import type { DocumentReader, InputSchemas, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 import type { BrowserSelector, DocumentState, DocumentStore } from './model'
 import type { BoundActions } from './route-actions'
 
-import { createRouteSelection } from '@reduxjs/waypoint/internal/selection'
-import { createElement, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { RouteDataProvider, useEnclosingRoutes } from '@reduxjs/waypoint/internal/navigation'
+import { createRouteSelection, selectedRouteView } from '@reduxjs/waypoint/internal/selection'
+import { createElement, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
 import { SelectionFailure } from './selection-boundary'
 
@@ -15,6 +17,8 @@ export type ViewFields = RouteProps<InputSchemas & { loader: () => Record<string
 
 type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   caller?: Record<string, unknown> | undefined
+  /** A route's view tells the routes below it what it renders. A managed component's view has no route. */
+  route?: RouteEntry | undefined
   actions?: BoundActions | undefined
   inputs: ParsedInputs
   component: ComponentType<ViewFields>
@@ -27,6 +31,25 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   discoveringComponents?: true | undefined
 }
 
+/** Let the components below a route's view read the data it renders. A managed component's view has no route. */
+export function ShownRoute({
+  route,
+  view,
+  children,
+}: {
+  route: RouteEntry | undefined
+  view: RouteView | undefined
+  children: ReactNode
+}) {
+  if (!route) return children
+
+  return (
+    <RouteDataProvider route={route} view={view}>
+      {children}
+    </RouteDataProvider>
+  )
+}
+
 /**
  * Subscribe to this view's selection. A pending dependency suspends the view and a failure goes to the nearest
  * selection boundary.
@@ -34,6 +57,7 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
 export function SelectedRoute({
   component,
   caller,
+  route,
   file,
   select,
   store,
@@ -47,6 +71,10 @@ export function SelectedRoute({
   actions,
   children,
 }: SelectedRouteProps) {
+  // A route's selector reads the routes above it. They keep their entries for a delivery, as this route does.
+  const enclosing = useEnclosingRoutes()
+  const routes = route ? enclosing : undefined
+
   const selection = useMemo(
     () =>
       createRouteSelection({
@@ -58,8 +86,9 @@ export function SelectedRoute({
         snapshot,
         store,
         reader,
+        routes,
       }),
-    [file, select, caller, inputs, loaderData, data, snapshot, store, reader],
+    [file, select, caller, inputs, loaderData, data, snapshot, store, reader, routes],
   )
 
   const serverSnapshot = discoveringComponents ? selection.getSnapshot : selection.getServerSnapshot
@@ -73,6 +102,23 @@ export function SelectedRoute({
     file: string
     fields: Pick<ViewFields, 'data' | 'loaderData'>
   } | null>(null)
+
+  /**
+   * The fields this view keeps while a refresh of its page loads. Route and caller keys scope the ref to the mounted
+   * occurrence. Ordinary navigations get a new page identity even when React preserves this layout.
+   */
+  const keptFields = useCallback(() => {
+    const previous = committed.current
+    if (previous && previous.page === pageIdentity && previous.reader !== reader && previous.file === file) {
+      return previous.fields
+    }
+  }, [pageIdentity, reader, file])
+
+  // The components below read what this view renders without suspending, and follow its selection.
+  const view = useMemo(
+    () => route && selectedRouteView(selection, loaderData, keptFields, !!discoveringComponents),
+    [route, selection, loaderData, keptFields, discoveringComponents],
+  )
 
   useLayoutEffect(() => {
     if (pageIdentity && outcome.status === 'ready') {
@@ -88,15 +134,13 @@ export function SelectedRoute({
   if (outcome.status === 'ready') {
     fields = { data: outcome.data, loaderData }
   } else {
-    // Route and caller keys scope this ref to the mounted occurrence. Ordinary navigations
-    // get a new page identity even when React preserves this layout.
-    const previous = committed.current
-    if (previous && previous.page === pageIdentity && previous.reader !== reader && previous.file === file) {
-      fields = previous.fields
-    } else {
-      throw reader.waitFor(outcome.dependencies)
-    }
+    fields = keptFields()
+    if (!fields) throw reader.waitFor(outcome.dependencies)
   }
 
-  return createElement(component, { children, ...caller, ...fields, ...(actions && { actions }), ...inputs })
+  return (
+    <ShownRoute route={route} view={view}>
+      {createElement(component, { children, ...caller, ...fields, ...(actions && { actions }), ...inputs })}
+    </ShownRoute>
+  )
 }

@@ -5,7 +5,7 @@ import type { State } from '../../query-store'
 type Module = typeof import('./VisitCount')
 
 // A selector alone has no loader to start, so the browser renders it from its own store.
-export function select(state: State, _args: SelectArgs<Module>) {
+export function select(state: State, _args: SelectArgs<Module, {}>) {
   return { visits: state.visits }
 }
 

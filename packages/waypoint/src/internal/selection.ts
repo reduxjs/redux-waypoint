@@ -2,11 +2,13 @@ import type { Store } from '@reduxjs/toolkit'
 
 import type { ParsedInputs } from '../modules/module-types'
 import type { TrackedPromise } from '../modules/promise-reader'
-import type { ModuleSelector, SelectionContext } from '../modules/selection'
+import type { ModuleSelector, ReadRouteData, SelectionContext } from '../modules/selection'
+import type { RenderedData, RouteEntry, RouteView } from '../navigation/route-data'
 import type { DocumentState, RouteState } from '../store'
 
 import { createPromiseReader, observeRecord } from '../modules/promise-reader'
 import { equalFields, SelectionObserver } from '../modules/selection'
+import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
 import { withoutQuerySlices } from './query-cache'
 
 export type { InputSchemas, ParsedInputs } from '../modules/module-types'
@@ -117,6 +119,41 @@ type ReachedRoute<State extends DocumentState, Inputs extends ParsedInputs> = Se
    * dependency is still pending.
    */
   snapshot: State | undefined
+  /** The routes that enclose a route's view. A managed component's selector reads none. */
+  routes?: readonly RouteEntry[] | undefined
+}
+
+/** Read the routes above a route's outermost occurrence, as its selector does on the server. */
+function browserRouteLookup(routes: readonly RouteEntry[], file: string): ReadRouteData {
+  const above = routesAbove(routes, file)
+
+  return (pattern) => {
+    const route = findMatchedRoute(above, pattern)
+    if (!route.record) throw serverOnlyRouteError(pattern)
+
+    return route.record
+  }
+}
+
+/**
+ * Describe a client route to the routes below it. A selector below can read this route's deferred fields, and as on
+ * the server, a failure there is this route's loader's to retry.
+ */
+export function createRouteEntry(
+  place: Pick<RouteEntry, 'kind' | 'pattern'>,
+  file: string,
+  inputs: ParsedInputs,
+  loaderData: Record<string, unknown>,
+  reader: DocumentReader,
+): RouteEntry {
+  observeRecord(loaderData, reader, file)
+
+  return {
+    kind: place.kind,
+    pattern: place.pattern,
+    file,
+    record: { params: inputs.params, search: inputs.search, loaderData },
+  }
 }
 
 /**
@@ -132,11 +169,13 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
   snapshot,
   store,
   reader,
+  routes,
 }: ReachedRoute<State, Inputs>) {
   const record = observeRecord(loaderData, reader, file)
   if (!record) throw new Error('Expected a decoded loader record.')
 
-  const observer = new SelectionObserver(select, record, { file, store, reader, inputs })
+  const routeData = routes && browserRouteLookup(routes, file)
+  const observer = new SelectionObserver(select, record, { file, store, reader, inputs, routeData })
   const serverSnapshot: ReadySnapshot = { status: 'ready', data }
   let lastReady: ReadySnapshot | undefined
 
@@ -175,3 +214,36 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
 }
 
 export type RouteSelection = ReturnType<typeof createRouteSelection>
+
+const noSubscription = () => () => {}
+
+/** The view of a route without a selector. Its data stays the same for its delivery. */
+export function fixedRouteView(rendered: RenderedData): RouteView {
+  const getSnapshot = () => rendered
+  return { subscribe: noSubscription, getSnapshot, getServerSnapshot: getSnapshot }
+}
+
+/**
+ * What a selected route's view renders, for the components below it. A ready selection shows its data. While the
+ * selection is pending, the view shows the fields it kept from the page's previous delivery, or else what it last
+ * showed. During discovery the view renders the current selection, as the route does.
+ */
+export function selectedRouteView(
+  selection: RouteSelection,
+  loaderData: Record<string, unknown>,
+  kept: () => RenderedData | undefined,
+  discovering: boolean,
+): RouteView {
+  const server: RenderedData = { data: selection.getServerSnapshot().data, loaderData }
+  let last = server
+
+  function getSnapshot() {
+    const snapshot = selection.getSnapshot()
+    if (snapshot.status !== 'ready') return kept() ?? last
+
+    if (snapshot.data !== last.data) last = { data: snapshot.data, loaderData }
+    return last
+  }
+
+  return { subscribe: selection.subscribe, getSnapshot, getServerSnapshot: discovering ? getSnapshot : () => server }
+}

@@ -8,6 +8,7 @@ import type {
   StoreFactory,
 } from './model'
 
+import { isUnknownRouteAncestry } from '@reduxjs/waypoint/internal/navigation'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
 import { use } from 'react'
@@ -75,7 +76,12 @@ async function renderDiscovery(
     )
   }
 
-  const html = await renderToReadableStream(<Destination />, { signal, onError })
+  // A shown frame's view that reads a route ends that frame's discovery. It isn't a failure of the refresh.
+  const reportError = (error: unknown) => {
+    if (!isUnknownRouteAncestry(error)) onError(error)
+  }
+
+  const html = await renderToReadableStream(<Destination />, { signal, onError: reportError })
   void html.allReady.then(onAllReady, onAllReady)
 
   return html

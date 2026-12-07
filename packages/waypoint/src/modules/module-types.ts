@@ -241,6 +241,29 @@ type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer
     : { loaderData: Record<never, never> }
 
 /**
+ * Name a matched route by its full pattern, as the route tree declares it, for example `'/projects/:id'`. Waypoint
+ * can't check that the pattern belongs to `Module`, so pass the route module's type, as in
+ * `typeof import('./project')`. Without it, the pattern doesn't type-check.
+ */
+export type RoutePattern<Module> = [Module] extends [never]
+  ? "Pass the route module type, for example <typeof import('./project')>."
+  : `/${string}`
+
+/**
+ * A route selector reads the routes above it with `routeData`. Its own selection depends only on what it reads:
+ * `params` and `search` are ready at once, and `loaderData` once that route's loader has returned. Read a deferred
+ * field with `read` to wait for it too. If the field rejects, this route fails, and a retry runs the route that
+ * produced it again. A managed component's selector can't read routes, because the same component can render
+ * under any route of the page. A component names its caller inputs, `{}` when it takes none, so its selector has no
+ * `routeData`.
+ */
+type RouteLookup<Inputs> = [Inputs] extends [never]
+  ? {
+      routeData<Ancestor = never>(pattern: RoutePattern<Ancestor>): Omit<RouteData<Ancestor>, 'data'>
+    }
+  : {}
+
+/**
  * Context for a synchronous module selector. Read a plain value directly, or suspend on a
  * promise until its fulfilled value has been observed by the renderer. A retry uses the
  * current Redux state. Keep promise identities stable across calls. loaderData retains
@@ -248,7 +271,8 @@ type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer
  */
 export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Inputs> &
   ModuleInputs<Module> &
-  LoaderFields<Module> & {
+  LoaderFields<Module> &
+  RouteLookup<Inputs> & {
     read<Value>(value: Value): Awaited<Value>
   }
 
@@ -284,6 +308,12 @@ declare const callerInputs: unique symbol
 
 type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
 type ReservedProp = InjectedProp | 'retry'
+
+/**
+ * A route's data as the components below it read it: its validated `params` and `search`, its selected `data`, and
+ * its original `loaderData`, whose deferred fields are the same Promises the route received.
+ */
+export type RouteData<Module> = Pick<RouteProps<Module>, InjectedProp>
 
 /**
  * Schema libraries type an optional field as `T | undefined`, which `exactOptionalPropertyTypes` tells apart from a
@@ -350,7 +380,7 @@ export type ComponentProps<Module, Inputs extends object> =
   Extract<keyof Inputs, ReservedProp> extends never
     ? [Inputs] extends [ComponentInputRecord<Inputs>]
       ? SchemaAdmits<Module, Inputs> extends true
-        ? Inputs & Pick<RouteProps<Module>, InjectedProp> & { readonly [callerInputs]: Inputs }
+        ? Inputs & RouteData<Module> & { readonly [callerInputs]: Inputs }
         : never
       : never
     : never

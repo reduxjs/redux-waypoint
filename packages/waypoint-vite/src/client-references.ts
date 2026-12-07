@@ -18,6 +18,7 @@ const navigationBoundaries = [
   'use-navigation',
   'navigation-context',
   'route-location-context',
+  'route-data',
 ]
 
 /**

@@ -335,7 +335,9 @@ export function createFlightHandler(
       }
     : undefined
 
-  const handle = createRequestHandler(routes, modules, createStore, render, middleware, endpoint)
+  // A client route's selector also runs in the browser, which has none of a server-only route's data.
+  const browserFiles = new Set(views.keys())
+  const handle = createRequestHandler(routes, modules, createStore, render, middleware, endpoint, browserFiles)
 
   return async (request: Request) => {
     const response = await handle(request)

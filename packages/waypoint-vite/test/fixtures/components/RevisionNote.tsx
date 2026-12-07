@@ -11,7 +11,7 @@ export function loader({ store }: LoaderArgs<Module>) {
 }
 
 // The selection settles only after the loader's dispatch.
-export function select(state: { revision?: number }, { loaderData, read }: SelectArgs<Module>) {
+export function select(state: { revision?: number }, { loaderData, read }: SelectArgs<Module, {}>) {
   read(loaderData.revised)
 
   return { revision: state.revision ?? 0 }
