@@ -1,6 +1,8 @@
 import { waypoint } from '@reduxjs/waypoint-vite'
 import { defineConfig } from 'vite'
 
+import { routes } from './routes'
+
 export default defineConfig({
-  plugins: [waypoint({ store: './store.ts' })],
+  plugins: [waypoint({ routes, store: './store.ts' })],
 })

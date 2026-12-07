@@ -1,18 +1,30 @@
-# Redux Waypoint 🧭 basic application
+# Todo list
 
-From the repository root, build the application and its workspace dependencies, then start the standalone server.
+The canonical introduction to Redux Waypoint. A small todo list that shows the core authoring model:
+
+- An explicit route tree declared with `defineRoutes`.
+- A **loader** that reads the todos on the server for each page.
+- **Actions** that add, complete and remove todos, after which the page loads fresh data.
+- A **selector** that combines the loader's data with a preference kept in the browser's **Redux** store.
+- **Navigation** with `Link`, a pending indicator from `useNavigation`, and a redirect from an action.
+
+The todos live in the server's memory, so they reset when the server restarts.
+
+## Run it
+
+From the repository root:
 
 ```sh
+pnpm install
 pnpm --filter waypoint-example-basic... build
 pnpm --filter waypoint-example-basic start
 ```
 
-Open [the home page](http://127.0.0.1:3000) and follow the links to `/projects/42` or `/projects/caf%C3%A9`. The projects layout loads the list and the nested route reads the project ID. On `/projects?sort=name`, the layout's loader dispatches a Redux action and its selector uses the preference to sort the links.
+Then open http://127.0.0.1:3000. For development with hot reloading, run `pnpm --filter waypoint-example-basic dev`.
 
-Choose **Reverse order**, then follow the links between projects. The list keeps its order because the projects layout stays mounted.
+## Read these first
 
-Visit `/projects/42?demo=slow` for the route's managed pending presentation followed by a deferred update. Visit `/projects/42?demo=error` to see the local error view inside the layout.
-
-`routes/layout.tsx` wraps the home page in `routes/index.tsx` and the projects layout in `routes/projects/layout.tsx`. The project page lives in `routes/projects/[projectId]/index.tsx`. Waypoint discovers these files, and `store.ts` supplies the reducer configuration. For development run `pnpm --filter waypoint-example-basic dev`.
-
-The projects layout validates `sort` and coerces `limit` to a number with Valibot. Choose **Show one project** to change the query while keeping the layout mounted. The project page independently validates its `demo` query and normalizes its project ID to NFC before the lookup. For example, `/projects/cafe%CC%81?limit=1` finds the Coffee map project. A zero or repeated `limit` returns HTTP 400.
+1. `routes.ts` declares the pages: a root layout, the list at `/` and a page for each todo at `/todos/:id`.
+2. `routes/todos.tsx` has the list's `loader`, its `actions`, and the `select` function that hides completed todos.
+3. `routes/todo.tsx` validates the `:id` parameter and removes a todo with an action that redirects.
+4. `store.ts` defines the Redux slice for the "Hide completed todos" preference.

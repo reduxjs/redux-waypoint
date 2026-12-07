@@ -306,6 +306,20 @@ describe('a redirect', () => {
     expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce()
   })
 
+  test('is still followed when a refresh started while the action ran', async () => {
+    const response = deferred<Response>()
+    vi.stubGlobal('fetch', () => response.promise)
+    const browser = controllerOn('/projects/alpha')
+
+    const calling = callAction(browser.controller, actions, 'rename', { name: 'Apollo' })
+    browser.startRefresh()
+    response.resolve(redirectTo('/sign-in'))
+
+    // A refresh keeps the page that called the action, so the redirect still decides where the user goes.
+    expect((await calling).status).toBe('redirect')
+    expect(browser.controller.navigate).toHaveBeenCalledWith('/sign-in', false)
+  })
+
   test('to a script address is never followed', async () => {
     answer(redirectTo('javascript:alert(document.cookie)'))
     const { controller } = controllerOn('/projects/alpha')

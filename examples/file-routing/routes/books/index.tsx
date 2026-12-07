@@ -1,0 +1,47 @@
+import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+
+import { Link } from '@reduxjs/waypoint'
+import { z } from 'zod'
+
+import { listBooks } from '../../books.server'
+
+type Module = typeof import('./index')
+
+/**
+ * `routes/books/index.tsx` renders at `/books`. This schema validates its query string before the loader runs, and
+ * fills in the defaults, so `/books` means `/books?genre=all&sort=title`. A query it rejects, such as `?sort=price`,
+ * answers 400 Bad Request.
+ */
+export const search = z.object({
+  genre: z.enum(['all', 'fiction', 'history', 'science']).default('all'),
+  sort: z.enum(['title', 'year']).default('title'),
+})
+
+export function loader({ search }: LoaderArgs<Module>) {
+  return { books: listBooks(search.genre, search.sort) }
+}
+
+export default function Books({ data, search }: RouteProps<Module>) {
+  const otherSort = search.sort === 'year' ? 'title' : 'year'
+
+  return (
+    <>
+      <p>
+        Showing {search.genre === 'all' ? 'every genre' : search.genre}, sorted by {search.sort}.{' '}
+        <Link to="/books" search={{ genre: search.genre, sort: otherSort }}>
+          Sort by {otherSort}
+        </Link>
+      </p>
+      <ul>
+        {data.books.map((book) => (
+          <li key={book.id}>
+            <Link to="/books/:bookId" params={{ bookId: book.id }}>
+              {book.title}
+            </Link>{' '}
+            ({book.year})
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}

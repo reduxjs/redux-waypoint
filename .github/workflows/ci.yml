@@ -50,11 +50,9 @@ jobs:
       # Build and validate the tarballs, then serve a fixture with the packed runner.
       - run: pnpm pack:check
 
-      # Start the built example through the installed server CLI and exercise it over HTTP.
-      - run: pnpm --filter waypoint-example-basic test:smoke
-
-      # Check Flight loader fields, cancellation, and the built RSC document handler.
-      - run: pnpm --filter waypoint-example-rsc test:flight
+      # Serve each example built by pack:check through the installed server CLI. Request a page where its concept is at
+      # work, and check that the page's content arrives in both the document and the Flight response.
+      - run: pnpm test:examples
 
   browser:
     name: Browser

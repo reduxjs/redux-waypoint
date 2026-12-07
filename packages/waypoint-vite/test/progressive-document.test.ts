@@ -21,6 +21,8 @@ const upstream = createUpstream({
   '/hidden': 'Hidden',
   '/stamped': 'Stamped route',
   '/stamp': 'Stamp',
+  '/stamp/alpha': 'Alpha stamp',
+  '/stamp/beta': 'Beta stamp',
 })
 const hold = upstream.hold
 
@@ -35,7 +37,7 @@ beforeAll(async () => {
   await mkdir(artifacts, { recursive: true })
   directory = await mkdtemp(join(artifacts, 'progressive-'))
 
-  // Only the shell and the card have Error views. Every route but the quiet and folded ones has a Pending view.
+  // Only the shell and the card have Error views. Every route except quiet, folded and stamps has a Pending view.
   const routes = defineRoutes([
     layout('./shell.tsx', [
       route('board', './board.tsx', [
@@ -44,6 +46,7 @@ beforeAll(async () => {
       ]),
       route('quiet', './quiet.tsx'),
       route('folded', './folded.tsx', [route('hidden', './hidden.tsx')]),
+      route('stamps', './stamps.tsx'),
     ]),
   ])
   const builder = await createBuilder({
@@ -273,6 +276,36 @@ describe('a complete document', () => {
     expect(response.status).toBe(200)
     expect(html).toContain('<p id="shell-error">Shell unavailable</p>')
     expect(html).not.toMatch(/<h1>|<h2>/)
+  })
+})
+
+describe('a managed component rendered more than once', () => {
+  const kinds = [
+    ['document', 'text/html'],
+    ['navigation', 'text/x-component'],
+  ] as const
+
+  test.each(kinds)('runs its loader once for each distinct props in a %s', async (_kind, accept) => {
+    const response = await requestDocument('/stamps', { headers: { Accept: accept } })
+    const body = await response.text()
+
+    // Two stamps share alpha's read, and the third reads beta's.
+    expect(body).toContain('Alpha stamp')
+    expect(body).toContain('Beta stamp')
+    expect(upstream.requests('/stamp/alpha')).toBe(1)
+    expect(upstream.requests('/stamp/beta')).toBe(1)
+  })
+
+  test.each(kinds)('closes its shared and distinct reads when the %s response is canceled', async (_kind, accept) => {
+    const alpha = hold('/stamp/alpha')
+    const beta = hold('/stamp/beta')
+
+    const response = await requestDocument('/stamps', { headers: { Accept: accept } })
+    await Promise.all([alpha.arrived, beta.arrived])
+
+    // The reader stops reading the response. The loaders' reads end with it, though the client is still connected.
+    await response.body!.cancel()
+    await Promise.all([alpha.closed, beta.closed])
   })
 })
 

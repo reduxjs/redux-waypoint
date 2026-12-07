@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
 
 import { defineRoutes, route } from '../../waypoint/src/index'
 import { deferred, readDocument } from '../../waypoint/test/helpers/async'
@@ -16,11 +16,36 @@ type Handler = (request: Request) => Promise<Response>
 /** The session service gives Ada this credential. The application must never send it to the browser. */
 const serviceToken = 'service-token-sentinel'
 
+/** Grace signs in with a credential of her own, so a test can tell whose request a service read belongs to. */
+const graceToken = 'grace-token-sentinel'
+
+/** Each session cookie the session service knows, with the viewer it names and that viewer's credential. */
+const sessions = new Map([
+  ['session=ada', { name: 'Ada', token: serviceToken }],
+  ['session=grace', { name: 'Grace', token: graceToken }],
+])
+
 /** The paths the services received during the current test, in the order they arrived. */
 const arrivals: string[] = []
 
-/** The badge service waits for this before it answers, so a test can watch the component suspend. */
-let badgeAnswer: Promise<void>
+/** The credential that each badge read carried during the current test, in the order the reads arrived. */
+const badgeCredentials: string[] = []
+
+type BadgeHold = { arrived: ReturnType<typeof deferred<void>>; answer: ReturnType<typeof deferred<void>> }
+
+/** The next badge read for each viewer waits for its answer here, so a test can keep that request open. */
+const badgeHolds = new Map<string, BadgeHold>()
+
+/**
+ * Hold the next badge read for `viewer` until the test releases it. Later reads for that viewer answer at once, so a
+ * second request that ran the component loader again finishes while the first one waits.
+ */
+function holdBadge(viewer: string) {
+  const hold: BadgeHold = { arrived: deferred<void>(), answer: deferred<void>() }
+  badgeHolds.set(viewer, hold)
+
+  return { arrived: hold.arrived.promise, release: () => hold.answer.resolve() }
+}
 
 /**
  * Stand-ins for the session and project services that the fixture's middleware and loaders call. Requests to the
@@ -28,16 +53,26 @@ let badgeAnswer: Promise<void>
  */
 const services = createServer(async (request, response) => {
   const path = request.url ?? '/'
-  const authorized = request.headers.authorization === `Bearer ${serviceToken}`
+  const credential = request.headers.authorization?.replace(/^Bearer /, '')
+  const viewer = [...sessions.values()].find(({ token }) => token === credential)?.name
   arrivals.push(path)
 
-  if (path === '/session' && request.headers.cookie === 'session=ada') {
-    response.end(JSON.stringify({ name: 'Ada', token: serviceToken }))
-  } else if (path === '/access/alpha' && authorized) {
+  const session = sessions.get(request.headers.cookie ?? '')
+
+  if (path === '/session' && session) {
+    response.end(JSON.stringify(session))
+  } else if (path === '/access/alpha' && viewer) {
     response.end()
-  } else if (path === '/badge' && authorized) {
-    await badgeAnswer
-    response.end('Badge for Ada')
+  } else if (path === '/badge' && credential && viewer) {
+    badgeCredentials.push(credential)
+
+    // The badge names the viewer whose credential the read carried.
+    const hold = badgeHolds.get(viewer)
+    badgeHolds.delete(viewer)
+    hold?.arrived.resolve()
+    await hold?.answer.promise
+
+    response.end(`Badge for ${viewer}`)
   } else {
     response.writeHead(403).end()
   }
@@ -77,7 +112,13 @@ beforeAll(async () => {
 
 beforeEach(() => {
   arrivals.length = 0
-  badgeAnswer = Promise.resolve()
+  badgeCredentials.length = 0
+})
+
+afterEach(() => {
+  // Answer any read a failed test left waiting, so its request can end.
+  for (const { answer } of badgeHolds.values()) answer.resolve()
+  badgeHolds.clear()
 })
 
 afterAll(async () => {
@@ -95,9 +136,9 @@ const requestHeaders = {
   revalidation: { Accept: 'text/x-component', 'X-Waypoint-Revalidate': '1' },
 }
 
-function requestProject(id: string, kind: keyof typeof requestHeaders, viewer: 'ada' | 'anonymous' = 'ada') {
+function requestProject(id: string, kind: keyof typeof requestHeaders, viewer: 'ada' | 'grace' | 'anonymous' = 'ada') {
   const headers = new Headers(requestHeaders[kind])
-  if (viewer === 'ada') headers.set('Cookie', 'session=ada')
+  if (viewer !== 'anonymous') headers.set('Cookie', `session=${viewer}`)
 
   return handle(new Request(`${origin}/projects/${id}`, { headers }))
 }
@@ -116,24 +157,19 @@ async function builtCode(environment: 'rsc' | 'ssr' | 'client') {
 }
 
 test('a document runs each middleware once while its managed component suspends', async () => {
-  const badge = deferred<void>()
-  badgeAnswer = badge.promise
+  const badge = holdBadge('Ada')
 
-  try {
-    const response = await requestProject('alpha', 'document')
-    const read = readDocument(response)
+  const response = await requestProject('alpha', 'document')
+  const read = readDocument(response)
 
-    // The shell shows the component's Pending view. React retries the component once the badge arrives.
-    let html = await read('Waiting for the viewer badge')
-    badge.resolve()
-    html += await read()
+  // The shell shows the component's Pending view. React retries the component once the badge arrives.
+  let html = await read('Waiting for the viewer badge')
+  badge.release()
+  html += await read()
 
-    expect(response.status).toBe(200)
-    expect(html).toContain('<p>Badge for Ada</p>')
-    expect(arrivals).toEqual(['/session', '/access/alpha', '/badge'])
-  } finally {
-    badge.resolve()
-  }
+  expect(response.status).toBe(200)
+  expect(html).toContain('<p>Badge for Ada</p>')
+  expect(arrivals).toEqual(['/session', '/access/alpha', '/badge'])
 })
 
 test.each(['navigation', 'revalidation'] as const)(
@@ -169,6 +205,41 @@ test.each(['document', 'navigation', 'revalidation'] as const)(
     expect(arrivals).toEqual(['/session', '/access/beta'])
   },
 )
+
+test.each(['document', 'navigation'] as const)(
+  'overlapping %s requests from two viewers each read with their own credential and show only their own badge',
+  async (kind) => {
+    // Ada's request stays open in her component loader while Grace's request runs from start to finish.
+    const adaBadge = holdBadge('Ada')
+    const adaResponse = requestProject('alpha', kind, 'ada')
+    await adaBadge.arrived
+
+    const grace = await (await requestProject('alpha', kind, 'grace')).text()
+
+    adaBadge.release()
+    const ada = await (await adaResponse).text()
+
+    expect(badgeCredentials).toEqual([serviceToken, graceToken])
+    expect(ada).toContain('Badge for Ada')
+    expect(ada).not.toContain('Badge for Grace')
+    expect(grace).toContain('Badge for Grace')
+    expect(grace).not.toContain('Badge for Ada')
+  },
+)
+
+test('overlapping Flight requests for the same component input each run its loader', async () => {
+  const earlierBadge = holdBadge('Ada')
+  const earlier = requestProject('alpha', 'navigation')
+  await earlierBadge.arrived
+
+  // The later request reads its own badge instead of waiting for the earlier request's read.
+  const later = await (await requestProject('alpha', 'navigation')).text()
+  expect(later).toContain('Badge for Ada')
+  expect(badgeCredentials).toEqual([serviceToken, serviceToken])
+
+  earlierBadge.release()
+  expect(await (await earlier).text()).toContain('Badge for Ada')
+})
 
 test('the credential in the request context never reaches the browser', async () => {
   const html = await (await requestProject('alpha', 'document')).text()

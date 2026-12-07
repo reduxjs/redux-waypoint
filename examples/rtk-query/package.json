@@ -1,0 +1,28 @@
+{
+  "name": "waypoint-example-rtk-query",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "start": "waypoint-server",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@reduxjs/toolkit": "catalog:",
+    "@reduxjs/waypoint": "workspace:*",
+    "@reduxjs/waypoint-server": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-redux": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@reduxjs/waypoint-vite": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-rsc": "catalog:",
+    "vite": "catalog:"
+  }
+}

@@ -1,0 +1,185 @@
+import type { Browser, Page } from 'playwright-core'
+
+import type { HoldRead } from '../../../../test/project-service.ts'
+
+import { waypoint } from '@reduxjs/waypoint-vite'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { findPackageJSON } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+import { createBuilder } from 'vite'
+
+import { withProjectService } from '../../../../test/project-service.ts'
+import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
+import { routes } from '../fixtures/workspace/routes.ts'
+
+/** The workspace app's source. Its pages read the project service that the tests run and control. */
+export const workspaceRoot = fileURLToPath(new URL('../fixtures/workspace/', import.meta.url))
+
+/** The workspace app's Waypoint plugins, the same in a build and on the development server. */
+export function workspacePlugins() {
+  return waypoint({ routes, store: './store.ts', middleware: './middleware.server.ts' })
+}
+
+/** A running workspace app, the project service it reads and a browser to open its pages in. */
+export type Workspace = {
+  origin: string
+  service: string
+  hold: HoldRead
+  browser: Browser
+}
+
+/** Build the workspace app once, and serve it with a project service whose reads each test can hold. */
+export async function withBuiltWorkspace(run: (workspace: Workspace) => Promise<void>) {
+  const deployment = await mkdtemp(join(tmpdir(), 'waypoint-workspace-'))
+
+  try {
+    const builder = await createBuilder({
+      root: workspaceRoot,
+      configFile: false,
+      logLevel: 'error',
+      plugins: [workspacePlugins()],
+      build: { outDir: join(deployment, 'dist') },
+    })
+
+    await builder.buildApp()
+
+    const runner = findPackageJSON('@reduxjs/waypoint-server', import.meta.url)
+    assert.ok(runner)
+
+    await withProjectService(async (service, hold) => {
+      await withWaypointServer(
+        runner,
+        deployment,
+        async (origin) => {
+          const browser = await chromium.launch({ channel: 'chrome' })
+
+          try {
+            await run({ origin, service, hold, browser })
+          } finally {
+            await browser.close()
+          }
+        },
+        { PROJECT_SERVICE_ORIGIN: service },
+      )
+    })
+  } finally {
+    await rm(deployment, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
+type PageOptions = {
+  /** Sign in as this user. Ada is a member of alpha and beta. */
+  user?: 'ada'
+  javaScriptEnabled?: boolean
+  /** Console errors that the test causes on purpose, such as Chrome's log of a failed response. */
+  expectedErrors?: RegExp[]
+}
+
+/** What a page sent and reported, recorded from the moment it opened. */
+export type PageRecord = {
+  page: Page
+  /** Page errors and unexpected console errors, including hydration mismatches. */
+  errors: string[]
+  /** Each document load, as its method and URL. */
+  documents: string[]
+  /** Action calls from Waypoint's fetch. */
+  actions: number
+  /** Native form submissions, which load a document. */
+  submissions: number
+  /** Page refreshes. */
+  refreshes: number
+  /** The props of each component that the browser asked the server for on its own. */
+  componentRequests: string[]
+  /** The components that each refresh named for the server to render with the page. */
+  refreshedComponents: string[]
+  /** The paths that the browser itself requested from the project service. */
+  serviceRequests: string[]
+}
+
+/** Open a page in its own browser context, so pages share no cookies, cache or connections, and record its requests. */
+export async function openPage(
+  { browser, origin, service }: Workspace,
+  { user, javaScriptEnabled = true, expectedErrors = [] }: PageOptions = {},
+): Promise<PageRecord> {
+  const context = await browser.newContext({ baseURL: origin, javaScriptEnabled })
+  if (user) await context.addCookies([{ name: 'user', value: user, url: origin }])
+
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+
+  const record: PageRecord = {
+    page,
+    errors: [],
+    documents: [],
+    actions: 0,
+    submissions: 0,
+    refreshes: 0,
+    componentRequests: [],
+    refreshedComponents: [],
+    serviceRequests: [],
+  }
+
+  page.on('pageerror', (error) => record.errors.push(error.message))
+  page.on('console', (message) => {
+    const text = message.text()
+    if (message.type() === 'error' && !expectedErrors.some((expected) => expected.test(text))) record.errors.push(text)
+  })
+
+  page.on('request', (request) => {
+    const headers = request.headers()
+    const isDocument = request.isNavigationRequest() && request.frame() === page.mainFrame()
+
+    if (isDocument) record.documents.push(`${request.method()} ${request.url()}`)
+    if (isDocument && request.method() === 'POST') record.submissions++
+    if (headers['x-waypoint-action']) record.actions++
+    if (headers['x-waypoint-revalidate']) {
+      record.refreshes++
+      record.refreshedComponents.push(decodeURIComponent(headers['x-waypoint-refresh-components'] ?? ''))
+    }
+
+    const props = headers['x-waypoint-component-props']
+    if (props) record.componentRequests.push(decodeURIComponent(props))
+
+    if (request.url().startsWith(service)) record.serviceRequests.push(new URL(request.url()).pathname)
+  })
+
+  return record
+}
+
+/** The root layout marks the page once React has hydrated it. */
+export function hydrated(page: Page) {
+  return page.locator('main[data-hydrated="true"]').waitFor()
+}
+
+/**
+ * The visible element that `selector` names, once its text is exactly `text`. Streaming SSR keeps a hidden copy of
+ * content until React reveals it.
+ */
+export function showing(page: Page, selector: string, text: string) {
+  return page
+    .locator(selector)
+    .and(page.getByText(text, { exact: true }))
+    .filter({ visible: true })
+}
+
+/**
+ * Wait until the browser has sent every project service request that the page's work so far could have started. The
+ * test reloads the root layout's pinned summary, whose request the browser sends after those, and Playwright reports
+ * requests in the order the browser sends them. A request that never starts has no event to wait for otherwise.
+ *
+ * RTK Query joins a reload to a request that is still running, so the pinned summary must have loaded first.
+ */
+export async function afterEarlierRequests(page: Page) {
+  await page
+    .locator('#pinned-summary')
+    .filter({ hasText: /open tasks$/ })
+    .waitFor()
+
+  const reload = page.waitForRequest((request) => request.url().endsWith('/projects/pinned/summary'))
+  await page.getByRole('button', { name: 'Reload pinned' }).click()
+  await reload
+}

@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../waypoint/src/index'
 import { deferred, readDocument } from '../../waypoint/test/helpers/async'
@@ -60,6 +60,10 @@ beforeAll(async () => {
     './fixtures/component-requests/',
   )
 }, 60_000)
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 afterAll(async () => {
   await Promise.all(directories.map((directory) => rm(directory, { recursive: true, force: true, maxRetries: 3 })))
@@ -433,17 +437,22 @@ test('a refresh checkpoint sends settled RTK Query entries, and its state has no
   expect(Object.keys(checkpoint.changes.queries.projectsApi)).toEqual(settledSummaries)
 })
 
-test('a component request answers with the component and the RTK Query entry its loader settles', async () => {
-  const response = await handleComponents(
+/** Ask for `components/ProjectSummary.tsx` with these props, as the browser loads a component it shows. */
+function requestSummary(props: string) {
+  return handleComponents(
     new Request('http://localhost/projects/alpha', {
       headers: {
         Accept: 'text/x-component',
         'Sec-Fetch-Site': 'same-origin',
         'X-Waypoint-Component': encodeURIComponent('components/ProjectSummary.tsx'),
-        'X-Waypoint-Component-Props': encodeURIComponent('{"projectId":"beta"}'),
+        'X-Waypoint-Component-Props': encodeURIComponent(props),
       },
     }),
   )
+}
+
+test('a component request answers with the component and the RTK Query entry its loader settles', async () => {
+  const response = await requestSummary('{"projectId":"beta"}')
 
   expect(response.status).toBe(200)
   expect(response.headers.get('Content-Type')).toBe('text/x-component')
@@ -475,6 +484,33 @@ test('a component request answers with the component and the RTK Query entry its
     data: { entries: [['openTasks', 3]] },
     through: 1,
   })
+})
+
+test('a component request whose loader fails answers with a retryable failure and no server details', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  const response = await requestSummary('{"projectId":"private"}')
+  const flight = await response.text()
+
+  // The failure renders the component's Error view, so the request itself succeeds.
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Content-Type')).toBe('text/x-component')
+  expect(flight).toContain('"retryable":true,"failed":true')
+  expect(flight).not.toContain('private summary failure')
+})
+
+test('a component request with props its schema rejects fails without a retry, and its loader never runs', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  const response = await requestSummary('{"projectId":""}')
+  const flight = await response.text()
+
+  expect(response.status).toBe(200)
+  expect(flight).toContain('"retryable":false,"failed":true')
+
+  // The loader would have requested a summary, and the schema's own message stays on the server.
+  expect(flight).not.toContain('getSummary')
+  expect(flight).not.toContain('waypoint-props-only')
 })
 
 test('a refresh discovers the managed components inside a component it names', async () => {

@@ -397,6 +397,39 @@ test('a redirected or denied refresh keeps the page once the address has changed
   expect(controller.getSnapshot().state).toBe('idle')
 })
 
+test('a refresh continues the visit it shows, while a navigation and a Back each start a new visit', async () => {
+  const { controller, mount, show } = browser()
+  mount()
+  const popstate = vi.mocked(window.addEventListener).mock.calls.find(([type]) => type === 'popstate')?.[1]
+  if (typeof popstate !== 'function') throw new Error('Expected a popstate listener')
+
+  const here = new URL(location.href)
+  const firstVisit = controller.currentVisit()
+
+  // An action that redirects or declines its refresh compares visits, so a refresh must not end the one it shows.
+  vi.mocked(fetchDestination).mockResolvedValueOnce(refreshedDestination(here))
+  await controller.revalidate()
+  expect(show).toHaveBeenCalledOnce()
+  expect(controller.currentVisit()).toBe(firstVisit)
+
+  vi.mocked(fetchDestination).mockResolvedValueOnce(destination())
+  controller.navigate('/next', false)
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2))
+  const nextVisit = controller.currentVisit()
+  expect(nextVisit).not.toBe(firstVisit)
+
+  // The browser has already moved back to the first entry, which keeps its Waypoint key.
+  vi.mocked(fetchDestination).mockResolvedValueOnce(destination(here))
+  history.replaceState({ waypointEntry: 'initial' }, '')
+  location.href = here.href
+  popstate(new Event('popstate'))
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(3))
+
+  expect(fetchDestination).toHaveBeenLastCalledWith(here, expect.any(AbortSignal), false, undefined)
+  expect(controller.currentVisit()).not.toBe(nextVisit)
+  expect(controller.currentVisit()).not.toBe(firstVisit)
+})
+
 test('a second refresh supersedes the first and a navigation supersedes both', async () => {
   const { controller, show, shown } = browser()
   const first = deferred<Destination>()

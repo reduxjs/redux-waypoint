@@ -148,6 +148,31 @@ test('a child reads the data its enclosing project shows', { timeout: 180_000 },
       assert.deepEqual(errors, [])
     })
 
+    await t.test('after a navigation, a child’s use() of a project field shows the project’s new read', async () => {
+      hold('navigate', 'detail').succeed()
+      const update = hold('navigate', 'update')
+
+      const { page, errors } = await openProject(browser, origin + '/projects/navigate/overview', 'overview')
+      const first = await update.next()
+      first.respond(200, 'Update for navigate')
+
+      // The project shows its update too, so both reads of the field can be compared.
+      await button(page, 'Follow updates').click()
+      await text(page, '#project-update', 'Update for navigate')
+
+      // A navigation runs the project's loader again, and the activity waits for that delivery's read.
+      await page.getByRole('link', { name: 'Project activity' }).click()
+      const second = await update.next()
+      second.respond(200, 'Second update for navigate')
+
+      await text(page, '#activity-update', 'Latest: Second update for navigate')
+      await text(page, '#project-update', 'Second update for navigate')
+
+      assert.equal(update.requests, 2)
+      assert.equal(update.browserRequests, 0)
+      assert.deepEqual(errors, [])
+    })
+
     await t.test('a child’s selector reads the project’s inputs and loader record and follows Redux', async () => {
       serve(hold, 'select')
 
