@@ -67,6 +67,13 @@ type ServerArgs<Context> = {
  * Inputs for a route's server loader. Inferring inputs from schema exports alone lets its return
  * type be inferred even when the argument is typed with LoaderArgs<typeof import('./project')>.
  * Pass the application's inferred store type to access its reducers and dispatch extensions.
+ *
+ * A managed component's loader also receives its caller's `props`. While a page renders, the loader shares the page's
+ * store and runs after the route loaders that started first. The browser can also load a component that exports a
+ * `props` schema, for props the page didn't render. That request goes to the page's URL and runs the application and
+ * route middleware, then only this loader, with a new store of its own that no route loader has seeded. Only the RTK
+ * Query results it settles reach the browser. The browser chooses the URL and the props, so the loader must authorize
+ * its props, `params` and `search` against what middleware put in `context`.
  */
 export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
   ModuleInputs<Module> &
@@ -272,14 +279,43 @@ type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
 type ReservedProp = InjectedProp | 'retry'
 
 /**
+ * Schema libraries type an optional field as `T | undefined`, which `exactOptionalPropertyTypes` tells apart from a
+ * declared `field?: T`, and they infer mutable arrays where inputs may declare readonly ones. Props arrive as
+ * JSON, without undefined fields and in arrays of their own, so compare both sides with optional fields that accept
+ * `undefined` and with mutable arrays.
+ */
+type ComparableProps<Value> = Value extends readonly unknown[]
+  ? { -readonly [Index in keyof Value]: ComparableProps<Value[Index]> }
+  : Value extends object
+    ? { [Key in keyof Value]: ComparableProps<Value[Key]> | ({} extends Pick<Value, Key> ? undefined : never) }
+    : Value
+
+/**
+ * A `props` schema only decides whether the caller's props may load, and every part of the component receives the
+ * props as the caller wrote them. The schema must therefore accept exactly the declared inputs.
+ */
+type SchemaAdmits<Module, Inputs> = Module extends { props: infer Schema }
+  ? Schema extends StandardSchemaV1
+    ? [ComparableProps<Inputs>] extends [ComparableProps<StandardSchemaV1.InferInput<Schema>>]
+      ? [ComparableProps<StandardSchemaV1.InferInput<Schema>>] extends [ComparableProps<Inputs>]
+        ? true
+        : false
+      : false
+    : false
+  : true
+
+/**
  * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
- * declared inputs. Invalid input types and reserved prop names give `never`. At runtime, Waypoint omits
- * undefined object fields, requires finite numbers, and normalizes `-0` to `0`.
+ * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input differs from the declared
+ * inputs give `never`. At runtime, Waypoint omits undefined object fields, requires finite numbers, and normalizes
+ * `-0` to `0`.
  */
 export type ComponentProps<Module, Inputs extends object> =
   Extract<keyof Inputs, ReservedProp> extends never
     ? [Inputs] extends [ComponentInputRecord<Inputs>]
-      ? Inputs & Pick<RouteProps<Module>, InjectedProp> & { readonly [callerInputs]: Inputs }
+      ? SchemaAdmits<Module, Inputs> extends true
+        ? Inputs & Pick<RouteProps<Module>, InjectedProp> & { readonly [callerInputs]: Inputs }
+        : never
       : never
     : never
 

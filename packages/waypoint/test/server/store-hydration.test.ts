@@ -6,6 +6,8 @@ import { describe, expect, test } from 'vitest'
 
 import {
   deliverChanges,
+  deliverComponentQueries,
+  deliverQueries,
   finishDelivery,
   refreshDelivery,
   restoreSlices,
@@ -232,4 +234,70 @@ test('replaying the logged actions, including the upserts each delivery dispatch
 
   expect(logged.filter(projectsApi.util.upsertQueryEntries.match)).toHaveLength(2)
   expect(replayed).toEqual(browser.getState())
+})
+
+describe('a component response', () => {
+  /** A browser store in the middle of a route delivery, with an edited draft and a delivered summary. */
+  async function browserDuringDelivery() {
+    const logged: UnknownAction[] = []
+    const log: Middleware = () => (next) => (action) => {
+      if (isAction(action)) logged.push(action)
+      return next(action)
+    }
+
+    const browser = createQueryStore(log)
+    const document = startDelivery(route, { slices: {} })
+    deliverChanges(browser, document)
+    deliverChanges(browser, restoreSlices(document.meta, (await serverChanges('alpha')).changes))
+    browser.dispatch({ type: 'edit' })
+    logged.length = 0
+
+    return { browser, document, logged }
+  }
+
+  test('adds its fulfilled and rejected cache entries to the page that is shown', async () => {
+    const { browser } = await browserDuringDelivery()
+    const alpha = browser.getState().projectsApi.queries['getSummary("alpha")']
+
+    deliverQueries(browser, (await serverChanges('beta', 'missing')).changes.queries)
+
+    const { queries } = browser.getState().projectsApi
+    expect(queries['getSummary("beta")']).toMatchObject({ status: 'fulfilled', data: { id: 'beta', openTasks: 4 } })
+    expect(queries['getSummary("missing")']).toMatchObject({ status: 'rejected', error: { status: 404 } })
+    expect(queries['getSummary("alpha")']).toBe(alpha)
+  })
+
+  test('leaves whole slices and the route delivery that is loading alone', async () => {
+    const { browser, document, logged } = await browserDuringDelivery()
+    const before = browser.getState()
+
+    // The component's server store also changed a whole slice, which never reaches the browser this way.
+    const { changes } = await serverChanges('beta', 'missing')
+    expect(changes.slices).toHaveProperty('visits')
+    deliverQueries(browser, changes.queries)
+
+    const after = browser.getState()
+    expect(after.waypoint).toBe(before.waypoint)
+    expect(after).toMatchObject({ visits: before.visits, draft: 'Edited locally' })
+    expect(after.waypoint).toMatchObject({ delivery: { id: document.meta }, localEdits: ['draft'] })
+    expect(logged.filter(({ type }) => type.startsWith('@@waypoint/'))).toEqual([
+      deliverComponentQueries(changes.queries!),
+    ])
+
+    // The route delivery that was loading still applies its own changes and finishes.
+    deliverChanges(browser, restoreSlices(document.meta, { slices: { visits: 7 } }))
+    browser.dispatch(finishDelivery(document.meta))
+    expect(browser.getState()).toMatchObject({ visits: 7, waypoint: { serverSlices: ['visits'] } })
+    expect(browser.getState().waypoint).not.toHaveProperty('delivery')
+  })
+
+  test('with no cache entries changes nothing', async () => {
+    const { browser, logged } = await browserDuringDelivery()
+    const before = browser.getState()
+
+    deliverQueries(browser, undefined)
+
+    expect(browser.getState()).toBe(before)
+    expect(logged).toEqual([])
+  })
 })

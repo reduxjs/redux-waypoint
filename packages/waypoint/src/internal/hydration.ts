@@ -80,6 +80,12 @@ export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: st
 
 export const finishDelivery = createAction<string>('@@waypoint/delivery/finish')
 
+/**
+ * Record the failed cache entries that a component response delivered. A component response adds to the page that is
+ * shown, so it starts no delivery and leaves every other slice alone.
+ */
+export const deliverComponentQueries = createAction<QueryChanges>('@@waypoint/delivery/component-queries')
+
 export type DeliveryAction =
   | ReturnType<typeof startDelivery>
   | ReturnType<typeof refreshDelivery>
@@ -163,6 +169,8 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
       return isCurrentDelivery(state, action) ? applyChanges(state, action.payload) : state
     }
 
+    if (deliverComponentQueries.match(action)) return writeRejectedQueries(state, action.payload)
+
     if (finishDelivery.match(action)) {
       if (delivery?.id !== action.payload) return state
 
@@ -188,4 +196,17 @@ export function deliverChanges(store: DocumentStore, action: DeliveryAction) {
 
   if (store.getState().waypoint.delivery?.id !== action.meta) return
   retainDeliveredQueries(store, queries, startDelivery.match(action))
+}
+
+/**
+ * Apply the RTK Query results that a component response delivered, as a delivery applies its own. They're kept for the
+ * page that is shown. Whole slices never arrive this way: a component's own store starts from reducer defaults, so its
+ * slices would overwrite the page's state instead of adding to it.
+ */
+export function deliverQueries(store: DocumentStore, queries: QueryChanges | undefined) {
+  if (!queries) return
+
+  upsertDeliveredQueries(store, queries)
+  store.dispatch(deliverComponentQueries(queries))
+  retainDeliveredQueries(store, queries, false)
 }

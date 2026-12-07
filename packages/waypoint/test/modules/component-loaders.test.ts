@@ -1,10 +1,14 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+
 import type { LoaderArgs } from '../../src'
 import type { DocumentStore } from '../../src/store'
 
 import { expect, test, vi } from 'vitest'
+import { z } from 'zod'
 
 import { createContextKey } from '../../src'
 import { parseComponentInputs, serializeComponentInputs } from '../../src/modules/component-inputs'
+import { InvalidComponentProps } from '../../src/modules/component-protocol'
 import { createRequestContext } from '../../src/request-context'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { createDefaultStore } from '../../src/store'
@@ -139,5 +143,101 @@ test('component loaders read the request context that middleware set for the doc
   expect(start('Greeting', { loader }, serializeComponentInputs({})).current()).toMatchObject({
     status: 'ready',
     fields: { data: { greeting: 'Hello, Ada' } },
+  })
+})
+
+/** Start component loaders for one response to the home page. */
+function homeLoaders() {
+  const { request, store, context } = documentArgs('https://example.com/', '/')
+  return componentLoaders({ request, store, context }, { params: {}, search: {} }, request.signal)
+}
+
+/** A Standard Schema whose validation the test writes by hand. */
+function standardSchema(validate: StandardSchemaV1['~standard']['validate']): StandardSchemaV1 {
+  return { '~standard': { version: 1, vendor: 'test', validate } }
+}
+
+test('a props schema admits the caller props, and the loader receives them as the caller wrote them', () => {
+  const start = homeLoaders()
+  const loader = vi.fn(({ props }: { props: object }) => ({ props }))
+  const props = z.object({ projectId: z.string().transform(Number) })
+
+  const selection = start('ProjectCard', { loader, props }, serializeComponentInputs({ projectId: '42' }))
+
+  expect(loader).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ props: { projectId: '42' } }))
+  // A synchronous schema keeps a synchronous loader ready during the same render.
+  expect(selection.current()).toMatchObject({ status: 'ready', fields: { data: { props: { projectId: '42' } } } })
+})
+
+test('an asynchronous props schema starts the loader once it admits the props', async () => {
+  const start = homeLoaders()
+  const loader = vi.fn(() => ({ title: 'Launch' }))
+  const props = z.object({ projectId: z.string() }).refine(async ({ projectId }) => projectId !== 'archived')
+
+  const selection = start('ProjectCard', { loader, props }, serializeComponentInputs({ projectId: '42' }))
+  const pending = selection.current()
+  if (pending.status !== 'pending') throw new Error('Expected the schema to settle later')
+  expect(loader).not.toHaveBeenCalled()
+
+  await pending.work
+  expect(loader).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ props: { projectId: '42' } }))
+  expect(selection.current()).toMatchObject({ status: 'ready', fields: { data: { title: 'Launch' } } })
+})
+
+test.each([
+  ['a synchronous', z.object({ projectId: z.string() })],
+  ['an asynchronous', z.object({ projectId: z.string() }).refine(async () => true)],
+])('props that %s schema rejects never start the loader and fail with no producer to retry', async (_, props) => {
+  const start = homeLoaders()
+  const loader = vi.fn(() => ({}))
+
+  const selection = start('ProjectCard', { loader, props }, serializeComponentInputs({ projectId: 42 }))
+  const pending = selection.current()
+  if (pending.status !== 'pending') throw new Error('Expected a pending selection')
+
+  await expect(pending.work).rejects.toBeInstanceOf(InvalidComponentProps)
+  expect(loader).not.toHaveBeenCalled()
+  expect(selection.current()).toMatchObject({
+    status: 'failed',
+    error: expect.any(InvalidComponentProps),
+    producer: undefined,
+  })
+})
+
+test('equivalent props are validated once per response, like the loader they admit', () => {
+  const validate = vi.fn((value: unknown) => ({ value }))
+  const loader = vi.fn(() => ({}))
+  const module = { loader, props: standardSchema(validate) }
+
+  const start = homeLoaders()
+  start('Filters', module, serializeComponentInputs({ offset: 0, label: undefined }))
+  start('Filters', module, serializeComponentInputs({ offset: -0 }))
+  expect(validate).toHaveBeenCalledExactlyOnceWith({ offset: 0 })
+
+  start('Filters', module, serializeComponentInputs({ offset: 10 }))
+  homeLoaders()('Filters', module, serializeComponentInputs({ offset: 0 }))
+
+  expect(validate).toHaveBeenCalledTimes(3)
+  expect(loader).toHaveBeenCalledTimes(3)
+})
+
+test('a props schema that throws fails the component with its error, which a retry may load again', async () => {
+  const error = new Error('The schema service is unavailable')
+  const loader = vi.fn(() => ({}))
+  const props = standardSchema(() => {
+    throw error
+  })
+  const caller = serializeComponentInputs({ projectId: '42' })
+
+  const selection = homeLoaders()('ProjectCard', { loader, props }, caller)
+  const pending = selection.current()
+  if (pending.status !== 'pending') throw new Error('Expected a pending selection')
+
+  await expect(pending.work).rejects.toBe(error)
+  expect(loader).not.toHaveBeenCalled()
+  expect(selection.current()).toMatchObject({
+    status: 'failed',
+    error,
+    producer: JSON.stringify(['ProjectCard', caller]),
   })
 })
