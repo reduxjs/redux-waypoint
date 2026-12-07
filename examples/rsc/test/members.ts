@@ -178,3 +178,37 @@ test('refreshing the members page after the session ends reloads it to sign in',
     ])
   })
 })
+
+test('the members page compares with the project its address names', { timeout: 60_000 }, async () => {
+  await withExample(async ({ origin, hold, openPage }) => {
+    for (const id of ['alpha', 'beta']) hold(id, 'members').succeed()
+
+    const page = await openPage('ada')
+    const documents = recordDocuments(page)
+    const comparison = page.getByRole('region', { name: 'Comparison' })
+
+    await page.goto('/projects/alpha/members?compare=beta')
+    await page.getByRole('heading', { name: 'Members of alpha' }).waitFor()
+    await hydrated(page)
+
+    // The project validated `?compare=`, and the members page starts its comparison there.
+    await comparison.getByRole('list', { name: 'Members of beta' }).getByText('Lead for beta').waitFor()
+    assert.equal(
+      await comparison.getByRole('button', { name: 'beta', exact: true }).getAttribute('aria-pressed'),
+      'true',
+    )
+
+    // Beta's members page has no `?compare=`, so its comparison starts empty.
+    await page.getByRole('link', { name: 'Beta members' }).click()
+    await page.getByRole('heading', { name: 'Members of beta' }).waitFor()
+    await page.locator('#members', { hasText: 'Lead for beta' }).waitFor()
+
+    assert.equal(
+      await comparison.getByRole('button', { name: 'No project', exact: true }).getAttribute('aria-pressed'),
+      'true',
+    )
+    assert.equal(await comparison.getByRole('list').count(), 0)
+    assert.equal(page.url(), `${origin}/projects/beta/members`)
+    assert.deepEqual(documents, [`${origin}/projects/alpha/members?compare=beta`])
+  })
+})
