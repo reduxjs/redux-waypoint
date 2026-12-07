@@ -1,7 +1,10 @@
+import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
+
 import type { StateChanges } from '../src/runtime/model'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
+import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -106,14 +109,45 @@ function stubFetch() {
   return { fetch, answer: (request: number, response: Response) => answers[request]!(response) }
 }
 
-/** The browser side of one delivery: its store, the requests it starts, and the signal that ends it. */
+/** A controller showing one page. A test starts a navigation or refresh with `startLoading`. */
+function controllerOnPage() {
+  const visit = {}
+  let state: NavigationState = idleNavigation
+
+  const navigation = {
+    revalidate: vi.fn(async () => {}),
+    revalidateAfterAction: vi.fn(async () => {}),
+    navigate: vi.fn(),
+    follow: vi.fn(),
+    subscribe: () => () => {},
+    getSnapshot: () => state,
+    currentVisit: () => visit,
+  } satisfies NavigationController
+
+  return {
+    navigation,
+    startLoading(action: NavigationAction | 'revalidate') {
+      state = { state: 'loading', destination: '/projects/beta', action }
+    },
+  }
+}
+
+/**
+ * The browser side of one delivery: its store, the requests it starts, the signal that ends it, and the navigation
+ * controller that a redirect moves.
+ */
 function delivery() {
   const store = createStore(route)
   const page = new AbortController()
-  const follow = vi.fn()
-  const components = createComponentLoads(store, page.signal, follow)
+  const { navigation, startLoading } = controllerOnPage()
+  const components = createComponentLoads(store, page.signal, navigation)
 
-  return { store, page, follow, components }
+  return { store, page, navigation, startLoading, components }
+}
+
+/** An answer from middleware that sends the page to `/login`. */
+function redirectToLogin() {
+  return new Response(null, { status: 204, headers: { 'X-Waypoint-Redirect': '/login' } })
 }
 
 /** Resolve with `'waiting'` if the promise is still pending after the next task, or `'settled'` otherwise. */
@@ -220,13 +254,53 @@ test('a view waiting for update frames fails with its response, and the failure 
 
 test('a redirect from middleware takes the page to its address, and the component never shows', async () => {
   const { answer } = stubFetch()
-  const { follow, components } = delivery()
+  const { navigation, components } = delivery()
 
   const entry = components.load(file, alpha)
-  answer(0, new Response(null, { status: 204, headers: { 'X-Waypoint-Redirect': '/login' } }))
+  answer(0, redirectToLogin())
 
   expect(await settledYet(entry.loaded)).toBe('waiting')
-  expect(follow).toHaveBeenCalledExactlyOnceWith('/login')
+  expect(navigation.navigate).toHaveBeenCalledExactlyOnceWith('/login', false)
+})
+
+test.each(['push', 'traverse'] as const)(
+  'a redirect leaves a %s that is loading to decide where the user goes',
+  async (action) => {
+    const { answer } = stubFetch()
+    const { navigation, startLoading, components } = delivery()
+
+    startLoading(action)
+    const entry = components.load(file, alpha)
+    answer(0, redirectToLogin())
+
+    expect(await settledYet(entry.loaded)).toBe('waiting')
+    expect(navigation.navigate).not.toHaveBeenCalled()
+  },
+)
+
+test('a redirect while the page refreshes still moves the page, since a refresh keeps it', async () => {
+  const { answer } = stubFetch()
+  const { navigation, startLoading, components } = delivery()
+
+  startLoading('revalidate')
+  const entry = components.load(file, alpha)
+  answer(0, redirectToLogin())
+
+  expect(await settledYet(entry.loaded)).toBe('waiting')
+  expect(navigation.navigate).toHaveBeenCalledExactlyOnceWith('/login', false)
+})
+
+test('a redirect that arrives as its delivery ends moves no page', async () => {
+  const { answer } = stubFetch()
+  const { page, navigation, components } = delivery()
+
+  const entry = components.load(file, alpha)
+  answer(0, redirectToLogin())
+  // The fetch has already resolved, so ending the delivery can't reject it. The request reads the redirect anyway.
+  page.abort()
+
+  expect(await settledYet(entry.loaded)).toBe('waiting')
+  expect(navigation.navigate).not.toHaveBeenCalled()
 })
 
 test.each([
@@ -234,13 +308,13 @@ test.each([
   ['a response that is not Flight', new Response('<!DOCTYPE html>', { headers: { 'Content-Type': 'text/html' } })],
 ])('a request fails on %s', async (_, response) => {
   const { answer } = stubFetch()
-  const { follow, components } = delivery()
+  const { navigation, components } = delivery()
 
   const entry = components.load(file, alpha)
   answer(0, response)
 
   await expect(entry.loaded).rejects.toThrow(`Managed component "${file}" failed to load (${response.status}).`)
-  expect(follow).not.toHaveBeenCalled()
+  expect(navigation.navigate).not.toHaveBeenCalled()
 })
 
 test('props too large for a request header fail without asking the server', async () => {

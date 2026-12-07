@@ -35,13 +35,10 @@ export async function hydrateDocument(createStore: StoreFactory) {
     initialContext.pageIdentity = pageIdentity
     const store = await initialContext.store
 
-    // A component's request answers with a redirect when middleware sends the page elsewhere.
-    const follow = (href: string) => navigation.controller.navigate(href, false)
     const shown = createShownComponents()
-    initialContext.components = createComponentLoads(store, initialDelivery.signal, follow)
-    initialContext.showComponent = shown.show
-
     const navigation = createNavigationController(store, render, initialDelivery, shown.refreshHeader)
+    initialContext.components = createComponentLoads(store, initialDelivery.signal, navigation.controller)
+    initialContext.showComponent = shown.show
 
     /** Keep the navigation controller and document store mounted when the destination changes. */
     function Application({ root, context }: { root: ReactNode; context: DocumentContextValue }) {
@@ -65,7 +62,7 @@ export async function hydrateDocument(createStore: StoreFactory) {
       signal: AbortSignal,
     ) {
       if (!revalidating) pageIdentity = {}
-      const components = createComponentLoads(store, signal, follow)
+      const components = createComponentLoads(store, signal, navigation.controller)
       const context = {
         ...initialContext,
         pageIdentity,

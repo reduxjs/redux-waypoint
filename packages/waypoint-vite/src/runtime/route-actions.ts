@@ -41,8 +41,8 @@ export function isWebAddress(href: string) {
   return protocol === 'http:' || protocol === 'https:'
 }
 
-/** A navigation that started after the action, by Link or Back, decides where the user goes. */
-function isNavigating(controller: NavigationController) {
+/** A loading navigation by Link or Back decides where the user goes. A refresh keeps the page, so it doesn't. */
+export function isNavigating(controller: NavigationController) {
   const navigation = controller.getSnapshot()
   return navigation.state === 'loading' && navigation.action !== 'revalidate'
 }

@@ -1,3 +1,5 @@
+import type { NavigationController } from '@reduxjs/waypoint/internal/navigation'
+
 import type {
   ComponentContent,
   ComponentEntry,
@@ -13,7 +15,7 @@ import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from 
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { flightType } from './model'
-import { isWebAddress } from './route-actions'
+import { isNavigating, isWebAddress } from './route-actions'
 import { readStateUpdates } from './state-updates'
 
 /** A promise for work whose result no page will show. React keeps the waiting render suspended until it's replaced. */
@@ -64,11 +66,13 @@ type CachedRequest = { entry: ComponentEntry; lifetime: AbortController }
  *
  * The delivery's own response is 0, and its component requests count up from 1 in the order they're sent. For each
  * RTK Query entry, a result from an earlier request never replaces one from a later request, whichever arrives first.
+ *
+ * A redirect from middleware moves the page only while its request is live and no Link or Back navigation is loading.
  */
 export function createComponentLoads(
   store: DocumentStore,
   signal: AbortSignal,
-  follow: (href: string) => void,
+  navigation: NavigationController,
 ): ComponentLoads {
   const requests = new Map<string, CachedRequest>()
   const listeners = new Set<() => void>()
@@ -94,10 +98,12 @@ export function createComponentLoads(
       redirect: 'manual',
     })
 
-    // Middleware may redirect, for example when the session ended. The page goes where it says.
+    // Middleware may redirect, for example when the session ended. Like an action's redirect, it moves only the page
+    // that asked: never a page that replaced this request's delivery, and never while a navigation is loading. That
+    // navigation decides where the user goes, and the component stays pending until it replaces the page.
     const redirect = answer.headers.get(redirectHeader)
     if (redirect !== null && isWebAddress(redirect)) {
-      follow(redirect)
+      if (!requestSignal.aborted && !isNavigating(navigation)) navigation.navigate(redirect, false)
       return abandoned
     }
 
