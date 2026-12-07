@@ -549,7 +549,10 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
 
     expect(loaderData).toEqual({ project: { name: '42' }, label: 'Project loaded' })
 
-    const context = { ...inputs, loaderData, read: createPromiseReader().read }
+    const routeData = () => {
+      throw new Error('The fixture reads no other route.')
+    }
+    const context = { ...inputs, loaderData, read: createPromiseReader().read, routeData }
     const data = route.select(store.getState(), context)
 
     expect(data).toEqual({ heading: 'Project 42' })

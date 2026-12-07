@@ -1,14 +1,17 @@
 import type { Store } from '@reduxjs/toolkit'
 
 import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
+import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
+import type { ReadRouteData, RouteRecord } from '../modules/selection'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 
-import { createPromiseReader } from '../modules/promise-reader'
+import { createPromiseReader, TrackedPromise } from '../modules/promise-reader'
 import { parsePath } from '../routing/path'
+import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
 import { startModuleLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
 
@@ -114,6 +117,7 @@ export class RoutePresentation {
   constructor(
     /** The name the browser uses for this node's actions, if its module declares any. */
     readonly actionOwner: string | undefined,
+    readonly node: Pick<RouteNode, 'kind' | 'pattern'>,
     readonly file: string,
     readonly key: string,
     readonly location: RouteLocation,
@@ -196,10 +200,78 @@ function locateRoute(
   return { key: JSON.stringify([node.id, ...pathBindings]), location: { pathname, search, bases } }
 }
 
+/** A dependency that never settles. A route that waits on a failed route above it leaves the failure to that route. */
+const failedAbove = new TrackedPromise(new Promise(() => {}))
+
+/**
+ * Read a route's loader record for a selector below it. An asynchronous loader's record is a dependency until it
+ * settles.
+ */
+function readLoaderRecord(record: ObservedRecord | Promise<ObservedRecord>, reader: PromiseReader) {
+  if (!(record instanceof Promise)) return record.raw
+
+  const dependency = reader.track(record)!
+
+  try {
+    return (dependency.read() as ObservedRecord).raw
+  } catch (error) {
+    // The route's own Error view presents its loader's failure. The selector below it waits until the page ends.
+    if (error instanceof TrackedPromise) throw error
+    throw failedAbove
+  }
+}
+
+/**
+ * Let each file's selector read the routes above its outermost occurrence. `params` and `search` are ready at once.
+ * `loaderData` is read only when the selector asks for it, so a selector waits only for the loaders it reads.
+ */
+function createRouteLookup(
+  chain: readonly RouteNode[],
+  inputsByFile: ReadonlyMap<string, ParsedInputs>,
+  records: ReadonlyMap<string, ObservedRecord | Promise<ObservedRecord>>,
+  reader: PromiseReader,
+  browserFiles: ReadonlySet<string>,
+) {
+  const routeRecords = new Map<string, RouteRecord>()
+
+  function routeRecord(file: string): RouteRecord {
+    let routeRecord = routeRecords.get(file)
+
+    if (!routeRecord) {
+      const { params, search } = inputsByFile.get(file)!
+      routeRecord = {
+        params,
+        search,
+        get loaderData() {
+          return readLoaderRecord(records.get(file)!, reader)
+        },
+      }
+      routeRecords.set(file, routeRecord)
+    }
+
+    return routeRecord
+  }
+
+  return (file: string): ReadRouteData => {
+    const above = routesAbove(chain, file)
+
+    return (pattern) => {
+      const route = findMatchedRoute(above, pattern)
+
+      // Browser code can't read a server-only route. Fail here too, so the server renders what the browser would.
+      if (browserFiles.has(file) && !browserFiles.has(route.file)) throw serverOnlyRouteError(pattern)
+
+      return routeRecord(route.file)
+    }
+  }
+}
+
 /**
  * Start one loader per distinct matched file before evaluating any selector. An
  * application can synchronously dispatch from its last loader. Every selector
  * must see that change, including selectors for earlier files in the chain.
+ *
+ * `browserFiles` names the route files whose views and selectors also run in the browser.
  */
 export function prepareRouteModules(
   chain: readonly RouteNode[],
@@ -208,6 +280,7 @@ export function prepareRouteModules(
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
   signal: AbortSignal,
   actionOwners: ReadonlyMap<number, string>,
+  browserFiles: ReadonlySet<string> = new Set(),
 ) {
   const reader = createPromiseReader()
 
@@ -237,6 +310,8 @@ export function prepareRouteModules(
   }
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
+  const records = new Map<string, ObservedRecord | Promise<ObservedRecord>>()
+  const routeLookup = createRouteLookup(chain, inputsByFile, records, reader, browserFiles)
 
   /** Reuse the same loader and selection if a second node in the matched chain uses this file. */
   function loadModuleOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
@@ -244,7 +319,10 @@ export function prepareRouteModules(
     if (existing) return existing
 
     const record = startModuleLoader(file, module.loader, { ...loaderArgs, ...inputs }, reader)
-    const selectionContext = { file, reader, store: loaderArgs.store, inputs, signal }
+    records.set(file, record)
+
+    const routeData = routeLookup(file)
+    const selectionContext = { file, reader, store: loaderArgs.store, inputs, signal, routeData }
     const selection = new ModuleSelection(record, module.select, selectionContext, (result) => onSettle(file, result))
 
     selections.set(file, selection)
@@ -277,6 +355,7 @@ export function prepareRouteModules(
     const actionOwner = actionOwners.get(node.id)
     const presentation = new RoutePresentation(
       actionOwner,
+      node,
       node.file,
       key,
       location,

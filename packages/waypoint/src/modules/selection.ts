@@ -11,7 +11,13 @@ type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
 
 /** Selectors see a different record for each loader. The shared runtime uses a record of unknown fields here. */
 type RuntimeSelectArgs<Inputs> = Inputs &
-  Pick<SelectArgs<{ loader: () => Record<string, unknown> }>, 'loaderData' | 'read'>
+  Pick<SelectArgs<{ loader: () => Record<string, unknown> }>, 'loaderData' | 'read' | 'routeData'>
+
+/** What a selector reads about a route above it. */
+export type RouteRecord = ParsedInputs & { readonly loaderData: Record<string, unknown> }
+
+/** Find a route above the selector's own by its pattern. */
+export type ReadRouteData = (pattern: string) => RouteRecord
 
 export type ModuleSelector<State, Inputs extends ParsedInputs = ParsedInputs> = (
   state: State,
@@ -23,6 +29,13 @@ export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> 
   store: ReadableStore<State>
   reader: PromiseReader
   inputs: Inputs
+  /** Only a route's selector can read the routes above it. */
+  routeData?: ReadRouteData | undefined
+}
+
+/** A managed component renders under whichever route shows it, so its selector has no routes above it to read. */
+function componentRouteData(): never {
+  throw new Error('A managed component’s selector can’t read route data. Read it with useRouteData in its view.')
 }
 
 /**
@@ -125,6 +138,8 @@ export class SelectionObserver<State, Inputs extends ParsedInputs> {
       ...context.inputs,
       loaderData: record.raw,
       read: (value) => context.reader.read(value, this.onReject),
+      // The selector names the route's module type. The runtime finds the route by its pattern and returns its record.
+      routeData: (context.routeData ?? componentRouteData) as RuntimeSelectArgs<Inputs>['routeData'],
     }
   }
 
