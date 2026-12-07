@@ -67,6 +67,14 @@ class RequestBoundary extends Component<{ fallback: ReactNode; children: ReactNo
   }
 }
 
+/**
+ * A refresh names the components the page shows, which may live outside the route tree, for example behind browser
+ * state. SSR discovery renders their frames, so the refresh commits with their content.
+ */
+export function ShownFrame({ frameKey }: { frameKey: string }) {
+  return useDocument().readComponent?.(frameKey, true)
+}
+
 /** A response's views wait for its own update frames. */
 function Loaded({ entry }: { entry: ComponentEntry }) {
   const { content, updates } = use(entry.loaded)

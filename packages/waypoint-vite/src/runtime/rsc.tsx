@@ -23,12 +23,14 @@ import type {
 } from './model'
 
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
+import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
 import { createRequestHandler, readRefreshComponents } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
 import { componentRequest } from './component-request'
+import { ShownFrame } from './component-view'
 import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
 import { flightType } from './model'
@@ -72,6 +74,23 @@ function encodeDelivery(
     finish()
     throw error
   }
+}
+
+/**
+ * Discovery renders the frames a refresh names beside the route tree. Give them the tree's component scope, so a
+ * managed component inside one reaches its own frame, and the location of the destination's deepest route.
+ */
+function shownContent(components: ComponentRequest, document: MatchedDocument, keys: readonly string[]) {
+  // A matched destination always has at least one node in its ancestor chain.
+  const deepestRoute = document.routes.at(-1)!
+
+  return components.root(
+    <RouteLocationProvider location={deepestRoute.location}>
+      {keys.map((key) => (
+        <ShownFrame key={key} frameKey={key} />
+      ))}
+    </RouteLocationProvider>,
+  )
 }
 
 /** Wait for the outer route or a failure it can present. Descendants suspend where React reaches them. */
@@ -120,6 +139,7 @@ async function navigationResponse(
     ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
+    ...(components && shownFrames.length > 0 && { shown: shownContent(components, document, shownFrames) }),
     route: state.waypoint,
     changes: checkpoint ? { slices: {} } : stateChanges(document.initialState, state),
     modules: outerModules.filter(Boolean),
@@ -146,7 +166,7 @@ async function navigationResponse(
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
     return frames || checkpoint
-      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh, shownFrames)
+      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh)
       : flight
   }
 

@@ -2,10 +2,12 @@ import type { ComponentProps, ErrorProps, LoaderArgs, SelectArgs } from '@reduxj
 
 import type { AppState, AppStore } from '../store'
 
+import { Link } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 import { projectsApi } from '../projects-api'
 import { currentUser } from '../session'
+import MemberCount from './MemberCount'
 
 type Module = typeof import('./ProjectMembers')
 type Inputs = { projectId: string }
@@ -50,12 +52,19 @@ export function Error({ projectId, retry }: Inputs & ErrorProps) {
   )
 }
 
+/** A relative link resolves from the route that renders this component, so it keeps the page and names the project. */
 export default function ProjectMembers({ projectId, data }: ComponentProps<Module, Inputs>) {
   return (
-    <ul aria-label={`Members of ${projectId}`}>
-      {data.members.map((member) => (
-        <li key={member}>{member}</li>
-      ))}
-    </ul>
+    <>
+      <ul aria-label={`Members of ${projectId}`}>
+        {data.members.map((member) => (
+          <li key={member}>{member}</li>
+        ))}
+      </ul>
+      <MemberCount projectId={projectId} />
+      <Link to="." search={{ compare: projectId }}>
+        Link to this comparison
+      </Link>
+    </>
   )
 }

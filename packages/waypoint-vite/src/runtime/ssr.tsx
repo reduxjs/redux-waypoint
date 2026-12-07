@@ -36,20 +36,14 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
   }
 }
 
-/** A layout may first render its children after a loader has dispatched. Discover those children with
- * the current request store. The resulting HTML is discarded, so there is no hydration snapshot to replay.
+/**
+ * A layout may first render its children after a loader has dispatched. Discover those children with the current
+ * request store. Discovery also renders the components a refresh names, in the scope the server gave them. The
+ * resulting HTML is discarded, so there is no hydration snapshot to replay.
  */
 async function renderDiscovery(
   flight: ReadableStream<Uint8Array>,
-  {
-    store,
-    reachComponent,
-    shownFrames = [],
-    signal,
-    onError,
-    onAllReady,
-    reportPresentationFailure,
-  }: ComponentDiscovery,
+  { store, reachComponent, signal, onError, onAllReady, reportPresentationFailure }: ComponentDiscovery,
 ) {
   signal.throwIfAborted()
 
@@ -75,9 +69,7 @@ async function renderDiscovery(
       <DiscoveryFailure.Provider value={reportPresentationFailure}>
         <DocumentProvider context={context}>
           {model.root}
-          {shownFrames.map((key) => (
-            <ShownFrame key={key} read={context!.readComponent} frameKey={key} />
-          ))}
+          {model.shown}
         </DocumentProvider>
       </DiscoveryFailure.Provider>
     )
@@ -87,14 +79,6 @@ async function renderDiscovery(
   void html.allReady.then(onAllReady, onAllReady)
 
   return html
-}
-
-/**
- * A refresh names the components the page shows, which may live outside the route tree, for example behind browser
- * state. Rendering their frames keeps discovery open until their content is ready, so the refresh commits with it.
- */
-function ShownFrame({ read, frameKey }: { read: DocumentContextValue['readComponent']; frameKey: string }) {
-  return read?.(frameKey, true)
 }
 
 /** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */

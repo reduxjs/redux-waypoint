@@ -476,3 +476,34 @@ test('a component request answers with the component and the RTK Query entry its
     through: 1,
   })
 })
+
+test('a refresh discovers the managed components inside a component it names', async () => {
+  const shown = [['components/SummaryCard.tsx', '{"projectId":"beta"}']]
+  const response = await handleComponents(
+    new Request('http://localhost/projects/alpha', {
+      headers: {
+        Accept: 'text/x-component',
+        'X-Waypoint-Revalidate': '1',
+        'X-Waypoint-Refresh-Components': encodeURIComponent(JSON.stringify(shown)),
+      },
+    }),
+  )
+  const flight = await response.text()
+
+  // Discovery rendered the card without failing, so the refresh can commit with beta's summary.
+  const checkpoint = flightRow(flight, '{"state":')
+  expect(Object.keys(checkpoint.changes.queries.projectsApi)).toEqual(['getSummary("alpha")', 'getSummary("beta")'])
+
+  // The summary inside the card has a frame with the navigation key, though the refresh never named it.
+  const summaryKey = JSON.stringify(['components/ProjectSummary.tsx', '{"projectId":"beta"}'])
+  expect(flight).toContain(JSON.stringify({ key: summaryKey }).slice(1, -1))
+
+  // The page also renders alpha's summary, so look for the view with beta's props.
+  const summaryViews = flight
+    .split('\n')
+    .filter((row) => row.includes('"file":"components/ProjectSummary.tsx"'))
+    .map((row) => flightRow(row, '"file":"components/ProjectSummary.tsx"')[0][3])
+  const betaSummary = summaryViews.find((view) => view.caller === '{"projectId":"beta"}')
+
+  expect(betaSummary).toMatchObject({ data: { entries: [['openTasks', 3]] } })
+})

@@ -337,3 +337,49 @@ test(
     })
   },
 )
+
+test(
+  'a refresh keeps a loaded comparison’s nested count working and its link relative to the page',
+  { timeout: 60_000 },
+  async () => {
+    await withExample(async ({ origin, hold, openPage }) => {
+      hold('alpha', 'members').succeed()
+      const beta = hold('beta', 'members')
+      const refreshedMembers = { id: 'beta', members: ['Lead for beta', 'Reviewer for beta', 'New to beta'] }
+
+      const page = await openPage()
+      const requests = recordComponentRequests(page)
+      const refreshes = recordRefreshes(page)
+
+      await page.goto('/projects/alpha/members')
+      await hydrated(page)
+      await compare(page, 'beta')
+      ;(await beta.next()).respond(200, JSON.stringify({ id: 'beta', members: ['Lead for beta', 'Reviewer for beta'] }))
+      await page.getByText('beta has 2 members').waitFor()
+
+      // The refresh renders the count inside the comparison too, so it commits and the count follows the new members.
+      await page.getByRole('button', { name: 'Refresh page' }).click()
+      ;(await beta.next()).respond(200, JSON.stringify(refreshedMembers))
+      await compared(page, 'beta').getByText('New to beta').waitFor()
+      await page.getByText('beta has 3 members').waitFor()
+      await page.getByRole('button', { name: 'Refresh page' }).waitFor()
+
+      assert.deepEqual(refreshes, [betaMembers])
+      assert.deepEqual(requests, ['{"projectId":"beta"}'])
+
+      // The comparison's link resolves from the members route that renders it.
+      const link = page.getByRole('link', { name: 'Link to this comparison' })
+      assert.equal(await link.getAttribute('href'), '/projects/alpha/members?compare=beta')
+
+      // Following it renders the comparison with the page, so the browser asks for nothing more.
+      await link.click()
+      ;(await beta.next()).respond(200, JSON.stringify(refreshedMembers))
+      await page.waitForURL(`${origin}/projects/alpha/members?compare=beta`)
+      await compared(page, 'beta').getByText('New to beta').waitFor()
+      await page.getByText('beta has 3 members').waitFor()
+
+      assert.deepEqual(requests, ['{"projectId":"beta"}'])
+      assert.equal(beta.requests, 3)
+    })
+  },
+)

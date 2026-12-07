@@ -12,7 +12,6 @@ export function discoverNavigationComponents(
   requestSignal: AbortSignal,
   renderHtml: RenderHtml,
   finishRefresh?: (successful: boolean) => void,
-  shownFrames: readonly string[] = [],
 ) {
   const [browser, discovery] = flight.tee()
   const finished = new AbortController()
@@ -47,7 +46,6 @@ export function discoverNavigationComponents(
       const html = await renderHtml(input, {
         store,
         reachComponent: frames?.reach ?? (() => {}),
-        shownFrames,
         reportPresentationFailure,
         signal,
         onError: report,

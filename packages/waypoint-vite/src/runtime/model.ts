@@ -46,6 +46,11 @@ export type FlightDestination = {
   refreshCheckpoint?: Promise<RefreshCheckpoint | null>
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
+  /**
+   * Components a refresh names because the page shows them, though the route tree may not render them. Only SSR
+   * discovery renders this. The browser renders each component where the page shows it.
+   */
+  shown?: ReactNode
   route: DocumentState['waypoint']
   changes: StateChanges
   /** Flight resolves the shell's client references before releasing the destination model. */
@@ -99,8 +104,6 @@ type RenderCallbacks = {
 export type ComponentDiscovery = RenderCallbacks & {
   store: DocumentStore
   reachComponent: ServerSlots['reachComponent']
-  /** Frames for components a refresh names because the page shows them, though the route tree may not render them. */
-  shownFrames?: readonly string[]
   reportPresentationFailure(): void
 }
 
