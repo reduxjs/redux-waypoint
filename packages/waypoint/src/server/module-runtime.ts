@@ -24,6 +24,8 @@ type ErrorBoundary = {
   file: string
   inputs: ParsedInputs
   location: RouteLocation
+  /** How many routes enclose the occurrence that declares the Error view. The view reads only those routes. */
+  depth: number
 }
 type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
 
@@ -335,7 +337,7 @@ export function prepareRouteModules(
   let owner = root
   let revealedWithOwner = true
 
-  const routes = chain.map((node) => {
+  const routes = chain.map((node, depth) => {
     const module = bindings.get(node.file)!
     const inputs = inputsByFile.get(node.file)!
     const selection = loadModuleOnce(node.file, module, inputs)
@@ -346,7 +348,7 @@ export function prepareRouteModules(
     // The nearest ancestor with an Error export handles failures, starting with the node itself. A Pending export
     // after the owner starts a boundary that React can reveal later than the owner's view.
     if (module.Error) {
-      owner = new ErrorOwner({ component: module.Error, file: node.file, inputs, location })
+      owner = new ErrorOwner({ component: module.Error, file: node.file, inputs, location, depth })
       revealedWithOwner = true
     } else if (module.Pending) {
       revealedWithOwner = false

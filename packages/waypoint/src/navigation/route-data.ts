@@ -77,6 +77,20 @@ export function RouteDataProvider({
 }
 
 /**
+ * Give content the routes above the route occurrence at `depth` in the matched chain. An inherited Error view can show
+ * in a descendant's place, and it still reads the routes above the occurrence that declares it.
+ */
+export function RouteAncestry({ depth, children }: { depth: number; children: ReactNode }) {
+  const enclosing = useContext(EnclosingRoutes)
+  const routes = useMemo(
+    () => (enclosing === unknownRoutes ? enclosing : enclosing.slice(0, depth)),
+    [enclosing, depth],
+  )
+
+  return createElement(EnclosingRoutes.Provider, { value: routes }, children)
+}
+
+/**
  * Render content whose place in the route tree isn't known, like a component that a refresh renders beside the tree to
  * discover the components inside it. Reading a route there throws `UnknownRouteAncestry` instead of guessing.
  */

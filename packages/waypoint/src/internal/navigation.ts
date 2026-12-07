@@ -15,6 +15,7 @@ export { registerFormTarget } from '../navigation/form'
 export { idleNavigation, NavigationContext, NavigationProvider } from '../navigation/navigation-context'
 export {
   isUnknownRouteAncestry,
+  RouteAncestry,
   RouteDataProvider,
   UnknownAncestry,
   useEnclosingRoutes,
