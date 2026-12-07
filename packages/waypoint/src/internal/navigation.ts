@@ -13,5 +13,10 @@ export {
 } from '../actions/protocol'
 export { registerFormTarget } from '../navigation/form'
 export { idleNavigation, NavigationContext, NavigationProvider } from '../navigation/navigation-context'
-export { RouteDataProvider, useEnclosingRoutes } from '../navigation/route-data'
+export {
+  isUnknownRouteAncestry,
+  RouteDataProvider,
+  UnknownAncestry,
+  useEnclosingRoutes,
+} from '../navigation/route-data'
 export { RouteLocationProvider } from '../navigation/route-location-context'

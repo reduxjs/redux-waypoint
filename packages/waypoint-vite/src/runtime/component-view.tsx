@@ -5,6 +5,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { BrowserSelector, ComponentEntry, ComponentLoads, FlightInputs, FlightRecord } from './model'
 import type { ViewFields } from './selected-route'
 
+import { UnknownAncestry } from '@reduxjs/waypoint/internal/navigation'
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import {
   Component,
@@ -70,8 +71,23 @@ class RequestBoundary extends Component<{ fallback: ReactNode; children: ReactNo
 /**
  * A refresh names the components the page shows, which may live outside the route tree, for example behind browser
  * state. SSR discovery renders their frames, so the refresh commits with their content.
+ *
+ * A frame renders beside the tree, where the routes that enclose the component aren't known. If its view reads a route,
+ * discovery stops there without failing the refresh. A copy that the tree reaches has its own routes and discovers the
+ * components inside it. Otherwise those components load after the refresh commits, as they do inside a component the
+ * browser requests.
  */
 export function ShownFrame({ frameKey }: { frameKey: string }) {
+  return (
+    <Suspense fallback={null}>
+      <UnknownAncestry>
+        <FrameContent frameKey={frameKey} />
+      </UnknownAncestry>
+    </Suspense>
+  )
+}
+
+function FrameContent({ frameKey }: { frameKey: string }) {
   return useDocument().readComponent?.(frameKey, true)
 }
 

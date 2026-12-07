@@ -32,6 +32,16 @@ type ShownRoute = { route: RouteEntry; view: RouteView }
 /** The enclosing routes, from the root. An entry stays the same for its delivery, so selections can depend on it. */
 const EnclosingRoutes = createContext<readonly RouteEntry[]>([])
 
+/** The enclosing routes of content whose place in the route tree the renderer doesn't know. */
+const unknownRoutes: readonly RouteEntry[] = []
+
+/** Content with an unknown place in the route tree read a route. */
+class UnknownRouteAncestry extends Error {}
+
+export function isUnknownRouteAncestry(error: unknown) {
+  return error instanceof UnknownRouteAncestry
+}
+
 /** The views of the enclosing client routes. */
 const ShownRoutes = createContext<readonly ShownRoute[]>([])
 
@@ -56,7 +66,7 @@ export function RouteDataProvider({
   const enclosing = useContext(EnclosingRoutes)
   const shownRoutes = useContext(ShownRoutes)
 
-  const routes = useMemo(() => [...enclosing, route], [enclosing, route])
+  const routes = useMemo(() => (enclosing === unknownRoutes ? enclosing : [...enclosing, route]), [enclosing, route])
   const shown = useMemo(() => (view ? [...shownRoutes, { route, view }] : shownRoutes), [shownRoutes, route, view])
 
   return createElement(
@@ -64,6 +74,14 @@ export function RouteDataProvider({
     { value: routes },
     createElement(ShownRoutes.Provider, { value: shown }, children),
   )
+}
+
+/**
+ * Render content whose place in the route tree isn't known, like a component that a refresh renders beside the tree to
+ * discover the components inside it. Reading a route there throws `UnknownRouteAncestry` instead of guessing.
+ */
+export function UnknownAncestry({ children }: { children: ReactNode }) {
+  return createElement(EnclosingRoutes.Provider, { value: unknownRoutes }, children)
 }
 
 /**
@@ -80,7 +98,11 @@ export function RouteDataProvider({
  * server. A Server Component reads the routes above it in its route's `select`.
  */
 export function useRouteData<Module = never>(pattern: RoutePattern<Module>): RouteData<Module> {
-  const route = findMatchedRoute(useContext(EnclosingRoutes), pattern)
+  const enclosing = useContext(EnclosingRoutes)
+  if (enclosing === unknownRoutes)
+    throw new UnknownRouteAncestry(`Can’t read "${pattern}" where the enclosing routes aren’t known.`)
+
+  const route = findMatchedRoute(enclosing, pattern)
   const shown = useContext(ShownRoutes).find((entry) => entry.route === route)
 
   if (!route.record) throw serverOnlyRouteError(pattern)

@@ -309,39 +309,6 @@ export function ModuleView({
   return <Provider {...provider}>{content}</Provider>
 }
 
-/** What a client route's view renders. A server-only route's data stays on the server. */
-export type RouteScopeClient = { data: FlightRecord; loaderData: FlightRecord; inputs: FlightInputs }
-
-type RouteScopeProps = {
-  route: Omit<RouteEntry, 'record'>
-  client?: RouteScopeClient | undefined
-  children: ReactNode
-}
-
-/** Give content outside the route tree, like the frames a refresh renders beside it, a route the page presents. */
-export function RouteScope({ route, client, children }: RouteScopeProps) {
-  const { decodeRecord, reader } = useDocument()
-
-  const { entry, view } = useMemo(() => {
-    if (!client) return { entry: route, view: undefined }
-
-    const inputs = decodeRouteInputs(client.inputs, decodeRecord)
-    const loaderData = decodeRecord(client.loaderData)
-
-    // Discovery renders what the server selected.
-    return {
-      entry: createRouteEntry(route, route.file, inputs, loaderData, reader),
-      view: fixedRouteView({ data: decodeRecord(client.data), loaderData }),
-    }
-  }, [route, client, decodeRecord, reader])
-
-  return (
-    <RouteDataProvider route={entry} view={view}>
-      {children}
-    </RouteDataProvider>
-  )
-}
-
 /** A native use() in a client component can suspend long after SSR discarded its fallback slot. */
 export function PendingSlot({
   initial,

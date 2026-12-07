@@ -60,8 +60,9 @@ export function renderRouteChain(
   views: ClientViews,
   updates: StateUpdates,
   slots?: DocumentSlots,
-  encodeRecord = createFlightRecordEncoder(),
 ) {
+  const encodeRecord = createFlightRecordEncoder()
+
   // An Error owner in a streamed document waits only for the routes React reveals with it. A complete document has
   // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
   const presentationScope = !slots ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
