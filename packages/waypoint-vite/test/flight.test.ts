@@ -127,6 +127,37 @@ test('selection can complete while a shared Flight field is still pending', asyn
   expect(await received.nested.details).toBe('Project details')
 })
 
+test('selection reads a Flight field that has arrived without waiting for another task', async () => {
+  const raw = { title: Promise.resolve('Projects'), details: Promise.reject(new Error('Details unavailable')) }
+  const stream = encode(raw, { onError: () => 'project-unavailable' })
+
+  // Decode the whole response first, so both fields have arrived before anything reads them.
+  const [decoding, complete] = stream.tee()
+  const received = await decode<typeof raw>(decoding)
+  await new Response(complete).arrayBuffer()
+
+  const store = createDefaultStore({ pathname: '/projects/42', pattern: '/projects/:id' })
+  const reader = createPromiseReader()
+  const record = observeRecord(received, reader)
+  if (!record) throw new Error('Expected a decoded loader record')
+
+  const selection = new ModuleSelection(
+    record,
+    (_state, { read, loaderData }) => ({ title: read(loaderData.title) }),
+    {
+      file: 'project',
+      reader,
+      store,
+      inputs: { params: { id: '42' }, search: {} },
+      signal: new AbortController().signal,
+    },
+    () => {},
+  )
+
+  expect(selection.current()).toMatchObject({ status: 'ready', fields: { data: { title: 'Projects' } } })
+  expect(() => reader.read(received.details)).toThrow(expect.objectContaining({ digest: 'project-unavailable' }))
+})
+
 test('Flight preserves the digest for a rejected loader field', async () => {
   const field = deferred<string>()
   const received = await decode<{ field: Promise<string> }>(
