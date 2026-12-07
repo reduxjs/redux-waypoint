@@ -16,7 +16,7 @@
     "*.config.ts",
     "packages/*/*.config.ts",
     "packages/*/test/**/*.ts",
-    "examples/*/test/**/*.ts",
+    "test/*.ts",
     "test/type-boundaries/*.ts"
   ]
 }
