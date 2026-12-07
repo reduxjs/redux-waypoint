@@ -50,7 +50,8 @@ jobs:
       # Build and validate the tarballs, then serve a fixture with the packed runner.
       - run: pnpm pack:check
 
-      # Serve each example built by pack:check through the installed server CLI and request its home page.
+      # Serve each example built by pack:check through the installed server CLI. Request a page where its concept is at
+      # work, and check that the page's content arrives in both the document and the Flight response.
       - run: pnpm test:examples
 
   browser:

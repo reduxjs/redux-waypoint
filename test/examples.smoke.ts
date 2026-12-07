@@ -6,19 +6,77 @@ import { withBuiltExample } from './with-waypoint-server.ts'
 
 const examples = new URL('../examples/', import.meta.url)
 
-/** Every example directory, so a new example is covered without registering it here. */
+type Destination = {
+  /** What the page shows working, for the test's name. */
+  shows: string
+  path: string
+  headers?: Record<string, string>
+  /** Sample data that only reaches the page when that worked. The document renders it, and Flight sends it. */
+  content: string
+}
+
+/** One page for each example where its concept is at work, and content that appears only when it worked. */
+const destinations: Record<string, Destination> = {
+  basic: { shows: 'loaded and selected todos', path: '/', content: 'Add a todo of your own' },
+  'file-routing': {
+    shows: 'a book from a dynamic file route',
+    path: '/books/the-guns-of-august',
+    content: 'The first month of the First World War',
+  },
+  rsc: {
+    shows: 'an article rendered by a Server Component',
+    path: '/articles/server-components',
+    // The stored body breaks this sentence across lines. Only the server-only component joins it.
+    content: 'the modules it imports and the data it reads stay behind.',
+  },
+  streaming: {
+    shows: 'a project with its deferred activity',
+    path: '/projects/atlas',
+    content: 'Priya merged the search redesign.',
+  },
+  'ancestor-data': {
+    shows: 'an index route reading its project’s data',
+    path: '/projects/community-garden',
+    content: 'Turn the empty lot on Elm Street into raised beds that anyone on the block can tend.',
+  },
+  'managed-components': {
+    shows: 'product cards loaded by their own loaders',
+    path: '/?products=coffee-maker,blender',
+    content: '12 cups',
+  },
+  middleware: {
+    shows: 'a note its signed-in owner can read',
+    path: '/notes/1',
+    headers: { Cookie: 'demo-session=ada' },
+    content: 'The engine could weave algebraic patterns.',
+  },
+  forms: { shows: 'a contact’s edit form', path: '/contacts/3', content: 'katherine@example.com' },
+  'rtk-query': { shows: 'a forecast loaded through RTK Query', path: '/cities/oslo', content: 'Clear and cold' },
+  'activity-feed': {
+    shows: 'the first page of an infinite query',
+    path: '/projects/atlas',
+    content: 'Shipped the faster query.',
+  },
+}
+
 const names = readdirSync(examples, { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && existsSync(new URL(`${entry.name}/package.json`, examples)))
   .map((entry) => entry.name)
 
-for (const name of names) {
-  test(`the built ${name} example serves its home page through waypoint-server`, async () => {
+test('every example has a destination', () => {
+  assert.deepEqual(Object.keys(destinations).sort(), names.sort())
+})
+
+for (const [name, { shows, path, headers = {}, content }] of Object.entries(destinations)) {
+  test(`the built ${name} example serves ${shows} through waypoint-server`, async () => {
     const application = new URL(`${name}/`, examples)
     assert.ok(existsSync(new URL('dist/server.mjs', application)), `Build ${name} first with pnpm build`)
 
     await withBuiltExample(application, async (origin) => {
-      // Follow redirects, so an example that sends visitors elsewhere first, such as to sign in, still answers a page.
-      const document = await fetch(new URL('/', origin), { signal: AbortSignal.timeout(10_000) })
+      const url = new URL(path, origin)
+
+      // The destination answers itself. A redirect, such as to sign in, isn't the page under test.
+      const document = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
 
       assert.equal(document.status, 200)
       assert.match(document.headers.get('content-type') ?? '', /^text\/html\b/i)
@@ -28,15 +86,20 @@ for (const name of names) {
       assert.match(html, /<title>[^<]+<\/title>/)
       assert.match(html, /<\/html>\s*$/i)
 
+      // The document also inlines the Flight payload in scripts. Only the rendered markup shows the content.
+      const markup = html.replace(/<script\b[^]*?<\/script>/gi, '')
+      assert.ok(markup.includes(content), `The document should show "${content}"`)
+
       // A client navigation to the same page asks for Flight instead of HTML.
-      const navigation = await fetch(document.url, {
-        headers: { Accept: 'text/x-component' },
+      const navigation = await fetch(url, {
+        headers: { ...headers, Accept: 'text/x-component' },
+        redirect: 'manual',
         signal: AbortSignal.timeout(10_000),
       })
 
       assert.equal(navigation.status, 200)
       assert.match(navigation.headers.get('content-type') ?? '', /^text\/x-component\b/i)
-      await navigation.body?.cancel()
+      assert.ok((await navigation.text()).includes(content), `The Flight response should send "${content}"`)
     })
   })
 }
