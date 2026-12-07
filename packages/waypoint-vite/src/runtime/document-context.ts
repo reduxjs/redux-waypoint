@@ -1,7 +1,7 @@
 import type { DeliveryAction } from '@reduxjs/waypoint/internal/hydration'
 import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
-import type { DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
+import type { ComponentLoads, DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
 import { deliverChanges, startDelivery } from '@reduxjs/waypoint/internal/hydration'
@@ -17,6 +17,10 @@ export interface DocumentContextValue {
   discoveringComponents?: true
   readComponent?: ReturnType<typeof readComponentFrames>['read'] | undefined
   reachComponent?: ServerSlots['reachComponent'] | undefined
+  /** The browser loads the components that this delivery's server render didn't reach. */
+  components?: ComponentLoads | undefined
+  /** Count a loadable component as shown, so a refresh renders it too. Returns the call that stops counting it. */
+  showComponent?: ((file: string, caller: string) => () => void) | undefined
   reader: DocumentReader
   store: Promise<DocumentStore>
   /** Presented views wait for the update frames that preceded them. SSR renders from snapshots and never waits. */

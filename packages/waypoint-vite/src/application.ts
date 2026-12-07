@@ -51,11 +51,14 @@ function sameRouteFiles(next: RouteManifest, current: RouteManifest) {
   return next.every((node, position) => node.file === current[position]?.file)
 }
 
-/** A component needs a different binding if it gains or loses a loader. */
+/** A component needs a different binding if it gains or loses a loader or a `props` schema. */
 function sameComponents(next: ReadonlyMap<string, ComponentFile>, current: ReadonlyMap<string, ComponentFile>) {
   if (next.size !== current.size) return false
 
-  return [...next].every(([id, component]) => current.get(id)?.loader === component.loader)
+  return [...next].every(([id, component]) => {
+    const previous = current.get(id)
+    return previous?.loader === component.loader && previous.props === component.props
+  })
 }
 
 /**

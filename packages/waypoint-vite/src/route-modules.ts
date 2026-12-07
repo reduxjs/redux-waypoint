@@ -39,6 +39,7 @@ function exportView(names: string[], file: string) {
 function componentFacade(file: string, component: ComponentFile, analysis: RouteAnalysis, server: boolean) {
   const localFile = './' + basename(file)
   const componentKey = JSON.stringify(component.file)
+  const loading = !component.loader ? 'none' : component.props ? 'browser' : 'server'
   const names = server ? analysis.referenceExports : analysis.viewExports
   const namedViewExports = exportView(
     names.filter((name) => name !== 'default'),
@@ -57,7 +58,7 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
   return [
     `import { bindComponent } from ${JSON.stringify(runtimeModulePath('component-view.tsx'))}`,
     `import * as view from ${JSON.stringify(clientViewSpecifier(localFile))}`,
-    `export default bindComponent(${componentKey}, view, ${component.loader})`,
+    `export default bindComponent(${componentKey}, view, ${JSON.stringify(loading)})`,
     namedViewExports,
   ].join('\n')
 }
@@ -122,8 +123,12 @@ export function resolveRouteFiles(
   return { byFilename, clientIds }
 }
 
+function isRouteSchema(name: string) {
+  return name === 'params' || name === 'search'
+}
+
 function isSchemaExport(exported: ForwardedExport['exported']) {
-  return exported === 'params' || exported === 'search'
+  return isRouteSchema(exported) || exported === 'props'
 }
 
 /**
@@ -135,13 +140,16 @@ function canForward({ exported, name, nested }: ForwardedExport, target: string,
 
   if (splitModules.has(target)) {
     if (nested) return false
-    return isSchemaExport(exported) ? name === 'params' || name === 'search' : name === exported
+    return isRouteSchema(exported) ? isRouteSchema(name) : name === exported
   }
 
   return isSchemaExport(exported) && schemaFile.test(target)
 }
 
 function allowedForwardSources(exported: ForwardedExport['exported']) {
+  if (exported === 'props')
+    return 'a .server module, a shared .schema module, or the props of another managed component'
+
   return isSchemaExport(exported)
     ? 'a .server module, a shared .schema module, or a schema export of another registered route'
     : `a .server module or the ${exported} of another registered route`
@@ -280,9 +288,19 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
           )
         }
 
+        // The schema decides which props may start the loader, so without a loader it has nothing to admit.
+        if (analysis.hasProps && !analysis.hasLoader) {
+          this.error(`Reusable component "${component.file}" exports props but no loader to load with them.`)
+        }
+
         if (isComponentData(id)) return analysis.project('data')
 
         return { code: componentFacade(file, component, analysis, isRsc), map: { mappings: '' } }
+      }
+
+      // Only a managed component has caller props for a schema to check.
+      if (analysis.hasProps) {
+        this.error(`Route "${file}" cannot export props; only managed components receive caller props.`)
       }
 
       // SSR and browser imports get the route's view exports.

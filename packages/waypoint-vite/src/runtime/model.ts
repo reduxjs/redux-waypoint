@@ -52,6 +52,25 @@ export type FlightDestination = {
   modules: readonly unknown[]
 }
 
+/** A component the browser asked for. Its view waits for the update frames sent ahead of it, like a page's. */
+export type ComponentContent = { component: ReactNode }
+
+/** A component response, decoded. Its views wait for `updates` to apply the frames sent ahead of them. */
+export type LoadedComponent = { content: ReactNode; updates: { reached(position: number): Promise<void> | undefined } }
+
+/** One request for a component and its caller props. Every render of that pair reads the same promise. */
+export type ComponentEntry = { id: number; loaded: Promise<LoadedComponent> }
+
+/** The browser's requests for the components that a delivery's server render didn't reach. */
+export interface ComponentLoads {
+  load(file: string, caller: string): ComponentEntry
+  /** Load the component again if `failed` is still its current request. */
+  retry(file: string, caller: string, failed: ComponentEntry): void
+  /** A retry notifies every occurrence, so they all read the new request. */
+  subscribe(listener: () => void): () => void
+  getVersion(): number
+}
+
 /** Content completion bounds the server store subscription. Both streams travel in one Flight response. */
 export type FlightDelivery = {
   content: ReadableStream<Uint8Array>
@@ -80,6 +99,8 @@ type RenderCallbacks = {
 export type ComponentDiscovery = RenderCallbacks & {
   store: DocumentStore
   reachComponent: ServerSlots['reachComponent']
+  /** Frames for components a refresh names because the page shows them, though the route tree may not render them. */
+  shownFrames?: readonly string[]
   reportPresentationFailure(): void
 }
 

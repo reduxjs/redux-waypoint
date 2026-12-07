@@ -41,7 +41,15 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
  */
 async function renderDiscovery(
   flight: ReadableStream<Uint8Array>,
-  { store, reachComponent, signal, onError, onAllReady, reportPresentationFailure }: ComponentDiscovery,
+  {
+    store,
+    reachComponent,
+    shownFrames = [],
+    signal,
+    onError,
+    onAllReady,
+    reportPresentationFailure,
+  }: ComponentDiscovery,
 ) {
   signal.throwIfAborted()
 
@@ -65,7 +73,12 @@ async function renderDiscovery(
 
     return (
       <DiscoveryFailure.Provider value={reportPresentationFailure}>
-        <DocumentProvider context={context}>{model.root}</DocumentProvider>
+        <DocumentProvider context={context}>
+          {model.root}
+          {shownFrames.map((key) => (
+            <ShownFrame key={key} read={context!.readComponent} frameKey={key} />
+          ))}
+        </DocumentProvider>
       </DiscoveryFailure.Provider>
     )
   }
@@ -74,6 +87,14 @@ async function renderDiscovery(
   void html.allReady.then(onAllReady, onAllReady)
 
   return html
+}
+
+/**
+ * A refresh names the components the page shows, which may live outside the route tree, for example behind browser
+ * state. Rendering their frames keeps discovery open until their content is ready, so the refresh commits with it.
+ */
+function ShownFrame({ read, frameKey }: { read: DocumentContextValue['readComponent']; frameKey: string }) {
+  return read?.(frameKey, true)
 }
 
 /** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */

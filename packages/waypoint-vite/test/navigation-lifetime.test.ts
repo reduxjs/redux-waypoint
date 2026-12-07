@@ -30,6 +30,7 @@ const createStore = prepareStore({ reducer: { visits: visits.reducer } })
 function browser(
   store = createStore(home, { waypoint: home, visits: 0 }),
   entryState: object = { waypointEntry: 'initial' },
+  shownComponents?: () => string | undefined,
 ) {
   const url = new URL('https://example.org/')
   const fallback = deferred<URL>()
@@ -68,7 +69,7 @@ function browser(
   const initial = new AbortController()
   const shown = deferred<void>()
   const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
-  const { controller, mount } = createNavigationController(store, show, initial)
+  const { controller, mount } = createNavigationController(store, show, initial, shownComponents)
 
   return { store, initial, controller, mount, show, shown, fallback }
 }
@@ -202,10 +203,11 @@ test('a superseded response cannot install its component or update readers with 
   controller.navigate('/next', false)
   const oldRequest = vi.mocked(fetchDestination).mock.lastCall![1]
   controller.navigate('/latest', false)
+  const latestRequest = vi.mocked(fetchDestination).mock.lastCall![1]
   await shown.promise
 
   expect(oldRequest.aborted).toBe(true)
-  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false, latest.updates)
+  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false, latest.updates, latestRequest)
 
   earlier.resolve({ ...destination(), readComponent: () => 'Earlier component' })
   await earlier.promise
@@ -280,6 +282,48 @@ test.each(['before', 'after'] as const)(
   },
 )
 
+test('only a refresh names the loadable components the page shows', async () => {
+  const shownComponents = vi.fn(() => 'shown components')
+  const { controller, shown } = browser(undefined, undefined, shownComponents)
+  const here = new URL(location.href)
+  vi.mocked(fetchDestination).mockResolvedValueOnce(refreshedDestination(here))
+
+  await controller.revalidate()
+  await shown.promise
+
+  const request = vi.mocked(fetchDestination).mock.lastCall![1]
+  expect(fetchDestination).toHaveBeenCalledWith(here, request, true, 'shown components')
+
+  vi.mocked(fetchDestination).mockResolvedValueOnce(destination())
+  controller.navigate('/next', false)
+
+  expect(vi.mocked(fetchDestination).mock.lastCall).toEqual([next, expect.any(AbortSignal), false, undefined])
+  expect(shownComponents).toHaveBeenCalledOnce()
+})
+
+test('a page the browser restores from its back/forward cache refreshes to stream again', async () => {
+  const { mount, initial, shown } = browser()
+  mount()
+  const listener = (type: string) => vi.mocked(window.addEventListener).mock.calls.find(([name]) => name === type)?.[1]
+  const pagehide = listener('pagehide')
+  const pageshow = listener('pageshow')
+  if (typeof pagehide !== 'function' || typeof pageshow !== 'function') throw new Error('Expected page listeners')
+
+  // The first show of a page is no restore.
+  pageshow(Object.assign(new Event('pageshow'), { persisted: false }))
+  expect(fetchDestination).not.toHaveBeenCalled()
+
+  pagehide(new Event('pagehide'))
+  expect(initial.signal.aborted).toBe(true)
+
+  const here = new URL(location.href)
+  vi.mocked(fetchDestination).mockResolvedValueOnce(refreshedDestination(here))
+  pageshow(Object.assign(new Event('pageshow'), { persisted: true }))
+  await shown.promise
+
+  expect(fetchDestination).toHaveBeenCalledWith(here, expect.any(AbortSignal), true, undefined)
+})
+
 test('a refresh keeps the page usable and commits without changing history or scroll', async () => {
   const { controller, store, initial, show, shown } = browser()
   const refresh = deferred<Destination>()
@@ -292,7 +336,7 @@ test('a refresh keeps the page usable and commits without changing history or sc
   expect(initial.signal.aborted).toBe(false)
 
   const request = vi.mocked(fetchDestination).mock.lastCall![1]
-  expect(fetchDestination).toHaveBeenCalledWith(here, request, true)
+  expect(fetchDestination).toHaveBeenCalledWith(here, request, true, undefined)
   refresh.resolve(refreshedDestination(here))
   await shown.promise
 
@@ -376,7 +420,8 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
   second.resolve(refreshedDestination(here))
   await Promise.all([first.promise, second.promise])
 
-  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false, navigated.updates)
+  const navigationRequest = vi.mocked(fetchDestination).mock.calls[2]![1]
+  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false, navigated.updates, navigationRequest)
   expect(history.pushState).toHaveBeenCalledOnce()
 })
 

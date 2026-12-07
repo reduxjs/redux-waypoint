@@ -1,0 +1,194 @@
+import type {
+  ComponentContent,
+  ComponentEntry,
+  ComponentLoads,
+  DocumentStore,
+  FlightDelivery,
+  LoadedComponent,
+} from './model'
+import type { ReceivedUpdates } from './state-updates'
+
+import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
+import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from '@reduxjs/waypoint/internal/selection'
+import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
+
+import { flightType } from './model'
+import { isWebAddress } from './route-actions'
+import { readStateUpdates } from './state-updates'
+
+/** A promise for work whose result no page will show. React keeps the waiting render suspended until it's replaced. */
+const abandoned = new Promise<never>(() => {})
+
+/**
+ * A view's fence fails with its response. React reads one promise per position, which rejects when the update stream
+ * fails, so the component's error boundary shows its Error view in place of a view that would wait forever.
+ */
+function fenceUpdates(received: ReceivedUpdates, failed: Promise<never>): LoadedComponent['updates'] {
+  const waits = new Map<number, Promise<void>>()
+
+  return {
+    reached(position) {
+      const pending = received.reached(position)
+      if (!pending) return undefined
+
+      let wait = waits.get(position)
+      if (!wait) waits.set(position, (wait = Promise.race([pending, failed])))
+
+      return wait
+    },
+  }
+}
+
+/** Unique across deliveries, so a request boundary that a navigation keeps mounted starts over for the new request. */
+let nextId = 0
+
+/**
+ * Load managed components the server didn't render for this delivery. The cache lasts as long as its delivery: a
+ * navigation or refresh that replaces the delivery aborts its requests, and their results and Redux updates never
+ * reach the page that replaced it. Equivalent props share one request, which runs to the end even if the component
+ * unmounts, so a component that mounts again shows it without asking again.
+ */
+export function createComponentLoads(
+  store: DocumentStore,
+  signal: AbortSignal,
+  follow: (href: string) => void,
+): ComponentLoads {
+  const entries = new Map<string, ComponentEntry>()
+  const listeners = new Set<() => void>()
+  let version = 0
+
+  // Requests go to the page that owns this delivery. During a Back or Forward, `location` can show the destination
+  // before it replaces this page.
+  const page = location.pathname + location.search
+
+  /** Ask the page's URL for the component, then apply its RTK Query results as they arrive. */
+  async function request(
+    file: string,
+    caller: string,
+    failed: Promise<never>,
+    fail: (error: unknown) => void,
+  ): Promise<LoadedComponent> {
+    const props = encodeURIComponent(caller)
+    if (props.length > maxComponentHeaderLength) throw new Error(`The props for "${file}" are too large to send.`)
+
+    const response = await fetch(page, {
+      headers: { Accept: flightType, [componentHeader]: encodeURIComponent(file), [componentPropsHeader]: props },
+      signal,
+      mode: 'same-origin',
+      cache: 'no-store',
+      // Waypoint names a redirect in a header. Any other redirect isn't an answer Waypoint sent.
+      redirect: 'manual',
+    })
+
+    // Middleware may redirect, for example when the session ended. The page goes where it says.
+    const redirect = response.headers.get(redirectHeader)
+    if (redirect !== null && isWebAddress(redirect)) {
+      follow(redirect)
+      return abandoned
+    }
+
+    const mediaType = response.headers.get('Content-Type')?.split(';')[0]
+    if (response.status !== 200 || mediaType !== flightType || !response.body) {
+      throw new Error(`Managed component "${file}" failed to load (${response.status}).`)
+    }
+
+    const { content, updates } = await createFromReadableStream<FlightDelivery>(response.body)
+    if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
+
+    // Apply results as soon as they arrive, so a view never waits for frames nobody is applying.
+    const received = readStateUpdates(updates, signal)
+    void received.attachQueries(store, (error) => {
+      reportError(error)
+      fail(error)
+    })
+
+    const model = await createFromReadableStream<ComponentContent>(content)
+    if (!model || !('component' in model)) throw new Error('Unexpected Waypoint component.')
+
+    return { content: model.component, updates: fenceUpdates(received, failed) }
+  }
+
+  /** Start one request per component and props. Once the delivery ends, start none and show nothing new. */
+  function load(file: string, caller: string): ComponentEntry {
+    const key = JSON.stringify([file, caller])
+
+    let entry = entries.get(key)
+    if (entry) return entry
+
+    let fail!: (error: unknown) => void
+    const failed = new Promise<never>((_, reject) => {
+      fail = reject
+    })
+    void failed.catch(() => {})
+
+    const loaded = signal.aborted
+      ? abandoned
+      : request(file, caller, failed, fail).catch((error: unknown) => {
+          if (signal.aborted) return abandoned
+          throw error
+        })
+
+    entry = { id: nextId++, loaded }
+    entries.set(key, entry)
+
+    return entry
+  }
+
+  /** Load the component again if this failed request is still its current one. Every occurrence then reads anew. */
+  function retry(file: string, caller: string, failed: ComponentEntry) {
+    const key = JSON.stringify([file, caller])
+    if (entries.get(key) === failed) entries.delete(key)
+
+    version++
+    for (const notify of listeners) notify()
+  }
+
+  return {
+    load,
+    retry,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    getVersion: () => version,
+  }
+}
+
+/**
+ * Count the loadable components the page shows. A refresh names them, so the server renders them with the refreshed
+ * page and they don't load again after it commits.
+ */
+export function createShownComponents() {
+  const shown = new Map<string, { file: string; caller: string; count: number }>()
+
+  function show(file: string, caller: string) {
+    const key = JSON.stringify([file, caller])
+    const entry = shown.get(key) ?? { file, caller, count: 0 }
+    entry.count++
+    shown.set(key, entry)
+
+    return () => {
+      if (--entry.count === 0) shown.delete(key)
+    }
+  }
+
+  /** Name as many shown components as fit in the header. The others load again once the refresh commits. */
+  function refreshHeader() {
+    const named: [string, string][] = []
+    let header: string | undefined
+
+    for (const { file, caller } of shown.values()) {
+      const value = encodeURIComponent(JSON.stringify([...named, [file, caller]]))
+      if (value.length > maxComponentHeaderLength) continue
+
+      named.push([file, caller])
+      header = value
+    }
+
+    return header
+  }
+
+  return { show, refreshHeader }
+}

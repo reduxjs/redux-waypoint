@@ -10,6 +10,7 @@ import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { rscStream } from 'rsc-html-stream/client'
 
+import { createComponentLoads, createShownComponents } from './component-loading'
 import { createDocumentContext, inlineFlightInput } from './document-context'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
@@ -34,7 +35,13 @@ export async function hydrateDocument(createStore: StoreFactory) {
     initialContext.pageIdentity = pageIdentity
     const store = await initialContext.store
 
-    const navigation = createNavigationController(store, render, initialDelivery)
+    // A component's request answers with a redirect when middleware sends the page elsewhere.
+    const follow = (href: string) => navigation.controller.navigate(href, false)
+    const shown = createShownComponents()
+    initialContext.components = createComponentLoads(store, initialDelivery.signal, follow)
+    initialContext.showComponent = shown.show
+
+    const navigation = createNavigationController(store, render, initialDelivery, shown.refreshHeader)
 
     /** Keep the navigation controller and document store mounted when the destination changes. */
     function Application({ root, context }: { root: ReactNode; context: DocumentContextValue }) {
@@ -49,20 +56,26 @@ export async function hydrateDocument(createStore: StoreFactory) {
       )
     }
 
-    /** Navigation reuses the React root created during hydration. */
+    /** Navigation reuses the React root created during hydration. The delivery's signal ends its component requests. */
     function render(
       root: ReactNode,
       readComponent: DocumentContextValue['readComponent'],
       revalidating: boolean,
       updates: DocumentContextValue['updates'],
+      signal: AbortSignal,
     ) {
       if (!revalidating) pageIdentity = {}
-      reactRoot.render(
-        <Application
-          root={root}
-          context={{ ...initialContext, pageIdentity, reader: createDocumentReader(), readComponent, updates }}
-        />,
-      )
+      const components = createComponentLoads(store, signal, follow)
+      const context = {
+        ...initialContext,
+        pageIdentity,
+        reader: createDocumentReader(),
+        readComponent,
+        updates,
+        components,
+      }
+
+      reactRoot.render(<Application root={root} context={context} />)
     }
 
     const reactRoot = hydrateRoot(document, <Application root={model.root} context={initialContext} />)

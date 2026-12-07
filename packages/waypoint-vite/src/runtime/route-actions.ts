@@ -35,7 +35,7 @@ function isJson(response: Response) {
 }
 
 /** A Location header can only name a web address. A `javascript:` URL here would run in the page. */
-function isWebAddress(href: string) {
+export function isWebAddress(href: string) {
   // A relative address stays on this site. The base only resolves it.
   const { protocol } = new URL(href, 'https://relative.invalid')
   return protocol === 'http:' || protocol === 'https:'

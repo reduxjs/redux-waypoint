@@ -1,5 +1,8 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 import type {
+  ComponentCall,
+  ComponentDocument,
+  ComponentEndpoint,
   MatchedDocument,
   ModuleTable,
   RenderDocument,
@@ -10,6 +13,7 @@ import type {
 import type { ComponentModules, ComponentRequest } from './component-request'
 import type {
   ClientViews,
+  ComponentContent,
   DocumentContent,
   FlightDelivery,
   FlightDestination,
@@ -19,7 +23,8 @@ import type {
 } from './model'
 
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
-import { createRequestHandler } from '@reduxjs/waypoint/internal/server'
+import { componentHeader } from '@reduxjs/waypoint/internal/selection'
+import { createRequestHandler, readRefreshComponents } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
@@ -31,7 +36,10 @@ import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
-function encodeFlight(model: DocumentContent | FlightDestination | FlightDelivery, signal: AbortSignal) {
+function encodeFlight(
+  model: DocumentContent | FlightDestination | FlightDelivery | ComponentContent,
+  signal: AbortSignal,
+) {
   // Each serialized error reaches the client with this digest.
   return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
 }
@@ -75,6 +83,7 @@ async function navigationResponse(
   renderHtml: RenderHtml,
   revalidate: boolean,
   components?: ComponentRequest,
+  shown: readonly ComponentCall[] = [],
 ): Promise<Response | null> {
   // A matched destination always has at least one node in its ancestor chain.
   const outerRoute = document.routes[0]!
@@ -97,6 +106,15 @@ async function navigationResponse(
 
   const root = renderRouteChain(document, views, updates)
   const frames = components && new ComponentFrameWriter(components.render)
+
+  // A refresh renders the components the page shows, including those the browser loaded on its own, and commits once
+  // their content is ready. A navigation frame has the same key.
+  const shownFrames: string[] = []
+  for (const { file, caller } of frames ? shown : []) {
+    const key = JSON.stringify([file, caller])
+    frames?.reach(key, file, caller)
+    shownFrames.push(key)
+  }
   const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
     ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
@@ -128,7 +146,7 @@ async function navigationResponse(
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
     return frames || checkpoint
-      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh)
+      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh, shownFrames)
       : flight
   }
 
@@ -180,6 +198,76 @@ async function documentResponse(
   }
 }
 
+/** Slices a component left out of its responses, by filename. Each is reported once per server process. */
+const reportedSlices = new Set<string>()
+
+function reportDroppedSlices(file: string) {
+  return (keys: readonly string[]) => {
+    for (const key of keys) {
+      const id = JSON.stringify([file, key])
+      if (reportedSlices.has(id)) continue
+
+      reportedSlices.add(id)
+      console.error(
+        `Managed component "${file}" changed Redux slice "${key}" while loading for the browser. Only RTK Query ` +
+          'results reach the browser from a component request, so the browser keeps its own value.',
+      )
+    }
+  }
+}
+
+/**
+ * Answer a component request with the component's content and the RTK Query results its loader settles. No route
+ * loader seeded the store, so the update stream follows it from the start and the view waits for every result before
+ * it.
+ */
+async function componentResponse(
+  { file, caller }: ComponentCall,
+  document: ComponentDocument,
+  lifetime: RenderLifetime,
+  request: Request,
+  modules: ComponentModules,
+) {
+  const updates = new StateUpdates(document.store, reportDroppedSlices(file))
+  updates.follow()
+
+  const components = componentRequest(document, request, modules, updates, false)
+  const model: ComponentContent = { component: components.render(file, caller) }
+
+  const body = encodeDelivery(
+    () => encodeFlight(model, lifetime.signal),
+    updates,
+    lifetime.signal,
+    lifetime.finishSelections,
+  )
+  return new Response(body, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
+}
+
+/** Only a component with a loader and a `props` schema can load for the browser. Check the schema at startup. */
+function loadableComponents(componentModules: ComponentModules) {
+  const loadable = new Set<string>()
+
+  for (const [file, { data }] of componentModules) {
+    if (!Object.hasOwn(data, 'props')) continue
+
+    const schema: unknown = data.props
+    const standard: unknown =
+      typeof schema === 'object' && schema !== null ? Reflect.get(schema, '~standard') : undefined
+    const validate: unknown =
+      typeof standard === 'object' && standard !== null ? Reflect.get(standard, 'validate') : undefined
+    if (typeof validate !== 'function') {
+      throw new TypeError(`Managed component "${file}" must export props as a Standard Schema.`)
+    }
+    if (typeof data.loader !== 'function') {
+      throw new TypeError(`Managed component "${file}" exports props but has no loader to run with them.`)
+    }
+
+    loadable.add(file)
+  }
+
+  return loadable
+}
+
 /**
  * Return HTML for a document request and Flight for a client navigation. Set `Vary: Accept` so caches can
  * distinguish the two responses at the same URL.
@@ -200,6 +288,9 @@ export function createFlightHandler(
     }
   }
 
+  const loadable = loadableComponents(componentModules)
+  const isLoadable = (file: string) => loadable.has(file)
+
   const render: RenderDocument = async (document, lifetime, request) => {
     const isNavigation = request.headers.get('Accept') === flightType
     const updates = new StateUpdates(document.store)
@@ -209,18 +300,30 @@ export function createFlightHandler(
 
     if (isNavigation) {
       const revalidate = request.headers.get('X-Waypoint-Revalidate') === '1'
-      return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components)
+      const shown = revalidate ? readRefreshComponents(request, isLoadable) : []
+      return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components, shown)
     }
 
     return documentResponse(document, views, lifetime, updates, renderHtml, components)
   }
 
-  const handle = createRequestHandler(routes, modules, createStore, render, middleware)
+  const endpoint: ComponentEndpoint | undefined = loadable.size
+    ? {
+        isLoadable,
+        render: (call, document, lifetime, request) =>
+          componentResponse(call, document, lifetime, request, componentModules),
+      }
+    : undefined
+
+  const handle = createRequestHandler(routes, modules, createStore, render, middleware, endpoint)
 
   return async (request: Request) => {
     const response = await handle(request)
 
     response.headers.append('Vary', 'Accept')
+    // A component request asks the same URL with the same Accept, so a cache must tell the two apart. Without an
+    // endpoint the handler still answers that request with a 404.
+    response.headers.append('Vary', componentHeader)
 
     return response
   }

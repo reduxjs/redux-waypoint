@@ -1,0 +1,26 @@
+import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+
+import type { AppStore, State } from '../../query-store'
+
+import { projectsApi } from '../../query-store'
+
+type Module = typeof import('./ProjectSummary')
+type Inputs = { projectId: string }
+
+export { summaryProps as props } from './summary.schema'
+
+export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  const summary = store.dispatch(projectsApi.endpoints.getSummary.initiate(props.projectId))
+
+  return { summaryLoaded: summary.then(() => {}) }
+}
+
+export function select(state: State, { props, loaderData, read }: SelectArgs<Module, Inputs>) {
+  read(loaderData.summaryLoaded)
+
+  return { openTasks: projectsApi.endpoints.getSummary.select(props.projectId)(state).data?.openTasks }
+}
+
+export default function ProjectSummary({ projectId, data }: ComponentProps<Module, Inputs>) {
+  return <p>{`Project ${projectId} has ${data.openTasks} open tasks`}</p>
+}

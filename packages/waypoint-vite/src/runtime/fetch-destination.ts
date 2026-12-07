@@ -1,6 +1,7 @@
 import type { FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
+import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
@@ -26,10 +27,22 @@ function isDestinationFor(model: FlightDestination, url: URL) {
   )
 }
 
-/** Decode the destination shell first. Deferred content and slice updates still belong to this request. */
-export async function fetchDestination(url: URL, signal: AbortSignal, revalidate = false): Promise<Destination> {
+/**
+ * Decode the destination shell first. Deferred content and slice updates still belong to this request. A refresh
+ * names the loadable components the page shows, so the server renders them before the refresh commits.
+ */
+export async function fetchDestination(
+  url: URL,
+  signal: AbortSignal,
+  revalidate = false,
+  shownComponents?: string,
+): Promise<Destination> {
+  const headers: Record<string, string> = { Accept: flightType }
+  if (revalidate) headers['X-Waypoint-Revalidate'] = '1'
+  if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
+
   const response = await fetch(url, {
-    headers: revalidate ? { Accept: flightType, 'X-Waypoint-Revalidate': '1' } : { Accept: flightType },
+    headers,
     // A refresh can't commit another address. A reload lets the document request follow the redirect.
     redirect: revalidate ? 'manual' : 'follow',
     signal,

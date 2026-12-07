@@ -738,3 +738,128 @@ test('a document without component modules sends changes after its last slot whe
   expect(await reader.read()).toEqual({ value: { slices: { visits: 2 } }, done: false })
   expect((await reader.read()).done).toBe(true)
 })
+
+/** An update frame from a component response: one settled RTK Query entry and no whole slices. */
+function alphaTasksFrame(data: number): StateChanges {
+  const entry = { status: 'fulfilled', endpointName: 'getOpenTasks', arg: 'alpha', data } as const
+  return { slices: {}, queries: { projectsApi: { 'getOpenTasks("alpha")': entry } } }
+}
+
+/** Read a component response's update frames, whose arrival, end, and abort the test controls. */
+function controlledComponentUpdates(store: DocumentStore, recover: (error: unknown) => void = rethrow) {
+  const page = new AbortController()
+  let controller!: ReadableStreamDefaultController<StateChanges>
+  let canceled = false
+  const stream = new ReadableStream<StateChanges>({
+    start(streamController) {
+      controller = streamController
+    },
+    cancel() {
+      canceled = true
+    },
+  })
+
+  const updates = readStateUpdates(stream, page.signal)
+
+  return {
+    updates,
+    attach: () => updates.attachQueries(store, recover),
+    send: (frame: StateChanges) => controller.enqueue(frame),
+    end: () => controller.close(),
+    fail: () => controller.error(new Error('The update stream failed')),
+    abort: () => page.abort(),
+    isCanceled: () => canceled,
+  }
+}
+
+test('a component response sends only RTK Query entries and reports the whole slices it leaves out', async () => {
+  const server = createQueryStore(route)
+  const dropSlices = vi.fn()
+  const updates = new StateUpdates(server, dropSlices)
+
+  updates.capture()
+  server.dispatch(visits.actions.increment())
+  await server.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+  updates.close()
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+
+  expect(frames).toStrictEqual([{ slices: {}, queries: { projectsApi: alphaTasks } }])
+  expect(dropSlices).toHaveBeenCalledExactlyOnceWith(['visits'])
+})
+
+test('a component response sends no frame for a change that only replaces whole slices', async () => {
+  const server = createStore(route)
+  const dropSlices = vi.fn()
+  const updates = new StateUpdates(server, dropSlices)
+
+  updates.capture()
+  server.dispatch(visits.actions.increment())
+  server.dispatch({ type: 'edit' })
+  expect(updates.mark()).toBe(0)
+  updates.close()
+
+  const frames = []
+  for await (const frame of updates.stream) frames.push(frame)
+
+  expect(frames).toEqual([])
+  expect(dropSlices).toHaveBeenCalledExactlyOnceWith(['visits', 'draft'])
+})
+
+test('a component reader applies RTK Query results to the shown page without starting or finishing a delivery', async () => {
+  const browser = createQueryStore(route)
+  const routeDelivery = startDelivery(route, { slices: {} })
+  browser.dispatch(routeDelivery)
+  const page = browser.getState().waypoint
+
+  const component = controlledComponentUpdates(browser)
+  const attached = component.attach()
+
+  component.send(alphaTasksFrame(3))
+  component.end()
+  await attached
+
+  expect(selectAlphaTasks(browser.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
+  expect(component.updates.reached(1)).toBeUndefined()
+
+  // The route's own delivery is still the one in progress.
+  expect(browser.getState().waypoint).toBe(page)
+  expect(page).toMatchObject({ delivery: { id: routeDelivery.meta } })
+})
+
+test('a component reader stops applying RTK Query results once its page goes away', async () => {
+  const browser = createQueryStore(route)
+  const component = controlledComponentUpdates(browser)
+  const attached = component.attach()
+
+  component.send(alphaTasksFrame(3))
+  await setImmediate()
+  expect(selectAlphaTasks(browser.getState())).toMatchObject({ data: 3 })
+
+  // The next frame is already on its way when the page goes away.
+  component.send(alphaTasksFrame(5))
+  component.abort()
+  await attached
+
+  expect(selectAlphaTasks(browser.getState())).toMatchObject({ data: 3 })
+  expect(component.isCanceled()).toBe(true)
+})
+
+test('a component reader recovers when its update stream fails, and a view waiting for a later frame keeps waiting', async () => {
+  const browser = createQueryStore(route)
+  const recover = vi.fn()
+  const component = controlledComponentUpdates(browser, recover)
+  const attached = component.attach()
+  const secondFrame = component.updates.reached(2)
+
+  component.send(alphaTasksFrame(3))
+  await setImmediate()
+  component.fail()
+  await attached
+
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error('The update stream failed'))
+  expect(selectAlphaTasks(browser.getState())).toMatchObject({ data: 3 })
+  expect(component.updates.reached(1)).toBeUndefined()
+  expect(await settledYet(secondFrame)).toBe('waiting')
+})
