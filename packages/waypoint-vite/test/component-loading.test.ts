@@ -302,7 +302,7 @@ test.each(['push', 'traverse'] as const)(
   },
 )
 
-test('a redirect that waited for a navigation moves the page once that navigation ends without leaving it', async () => {
+test('a redirect that waited for a navigation moves the page once the navigation ends without leaving it', async () => {
   const { answer } = stubFetch()
   const { navigation, startLoading, cancelLoading, components } = delivery()
 
