@@ -76,9 +76,13 @@ export default function Activity({ params, actions }: RouteProps<Module>) {
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useGetActivityInfiniteQuery(params.projectId)
 
   async function post(form: FormData) {
-    const result = await actions.post({ text: String(form.get('text') ?? '') })
+    // The call rejects when no answer arrives, as after a network failure. The update may still have posted, so the
+    // page doesn't send it again.
+    const result = await actions.post({ text: String(form.get('text') ?? '') }).catch(() => undefined)
 
-    if (result.status === 'success') {
+    if (!result) {
+      setError("The server didn't answer. Your update may still have posted.")
+    } else if (result.status === 'success') {
       setError(null)
       // Every loaded page of this project's feed is now out of date. RTK Query fetches them again.
       dispatch(feedApi.util.invalidateTags([{ type: 'Activity', id: params.projectId }]))
