@@ -172,8 +172,9 @@ export function createNavigationController(
   }
 
   /**
-   * Update the URL, Redux state, and React tree together so the new page sees its own route. If the commit
-   * fails, load the document unless a newer visit has already started.
+   * Update the URL, Redux state, and React tree together so the new page sees its own route. The destination's shell
+   * is ready, so this render shows it without hiding the page. If the commit fails, load the document unless a newer
+   * visit has already started.
    */
   function commitDestination(visit: Visit, { url, model, updates, readComponent, refreshCheckpoint }: Destination) {
     const { action, target, request } = visit

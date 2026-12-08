@@ -12,11 +12,13 @@ import { rscStream } from 'rsc-html-stream/client'
 
 import { createComponentLoads, createShownComponents } from './component-loading'
 import { createDocumentContext, inlineFlightInput } from './document-context'
+import { watchModuleLoads } from './module-loads'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
 
 /** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
 export async function hydrateDocument(createStore: StoreFactory) {
+  watchModuleLoads()
   const initialDelivery = new AbortController()
 
   try {

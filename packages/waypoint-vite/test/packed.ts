@@ -36,6 +36,13 @@ try {
     }
   }
 
+  // The shared component fixtures check their props with valibot, which the application installs for itself.
+  await symlink(
+    await realpath(join(packages, 'waypoint-vite/node_modules/valibot')),
+    join(modules, 'valibot'),
+    'junction',
+  )
+
   // Waypoint refers to RTK Query only in declarations, so applications without it load nothing new.
   const waypointDist = join(modules, '@reduxjs/waypoint/dist')
   for (const file of await readdir(waypointDist, { recursive: true })) {

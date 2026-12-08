@@ -17,7 +17,11 @@ export class TrackedPromise {
     /** `originalFields` uses this value when rebuilding the loader's raw fields. */
     readonly source: unknown = promise,
     private readonly onSettle?: (dependency: TrackedPromise) => void,
+    /** The outcome that the thenable already reports. The promise settles the same way later. */
+    settled?: SettledOutcome,
   ) {
+    if (settled) this.outcome = settled
+
     void promise.then(
       (value) => this.settle({ status: 'fulfilled', value }),
       (error: unknown) => this.settle({ status: 'rejected', error }),
@@ -62,6 +66,17 @@ export class TrackedPromise {
   }
 }
 
+/**
+ * React's thenables report how they settled, as `use()` expects. A Flight chunk whose data has arrived settles while
+ * its `then` method runs.
+ */
+function reportedOutcome(thenable: object): SettledOutcome | undefined {
+  const status: unknown = Reflect.get(thenable, 'status')
+
+  if (status === 'fulfilled') return { status, value: Reflect.get(thenable, 'value') }
+  if (status === 'rejected') return { status, error: Reflect.get(thenable, 'reason') }
+}
+
 /** Remember the tracker for each thenable so repeated reads use its original observation of `then`. */
 export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => void) {
   const cache = new WeakMap<object, TrackedPromise>()
@@ -75,13 +90,25 @@ export function createPromiseReader(onSettle?: (dependency: TrackedPromise) => v
     const then: unknown = Reflect.get(value, 'then')
     if (typeof then !== 'function') return
 
-    // Let Promise resolution call the `then` method we already read, with the original object as `this`.
-    const promise = Promise.resolve({ then: (...callbacks: unknown[]) => Reflect.apply(then, value, callbacks) })
+    // Call the `then` method we already read, with the original object as `this`. Calling it now, as `use()` does, lets
+    // a selector read a value that has already arrived in the same render.
+    let fulfill!: (value: unknown) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<unknown>((resolvePromise, rejectPromise) => {
+      fulfill = resolvePromise
+      reject = rejectPromise
+    })
+
+    try {
+      Reflect.apply(then, value, [fulfill, reject])
+    } catch (error) {
+      reject(error)
+    }
 
     // A foreign thenable may initiate work in then(). Reuse its one observation when
     // passing the raw field onward. Native promises can retain their original identity.
     const isNativePromise = value instanceof Promise && then === Promise.prototype.then
-    const dependency = new TrackedPromise(promise, isNativePromise ? value : promise, onSettle)
+    const dependency = new TrackedPromise(promise, isNativePromise ? value : promise, onSettle, reportedOutcome(value))
 
     cache.set(value, dependency)
     cache.set(promise, dependency)

@@ -14,6 +14,7 @@ import type { ComponentModules, ComponentRequest } from './component-request'
 import type {
   ClientViews,
   ComponentContent,
+  DestinationShell,
   DocumentContent,
   FlightDelivery,
   FlightDestination,
@@ -41,9 +42,15 @@ import { StateUpdates } from './state-updates'
 function encodeFlight(
   model: DocumentContent | FlightDestination | FlightDelivery | ComponentContent,
   signal: AbortSignal,
+  onClientReference?: (reference: { id: string }) => void,
 ) {
-  // Each serialized error reaches the client with this digest.
-  return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
+  // Each serialized error reaches the client with this digest. `onClientReference` is an experimental plugin-rsc option
+  // that reports each client reference as Flight sends it.
+  return renderToReadableStream(
+    model,
+    { signal, onError: () => 'waypoint-document' },
+    onClientReference && { onClientReference },
+  )
 }
 
 /**
@@ -119,10 +126,6 @@ async function navigationResponse(
   const { store } = document
   const state = store.getState()
 
-  // Include the outer route's client modules so the browser can load them before switching pages.
-  const clientView = views.get(outerRoute.file)
-  const outerModules = clientView ? [outerRoute.module.default, clientView.select, outerRoute.module.Error] : []
-
   const root = renderRouteChain(document, views, updates)
   const frames = components && new ComponentFrameWriter(components.render)
 
@@ -134,15 +137,16 @@ async function navigationResponse(
     frames?.reach(key, file, caller)
     shownFrames.push(key)
   }
+  const shell = deferred<DestinationShell>()
   const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
+    shell: shell.promise,
     ...(checkpoint && { refreshCheckpoint: checkpoint.promise }),
     ...(frames && { components: frames.stream }),
     root: components ? components.root(root) : root,
     ...(components && shownFrames.length > 0 && { shown: shownContent(components, document, shownFrames) }),
     route: state.waypoint,
     changes: checkpoint ? { slices: {} } : stateChanges(document.initialState, state),
-    modules: outerModules.filter(Boolean),
   }
 
   if (!checkpoint) updates.follow()
@@ -163,11 +167,24 @@ async function navigationResponse(
     checkpoint.resolve({ state: withoutQuerySlices(state), changes: stateChanges(document.initialState, state) })
   }
 
+  // The client modules this response has sent, by the id that Flight gives each one.
+  const modules = new Set<string>()
+
+  /**
+   * The browser renders the shell once it has the update frames and client modules sent before SSR finished rendering
+   * it. Content sent later belongs inside a boundary, which shows its fallback until that content arrives.
+   */
+  function finishShell() {
+    shell.resolve({ through: updates.mark(), modules: [...modules] })
+  }
+
   function renderContent() {
-    const flight = encodeFlight(model, lifetime.signal)
-    return frames || checkpoint
-      ? discoverNavigationComponents(flight, frames, store, lifetime.signal, renderHtml, finishRefresh)
-      : flight
+    const flight = encodeFlight(model, lifetime.signal, ({ id }) => modules.add(id))
+    return discoverNavigationComponents(flight, store, lifetime.signal, renderHtml, {
+      finishShell,
+      frames,
+      finishRefresh: checkpoint && finishRefresh,
+    })
   }
 
   const body = encodeDelivery(renderContent, updates, lifetime.signal, lifetime.finishSelections)

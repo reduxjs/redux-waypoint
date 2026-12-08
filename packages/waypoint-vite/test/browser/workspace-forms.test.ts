@@ -200,14 +200,17 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         assert.equal(await page.getByRole('heading', { name: 'Activity' }).count(), 0)
         assert.equal(await button(page, 'Renaming…').isVisible(), true)
 
-        // The destination commits with the name the server read before the rename, then refreshes. Read the form whether
-        // or not the page is visible yet.
+        // The destination commits with the name the server read before the rename, then refreshes. While that refresh
+        // loads, the destination and the persistent layout are on screen, and the form is still pending.
         const refresh = await holdPage(page, 'refresh')
         navigation.release()
         await page.waitForURL(`${origin}/projects/navigating/activity`)
         await refresh.rendered
+        assert.equal(await page.getByRole('heading', { name: 'Activity' }).isVisible(), true)
+        assert.equal(await page.locator('#project-name').isVisible(), true)
         assert.equal(await text(page, '#project-name'), 'Project navigating')
-        assert.equal(await page.getByRole('button', { name: 'Renaming…', includeHidden: true }).count(), 1)
+        assert.equal(await pinned.isVisible(), true)
+        assert.equal(await button(page, 'Renaming…').isVisible(), true)
 
         refresh.release()
         await waitForText(page, '#project-name', 'Apollo')
@@ -224,6 +227,38 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         assert.deepEqual(record.errors, [])
       },
     )
+
+    await t.test('a navigation during a rename’s refresh replaces the refresh and shows the new name', async () => {
+      const record = await openProject(workspace, 'leaving')
+      const { page } = record
+      await markProject(page)
+
+      const refresh = await holdPage(page, 'refresh')
+      await rename(page, 'Apollo')
+      await refresh.rendered
+      assert.equal(await button(page, 'Renaming…').isVisible(), true)
+
+      // The server renders the activity page after the rename, so the navigation can answer the form instead.
+      const navigation = await holdPage(page, 'navigation')
+      await page.getByRole('link', { name: 'Activity' }).click()
+      assert.equal(await refresh.delivered, false)
+      refresh.release()
+      await navigation.rendered
+      assert.equal(await button(page, 'Renaming…').isVisible(), true)
+
+      navigation.release()
+      await page.getByRole('heading', { name: 'Activity' }).waitFor()
+      assert.equal(await page.locator('#project-name').isVisible(), true)
+      assert.equal(await text(page, '#project-name'), 'Apollo')
+      await button(page, 'Rename').waitFor()
+
+      // The answer belongs to the visit that submitted it. React kept the project's element.
+      assert.equal(await text(page, '#rename-result'), '')
+      assert.equal(await page.locator('#project[data-marked]').count(), 1)
+      assert.equal(record.refreshes, 1)
+      assert.deepEqual(record.documents, [`GET ${origin}/projects/leaving`])
+      assert.deepEqual(record.errors, [])
+    })
 
     await t.test(
       'a status change answered during a rename’s refresh keeps both forms pending until its own',

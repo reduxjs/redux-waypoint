@@ -116,6 +116,12 @@ export interface ReceivedUpdates {
   attachQueries(store: DocumentStore, response: number, recover: (error: unknown) => void): Promise<void>
 
   /**
+   * Wait until the first `position` frames have reached this browser, whether or not a store has applied them. Also
+   * settle once reading stops without them. The delivery reports what went missing as `attach` and `reached` describe.
+   */
+  arrived(position: number): Promise<void>
+
+  /**
    * Wait until the store has applied the first `position` frames. Return `undefined` once it has, or once the delivery
    * retires. Otherwise return the same promise for every call with this position, so React can suspend on it. If the
    * delivery fails, that promise never settles: the view must not render without the frames sent before it, and the
@@ -137,9 +143,22 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     buffered.push(frame)
   }
 
+  let received = 0
   let applied = 0
   let status: 'reading' | 'complete' | 'failed' | 'retired' = 'reading'
   const waiting = new Map<number, Deferred<void>>()
+
+  let stoppedReading = false
+  const arriving = new Map<number, Deferred<void>>()
+
+  function releaseArrivals() {
+    for (const [position, { resolve }] of arriving) {
+      if (!stoppedReading && position > received) continue
+
+      arriving.delete(position)
+      resolve()
+    }
+  }
 
   function release() {
     for (const [position, { resolve }] of waiting) {
@@ -164,8 +183,13 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
         if (frame.done) return
 
         receive(frame.value)
+        received++
+        releaseArrivals()
       }
     } finally {
+      stoppedReading = true
+      releaseArrivals()
+
       signal?.removeEventListener('abort', cancel)
       cancel()
       reader.releaseLock()
@@ -252,6 +276,15 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
         { owns: () => true, deliver: (frame) => deliverQueries(store, frame.queries, response), finish() {} },
         recover,
       )
+    },
+
+    arrived(position) {
+      if (stoppedReading || received >= position) return Promise.resolve()
+
+      let pending = arriving.get(position)
+      if (!pending) arriving.set(position, (pending = deferred<void>()))
+
+      return pending.promise
     },
 
     reached(position) {
