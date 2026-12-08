@@ -16,6 +16,7 @@ export type {
   RouteProps,
   SelectArgs,
 } from './modules/module-types'
+export type { ResponseRecord } from './modules/response'
 export type { FormProps, FormResult } from './navigation/form'
 export type { ContextKey, MiddlewareContext, RequestContext } from './request-context'
 export type { Params } from './routing/params'
@@ -23,6 +24,7 @@ export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'
 
 export { action } from './modules/action'
+export { response } from './modules/response'
 export { Form } from './navigation/form'
 export { Link } from './navigation/link'
 export { useNavigate } from './navigation/use-navigate'

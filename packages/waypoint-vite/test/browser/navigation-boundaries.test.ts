@@ -118,7 +118,7 @@ test('an unowned child failure ends a navigation whose outer selection is pendin
 for (const pending of [true, false]) {
   const title = pending
     ? 'a navigation shows an enclosing Error while its own selection is pending'
-    : 'a ready navigation layout can omit a child that later fails'
+    : 'a ready navigation layout can omit a child whose loader failed'
 
   test(title, { timeout: 30_000 }, async () => {
     await withProjectService(async (service, hold) => {
@@ -138,16 +138,6 @@ for (const pending of [true, false]) {
 
           await page.goto(origin)
           await page.locator('nav[data-hydrated="true"]').waitFor()
-
-          if (!pending) {
-            // Deliver the completed Flight response so the child's failure is known at first render.
-            parent.succeed()
-
-            await page.route('**/quiet/seed', async (request) => {
-              const response = await request.fetch()
-              await request.fulfill({ response })
-            })
-          }
 
           const statuses: number[] = []
           page.on('response', (response) => {
@@ -173,7 +163,7 @@ for (const pending of [true, false]) {
 }
 
 test('stops upstream reads for omitted children', { timeout: 30_000 }, async (t) => {
-  const child = index('./required-child.server.tsx')
+  const child = index('./deferred-child.server.tsx')
   const routes = defineRoutes([
     route('quiet/:id', './quiet-layout.tsx', [child]),
     route('server', './omitting-layout.server.tsx', [child]),
@@ -205,25 +195,24 @@ test('stops upstream reads for omitted children', { timeout: 30_000 }, async (t)
         })
       }
 
-      await t.test('when a navigation through a client layout is canceled', async () => {
+      await t.test('when a navigation is canceled while its layout loads', async () => {
+        const layout = hold('layout', 'detail')
         const omitted = hold('child', 'detail')
         const request = new AbortController()
 
         try {
-          const response = await fetch(origin + '/quiet/seed', {
+          const response = fetch(origin + '/quiet/held', {
             headers: { Accept: 'text/x-component' },
             signal: request.signal,
           })
-          await omitted.started.promise
-          assert.ok(response.body)
-          const reader = response.body.getReader()
-          assert.equal((await reader.read()).done, false)
-          reader.releaseLock()
+          await Promise.all([layout.started.promise, omitted.started.promise])
 
           request.abort()
-          await omitted.closed.promise
+          await assert.rejects(response, { name: 'AbortError' })
+          await Promise.all([layout.closed.promise, omitted.closed.promise])
         } finally {
           request.abort()
+          layout.succeed()
           omitted.succeed()
         }
       })

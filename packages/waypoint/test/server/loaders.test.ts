@@ -231,7 +231,6 @@ test.each([
   ['a scalar', 'scalar'],
   ['an array', ['field']],
   ['a function', () => 'field'],
-  ['a Response', new Response()],
   ['a class instance', new ProjectSummary()],
 ] as const)('rejects %s returned by a loader', async (_description, result) => {
   const render = vi.fn(() => null)
@@ -409,8 +408,25 @@ test('observes a later field rejection after a sibling loader throws', async () 
   expect(render).not.toHaveBeenCalled()
 })
 
+test('runs every matched loader for HEAD, but renders no route component', async () => {
+  const shellLoader = vi.fn(() => ({ title: 'Projects' }))
+  const homeLoader = vi.fn(() => ({ title: 'Home' }))
+  const render = vi.fn(() => null)
+
+  const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
+    shell: { loader: shellLoader, default: render },
+    home: { loader: homeLoader, default: render },
+  })
+
+  const response = await handle(new Request('https://example.com/', { method: 'HEAD' }))
+
+  expect(response.status).toBe(200)
+  expect(shellLoader).toHaveBeenCalledOnce()
+  expect(homeLoader).toHaveBeenCalledOnce()
+  expect(render).not.toHaveBeenCalled()
+})
+
 test.each([
-  ['HEAD', '/', 200],
   ['HEAD', '/missing', 404],
   ['GET', '/missing', 404],
   ['POST', '/', 405],

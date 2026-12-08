@@ -5,6 +5,7 @@ import type { MiddlewareContext, RequestContext } from '../request-context'
 import type { DefaultStore } from '../store'
 import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
+import type { ResponseRecord, SomeResponseRecord } from './response'
 
 /** Decoded path params before a route schema parses them. */
 export type RawParams = Readonly<Record<string, string | undefined>>
@@ -73,14 +74,20 @@ type ServerArgs<Context> = {
  * type be inferred even when the argument is typed with LoaderArgs<typeof import('./project')>.
  * Pass the application's inferred store type to access its reducers and dispatch extensions.
  *
+ * The matched route loaders start together, and the page responds once all of their top-level results settle, so
+ * work that a route loader awaits delays the response. A Promise in a field of the returned record is deferred: its
+ * value streams to the browser when it settles, and only a complete document (see `documentRendering`) waits for it. A
+ * HEAD request runs the route loaders too, and answers with the status and headers they choose without rendering.
+ *
  * A managed component's loader also receives its caller's `props`. While a page renders, the loader shares the page's
- * store and runs after the route loaders that started first. The browser can also load a component that exports a
- * `props` schema, for props the page didn't render. That request goes to the page's URL and runs the application and
- * route middleware, then only this loader, with a new store of its own that no route loader has seeded. Only the RTK
- * Query results it settles reach the browser. The browser chooses the URL and the props, so the loader must authorize
- * its props, `params` and `search` against what middleware put in `context`. The `props` schema must accept props as
- * they are. Props that it accepts only by coercing, transforming, removing or defaulting a field fail with the
- * component's Error, without a retry, and the loader doesn't run. Apply a default in the loader or the view instead.
+ * store and runs after every route loader's top-level result has settled. Like a deferred field, its result delays
+ * only a complete document. The browser can also load a component that exports a `props` schema, for props the page
+ * didn't render. That request goes to the page's URL and runs the application and route middleware, then only this
+ * loader, with a new store of its own that no route loader has seeded. Only the RTK Query results it settles reach the
+ * browser. The browser chooses the URL and the props, so the loader must authorize its props, `params` and `search`
+ * against what middleware put in `context`. The `props` schema must accept props as they are. Props that it accepts
+ * only by coercing, transforming, removing or defaulting a field fail with the component's Error, without a retry, and
+ * the loader doesn't run. Apply a default in the loader or the view instead.
  *
  * A component loader starts only while its response is still choosing what to show. When a component has an
  * asynchronous `props` schema and the response ends or finishes rendering before the schema decides, the loader never
@@ -220,13 +227,18 @@ export type RequestMiddleware<Module = never> =
   MiddlewareInputs<Module> extends infer Inputs ? MiddlewareFunction<Inputs> : never
 
 /** These are objects in TypeScript, but they aren't valid loader or selector records. */
-type NonRecordObject = readonly unknown[] | CallableFunction | HostInstance<'Response'> | { then: CallableFunction }
+type NonRecordObject =
+  | readonly unknown[]
+  | CallableFunction
+  | HostInstance<'Response'>
+  | SomeResponseRecord
+  | { then: CallableFunction }
 
 /**
  * Interfaces can describe the fields of a record without a string index signature. Accept them, and reject a
  * union if any member has a known invalid shape. The runtime still checks for a plain prototype.
  */
-type ModuleRecord<Result> = [Result] extends [object]
+export type ModuleRecord<Result> = [Result] extends [object]
   ? [Extract<Result, NonRecordObject>] extends [never]
     ? Result
     : never
@@ -236,11 +248,55 @@ type ModuleRecord<Result> = [Result] extends [object]
 type ResolvedFields<Fields> = { [Key in keyof Fields]: Awaited<Fields[Key]> }
 
 /**
+ * The record in each result of a route loader. `response()` wraps a record with response options, and a native Response
+ * answers the request in place of the page, so it adds no record.
+ */
+type AnsweredRecord<Result> =
+  Result extends ResponseRecord<infer Data, PropertyKey>
+    ? Data
+    : Result extends HostInstance<'Response'>
+      ? never
+      : Result
+
+/** Every key that a member of the union has. */
+type UnionKeys<Union> = Union extends unknown ? keyof Union : never
+
+/**
+ * TypeScript gives each object literal a function returns the other literals' keys as optional fields that are never
+ * set, so a view can read a field that only some branches have, as `undefined`. The records that `response()` wraps
+ * miss that step, so give each record of the union the same keys. Other members stay as they are, so that
+ * `ModuleRecord` still rejects a union with a result that isn't a record.
+ */
+type WithUnionKeys<Union, All = Union> = Union extends object
+  ? Union extends NonRecordObject
+    ? Union
+    : Union & { [Key in Exclude<UnionKeys<All>, keyof Union>]?: never } extends infer Record
+      ? { [Key in keyof Record]: Record[Key] }
+      : never
+  : Union
+
+/**
+ * A route loader decides the response for the page, so it can answer with `response()` or a native Response. A
+ * managed component's loader returns data for its own view, and one that answers this way fails, so its result is not
+ * a record.
+ */
+type LoaderOwner = 'route' | 'component'
+
+/** Unwrap what a route loader answers with. An `any` result has nothing to unwrap, so it's checked as it is. */
+type LoaderRecord<Result, Owner extends LoaderOwner> = Owner extends 'component'
+  ? Result
+  : 0 extends 1 & Result
+    ? Result
+    : [Extract<Result, SomeResponseRecord>] extends [never]
+      ? AnsweredRecord<Result>
+      : WithUnionKeys<AnsweredRecord<Result>>
+
+/**
  * Infer the raw fields from the loader alone so a selector can refer to its own module without circular
  * inference. With no loader, the record is empty. An invalid loader export gives `never`.
  */
-type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer Result }
-  ? { loaderData: ModuleRecord<Awaited<Result>> }
+type LoaderFields<Module, Owner extends LoaderOwner> = Module extends { loader: (...args: never[]) => infer Result }
+  ? { loaderData: ModuleRecord<LoaderRecord<Awaited<Result>, Owner>> }
   : 'loader' extends keyof Module
     ? never
     : { loaderData: Record<never, never> }
@@ -255,12 +311,11 @@ export type RoutePattern<Module> = [Module] extends [never]
   : `/${string}`
 
 /**
- * A route selector reads the routes above it with `routeData`. Its own selection depends only on what it reads:
- * `params` and `search` are ready at once, and `loaderData` once that route's loader has returned. Read a deferred
- * field with `read` to wait for it too. If the field rejects, this route fails, and a retry runs the route that
- * produced it again. A managed component's selector can't read routes, because the same component can render
- * under any route of the page. A component names its caller inputs, `{}` when it takes none, so its selector has no
- * `routeData`.
+ * A route selector reads the routes above it with `routeData`. Their loaders' top-level results settle before any
+ * selector runs, so `params`, `search` and `loaderData` are ready at once. Read a deferred field with `read` to wait
+ * for it too. If the field rejects, this route fails, and a retry runs the route that produced it again. A managed
+ * component's selector can't read routes, because the same component can render under any route of the page. A
+ * component names its caller inputs, `{}` when it takes none, so its selector has no `routeData`.
  */
 type RouteLookup<Inputs> = [Inputs] extends [never]
   ? {
@@ -276,7 +331,7 @@ type RouteLookup<Inputs> = [Inputs] extends [never]
  */
 export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Inputs> &
   ModuleInputs<Module> &
-  LoaderFields<Module> &
+  LoaderFields<Module, [Inputs] extends [never] ? 'route' : 'component'> &
   RouteLookup<Inputs> & {
     read<Value>(value: Value): Awaited<Value>
   }
@@ -293,20 +348,23 @@ type ProjectedData<Module, LoaderData> = [LoaderData] extends [never]
       ? never
       : ResolvedFields<LoaderData>
 
+/** The props of a module whose loader belongs to `Owner`. Only a route's loader can answer with `response()`. */
+type ModuleProps<Module, Owner extends LoaderOwner> = Module extends unknown
+  ? ModuleInputs<Module> &
+      LoaderFields<Module, Owner> &
+      ActionProps<Module> & {
+        children: ReactNode
+        data: ProjectedData<Module, LoaderFields<Module, Owner>['loaderData']>
+      }
+  : never
+
 /**
  * Infer props from the module's own exports. `loaderData` is the original loader record, or an empty record for
  * a module without a loader. `data` has the resolved top-level fields from the selector, or from the loader if
  * there's no selector. A module that exports `actions` also receives `actions`, with a function that calls each
  * one. For a union, each module keeps its own pairing of raw and selected data.
  */
-export type RouteProps<Module> = Module extends unknown
-  ? ModuleInputs<Module> &
-      LoaderFields<Module> &
-      ActionProps<Module> & {
-        children: ReactNode
-        data: ProjectedData<Module, LoaderFields<Module>['loaderData']>
-      }
-  : never
+export type RouteProps<Module> = ModuleProps<Module, 'route'>
 
 /** The JSX types use this private key to find the props a caller can pass. */
 declare const callerInputs: unique symbol
@@ -385,7 +443,7 @@ export type ComponentProps<Module, Inputs extends object> =
   Extract<keyof Inputs, ReservedProp> extends never
     ? [Inputs] extends [ComponentInputRecord<Inputs>]
       ? SchemaAdmits<Module, Inputs> extends true
-        ? Inputs & RouteData<Module> & { readonly [callerInputs]: Inputs }
+        ? Inputs & Pick<ModuleProps<Module, 'component'>, InjectedProp> & { readonly [callerInputs]: Inputs }
         : never
       : never
     : never

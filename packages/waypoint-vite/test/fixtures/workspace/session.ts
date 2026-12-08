@@ -19,3 +19,10 @@ export const serviceToken = createContextKey<string | null>('service token')
  * component the browser loads, where no route loader runs.
  */
 export const serviceOrigin = createContextKey<string>('service origin')
+
+export function readCookie(request: Request, name: string) {
+  for (const cookie of request.headers.get('Cookie')?.split(';') ?? []) {
+    const [key, value] = cookie.trim().split('=')
+    if (key === name) return value
+  }
+}

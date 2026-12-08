@@ -5,7 +5,7 @@ import type { ActivityEntry } from '../projects.server'
 import { Suspense, use } from 'react'
 import { z } from 'zod'
 
-import { getProject, readActivity, readSummary } from '../projects.server'
+import { findProject, readActivity, readSummary } from '../projects.server'
 
 type Module = typeof import('./project')
 
@@ -13,10 +13,12 @@ export const params = z.object({ id: z.string() })
 
 /**
  * The loader answers right away. The project is a ready value, while the summary and the activity are promises the
- * loader doesn't wait for. Waypoint streams each one to the browser when it settles.
+ * loader doesn't wait for. Waypoint streams each one to the browser when it settles, so waiting for the loader doesn't
+ * hold the page back.
  */
 export function loader({ params, request }: LoaderArgs<Module>) {
-  const project = getProject(params.id)
+  const project = findProject(params.id)
+  if (!project) throw new Response('There is no project with that ID.', { status: 404 })
 
   return {
     project,
@@ -39,8 +41,8 @@ export function Pending({ params }: PendingProps<Module>) {
 }
 
 /**
- * Shown when the loader throws or the summary fails. The details of a server error stay on the server, so this view
- * says what failed in its own words. `retry` runs the loader again.
+ * Shown when the loader or the summary fails. The details of a server error stay on the server, so this view says what
+ * failed in its own words. `retry` runs the loader again.
  */
 export function Error({ params, retry }: ErrorProps<Module>) {
   return (

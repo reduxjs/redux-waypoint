@@ -53,6 +53,12 @@ async function checkCompiler(directory: string) {
   assert.match(declaration, /\bactions: \{\s+rename: (?:import\("@reduxjs\/waypoint"\)\.)?Action</)
   assert.doesNotMatch(declaration, /waypoint-probe-db|\.\/session/)
 
+  // A loader's response() result names Waypoint's public type in the route's declaration.
+  const report = await readFile(join(directory, 'dist/server/report.d.ts'), 'utf8')
+  assert.match(report, /\bResponseRecord<\{\s+title: null;\s+\}(?:, "title")?>/)
+  assert.match(report, /(?:import\("@reduxjs\/waypoint"\)\.)?ResponseRecord\b/)
+  assert.doesNotMatch(report, /undici|\/dist\/|modules\/response/)
+
   const view = await readFile(join(directory, 'dist/browser/project.js'), 'utf8')
   assert.match(view, /@reduxjs\/waypoint\/jsx-runtime/)
   assert.doesNotMatch(view, /\.\.\/server\/|waypoint-probe-db|node:/)

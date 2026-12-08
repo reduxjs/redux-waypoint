@@ -7,7 +7,7 @@ type Module = typeof import('./identity-member')
 type Team = typeof import('./identity-team')
 type Layout = typeof import('./identity-layout')
 
-/** The selector reads its team’s inputs and loader record, and waits for that asynchronous loader. */
+/** The selector reads its team’s inputs and loader record. */
 export function select(_state: unknown, { params, routeData }: SelectArgs<Module>) {
   const team = routeData<Team>('/teams/:team')
 

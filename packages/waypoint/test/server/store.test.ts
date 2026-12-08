@@ -171,12 +171,11 @@ test('a failed loader leaves the next request with fresh application state', asy
   expect(await next.text()).toContain('<p>0</p>')
 })
 
-test('creates no store for HEAD requests, unmatched paths, or unsupported methods', async () => {
+test('creates no store for unmatched paths or unsupported methods', async () => {
   const factory = vi.fn(createAppStore)
   const handle = createDocumentHandler(defineRoutes([index('home')]), { home: { default: () => null } }, factory)
 
   for (const [method, pathname, status] of [
-    ['HEAD', '/', 200],
     ['HEAD', '/missing', 404],
     ['GET', '/missing', 404],
     ['POST', '/', 405],
@@ -186,6 +185,32 @@ test('creates no store for HEAD requests, unmatched paths, or unsupported method
   }
 
   expect(factory).not.toHaveBeenCalled()
+})
+
+test('creates one store for a matched HEAD request, for its loaders to use', async () => {
+  const factory = vi.fn(createAppStore)
+  const loaderStores: unknown[] = []
+
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    {
+      home: {
+        loader({ store }) {
+          loaderStores.push(store)
+          return {}
+        },
+        default: () => null,
+      },
+    },
+    factory,
+  )
+
+  const response = await handle(new Request('https://example.com/', { method: 'HEAD' }))
+
+  expect(response.status).toBe(200)
+  expect(factory).toHaveBeenCalledOnce()
+  expect(loaderStores).toHaveLength(1)
+  expect(loaderStores[0]).toBe(factory.mock.results[0]?.value)
 })
 
 test('rejects application reducers that claim the waypoint state key', () => {

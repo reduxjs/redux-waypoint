@@ -1,9 +1,9 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action, Form, Link } from '@reduxjs/waypoint'
+import { action, Form, Link, response } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
-import { currentUser, sessionCookie } from '../session'
+import { currentUser, sessionCookie, signedInCookie } from '../session'
 
 type Module = typeof import('./root')
 
@@ -15,9 +15,15 @@ const styles = `
   article { border-top: 1px solid #ddd; margin-top: 1rem; }
 `
 
-/** Every page shows who is signed in. The application middleware put the user in the request context. */
+/**
+ * Every page shows who is signed in. The application middleware put the user in the request context. Each visit
+ * renews a signed-in user's session cookie for another week, so an active user stays signed in.
+ */
 export function loader({ context }: LoaderArgs<Module>) {
-  return { userName: context.get(currentUser)?.name ?? null }
+  const user = context.get(currentUser)
+  if (!user) return { userName: null }
+
+  return response({ userName: user.name }, { headers: { 'Set-Cookie': signedInCookie(user.id) } })
 }
 
 export const actions = {

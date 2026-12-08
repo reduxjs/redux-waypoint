@@ -346,16 +346,17 @@ test('returning the downstream response after reading its body answers with a lo
   }
 })
 
-test('HEAD runs middleware and answers with the GET status and headers, without a body or loaders', async () => {
+test('HEAD runs middleware, then the loaders, and answers with the GET status and headers without a body', async () => {
   const createStore = vi.fn(createDefaultStore)
   const loader = vi.fn(() => ({}))
+  const render = vi.fn(() => null)
   const visited: string[] = []
 
   const handle = createDocumentHandler(
     defineRoutes([route('members', 'members'), route('about', 'about')]),
     {
-      members: { middleware: [redirectToSignIn], loader, default: () => null },
-      about: { loader, default: () => null },
+      members: { middleware: [redirectToSignIn], loader, default: render },
+      about: { loader, default: render },
     },
     createStore,
     [
@@ -369,15 +370,18 @@ test('HEAD runs middleware and answers with the GET status and headers, without 
   expect(redirected.status).toBe(303)
   expect(redirected.headers.get('Location')).toBe('https://example.com/sign-in')
   expect(await redirected.text()).toBe('')
+  expect(createStore).not.toHaveBeenCalled()
+  expect(loader).not.toHaveBeenCalled()
 
   const allowed = await handle(request('/about', { method: 'HEAD' }))
   expect(allowed.status).toBe(200)
   expect(allowed.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
   expect(await allowed.text()).toBe('')
+  expect(createStore).toHaveBeenCalledOnce()
+  expect(loader).toHaveBeenCalledOnce()
 
   expect(visited).toEqual(['/members', '/about'])
-  expect(createStore).not.toHaveBeenCalled()
-  expect(loader).not.toHaveBeenCalled()
+  expect(render).not.toHaveBeenCalled()
 })
 
 test.each([

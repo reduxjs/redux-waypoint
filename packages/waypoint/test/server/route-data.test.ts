@@ -141,38 +141,29 @@ describe('a route’s selector reading the routes above it', () => {
     await page.close()
   })
 
-  test('reads params and search at once, and waits for the loader data only when it reads it', async () => {
+  test('reads params, search and an asynchronous ancestor’s loader data at once, as it settled first', async () => {
     const record = deferred<{ name: string }>()
     const slowProject = { ...project, loader: () => record.promise }
 
-    const membersByParams = {
-      ...members,
-      select: (_state: unknown, { routeData }: SelectArgs<{}>) => ({
-        projectId: routeData<typeof project>('/projects/:id').params.id,
-      }),
-    }
-
     const memberList = {
-      select: (_state: unknown, { routeData }: SelectArgs<{}>) => ({
-        name: routeData<typeof project>('/projects/:id').loaderData.name,
-      }),
+      select(_state: unknown, { routeData }: SelectArgs<{}>) {
+        const projectRoute = routeData<typeof project>('/projects/:id')
+
+        return { id: projectRoute.params.id, compare: projectRoute.search.compare, name: projectRoute.loaderData.name }
+      },
 
       default: () => null,
     }
 
-    const page = await openPage(
+    const opening = openPage(
       [route('projects/:id', 'project', [route('members', 'members', [index('member-list')])])],
-      { project: slowProject, members: membersByParams, 'member-list': memberList },
-      '/projects/7/members',
+      { project: slowProject, members, 'member-list': memberList },
+      '/projects/7/members?compare=main',
     )
-
-    expect(page.selection('project').status).toBe('pending')
-    expect(dataOf(page.selection('members'))).toEqual({ projectId: 7 })
-    expect(page.selection('member-list').status).toBe('pending')
-
     record.resolve({ name: 'Ada' })
+    const page = await opening
 
-    expect(dataOf(await page.settled('member-list'))).toEqual({ name: 'Ada' })
+    expect(dataOf(page.selection('member-list'))).toEqual({ id: 7, compare: 'main', name: 'Ada' })
     await page.close()
   })
 
@@ -214,8 +205,13 @@ describe('a route’s selector reading the routes above it', () => {
 
   test('leaves an ancestor’s loader failure to that ancestor, so the route that reads it stays pending', async () => {
     const errors = captureErrorLog()
-    const record = deferred<{ name: string }>()
-    const failingProject = { ...project, loader: () => record.promise }
+    const failure = new Error('The project database is unavailable')
+
+    const failingProject = {
+      ...project,
+      loader: (): Promise<{ name: string }> => Promise.reject(failure),
+      Error: () => null,
+    }
 
     const memberList = {
       select: (_state: unknown, { routeData }: SelectArgs<{}>) => ({
@@ -231,10 +227,7 @@ describe('a route’s selector reading the routes above it', () => {
       '/projects/7',
     )
 
-    const failure = new Error('The project database is unavailable')
-    record.reject(failure)
-
-    expect(await page.settled('project')).toEqual({ status: 'failed', error: failure, producer: 'project' })
+    expect(page.selection('project')).toEqual({ status: 'failed', error: failure, producer: 'project' })
 
     await setImmediate()
     expect(page.selection('member-list').status).toBe('pending')

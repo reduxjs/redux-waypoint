@@ -1,18 +1,18 @@
 import type { Store } from '@reduxjs/toolkit'
 
 import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
-import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
+import type { PromiseReader } from '../modules/promise-reader'
 import type { ReadRouteData, RouteRecord } from '../modules/selection'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
+import type { RenderedOutcome } from './route-answer'
 
-import { createPromiseReader, TrackedPromise } from '../modules/promise-reader'
+import { TrackedPromise } from '../modules/promise-reader'
 import { parsePath } from '../routing/path'
 import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
-import { startModuleLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
 
 /**
@@ -95,7 +95,7 @@ class ErrorOwner {
 
   constructor(readonly boundary?: ErrorBoundary) {}
 
-  /** Show a known failure in scope even if another loader in scope is still pending. */
+  /** Show a known failure in scope even if another selection in scope is still pending. */
   readiness(scope: PresentationScope): RegionReadiness {
     let status: 'ready' | 'pending' = 'ready'
     if (scope === 'module') return { status }
@@ -128,7 +128,7 @@ export class RoutePresentation {
     readonly owner: ErrorOwner,
     /** Whether React reveals this route with its Error owner's view: neither it nor a route between them has Pending. */
     readonly revealedWithOwner: boolean,
-    private readonly selection: ModuleSelection<DocumentState>,
+    private readonly selection: Pick<ModuleSelection<DocumentState>, 'current'>,
   ) {}
 
   /** Once this node has rendered, reuse its result. Until then, read the current selection. */
@@ -138,7 +138,7 @@ export class RoutePresentation {
 
   /**
    * Save the result when this node is ready to render. While this node is pending, a failure anywhere in its Error
-   * region shows in its place, even if its own loader never settles. A ready Error owner first waits for the members
+   * region shows in its place, even if its own selection never settles. A ready Error owner first waits for the members
    * in `scope`, so it can show their failures instead of its view.
    */
   present(scope: PresentationScope): SettledSelection<DocumentState> | { status: 'pending' } {
@@ -206,32 +206,13 @@ function locateRoute(
 const failedAbove = new TrackedPromise(new Promise(() => {}))
 
 /**
- * Read a route's loader record for a selector below it. An asynchronous loader's record is a dependency until it
- * settles.
- */
-function readLoaderRecord(record: ObservedRecord | Promise<ObservedRecord>, reader: PromiseReader) {
-  if (!(record instanceof Promise)) return record.raw
-
-  const dependency = reader.track(record)!
-
-  try {
-    return (dependency.read() as ObservedRecord).raw
-  } catch (error) {
-    // The route's own Error view presents its loader's failure. The selector below it waits until the page ends.
-    if (error instanceof TrackedPromise) throw error
-    throw failedAbove
-  }
-}
-
-/**
- * Let each file's selector read the routes above its outermost occurrence. `params` and `search` are ready at once.
- * `loaderData` is read only when the selector asks for it, so a selector waits only for the loaders it reads.
+ * Let each file's selector read the routes above its outermost occurrence. Their loaders have settled, so `params`,
+ * `search` and `loaderData` are ready at once. A selector waits only for the deferred fields it reads.
  */
 function createRouteLookup(
   chain: readonly RouteNode[],
   inputsByFile: ReadonlyMap<string, ParsedInputs>,
-  records: ReadonlyMap<string, ObservedRecord | Promise<ObservedRecord>>,
-  reader: PromiseReader,
+  outcomes: ReadonlyMap<string, RenderedOutcome>,
   browserFiles: ReadonlySet<string>,
 ) {
   const routeRecords = new Map<string, RouteRecord>()
@@ -241,11 +222,15 @@ function createRouteLookup(
 
     if (!routeRecord) {
       const { params, search } = inputsByFile.get(file)!
+      const outcome = outcomes.get(file)!
+
       routeRecord = {
         params,
         search,
         get loaderData() {
-          return readLoaderRecord(records.get(file)!, reader)
+          // The route's own Error view presents its loader's failure. The selector below it waits until the page ends.
+          if (outcome.kind === 'failed') throw failedAbove
+          return outcome.record.raw
         },
       }
       routeRecords.set(file, routeRecord)
@@ -269,26 +254,26 @@ function createRouteLookup(
 }
 
 /**
- * Start one loader per distinct matched file before evaluating any selector. An
- * application can synchronously dispatch from its last loader. Every selector
- * must see that change, including selectors for earlier files in the chain.
+ * Present each matched route from its loader's settled outcome. Every loader's top-level result is known, including
+ * every dispatch it made, so each selector sees the same store. A record whose selection reads no pending deferred
+ * field renders at once, and a failed loader shows its Error view without a Pending view first.
  *
  * `browserFiles` names the route files whose views and selectors also run in the browser.
  */
-export function prepareRouteModules(
+export function presentRouteModules(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
   inputsByFile: ReadonlyMap<string, ParsedInputs>,
-  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
+  outcomes: ReadonlyMap<string, RenderedOutcome>,
+  args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
+  reader: PromiseReader,
   signal: AbortSignal,
   actionOwners: ReadonlyMap<number, string>,
   browserFiles: ReadonlySet<string> = new Set(),
 ) {
-  const reader = createPromiseReader()
-
   // A Redux dispatch can change a route's selected props only if the route has a selector.
   const hasSelectors = chain.some(({ file }) => bindings.get(file)!.select)
-  const changes = presentationChanges(hasSelectors ? loaderArgs.store : undefined, signal)
+  const changes = presentationChanges(hasSelectors ? args.store : undefined, signal)
 
   const root = new ErrorOwner()
   let reportRootFailure!: (value: null) => void
@@ -311,27 +296,33 @@ export function prepareRouteModules(
     changes.wake()
   }
 
-  const selections = new Map<string, ModuleSelection<DocumentState>>()
-  const records = new Map<string, ObservedRecord | Promise<ObservedRecord>>()
-  const routeLookup = createRouteLookup(chain, inputsByFile, records, reader, browserFiles)
+  const selections = new Map<string, Pick<ModuleSelection<DocumentState>, 'current'>>()
+  const routeLookup = createRouteLookup(chain, inputsByFile, outcomes, browserFiles)
 
-  /** Reuse the same loader and selection if a second node in the matched chain uses this file. */
-  function loadModuleOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
+  /**
+   * Reuse the same selection if a second node in the matched chain uses this file. A failed loader has no selection to
+   * run: its route presents the failure at once, and a retry runs that route again.
+   */
+  function selectOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
     const existing = selections.get(file)
     if (existing) return existing
 
-    const record = startModuleLoader(file, module.loader, { ...loaderArgs, ...inputs }, reader)
-    records.set(file, record)
+    const outcome = outcomes.get(file)!
+    let selection: Pick<ModuleSelection<DocumentState>, 'current'>
 
-    const routeData = routeLookup(file)
-    const selectionContext = { file, reader, store: loaderArgs.store, inputs, signal, routeData }
-    const selection = new ModuleSelection(record, module.select, selectionContext, (result) => onSettle(file, result))
+    if (outcome.kind === 'failed') {
+      const failure: FailedSelection = { status: 'failed', error: outcome.error, producer: file }
+      selection = { current: () => failure }
+    } else {
+      const context = { file, reader, store: args.store, inputs, signal, routeData: routeLookup(file) }
+      selection = new ModuleSelection(outcome.record, module.select, context, (result) => onSettle(file, result))
+    }
 
     selections.set(file, selection)
     return selection
   }
 
-  const { pathname, search } = new URL(loaderArgs.request.url)
+  const { pathname, search } = new URL(args.request.url)
   const urlSegments = pathname.slice(1).split('/')
   let parent: RouteLocation = { pathname, search, bases: [] }
   let owner = root
@@ -340,9 +331,9 @@ export function prepareRouteModules(
   const routes = chain.map((node, depth) => {
     const module = bindings.get(node.file)!
     const inputs = inputsByFile.get(node.file)!
-    const selection = loadModuleOnce(node.file, module, inputs)
+    const selection = selectOnce(node.file, module, inputs)
 
-    const { key, location } = locateRoute(node, parent, urlSegments, loaderArgs.params)
+    const { key, location } = locateRoute(node, parent, urlSegments, args.params)
     parent = location
 
     // The nearest ancestor with an Error export handles failures, starting with the node itself. A Pending export
@@ -375,5 +366,8 @@ export function prepareRouteModules(
   // failures in descendants that React never reaches.
   for (const selection of selections.values()) selection.current()
 
-  return { routes, reader, waitForChange: changes.wait, rootFailure }
+  // A failed loader that no Error view can show answers the document with a 500 before its shell is sent.
+  if (root.readiness('region').status === 'failed') reportRootFailure(null)
+
+  return { routes, waitForChange: changes.wait, rootFailure }
 }

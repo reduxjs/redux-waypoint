@@ -11,7 +11,7 @@ import { renderToReadableStream } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { action, createContextKey, defineRoutes, index, layout, route } from '../../src'
+import { action, createContextKey, defineRoutes, index, layout, response, route } from '../../src'
 import { actionFieldName } from '../../src/actions/form-fields'
 import { actionIdentity } from '../../src/actions/protocol'
 import { actionOwner } from '../../src/server/actions'
@@ -638,6 +638,52 @@ describe('the page that answers an invalid native submission', () => {
     await expect(pending).rejects.toBe(disconnect.signal.reason)
     await new Promise((resolve) => setTimeout(resolve))
     expect(app.loads).not.toHaveBeenCalled()
+  })
+})
+
+describe('an invalid native submission to a route whose loader chooses the response', () => {
+  /** A signup page whose loader answers with a status and cookie, or redirects a visitor who already signed up. */
+  async function signupApp() {
+    const routes = defineRoutes([route('signup', 'signup')])
+    const handle = createFormHandler(routes, {
+      signup: {
+        loader({ request }) {
+          if (request.headers.has('X-Member')) return Response.redirect('https://example.com/welcome', 302)
+
+          return response(
+            { seats: 3 },
+            { status: 202, headers: { 'Set-Cookie': 'visit=1', 'Cache-Control': 'public, max-age=60' } },
+          )
+        },
+        actions: {
+          join: action({ input: z.object({ email: z.email('Enter an email address.') }), handler: () => ({}) }),
+        },
+        default: ({ data }) => createElement('h1', null, `${data.seats} seats left`),
+      },
+    })
+
+    return { handle, join: await actionOf(routes, 'signup', 'join') }
+  }
+
+  test('answers 422 with the routes’ headers, and is never stored', async () => {
+    const app = await signupApp()
+
+    const page = await app.handle(submit('/signup', [named(app.join), ['email', 'not an email']]))
+
+    expect(page.status).toBe(422)
+    expect(page.headers.getSetCookie()).toEqual(['visit=1'])
+    expect(page.headers.get('Cache-Control')).toBe('no-store')
+    expect(await page.text()).toContain('3 seats left')
+  })
+
+  test('follows a loader’s redirect with a GET', async () => {
+    const app = await signupApp()
+
+    const page = await app.handle(submit('/signup', [named(app.join), ['email', 'x']], { 'X-Member': '1' }))
+
+    expect(page.status).toBe(303)
+    expect(page.headers.get('Location')).toBe('https://example.com/welcome')
+    expect(page.headers.get('Cache-Control')).toBe('no-store')
   })
 })
 

@@ -6,13 +6,14 @@ import RevisionNote from './components/RevisionNote'
 
 type Module = typeof import('./revision.server')
 
-export async function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
-  await fetch(new URL('/revise', request.url), { signal: request.signal })
-  store.dispatch({ type: 'revised' })
+export function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
+  const revised = fetch(new URL('/revise', request.url), { signal: request.signal }).then(() => {
+    store.dispatch({ type: 'revised' })
 
-  if (params.mode === 'failed') throw new globalThis.Error('private revision failure')
+    if (params.mode === 'failed') throw new globalThis.Error('private revision failure')
+  })
 
-  return {}
+  return { revised }
 }
 
 export function Pending() {
