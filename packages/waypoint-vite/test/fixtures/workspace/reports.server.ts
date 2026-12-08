@@ -4,6 +4,7 @@ export const reportSessionToken = 'report-session-sentinel'
 const titles = new Map([
   ['q3', 'Third quarter'],
   ['slow', 'Slow report'],
+  ['archived', 'Archived report'],
 ])
 
 export function findReport(id: string) {

@@ -13,8 +13,13 @@ const routes = defineRoutes([
     route('shell', './visibility/shell.tsx'),
     route('selected', './visibility/selected.tsx'),
     route('streamed', './visibility/streamed.tsx', [route('child', './visibility/streamed-child.tsx')]),
-    route('omitting', './visibility/omitting.tsx', [route('child', './visibility/omitted-child.tsx')]),
+    route('nested', './visibility/nested.tsx', [route('child', './visibility/nested-child.tsx')]),
+    route('omitting', './visibility/omitting.tsx', [
+      route('child', './visibility/omitted-child.tsx'),
+      route('awaited', './visibility/omitted-awaited-child.tsx'),
+    ]),
     route('abandoned', './visibility/abandoned.tsx'),
+    route('superseded', './visibility/superseded.tsx'),
     route('deferred', './visibility/deferred.tsx'),
     route('failing', './visibility/failing.tsx'),
     route('revised', './visibility/revised.tsx'),
@@ -163,18 +168,25 @@ test('a navigation keeps a page on screen until its destination can show', { tim
       const layoutCount = button('Layout count 1')
       await layoutCount.waitFor()
 
-      await t.test('the current page stays while the destination’s shell loads', async () => {
+      await t.test('the current page stays while the server waits for the destination’s loader', async () => {
         const read = hold('shell', 'detail')
-        const response = page.waitForResponse((response) => isFlight(response.request()))
+        let reading = true
+        const respondedWhileReading = page
+          .waitForResponse((response) => isFlight(response.request()))
+          .then(() => reading)
+
         await link('Shell').click()
-        await Promise.all([read.started.promise, response])
+        await read.started.promise
 
         assert.equal(page.url(), `${origin}/`)
         assert.equal(await heading('Home').isVisible(), true)
         assert.equal(await navigation.textContent(), 'loading')
+        assert.deepEqual(await page.evaluate<string[]>('window.hidden'), [])
 
+        reading = false
         read.succeed()
         await heading('Server detail for shell').waitFor()
+        assert.equal(await respondedWhileReading, false)
         assert.equal(page.url(), `${origin}/shell`)
         assert.equal(await layoutCount.isVisible(), true)
       })
@@ -214,16 +226,42 @@ test('a navigation keeps a page on screen until its destination can show', { tim
         assert.equal(await heading('Streamed layout').isVisible(), true)
       })
 
-      await t.test('a layout that omits its child does not wait for it', async () => {
+      await t.test('a layout that omits its child does not wait for the child’s deferred data', async () => {
         const read = hold('omitted', 'detail')
 
         try {
           await link('Omitting').click()
           await heading('Child omitted').waitFor()
+          assert.equal(page.url(), `${origin}/omitting/child`)
           assert.equal(await layoutCount.isVisible(), true)
         } finally {
           read.succeed()
         }
+      })
+
+      await t.test('a layout that omits its child still waits for the child’s loader to return', async () => {
+        await link('Home').click()
+        await heading('Home').waitFor()
+
+        const read = hold('omitted-awaited', 'detail')
+        let reading = true
+        const respondedWhileReading = page
+          .waitForResponse((response) => isFlight(response.request()))
+          .then(() => reading)
+
+        await link('Omitting awaited').click()
+        await read.started.promise
+
+        assert.equal(page.url(), `${origin}/`)
+        assert.equal(await heading('Home').isVisible(), true)
+        assert.equal(await navigation.textContent(), 'loading')
+
+        reading = false
+        read.succeed()
+        await heading('Child omitted').waitFor()
+        assert.equal(await respondedWhileReading, false)
+        assert.equal(page.url(), `${origin}/omitting/awaited`)
+        assert.equal(await layoutCount.isVisible(), true)
       })
 
       await t.test('a newer navigation replaces one whose code is still loading', async () => {
@@ -245,6 +283,58 @@ test('a navigation keeps a page on screen until its destination can show', { tim
 
         await link('Abandoned').click()
         await heading('Abandoned').waitFor()
+      })
+
+      await t.test('a newer navigation replaces one whose loader is still reading', async () => {
+        const superseded = hold('superseded', 'detail')
+        await link('Superseded').click()
+        await superseded.started.promise
+
+        // The server stops reading for the replaced navigation. The current page stays until the newer one can show.
+        const read = hold('shell', 'detail')
+        await link('Shell').click()
+        await Promise.all([superseded.closed.promise, read.started.promise])
+        assert.equal(page.url(), `${origin}/abandoned`)
+        assert.equal(await heading('Abandoned').isVisible(), true)
+        assert.equal(await navigation.textContent(), 'loading')
+
+        read.succeed()
+        await heading('Server detail for shell').waitFor()
+        assert.equal(page.url(), `${origin}/shell`)
+        assert.equal(await layoutCount.isVisible(), true)
+        assert.equal((await page.evaluate<string[]>('window.attached')).includes('superseded'), false)
+        assert.deepEqual(await page.evaluate<string[]>('window.hidden'), [])
+      })
+
+      await t.test('nested loaders read together, and their destination shows once the last one returns', async () => {
+        const layoutRead = hold('nested', 'detail')
+        const childRead = hold('nested-child', 'detail')
+        let reading = true
+        const respondedWhileReading = page
+          .waitForResponse((response) => isFlight(response.request()))
+          .then(() => reading)
+
+        await link('Nested').click()
+        await Promise.all([layoutRead.started.promise, childRead.started.promise])
+
+        // The layout's loader has its reply, but the destination still waits for its child's.
+        layoutRead.succeed()
+        await layoutRead.closed.promise
+        assert.equal(page.url(), `${origin}/shell`)
+        assert.equal(await heading('Server detail for shell').isVisible(), true)
+        assert.equal(await navigation.textContent(), 'loading')
+
+        reading = false
+        childRead.succeed()
+        await page.getByText('Server detail for nested-child').waitFor()
+        assert.equal(await respondedWhileReading, false)
+        assert.equal(await heading('Server detail for nested').isVisible(), true)
+        assert.equal(page.url(), `${origin}/nested/child`)
+
+        // Neither route showed its Pending view for its own loader.
+        const attached = await page.evaluate<string[]>('window.attached')
+        assert.equal(attached.includes('nested-pending'), false)
+        assert.equal(attached.includes('nested-child-pending'), false)
       })
 
       await t.test('a refresh keeps the page on screen while its deferred detail still loads', async () => {
@@ -343,7 +433,13 @@ test('a navigation keeps a page on screen until its destination can show', { tim
           await heading('Home').waitFor()
 
           await page.evaluate('holdFrames()')
+          const read = hold('revised', 'detail')
+          const response = page.waitForResponse((response) => isFlight(response.request()))
           await link('Revised').click()
+
+          // The loader dispatches after the server responds, so the change streams as an update frame.
+          await response
+          read.succeed()
 
           // The destination's frame is still on its way. The rest of the response and the code it needs have arrived.
           await page.waitForFunction('window.heldFrames > 0 && window.finishedReads > 0 && window.loadingModules === 0')

@@ -7,8 +7,6 @@ import { readCookie } from '../session'
 
 type Module = typeof import('./reports')
 
-export const loaderResponse = 'blocking'
-
 /** Renew the HttpOnly report session and count the visits, on documents, navigations and refreshes alike. */
 export function loader({ request }: LoaderArgs<Module>) {
   const visits = Number(readCookie(request, 'report-visits') ?? '0') + 1
@@ -43,6 +41,9 @@ export default function Reports({ data, children }: RouteProps<Module>) {
         </Link>
         <Link to="/reports/:id" params={{ id: 'slow' }}>
           Slow report
+        </Link>
+        <Link to="/reports/:id" params={{ id: 'archived' }}>
+          Archived report
         </Link>
       </nav>
       {children}

@@ -132,6 +132,29 @@ void test('the report pages choose their response through the standalone server'
       assert.deepEqual(errors, [])
     })
 
+    await t.test('a navigation answers with the status and cookie that a loader chose after a held read', async () => {
+      const { page, errors } = await openReport(workspace, 'q3')
+      const detail = workspace.hold('archived', 'detail')
+
+      const flight = nextFlight(page)
+      await page.getByRole('link', { name: 'Archived report' }).click()
+      await detail.started.promise
+      assert.equal(await page.locator('h1').textContent(), 'Third quarter')
+
+      detail.succeed()
+      const navigated = await flight
+
+      assert.equal(navigated.status(), 410)
+      assert.deepEqual(await setCookies(navigated), [
+        `report-session=${reportSessionToken}`,
+        'report-visits=2',
+        'report-archived=seen',
+      ])
+      await showing(page, 'h1', 'Archived report').waitFor()
+      assert.deepEqual((await reportCookies(page))['report-archived'], { value: 'seen', httpOnly: false })
+      assert.deepEqual(errors, [])
+    })
+
     await t.test('a newer navigation cancels a loader that the response is waiting for', async () => {
       const { page, errors } = await openReport(workspace, 'q3')
       const detail = workspace.hold('slow', 'detail')
@@ -145,6 +168,50 @@ void test('the report pages choose their response through the standalone server'
       // The browser abandoned the slow navigation, so the server stopped its loader's read.
       await detail.closed.promise
       assert.equal(new URL(page.url()).pathname, '/reports/missing')
+      assert.deepEqual(errors, [])
+    })
+
+    await t.test('a refresh keeps the page while a loader is held, and a newer navigation cancels it', async () => {
+      workspace.hold('slow', 'detail').succeed()
+      const { page, documents, errors } = await openReport(workspace, 'slow')
+      const detail = workspace.hold('slow', 'detail')
+
+      await page.getByRole('button', { name: 'Refresh page' }).click()
+      await detail.started.promise
+      await page.getByRole('button', { name: 'Refreshing page…' }).waitFor()
+      assert.equal(await page.locator('h1').textContent(), 'Slow report')
+
+      await page.getByRole('link', { name: 'Missing report' }).click()
+      await showing(page, 'h1', 'No report named missing').waitFor()
+      await detail.closed.promise
+
+      // The cancelled refresh never sent its headers, so the browser didn't store its visit count.
+      await showing(page, '#report-visits', 'Report visits: 2').waitFor()
+      assert.equal(new URL(page.url()).pathname, '/reports/missing')
+      assert.deepEqual(documents, [`GET ${workspace.origin}/reports/slow`])
+      assert.deepEqual(errors, [])
+    })
+
+    await t.test('a newer navigation cancels Back to a report whose loader is held', async () => {
+      workspace.hold('slow', 'detail').succeed()
+      const { page, documents, errors } = await openReport(workspace, 'slow')
+
+      await page.getByRole('link', { name: 'Third quarter' }).click()
+      await showing(page, 'h1', 'Third quarter').waitFor()
+
+      const detail = workspace.hold('slow', 'detail')
+      await page.evaluate('history.back()')
+      await detail.started.promise
+      assert.equal(await page.locator('h1').textContent(), 'Third quarter')
+
+      await page.getByRole('link', { name: 'Missing report' }).click()
+      await showing(page, 'h1', 'No report named missing').waitFor()
+      await detail.closed.promise
+
+      // The cancelled Back never sent its headers, so the browser didn't store its visit count.
+      await showing(page, '#report-visits', 'Report visits: 3').waitFor()
+      assert.equal(new URL(page.url()).pathname, '/reports/missing')
+      assert.deepEqual(documents, [`GET ${workspace.origin}/reports/slow`])
       assert.deepEqual(errors, [])
     })
   })

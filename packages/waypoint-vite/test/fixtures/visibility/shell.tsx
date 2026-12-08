@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 type Module = typeof import('./shell')
 
-/** No route above this one has a Pending view, so its read is part of the destination's shell. */
+/** The loader awaits its read, so the server answers only once the read settles. */
 export async function loader({ request }: LoaderArgs<Module>) {
   const response = await fetch(new URL('/projects/shell/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,

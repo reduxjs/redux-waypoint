@@ -17,7 +17,10 @@ import { createBuilder } from 'vite'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 
-const routes = defineRoutes([route('projects/:id', './project.tsx', [route('files', './files.tsx')])])
+const routes = defineRoutes([
+  route('projects/:id', './project.tsx', [route('files', './files.tsx')]),
+  route('activity/:id', './activity.tsx'),
+])
 
 /** Build the project app, and serve it with a project service whose reads the test can hold. */
 async function withProjectApp(run: (origin: string, browser: Browser, hold: HoldRead) => Promise<void>) {
@@ -74,6 +77,26 @@ function recordComponents(page: Page) {
   return { requested, refreshed }
 }
 
+/** Open a project's activity page once it hydrates, and record each visit that the page commits. */
+async function openActivity(browser: Browser, url: string) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10_000)
+
+  const commits: string[] = []
+  const errors: string[] = []
+
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+    if (message.type() === 'info') commits.push(message.text())
+  })
+
+  await page.goto(url)
+  await page.locator('button:enabled', { hasText: 'Refresh activity' }).waitFor()
+
+  return { page, commits, errors }
+}
+
 test('a refresh commits while the child its layout leaves out still loads', { timeout: 120_000 }, async () => {
   await withProjectApp(async (origin, browser, hold) => {
     const files = hold('ready', 'detail')
@@ -123,3 +146,36 @@ test('a refresh commits while the child its layout leaves out still loads', { ti
     assert.deepEqual(errors, [])
   })
 })
+
+test(
+  'a second refresh cancels one whose loader still waits, and only the second commits',
+  { timeout: 120_000 },
+  async () => {
+    await withProjectApp(async (origin, browser, hold) => {
+      hold('current', 'activity').succeed()
+
+      const { page, commits, errors } = await openActivity(browser, origin + '/activity/current')
+      const activity = page.locator('#activity')
+      const navigation = page.locator('output[aria-label="Navigation"]')
+      const refresh = page.getByRole('button', { name: 'Refresh activity' })
+
+      const first = hold('current', 'activity')
+      await refresh.click()
+      await first.started.promise
+
+      const second = hold('current', 'activity')
+      await refresh.click()
+      await second.started.promise
+      await first.closed.promise
+      assert.equal(await activity.textContent(), 'Recent activity for current, visit 1')
+
+      // Each refresh counted a visit when its loader started.
+      second.succeed()
+      await activity.filter({ hasText: 'Recent activity for current, visit 3' }).waitFor()
+      await navigation.filter({ hasText: 'idle' }).waitFor()
+
+      assert.deepEqual(commits, ['Committed current visit 1', 'Committed current visit 3'])
+      assert.deepEqual(errors, [])
+    })
+  },
+)

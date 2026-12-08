@@ -48,7 +48,10 @@ beforeAll(async () => {
   const routes = defineRoutes([
     route(':mode', './delayed-layout.tsx', [index('./delayed-index.tsx')]),
     route('quiet/:id', './quiet-layout.tsx', [index('./hidden.server.tsx')]),
-    layout('./navigation-menu.tsx', [route('nested/:id', './quiet-layout.tsx')]),
+    layout('./navigation-menu.tsx', [
+      route('nested/:id', './quiet-layout.tsx'),
+      route('deferred', './deferred-revision.tsx'),
+    ]),
     route('revision/:mode', './delayed-layout.tsx', [index('./revision.server.tsx')]),
   ])
 
@@ -120,9 +123,10 @@ const revisionViews = {
 }
 
 /**
- * Request `/revision/:mode` and let its loaders dispatch one at a time. The layout dispatches once `/release` answers.
- * Then the server-only child dispatches once `/revise` answers, and its managed component dispatches as it loads. A
- * navigation sends its shell before the layout's loader continues. Return the Flight data that the browser receives.
+ * Request `/revision/:mode` and let its loaders dispatch one at a time. The layout's deferred field dispatches once
+ * `/release` answers. Then the server-only child's deferred field dispatches once `/revise` answers, and fails in the
+ * `failed` mode. Its managed component dispatches as it loads. A navigation sends its shell before the layout's field
+ * settles. Return the Flight data that the browser receives.
  */
 async function revisionFlight(delivery: 'document' | 'navigation', mode: 'updated' | 'failed') {
   const release = deferred<void>()
@@ -234,7 +238,7 @@ test('a document view revealed after a loader dispatch waits for the update fram
     release.resolve()
     const flight = inlineFlight(shell + (await read()))
 
-    // The document snapshot covers the layout. The layout's loader dispatches before it reveals the child.
+    // The document snapshot covers the layout. The layout's deferred field dispatches before it reveals the child.
     expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }])
     expect(through(flight, '"file":"./delayed-layout.tsx"')).toBe(0)
     expect(through(flight, '"file":"./delayed-index.tsx"')).toBe(1)
@@ -247,15 +251,50 @@ test('a document view revealed after a loader dispatch waits for the update fram
   }
 })
 
-test('a navigation view presented after a loader dispatch waits for the update frame with that change', async () => {
+test('a navigation view presented after a deferred field dispatches waits for the update frame with that change', async () => {
+  const release = deferred<void>()
+  const upstream = createServer(async (_request, response) => {
+    await release.promise
+    response.end('continue')
+  })
+
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+
+  try {
+    const address = upstream.address()
+    if (typeof address !== 'object' || !address) throw new Error('Expected a TCP listener')
+
+    const url = `http://127.0.0.1:${address.port}/deferred`
+    const read = readDocument(await handle(new Request(url, { headers: { Accept: 'text/x-component' } })))
+    let flight = await read('"changes":')
+
+    release.resolve()
+    flight += await read()
+
+    // The navigation commits before the route's deferred field dispatches.
+    expect(flightRow(flight, '"changes":').changes).toEqual({ slices: {} })
+    expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }])
+    expect(through(flight, '"file":"./deferred-revision.tsx"')).toBe(1)
+  } finally {
+    release.resolve()
+    const closed = once(upstream, 'close')
+    upstream.close()
+    upstream.closeAllConnections()
+    await closed
+  }
+})
+
+test('a navigation sends what its route loaders dispatch before they return in its changes, not in update frames', async () => {
   const response = await handle(
     new Request('http://localhost/nested/seed', { headers: { Accept: 'text/x-component' } }),
   )
   const flight = await response.text()
 
-  // The layout is ready at once, so the navigation commits before the child's loader dispatches.
-  expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }])
-  expect(through(flight, '"file":"./quiet-layout.tsx"')).toBe(1)
+  // The route's loader dispatches after an await, and the navigation commits once that loader returns.
+  expect(flightRow(flight, '"changes":').changes).toEqual({ slices: { revision: 1, title: 'loaded' } })
+  expect(updateFrames(flight)).toEqual([])
+  expect(through(flight, '"file":"./quiet-layout.tsx"')).toBe(0)
 })
 
 test.each([
@@ -276,8 +315,8 @@ test.each([
     ])
 
     // A document renders the route's Pending view after the layout's dispatch reveals it, but a navigation sends it
-    // with the layout. The route's view and its component's Pending view follow the route loader's dispatch. The
-    // component's view follows its own loader's dispatch.
+    // with the layout. The route's view and its component's Pending view follow the dispatch of the route's deferred
+    // field. The component's view follows its own loader's dispatch.
     expect(stamps).toEqual({ layout: 0, routePending, route: 2, componentPending: 2, component: 3 })
   },
 )
@@ -296,7 +335,7 @@ test('a navigation shell names the update frames and client modules sent before 
 })
 
 test.each(['document', 'navigation'] as const)(
-  'in a %s, a route Error view waits for the dispatch its loader made before failing',
+  'in a %s, a route Error view waits for the dispatch its deferred field made before failing',
   async (delivery) => {
     const flight = await revisionFlight(delivery, 'failed')
 
@@ -319,11 +358,11 @@ test('Flight preserves top-level raw record keys and null-prototype dictionaries
   expect(html).toContain('<p>Null prototype true, own captured, empty true</p>')
 })
 
-test('HEAD only matches the route and a pre-shell loader failure returns a safe 500 document', async () => {
+test('HEAD and GET answer a loader failure that no Error view can show with a safe 500', async () => {
   const url = 'http://localhost/quiet/failure'
   const head = await handle(new Request(url, { method: 'HEAD' }))
 
-  expect(head.status).toBe(200)
+  expect(head.status).toBe(500)
   expect(head.body).toBeNull()
 
   const response = await handle(new Request(url))
@@ -392,11 +431,10 @@ test('an application without RTK Query sends only slices in its document snapsho
     state: { field: 'cached', omitChild: false, revision: 1, title: 'loaded', note: '', waypoint: expect.anything() },
   })
 
-  // The layout is ready at once, so the navigation commits before the child's loader dispatches.
   const navigation = await handle(
     new Request('http://localhost/nested/seed', { headers: { Accept: 'text/x-component' } }),
   )
-  expect(flightRow(await navigation.text(), '"changes":').changes).toEqual({ slices: {} })
+  expect(flightRow(await navigation.text(), '"changes":').changes).toEqual({ slices: { revision: 1, title: 'loaded' } })
 })
 
 const settledSummaries = ['getSummary("alpha")', 'getSummary("missing")']
