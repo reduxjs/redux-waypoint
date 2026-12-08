@@ -1,13 +1,6 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
-import { currentUser, serviceOrigin, serviceToken, sessionCookie, users } from './session'
-
-function readCookie(request: Request, name: string) {
-  for (const cookie of request.headers.get('Cookie')?.split(';') ?? []) {
-    const [key, value] = cookie.trim().split('=')
-    if (key === name) return value
-  }
-}
+import { currentUser, readCookie, serviceOrigin, serviceToken, sessionCookie, users } from './session'
 
 /** Identify the user from the session cookie. Anonymous requests set every key too, so readers never fail. */
 const session: RequestMiddleware = ({ request, context }) => {

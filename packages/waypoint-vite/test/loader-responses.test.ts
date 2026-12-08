@@ -1,0 +1,121 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createBuilder } from 'vite'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+import { defineRoutes, layout, route } from '../../waypoint/src/index'
+import { waypoint } from '../src'
+import { sessionToken } from './fixtures/loader-responses/shell'
+import { sourceAliases } from './source-aliases'
+
+type Handler = (request: Request) => Promise<Response>
+
+let directory: string
+let handle: Handler
+
+beforeAll(async () => {
+  const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+  directory = await mkdtemp(join(artifacts, 'loader-responses-'))
+
+  const routes = defineRoutes([layout('./shell.tsx', [route('reports/:id', './report.tsx')])])
+  const builder = await createBuilder({
+    root: fileURLToPath(new URL('./fixtures/loader-responses/', import.meta.url)),
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint({ routes })],
+    build: { outDir: directory },
+  })
+
+  await builder.buildApp()
+
+  const entry: { default: Handler } = await import(pathToFileURL(join(directory, 'server.mjs')).href)
+  handle = entry.default
+}, 60_000)
+
+afterAll(async () => {
+  if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+})
+
+const requestHeaders = {
+  document: {},
+  navigation: { Accept: 'text/x-component' },
+  revalidation: { Accept: 'text/x-component', 'X-Waypoint-Revalidate': '1' },
+}
+
+function requestReport(id: string, kind: keyof typeof requestHeaders) {
+  return handle(new Request(`https://example.com/reports/${id}`, { headers: requestHeaders[kind] }))
+}
+
+test('a document has the routes’ status and headers, and the session token only in Set-Cookie', async () => {
+  const page = await requestReport('missing', 'document')
+  const html = await page.text()
+
+  expect(page.status).toBe(404)
+  expect(page.headers.get('Content-Type')).toMatch(/^text\/html/)
+  expect(page.headers.getSetCookie()).toEqual([
+    `session=${sessionToken}; HttpOnly; SameSite=Lax; Path=/`,
+    'theme=dark; Path=/',
+  ])
+  expect(page.headers.get('Cache-Control')).toBe('private, max-age=60')
+  expect(page.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component')
+
+  // The document has the rendered page, the store's state and the inline Flight data, but not the header values.
+  expect(html).toContain('There’s no report with that ID.')
+  expect(html).not.toContain(sessionToken)
+  expect(html).not.toContain('private, max-age=60')
+})
+
+test.each(['navigation', 'revalidation'] as const)(
+  'a Flight %s has the routes’ status and cookies, stays uncached, and never has the token in its body',
+  async (kind) => {
+    const answer = await requestReport('missing', kind)
+    const body = await answer.text()
+
+    expect(answer.status).toBe(404)
+    expect(answer.headers.get('Content-Type')).toBe('text/x-component')
+    expect(answer.headers.get('Cache-Control')).toBe('no-store')
+    expect(answer.headers.getSetCookie()).toHaveLength(2)
+    expect(answer.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component')
+    // The browser renders the route's view from its unwrapped record.
+    expect(body).toContain('["report",null]')
+    expect(body).not.toContain(sessionToken)
+  },
+)
+
+test('the deepest route’s status wins over the default', async () => {
+  const page = await requestReport('q3', 'navigation')
+
+  expect(page.status).toBe(202)
+  expect(await page.text()).toContain('Third quarter')
+})
+
+test.each(['document', 'navigation'] as const)('a loader’s thrown Response answers a %s request', async (kind) => {
+  const answer = await requestReport('gone', kind)
+
+  expect(answer.status).toBe(410)
+  expect(await answer.text()).toBe('This report was deleted.')
+  // The route's own Response keeps its headers. The shell above it still renews the session.
+  expect(answer.headers.get('Content-Type')).toBe('text/plain;charset=UTF-8')
+  expect(answer.headers.getSetCookie()).toHaveLength(2)
+  expect(answer.headers.get('Vary')).toBe('Accept, X-Waypoint-Component')
+})
+
+test.each(['document', 'navigation', 'revalidation'] as const)('a loader redirects a %s request', async (kind) => {
+  const answer = await requestReport('moved', kind)
+
+  expect(answer.status).toBe(302)
+  expect(answer.headers.get('Location')).toBe('https://example.com/reports/q3')
+  expect(answer.headers.getSetCookie()).toHaveLength(2)
+})
+
+test('HEAD has the status and headers that GET has, without rendering', async () => {
+  const head = await handle(new Request('https://example.com/reports/missing', { method: 'HEAD' }))
+
+  expect(head.status).toBe(404)
+  expect(head.headers.getSetCookie()).toHaveLength(2)
+  expect(head.headers.get('Cache-Control')).toBe('private, max-age=60')
+  expect(head.body).toBeNull()
+})

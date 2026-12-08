@@ -26,7 +26,7 @@ import type {
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
-import { createRequestHandler, readRefreshComponents } from '@reduxjs/waypoint/internal/server'
+import { createRequestHandler, readRefreshComponents, varyOn } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
@@ -359,10 +359,9 @@ export function createFlightHandler(
   return async (request: Request) => {
     const response = await handle(request)
 
-    response.headers.append('Vary', 'Accept')
     // A component request asks the same URL with the same Accept, so a cache must tell the two apart. Without an
-    // endpoint the handler still answers that request with a 404.
-    response.headers.append('Vary', componentHeader)
+    // endpoint the handler still answers that request with a 404. Routes and middleware may vary on other fields too.
+    varyOn(response.headers, `Accept, ${componentHeader}`)
 
     return response
   }

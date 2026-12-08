@@ -50,6 +50,17 @@ test('cyclic declarations and aliased exports work when projected from the same 
   expect(data.select(1)).toBe(false)
 })
 
+test('loaderResponse stays with the loader, so RSC reads the value instead of a client reference', async () => {
+  const route = parseRoute(
+    `export const loaderResponse = 'blocking'\nexport const loader = () => ({})\nexport default () => null`,
+    'project.tsx',
+  )
+
+  expect(route.viewExports).toEqual(['default'])
+  expect((await evaluate(route.project('data').code)).loaderResponse).toBe('blocking')
+  expect(route.project('view').code).not.toContain('blocking')
+})
+
 test('a loader-only import can contain unused specifiers and a route can import CSS for its effects', () => {
   const route = parseRoute(
     `import './app.css'; import connect, { unused } from './database.server'; const connection = connect(); export const loader = () => connection; export default () => null`,

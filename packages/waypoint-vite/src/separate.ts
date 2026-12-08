@@ -9,11 +9,12 @@ import { emitProjection } from './route-projection'
 /** A route has client view exports and data exports that run in RSC. */
 type Side = 'view' | 'data'
 
-type ServerExport = 'loader' | 'middleware' | 'actions' | 'params' | 'search' | 'props'
+type ServerExport = 'loader' | 'loaderResponse' | 'middleware' | 'actions' | 'params' | 'search' | 'props'
 
 const unidentifiedExportReasons: Record<ServerExport, string> = {
   loader:
     'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.',
+  loaderResponse: "cannot identify loaderResponse. Declare it locally, as in export const loaderResponse = 'blocking'.",
   middleware:
     'cannot identify the middleware. Declare it locally, forward a named binding, or use a static namespace member.',
   actions:
@@ -28,12 +29,24 @@ const unidentifiedExportReasons: Record<ServerExport, string> = {
 
 const leakedExportReasons: Record<ServerExport, string> = {
   loader: 'a client export or module initializer references the server loader.',
+  loaderResponse: 'a client export or initializer references loaderResponse, which only the server reads.',
   middleware: 'a client export or module initializer references the route middleware.',
   actions: 'a client export or module initializer references the route actions. Call them through the actions prop.',
   params: 'a client export or initializer references the params schema. Use the parsed module inputs.',
   search: 'a client export or initializer references the search schema. Use the parsed module inputs.',
   props: "a client export or initializer references the props schema. Views receive the caller's props.",
 }
+
+/** The exports that only the server reads. RSC imports the route's other exports as client references. */
+const serverExportNames = [
+  'loader',
+  'loaderResponse',
+  'middleware',
+  'actions',
+  'params',
+  'search',
+  'props',
+] as const satisfies readonly ServerExport[]
 
 /**
  * A server export can refer to a value from another file. Vite checks that file after resolving the import.
@@ -72,6 +85,8 @@ export interface RouteAnalysis {
   hasActions: boolean
 
   hasLoader: boolean
+
+  hasLoaderResponse: boolean
 
   hasProps: boolean
 }
@@ -203,17 +218,17 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
   const { locals, bindingsByNode, exportBindings } = collectBindings(program, unsupported)
   const sideEffects = sideEffectBindings(locals, exportBindings)
 
-  const serverExports = (['loader', 'middleware', 'actions', 'params', 'search', 'props'] as const).flatMap((name) => {
+  const serverExports = serverExportNames.flatMap((name) => {
     const binding = exportBindings.get(name)
     return binding ? [resolveServerExport(name, binding, locals, unsupported)] : []
   })
   const forwards = serverExports.flatMap(({ forward }) => (forward ? [forward] : []))
 
-  const serverExportNames = new Set<string>(serverExports.map(({ exported }) => exported))
-  const viewExports = [...exportBindings.keys()].filter((name) => !serverExportNames.has(name))
+  const presentServerExports = new Set<string>(serverExports.map(({ exported }) => exported))
+  const viewExports = [...exportBindings.keys()].filter((name) => !presentServerExports.has(name))
 
   // Both builds need a callable selector. RSC gets its other view exports from the client reference.
-  const dataExports = new Set(serverExportNames)
+  const dataExports = new Set(presentServerExports)
   if (exportBindings.has('select')) dataExports.add('select')
   const referenceExports = viewExports.filter((name) => name !== 'select')
 
@@ -255,6 +270,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     hasMiddleware: exportBindings.has('middleware'),
     hasActions: exportBindings.has('actions'),
     hasLoader: exportBindings.has('loader'),
+    hasLoaderResponse: exportBindings.has('loaderResponse'),
     hasProps: exportBindings.has('props'),
   }
 }
