@@ -37,11 +37,9 @@ export function listProjects(): Project[] {
   return structuredClone(projects)
 }
 
-/** Throws for an unknown ID, so the project page shows its `Error` view. */
-export function getProject(id: string): Project {
+export function findProject(id: string): Project | undefined {
   const project = projects.find((project) => project.id === id)
-  if (!project) throw new Error('There is no project with that ID.')
-  return structuredClone(project)
+  return project && structuredClone(project)
 }
 
 /** About 0.8 seconds. An archived project has no metrics, so its summary always fails. */

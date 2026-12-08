@@ -9,6 +9,11 @@ export type User = { id: string; name: string }
  */
 export const sessionCookie = 'demo-session'
 
+/** The Set-Cookie value that keeps `userId` signed in for a week. HttpOnly keeps the cookie from the page's scripts. */
+export function signedInCookie(userId: string) {
+  return `${sessionCookie}=${userId}; Max-Age=604800; HttpOnly; SameSite=Lax; Path=/`
+}
+
 /** The application middleware sets this on every request: the user the cookie names, or null for a visitor. */
 export const currentUser = createContextKey<User | null>('current user')
 

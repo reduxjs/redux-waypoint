@@ -1,19 +1,15 @@
-import type { ActionArgs, RouteProps } from '@reduxjs/waypoint'
+import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { action, Form } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 import { findUser, listUsers } from '../notebook.server'
-import { sessionCookie } from '../session'
+import { currentUser, signedInCookie } from '../session'
 
 type Module = typeof import('./sign-in')
 
 /** `next` is the page that sent the visitor here, so signing in can return to it. */
 export const search = z.object({ next: z.string().optional() })
-
-export function loader() {
-  return { users: listUsers() }
-}
 
 /** Return only to a page on this site, so a crafted sign-in link can't send the visitor somewhere else. */
 function returnAddress(request: Request, next: string | undefined) {
@@ -22,6 +18,16 @@ function returnAddress(request: Request, next: string | undefined) {
   const target = next ? URL.parse(next, site.href) : null
 
   return target?.origin === site.origin ? target.href : new URL('/notes', site).href
+}
+
+/** The loader can answer with a redirect in place of the page, so the response waits for it. */
+export const loaderResponse = 'blocking'
+
+/** Someone who is already signed in has nothing to do here, so the loader sends them on. */
+export function loader({ request, search, context }: LoaderArgs<Module>) {
+  if (context.get(currentUser)) return Response.redirect(returnAddress(request, search.next), 303)
+
+  return { users: listUsers() }
 }
 
 export const actions = {
@@ -38,7 +44,7 @@ export const actions = {
         status: 303,
         headers: {
           Location: returnAddress(request, search.next),
-          'Set-Cookie': `${sessionCookie}=${user.id}; HttpOnly; SameSite=Lax; Path=/`,
+          'Set-Cookie': signedInCookie(user.id),
         },
       })
     },

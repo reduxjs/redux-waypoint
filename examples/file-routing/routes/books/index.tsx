@@ -1,6 +1,6 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { Link } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 import { listBooks } from '../../books.server'
@@ -17,8 +17,15 @@ export const search = z.object({
   sort: z.enum(['title', 'year']).default('title'),
 })
 
+/** The loader sets the response's headers, so the response waits for it. */
+export const loaderResponse = 'blocking'
+
+/** Every visitor sees the same catalog, so a shared cache may keep the page for five minutes. */
 export function loader({ search }: LoaderArgs<Module>) {
-  return { books: listBooks(search.genre, search.sort) }
+  return response(
+    { books: listBooks(search.genre, search.sort) },
+    { headers: { 'Cache-Control': 'public, max-age=300' } },
+  )
 }
 
 export default function Books({ data, search }: RouteProps<Module>) {
