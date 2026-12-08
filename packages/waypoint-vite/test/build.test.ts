@@ -629,6 +629,31 @@ test('a store module must default-export a factory', async () => {
   }
 })
 
+test('the browser’s dependency scan starts at the store module, alongside the entries an app adds', async () => {
+  async function clientDependencies(store?: string) {
+    const config = await resolveConfig(
+      {
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [waypoint(store === undefined ? { routes } : { routes, store })],
+        optimizeDeps: { entries: ['tools/*.ts'], include: ['valibot'] },
+      },
+      'serve',
+    )
+
+    return config.environments.client?.optimizeDeps
+  }
+
+  // Vite reads each entry as a glob, so the store's path escapes the characters a glob reads specially.
+  const withStore = await clientDependencies('./(shared)/store.ts')
+  expect(withStore?.entries).toEqual(['tools/*.ts', '\\(shared\\)/store.ts'])
+  expect(withStore?.include).toContain('valibot')
+
+  // Without a store, the browser entry imports only Waypoint's runtime, whose dependencies Waypoint prebundles.
+  expect((await clientDependencies())?.entries).toEqual(['tools/*.ts'])
+})
+
 test('the application middleware option must name a module', async () => {
   // @ts-expect-error The option names a module. A JavaScript configuration could pass the middleware itself.
   const plugins = waypoint({ routes, middleware: [] })
