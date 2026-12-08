@@ -11,9 +11,6 @@ type Module = typeof import('./project')
 
 export const params = z.object({ id: z.string() })
 
-/** An unknown project answers 404 in place of the page, so the response waits for the loader. */
-export const loaderResponse = 'blocking'
-
 /**
  * The loader answers right away. The project is a ready value, while the summary and the activity are promises the
  * loader doesn't wait for. Waypoint streams each one to the browser when it settles, so waiting for the loader doesn't

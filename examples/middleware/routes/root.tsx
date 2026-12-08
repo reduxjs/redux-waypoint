@@ -15,9 +15,6 @@ const styles = `
   article { border-top: 1px solid #ddd; margin-top: 1rem; }
 `
 
-/** The response waits for this loader, so the loader can set the response's headers. */
-export const loaderResponse = 'blocking'
-
 /**
  * Every page shows who is signed in. The application middleware put the user in the request context. Each visit
  * renews a signed-in user's session cookie for another week, so an active user stays signed in.

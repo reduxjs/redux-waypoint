@@ -17,9 +17,6 @@ export const search = z.object({
   sort: z.enum(['title', 'year']).default('title'),
 })
 
-/** The loader sets the response's headers, so the response waits for it. */
-export const loaderResponse = 'blocking'
-
 /** Every visitor sees the same catalog, so a shared cache may keep the page for five minutes. */
 export function loader({ search }: LoaderArgs<Module>) {
   return response(

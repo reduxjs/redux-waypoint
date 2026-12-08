@@ -20,9 +20,6 @@ function returnAddress(request: Request, next: string | undefined) {
   return target?.origin === site.origin ? target.href : new URL('/notes', site).href
 }
 
-/** The loader can answer with a redirect in place of the page, so the response waits for it. */
-export const loaderResponse = 'blocking'
-
 /** Someone who is already signed in has nothing to do here, so the loader sends them on. */
 export function loader({ request, search, context }: LoaderArgs<Module>) {
   if (context.get(currentUser)) return Response.redirect(returnAddress(request, search.next), 303)
