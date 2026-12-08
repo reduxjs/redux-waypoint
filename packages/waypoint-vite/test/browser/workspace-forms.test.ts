@@ -485,6 +485,32 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       assert.deepEqual(record.errors, [])
     })
 
+    await t.test('a Form with no fields of its own submits with or without JavaScript', async () => {
+      // Without JavaScript, the browser posts the hidden field that names the action, and the archive answers.
+      const native = await openPage(workspace, { javaScriptEnabled: false, expectedErrors })
+      await native.page.goto('/projects/archive-native')
+      await button(native.page, 'Archive').click()
+      await native.page.getByRole('heading', { name: 'Archived projects' }).waitFor()
+
+      assert.deepEqual(native.documents, [
+        `GET ${origin}/projects/archive-native`,
+        `POST ${origin}/projects/archive-native`,
+        `GET ${origin}/archived`,
+      ])
+
+      // After hydration, the call leaves that field out and sends an empty object.
+      const record = await openProject(workspace, 'archive-hydrated')
+      const archiving = record.page.waitForRequest(
+        (request) => request.headers()['x-waypoint-action']?.endsWith(':archive') === true,
+      )
+      await button(record.page, 'Archive').click()
+
+      assert.equal((await archiving).postData(), '{}')
+      await record.page.getByRole('heading', { name: 'Archived projects' }).waitFor()
+      assert.equal(record.submissions, 0)
+      assert.deepEqual(record.errors, [])
+    })
+
     await t.test('a complete document hydrates, calls an action through Waypoint and navigates in place', async () => {
       const detail = workspace.hold('complete', 'detail')
       const record = await openPage(workspace, { expectedErrors })

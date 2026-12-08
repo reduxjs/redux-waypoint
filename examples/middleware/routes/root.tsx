@@ -23,7 +23,7 @@ export function loader({ context }: LoaderArgs<Module>) {
 export const actions = {
   signOut: action({
     // The sign-out form sends no fields.
-    input: z.looseObject({}),
+    input: z.object({}),
     handler() {
       // Clear the demo cookie and go home. Waypoint keeps the Set-Cookie header on the redirect.
       throw new Response(null, {
