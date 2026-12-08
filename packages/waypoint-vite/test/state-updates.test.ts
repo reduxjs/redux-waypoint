@@ -448,6 +448,48 @@ test('frames that arrive before a delivery attaches are applied synchronously wh
   expect(browser.getState().visits).toBe(3)
 })
 
+test('a destination learns that its update frames have arrived before any store applies them', async () => {
+  const browser = createStore(route, createStore(route).getState())
+  const delivery = controlledDelivery(browser)
+  const secondFrame = delivery.updates.arrived(2)
+
+  delivery.send({ slices: { visits: 1 } })
+  expect(await settledYet(secondFrame)).toBe('waiting')
+
+  delivery.send({ slices: { visits: 2 } })
+  await secondFrame
+  await delivery.updates.arrived(1)
+
+  // The page on screen keeps its state until the destination commits and applies the frames.
+  expect(browser.getState().visits).toBe(0)
+
+  const attached = delivery.attach()
+  expect(browser.getState().visits).toBe(2)
+
+  delivery.end()
+  await attached
+})
+
+test.each([
+  ['ends', 'end', undefined],
+  ['fails', 'fail', 'The update stream failed'],
+  ['stops for a visit that ended', 'abort', undefined],
+] as const)('a wait for update frames settles when the stream %s without them', async (_, stop, failure) => {
+  const browser = createStore(route, createStore(route).getState())
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const secondFrame = delivery.updates.arrived(2)
+
+  delivery.send({ slices: { visits: 1 } })
+  delivery[stop]()
+  await secondFrame
+  await delivery.updates.arrived(3)
+
+  // The delivery still reports a failed stream once it attaches.
+  await delivery.attach()
+  expect(recover.mock.calls).toEqual(failure ? [[new Error(failure)]] : [])
+})
+
 test.each([
   ['the stream ends', 'end'],
   ['the visit is aborted', 'abort'],

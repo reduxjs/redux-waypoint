@@ -14,6 +14,7 @@ import type { ComponentModules, ComponentRequest } from './component-request'
 import type {
   ClientViews,
   ComponentContent,
+  DestinationShell,
   DocumentContent,
   FlightDelivery,
   FlightDestination,
@@ -130,7 +131,7 @@ async function navigationResponse(
     frames?.reach(key, file, caller)
     shownFrames.push(key)
   }
-  const shell = deferred<void>()
+  const shell = deferred<DestinationShell>()
   const checkpoint = revalidate ? deferred<RefreshCheckpoint | null>() : undefined
   const model: FlightDestination = {
     shell: shell.promise,
@@ -160,11 +161,18 @@ async function navigationResponse(
     checkpoint.resolve({ state: withoutQuerySlices(state), changes: stateChanges(document.initialState, state) })
   }
 
-  // The browser waits for SSR to render the destination's shell, so its own render of the shell doesn't suspend.
+  /**
+   * The browser renders the shell once it has the update frames sent before SSR finished rendering it. Content sent
+   * later belongs inside a boundary, which shows its fallback until that content arrives.
+   */
+  function finishShell() {
+    shell.resolve({ through: updates.mark() })
+  }
+
   function renderContent() {
     const flight = encodeFlight(model, lifetime.signal)
     return discoverNavigationComponents(flight, store, lifetime.signal, renderHtml, {
-      finishShell: shell.resolve,
+      finishShell,
       frames,
       finishRefresh: checkpoint && finishRefresh,
     })

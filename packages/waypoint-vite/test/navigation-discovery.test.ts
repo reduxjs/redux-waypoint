@@ -117,8 +117,9 @@ test.each([true, false])('route-only refresh waits for SSR and reports successfu
 test.each([
   ['a navigation', false],
   ['a navigation with component frames', true],
-])('%s finishes its shell when SSR writes the first HTML', async (_name, withFrames) => {
+])('%s finishes its shell once, when SSR writes the first HTML', async (_name, withFrames) => {
   const shell = deferred<void>()
+  const finishShell = vi.fn(shell.resolve)
   const html = new TransformStream<Uint8Array, Uint8Array>()
   const writer = html.writable.getWriter()
   const frames = withFrames ? new ComponentFrameWriter(() => null) : undefined
@@ -133,7 +134,7 @@ test.each([
       rendering = signal
       return html.readable
     },
-    { finishShell: shell.resolve, frames },
+    { finishShell, frames },
   )
 
   // React resolves the HTML stream before it writes the shell, which waits for the document's content.
@@ -144,4 +145,13 @@ test.each([
 
   // Only component frames need SSR to render the rest of the page.
   expect(rendering?.aborted).toBe(!withFrames)
+
+  // With component frames, SSR writes the rest of the page too. Discovery closes the frames once it finishes.
+  if (frames) {
+    await writer.write(new Uint8Array([62]))
+    await writer.close()
+    await frames.stream.pipeTo(new WritableStream())
+  }
+
+  expect(finishShell).toHaveBeenCalledOnce()
 })

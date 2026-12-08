@@ -1,4 +1,4 @@
-import type { FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
+import type { DestinationShell, FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
 import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
@@ -28,6 +28,10 @@ function isDestinationFor(model: FlightDestination, url: URL) {
   )
 }
 
+function isShell(shell: DestinationShell) {
+  return Number.isInteger(shell?.through)
+}
+
 /** Wait for `work`, unless the visit ends first. */
 async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -47,8 +51,9 @@ async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
 /**
  * Fetch a destination and wait until React can show it. A navigation commits in one synchronous render, where content
  * that suspends hides everything up to the nearest Pending or Suspense boundary, which may be the whole document. So
- * wait for the server to render the destination's shell, and for the client modules that Flight started loading
- * meanwhile. Content inside a boundary keeps streaming, and its fallback shows until it arrives.
+ * wait for the server to render the destination's shell, then for the update frames that the server sent before it and
+ * the client modules that Flight started loading meanwhile. The frames stay in the destination's buffer until it
+ * commits. Content inside a boundary keeps streaming, and its fallback shows until it arrives.
  */
 export async function fetchDestination(
   url: URL,
@@ -61,8 +66,10 @@ export async function fetchDestination(
   try {
     const destination = await readDestination(url, signal, revalidate, shownComponents)
 
-    await untilAborted(destination.model.shell, signal)
-    await untilAborted(moduleLoads.settled(), signal)
+    const shell = await untilAborted(destination.model.shell, signal)
+    if (!isShell(shell)) throw new Error('Unexpected Waypoint destination.')
+
+    await untilAborted(Promise.all([destination.updates.arrived(shell.through), moduleLoads.settled()]), signal)
 
     return destination
   } finally {

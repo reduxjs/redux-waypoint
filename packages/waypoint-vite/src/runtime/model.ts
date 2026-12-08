@@ -41,12 +41,16 @@ export type FlightDocument = DocumentContent & Pick<FlightDelivery, 'updates'>
  */
 export type RefreshCheckpoint = { state: DocumentState; changes: StateChanges }
 
+/**
+ * What the browser needs before it renders a destination's shell. SSR has rendered everything above the destination's
+ * first Pending or Suspense boundary, or has stopped early. `through` counts the update frames the server sent before
+ * then.
+ */
+export type DestinationShell = { through: number }
+
 export type FlightDestination = {
-  /**
-   * Settles once SSR has rendered everything above the destination's first Pending or Suspense boundary that React
-   * reaches, or once SSR stops early. React can then render the same content in the browser without suspending.
-   */
-  shell: Promise<void>
+  /** Settles once SSR has rendered the destination's shell, so React can render it in the browser without suspending. */
+  shell: Promise<DestinationShell>
   /** Refreshes wait for the reached tree to render successfully before replacing the current page. */
   refreshCheckpoint?: Promise<RefreshCheckpoint | null>
   root: ReactNode

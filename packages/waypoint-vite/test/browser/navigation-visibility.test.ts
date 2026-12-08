@@ -17,6 +17,7 @@ const routes = defineRoutes([
     route('abandoned', './visibility/abandoned.tsx'),
     route('deferred', './visibility/deferred.tsx'),
     route('failing', './visibility/failing.tsx'),
+    route('revised', './visibility/revised.tsx'),
   ]),
 ])
 
@@ -44,10 +45,12 @@ const recordPage = `
 /**
  * Hold each client module that the page loads for the first time after `holdModules()`, until `releaseModules()`, as a
  * slow network would. Flight loads modules through the loader that plugin-rsc installs, so wrap it once installed.
+ * Count the loads still in progress too.
  */
 const holdableModules = `
   let gate
   window.heldModules = 0
+  window.loadingModules = 0
   window.holdModules = () => {
     let release
     gate = new Promise((resolve) => (release = resolve))
@@ -74,13 +77,56 @@ const holdableModules = `
           const module = installed(id)
           const held = gate && typeof module?.then === 'function'
           if (held) window.heldModules++
-          modules.set(id, held ? Promise.all([module, gate]).then(([loaded]) => loaded) : module)
+          const loading = held ? Promise.all([module, gate]).then(([loaded]) => loaded) : module
+          if (typeof loading?.then === 'function') {
+            window.loadingModules++
+            const settle = () => window.loadingModules--
+            loading.then(settle, settle)
+          }
+
+          modules.set(id, loading)
         }
 
         return modules.get(id)
       }
     },
   })
+`
+
+/**
+ * Hold each Redux update frame that the page reads after `holdFrames()`, until `releaseFrames()`, as if it were still in
+ * transit. Count the streams that the page finishes reading meanwhile, which tells when the rest of a response arrived.
+ */
+const holdableFrames = `
+  let gate
+  window.holdFrames = () => {
+    let release
+    gate = new Promise((resolve) => (release = resolve))
+    window.heldFrames = 0
+    window.finishedReads = 0
+    window.releaseFrames = () => {
+      gate = undefined
+      release()
+    }
+  }
+
+  const read = ReadableStreamDefaultReader.prototype.read
+  ReadableStreamDefaultReader.prototype.read = function () {
+    const reading = read.call(this)
+    const held = gate
+    if (!held) return reading
+
+    return reading.then(async (result) => {
+      if (result.done) {
+        window.finishedReads++
+      } else if (typeof result.value === 'object' && result.value !== null && 'slices' in result.value) {
+        window.heldFrames++
+        await held
+      }
+
+      return result
+    })
+  }
 `
 
 function isFlight(request: Request) {
@@ -94,6 +140,7 @@ test('a navigation keeps a page on screen until its destination can show', { tim
       page.setDefaultTimeout(10_000)
       await page.addInitScript(recordPage)
       await page.addInitScript(holdableModules)
+      await page.addInitScript(holdableFrames)
 
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
@@ -257,6 +304,29 @@ test('a navigation keeps a page on screen until its destination can show', { tim
         await page.getByText('Server detail for failing').waitFor()
         assert.equal(await layoutCount.isVisible(), true)
       })
+
+      await t.test(
+        'a navigation waits for the update frames its shell needs, with the page still on screen',
+        async () => {
+          await link('Home').click()
+          await heading('Home').waitFor()
+
+          await page.evaluate('holdFrames()')
+          await link('Revised').click()
+
+          // The destination's frame is still on its way. The rest of the response and the code it needs have arrived.
+          await page.waitForFunction('window.heldFrames > 0 && window.finishedReads > 0 && window.loadingModules === 0')
+          assert.equal(await page.evaluate<string>('location.pathname'), '/')
+          assert.equal(await heading('Home').isVisible(), true)
+          assert.equal(await navigation.textContent(), 'loading')
+          assert.deepEqual(await page.evaluate<string[]>('window.hidden'), [])
+
+          await page.evaluate('releaseFrames()')
+          await heading('Revision 1').waitFor()
+          assert.equal(page.url(), `${origin}/revised`)
+          assert.equal(await layoutCount.isVisible(), true)
+        },
+      )
 
       assert.deepEqual(await page.evaluate<string[]>('window.hidden'), [])
       assert.deepEqual(errors, [])

@@ -3,7 +3,7 @@ import type { DocumentStore, RenderHtml } from './model'
 
 /** What the browser waits for SSR to finish. */
 type DiscoveryResults = {
-  /** Runs once React has rendered the destination's shell, or once discovery ends without it. */
+  /** Runs once, when React has rendered the destination's shell or discovery ends without it. */
   finishShell(): void
   /** The frames of the components SSR reaches. Discovery closes them once React has rendered every view. */
   frames?: ComponentFrameWriter | undefined
@@ -39,13 +39,22 @@ export function discoverNavigationComponents(
     successful = false
   }
 
-  function shellRendered() {
+  let shellFinished = false
+  function reportShell() {
+    if (shellFinished) return
+
+    shellFinished = true
     finishShell()
+  }
+
+  // React writes HTML more than once when discovery continues past the shell.
+  function shellRendered() {
+    reportShell()
     if (!frames && !finishRefresh) finished.abort()
   }
 
   function finish() {
-    finishShell()
+    reportShell()
     frames?.close()
     finishRefresh?.(successful && !signal.aborted)
     finishRefresh = undefined

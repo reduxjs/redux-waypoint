@@ -29,6 +29,7 @@ export default function Layout({ children }: RouteProps<Module>) {
         <Link to="/abandoned">Abandoned</Link>
         <Link to="/deferred">Deferred</Link>
         <Link to="/failing">Failing</Link>
+        <Link to="/revised">Revised</Link>
       </nav>
       {children}
     </main>
