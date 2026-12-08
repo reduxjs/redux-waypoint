@@ -136,7 +136,7 @@ test.each(['raw', 'url', 'waypoint-component-data'])(
   },
 )
 
-test.each(['middleware', 'actions', 'loaderResponse'])('a managed component cannot export %s', async (name) => {
+test.each(['middleware', 'actions'])('a managed component cannot export %s', async (name) => {
   const app = await mkdtemp(join(root, `.component-${name}-`))
 
   try {

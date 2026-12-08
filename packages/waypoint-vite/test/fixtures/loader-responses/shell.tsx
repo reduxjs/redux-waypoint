@@ -5,8 +5,6 @@ import { response } from '@reduxjs/waypoint'
 /** The session token that the shell's loader renews. Only the Set-Cookie header may have it. */
 export const sessionToken = 'session-token-sentinel'
 
-export const loaderResponse = 'blocking'
-
 export async function loader() {
   return response(
     { signedIn: true },

@@ -4,8 +4,6 @@ import { response } from '@reduxjs/waypoint'
 
 type Module = typeof import('./report')
 
-export const loaderResponse = 'blocking'
-
 export async function loader({ params, request }: LoaderArgs<Module>) {
   if (params.id === 'moved') return Response.redirect(new URL('/reports/q3', request.url), 302)
   if (params.id === 'gone') throw new Response('This report was deleted.', { status: 410 })

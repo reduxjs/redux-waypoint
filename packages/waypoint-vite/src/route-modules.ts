@@ -288,13 +288,6 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
           )
         }
 
-        // A component's loader starts while the page renders, and returns data only for the component's own view.
-        if (analysis.hasLoaderResponse) {
-          this.error(
-            `Reusable component "${component.file}" cannot export loaderResponse; only a route's loader can choose the response.`,
-          )
-        }
-
         // The schema decides which props may start the loader, so without a loader it has nothing to admit.
         if (analysis.hasProps && !analysis.hasLoader) {
           this.error(`Reusable component "${component.file}" exports props but no loader to load with them.`)
