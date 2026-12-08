@@ -1,5 +1,6 @@
 import type { RouteProps } from '@reduxjs/waypoint'
 
+import { Link } from '@reduxjs/waypoint'
 import { Suspense } from 'react'
 import * as v from 'valibot'
 
@@ -18,6 +19,9 @@ export default function Project({ params }: RouteProps<Module>) {
       <Suspense fallback={<p id="activity-pending">Loading activity</p>}>
         <Activity id={params.id} />
       </Suspense>
+      <Link to="/panels/:id" params={{ id: params.id }}>
+        Panels
+      </Link>
     </article>
   )
 }

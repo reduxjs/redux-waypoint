@@ -16,6 +16,7 @@ export default function Shell({ children }: RouteProps<typeof import('./shell')>
       <link rel="icon" href="data:," />
       <nav>
         <Link to="/">Projects</Link>
+        <Link to="/notes">Notes</Link>
         <output aria-label="Navigation">{navigation.state}</output>
         <button disabled={!hydrated} onClick={revalidate}>
           Refresh page
