@@ -42,9 +42,15 @@ import { StateUpdates } from './state-updates'
 function encodeFlight(
   model: DocumentContent | FlightDestination | FlightDelivery | ComponentContent,
   signal: AbortSignal,
+  onClientReference?: (reference: { id: string }) => void,
 ) {
-  // Each serialized error reaches the client with this digest.
-  return renderToReadableStream(model, { signal, onError: () => 'waypoint-document' })
+  // Each serialized error reaches the client with this digest. `onClientReference` is an experimental plugin-rsc option
+  // that reports each client reference as Flight sends it.
+  return renderToReadableStream(
+    model,
+    { signal, onError: () => 'waypoint-document' },
+    onClientReference && { onClientReference },
+  )
 }
 
 /**
@@ -161,16 +167,19 @@ async function navigationResponse(
     checkpoint.resolve({ state: withoutQuerySlices(state), changes: stateChanges(document.initialState, state) })
   }
 
+  // The client modules this response has sent, by the id that Flight gives each one.
+  const modules = new Set<string>()
+
   /**
-   * The browser renders the shell once it has the update frames sent before SSR finished rendering it. Content sent
-   * later belongs inside a boundary, which shows its fallback until that content arrives.
+   * The browser renders the shell once it has the update frames and client modules sent before SSR finished rendering
+   * it. Content sent later belongs inside a boundary, which shows its fallback until that content arrives.
    */
   function finishShell() {
-    shell.resolve({ through: updates.mark() })
+    shell.resolve({ through: updates.mark(), modules: [...modules] })
   }
 
   function renderContent() {
-    const flight = encodeFlight(model, lifetime.signal)
+    const flight = encodeFlight(model, lifetime.signal, ({ id }) => modules.add(id))
     return discoverNavigationComponents(flight, store, lifetime.signal, renderHtml, {
       finishShell,
       frames,

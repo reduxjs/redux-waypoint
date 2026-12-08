@@ -6,7 +6,7 @@ import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
 import { DocumentRequired, flightType } from './model'
-import { collectModuleLoads } from './module-loads'
+import { clientModulesLoaded } from './module-loads'
 import { readStateUpdates } from './state-updates'
 
 export interface Destination {
@@ -29,7 +29,7 @@ function isDestinationFor(model: FlightDestination, url: URL) {
 }
 
 function isShell(shell: DestinationShell) {
-  return Number.isInteger(shell?.through)
+  return Number.isInteger(shell?.through) && Array.isArray(shell.modules)
 }
 
 /** Wait for `work`, unless the visit ends first. */
@@ -51,9 +51,9 @@ async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
 /**
  * Fetch a destination and wait until React can show it. A navigation commits in one synchronous render, where content
  * that suspends hides everything up to the nearest Pending or Suspense boundary, which may be the whole document. So
- * wait for the server to render the destination's shell, then for the update frames that the server sent before it and
- * the client modules that Flight started loading meanwhile. The frames stay in the destination's buffer until it
- * commits. Content inside a boundary keeps streaming, and its fallback shows until it arrives.
+ * wait for the server to render the destination's shell, then for the update frames and client modules that the
+ * server sent before it. The frames stay in the destination's buffer until it commits. Content inside a boundary keeps
+ * streaming, and its fallback shows until it arrives.
  */
 export async function fetchDestination(
   url: URL,
@@ -61,20 +61,17 @@ export async function fetchDestination(
   revalidate = false,
   shownComponents?: string,
 ): Promise<Destination> {
-  const moduleLoads = collectModuleLoads()
+  const destination = await readDestination(url, signal, revalidate, shownComponents)
 
-  try {
-    const destination = await readDestination(url, signal, revalidate, shownComponents)
+  const shell = await untilAborted(destination.model.shell, signal)
+  if (!isShell(shell)) throw new Error('Unexpected Waypoint destination.')
 
-    const shell = await untilAborted(destination.model.shell, signal)
-    if (!isShell(shell)) throw new Error('Unexpected Waypoint destination.')
+  await untilAborted(
+    Promise.all([destination.updates.arrived(shell.through), clientModulesLoaded(shell.modules)]),
+    signal,
+  )
 
-    await untilAborted(Promise.all([destination.updates.arrived(shell.through), moduleLoads.settled()]), signal)
-
-    return destination
-  } finally {
-    moduleLoads.stop()
-  }
+  return destination
 }
 
 /**

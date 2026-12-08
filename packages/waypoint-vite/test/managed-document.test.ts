@@ -94,6 +94,14 @@ function flightRow(flight: string, marker: string) {
   return JSON.parse(value)
 }
 
+/** Marks the row that tells the browser what a navigation's shell needs. */
+const shellMarker = '"modules":['
+
+/** Read the client module ids in Flight data. Outside a production build, plugin-rsc tags each one. */
+function clientModules(flight: string) {
+  return Array.from(flight.matchAll(/"(\w+)\$\$cache=\w+"/g), ([, id]) => id)
+}
+
 /** Read how many update frames the browser applies before it renders the first view with `view` in its Flight props. */
 function through(flight: string, view: string) {
   const start = flight.indexOf(view)
@@ -113,8 +121,8 @@ const revisionViews = {
 
 /**
  * Request `/revision/:mode` and let its loaders dispatch one at a time. The layout dispatches once `/release` answers.
- * Then the server-only child dispatches once `/revise` answers, and its managed component dispatches as it loads.
- * Return the Flight data that the browser receives.
+ * Then the server-only child dispatches once `/revise` answers, and its managed component dispatches as it loads. A
+ * navigation sends its shell before the layout's loader continues. Return the Flight data that the browser receives.
  */
 async function revisionFlight(delivery: 'document' | 'navigation', mode: 'updated' | 'failed') {
   const release = deferred<void>()
@@ -146,7 +154,7 @@ async function revisionFlight(delivery: 'document' | 'navigation', mode: 'update
     }
 
     const read = readDocument(await handle(new Request(url, { headers: { Accept: 'text/x-component' } })))
-    let flight = await read('Waiting for the server revision')
+    let flight = await read(shellMarker)
 
     release.resolve()
     flight += await read('{"revision":1')
@@ -273,6 +281,19 @@ test.each([
     expect(stamps).toEqual({ layout: 0, routePending, route: 2, componentPending: 2, component: 3 })
   },
 )
+
+test('a navigation shell names the update frames and client modules sent before it, not those of later content', async () => {
+  const flight = await revisionFlight('navigation', 'updated')
+  const shellAt = flight.indexOf(shellMarker)
+  const sentBefore = clientModules(flight.slice(0, shellAt))
+  const sentLater = clientModules(flight.slice(shellAt))
+
+  // The layout's Suspense boundary shows its fallback until the route and its managed component arrive, so the
+  // browser can show the shell while their frames and code are still on the way.
+  expect(flightRow(flight, shellMarker)).toEqual({ through: 0, modules: sentBefore })
+  expect(sentLater).not.toEqual([])
+  expect(sentLater.filter((id) => sentBefore.includes(id))).toEqual([])
+})
 
 test.each(['document', 'navigation'] as const)(
   'in a %s, a route Error view waits for the dispatch its loader made before failing',

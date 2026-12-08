@@ -1,7 +1,10 @@
 /**
  * `@vitejs/plugin-rsc/browser` installs this global to load the module of each client reference Flight decodes. It
- * returns one promise per module. React renders the module's components synchronously only after that promise has
+ * returns one promise per id, and React renders the module's components synchronously only after that promise has
  * settled. Until then, an element that uses one suspends.
+ *
+ * This file is the only part of Waypoint that relies on the global, which plugin-rsc doesn't document. Without it, a
+ * navigation has no module loads to wait for.
  */
 type LoadClientModule = (id: string) => unknown
 
@@ -9,8 +12,8 @@ declare global {
   var __vite_rsc_client_require__: LoadClientModule | undefined
 }
 
-/** One set for each caller that collects loads. */
-const collections = new Set<Set<PromiseLike<unknown>>>()
+/** The module loads still in progress, by the id that Flight asked for. */
+const loading = new Map<string, PromiseLike<unknown>>()
 
 /** React marks each load it has seen settle. */
 function isLoading(module: unknown): module is PromiseLike<unknown> {
@@ -21,8 +24,16 @@ function isLoading(module: unknown): module is PromiseLike<unknown> {
 }
 
 /**
+ * Outside a production build, plugin-rsc tags the id in each response with a suffix of its own, which its loader removes
+ * before it loads the module. The server reports each id without it.
+ */
+function untaggedId(id: string) {
+  return id.split('$$cache=')[0] ?? id
+}
+
+/**
  * Watch the module loads that Flight starts. Call this once, after plugin-rsc installs its loader and before a
- * navigation decodes Flight. Without that loader, there is nothing to wait for.
+ * navigation decodes Flight.
  */
 export function watchModuleLoads() {
   const load = globalThis.__vite_rsc_client_require__
@@ -30,27 +41,26 @@ export function watchModuleLoads() {
 
   globalThis.__vite_rsc_client_require__ = (id) => {
     const module = load(id)
-    if (isLoading(module)) for (const loads of collections) loads.add(module)
+
+    if (isLoading(module) && !loading.has(id)) {
+      loading.set(id, module)
+
+      const settle = () => loading.delete(id)
+      module.then(settle, settle)
+    }
 
     return module
   }
 }
 
 /**
- * Collect the module loads that Flight starts from now on, including a load already in progress that it asks for
- * again. A failed load stays with React, which reports it where the module renders.
+ * Wait for the client modules with these ids that are still loading, whichever response started them. React has
+ * already asked for each one, so its own handlers run first and the module is ready once this settles. A failed load
+ * stays with React, which reports it where the module renders.
  */
-export function collectModuleLoads() {
-  const loads = new Set<PromiseLike<unknown>>()
-  collections.add(loads)
+export async function clientModulesLoaded(ids: readonly string[]) {
+  const wanted = new Set(ids)
+  const pending = [...loading].filter(([id]) => wanted.has(untaggedId(id))).map(([, module]) => module)
 
-  return {
-    /** Wait for the loads collected so far. */
-    async settled() {
-      await Promise.allSettled(loads)
-    },
-    stop() {
-      collections.delete(loads)
-    },
-  }
+  await Promise.allSettled(pending)
 }

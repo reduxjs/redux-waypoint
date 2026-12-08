@@ -71,11 +71,16 @@ const holdableModules = `
         return
       }
 
+      // A response can tag the ids it sends, so look for a module's first load by its id without the tag.
+      const seen = new Set()
       const modules = new Map()
       load = (id) => {
         if (!modules.has(id)) {
           const module = installed(id)
-          const held = gate && typeof module?.then === 'function'
+          const name = id.split('$$cache=')[0]
+          const held = gate && !seen.has(name) && typeof module?.then === 'function'
+          seen.add(name)
+
           if (held) window.heldModules++
           const loading = held ? Promise.all([module, gate]).then(([loaded]) => loaded) : module
           if (typeof loading?.then === 'function') {
@@ -304,6 +309,32 @@ test('a navigation keeps a page on screen until its destination can show', { tim
         await page.getByText('Server detail for failing').waitFor()
         assert.equal(await layoutCount.isVisible(), true)
       })
+
+      await t.test(
+        'a navigation does not wait for code that a component request loads for the current page',
+        async () => {
+          await link('Home').click()
+          await heading('Home').waitFor()
+
+          const read = hold('shell', 'detail')
+          await link('Shell').click()
+          await read.started.promise
+
+          // While the navigation prepares, the current page asks for a component whose code it has never loaded.
+          await page.evaluate('holdModules()')
+          const held = await page.evaluate<number>('window.heldModules')
+          await button('Remind me').click()
+          await page.getByText('Reminder pending').waitFor()
+          await page.waitForFunction(`window.heldModules > ${held}`)
+
+          // The destination doesn't use that component, so it shows while the component's code is still loading.
+          read.succeed()
+          await heading('Server detail for shell').waitFor()
+          assert.equal(await layoutCount.isVisible(), true)
+
+          await page.evaluate('releaseModules()')
+        },
+      )
 
       await t.test(
         'a navigation waits for the update frames its shell needs, with the page still on screen',

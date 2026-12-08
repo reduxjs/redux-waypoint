@@ -1,13 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
-import { collectModuleLoads, watchModuleLoads } from '../src/runtime/module-loads'
+import { clientModulesLoaded, watchModuleLoads } from '../src/runtime/module-loads'
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Load modules the way plugin-rsc does, with one promise for each module that every request for it shares. */
+/** Load modules the way plugin-rsc does, with one promise for each id that every request for it shares. */
 function moduleLoader() {
   const modules = new Map<string, ReturnType<typeof deferred<object>>>()
 
@@ -32,27 +32,25 @@ function settledYet(promise: Promise<unknown>) {
   ])
 }
 
-test('a destination waits for the module loads Flight asks for while it collects them', async () => {
+test('a destination waits only for the modules it names that are still loading', async () => {
   const loader = moduleLoader()
   vi.stubGlobal('__vite_rsc_client_require__', loader.load)
   watchModuleLoads()
 
   const load = (id: string) => globalThis.__vite_rsc_client_require__?.(id)
 
-  // A superseded visit started these loads. The destination asks for the layout again.
-  void load('superseded')
-  void load('layout')
+  // Another response loads a component the destination doesn't use. In development, each response tags its ids.
+  void load('/components/Note.tsx')
+  void load('/routes/layout.tsx$$cache=destination')
+  void load('/routes/page.tsx$$cache=destination')
 
-  const loads = collectModuleLoads()
-  void load('layout')
-  void load('page')
-  loads.stop()
-  void load('later')
+  const loaded = clientModulesLoaded(['/routes/layout.tsx', '/routes/page.tsx', '/routes/ready.tsx'])
+  loader.finish('/routes/layout.tsx$$cache=destination')
+  expect(await settledYet(loaded)).toBe('waiting')
 
-  const settled = loads.settled()
-  loader.finish('layout')
-  expect(await settledYet(settled)).toBe('waiting')
+  loader.finish('/routes/page.tsx$$cache=destination')
+  expect(await settledYet(loaded)).toBe('settled')
 
-  loader.finish('page')
-  expect(await settledYet(settled)).toBe('settled')
+  // A module that has finished loading has nothing left to wait for.
+  expect(await settledYet(clientModulesLoaded(['/routes/page.tsx']))).toBe('settled')
 })
