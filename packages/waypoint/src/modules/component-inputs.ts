@@ -85,6 +85,9 @@ export function serializeComponentInputs(props: Record<string, unknown>) {
     if (Object.hasOwn(props, key)) throw new TypeError(`Waypoint supplies the component prop "${key}".`)
   }
 
+  // A caller's children are content for the view, so they never identify the component's loader work.
+  if (Object.hasOwn(props, 'children')) throw new TypeError('Component inputs cannot include children.')
+
   return JSON.stringify(normalizeInput(props, new Set<object>()))
 }
 

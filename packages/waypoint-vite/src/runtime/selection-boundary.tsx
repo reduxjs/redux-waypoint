@@ -1,7 +1,7 @@
 import type { RouteSelection } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 
-import { createContext, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 /**
  * A selector can recover on a later Redux update. A server failure has a rendered fallback for the rest of this
@@ -48,6 +48,24 @@ export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
   }, [report, fallback])
 
   return null
+}
+
+/** The boundaries that own failures at a position. Content rendered elsewhere can still report to them. */
+export type FailureOwners = { selection: ReportFailure | undefined; navigation: ReportFailure | undefined }
+
+export function useFailureOwners(): FailureOwners {
+  const selection = useContext(SelectionOwner)
+  const navigation = useContext(NavigationOwner)
+
+  return useMemo(() => ({ selection, navigation }), [selection, navigation])
+}
+
+export function ProvideFailureOwners({ owners, children }: { owners: FailureOwners; children: ReactNode }) {
+  return (
+    <NavigationOwner.Provider value={owners.navigation}>
+      <SelectionOwner.Provider value={owners.selection}>{children}</SelectionOwner.Provider>
+    </NavigationOwner.Provider>
+  )
 }
 
 const noSubscription = () => () => {}

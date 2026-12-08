@@ -29,12 +29,12 @@ import {
   useMemo,
   useSyncExternalStore,
 } from 'react'
-import { Provider } from 'react-redux'
+import { Provider, ReactReduxContext } from 'react-redux'
 
 import { decodeRouteInputs, publicModuleError } from './model'
 import { useRouteActions } from './route-actions'
 import { SelectedRoute, ShownRoute } from './selected-route'
-import { DiscoveryFailure, SelectionErrorBoundary } from './selection-boundary'
+import { DiscoveryFailure, ProvideFailureOwners, SelectionErrorBoundary, useFailureOwners } from './selection-boundary'
 
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
@@ -43,6 +43,41 @@ const DocumentContext = createContext<DocumentContextValue | undefined>(undefine
  * where other content refreshes the page.
  */
 export const ComponentRetry = createContext<(() => void) | undefined>(undefined)
+
+/**
+ * The children that a managed component's caller passes. The server can render the component's content before the
+ * browser caller renders it, so the caller provides them around that content, and the component's view reads them
+ * here.
+ */
+const ComponentChildren = createContext<ReactNode>(undefined)
+
+/**
+ * Provide a caller's children to the managed component inside. They belong to the caller, so they keep the caller's
+ * update stream, retry, failure owners and Redux snapshot wherever the component's view renders them, and never use
+ * the ones the component sets up for its own content.
+ */
+export function ComponentChildrenProvider({ value, children }: { value: ReactNode; children: ReactNode }) {
+  const document = useContext(DocumentContext)
+  const retry = useContext(ComponentRetry)
+  const owners = useFailureOwners()
+  const redux = useContext(ReactReduxContext)
+
+  const passed = useMemo(
+    () =>
+      value === undefined ? undefined : (
+        <DocumentContext.Provider value={document}>
+          <ComponentRetry.Provider value={retry}>
+            <ProvideFailureOwners owners={owners}>
+              <ReactReduxContext.Provider value={redux}>{value}</ReactReduxContext.Provider>
+            </ProvideFailureOwners>
+          </ComponentRetry.Provider>
+        </DocumentContext.Provider>
+      ),
+    [value, document, retry, owners, redux],
+  )
+
+  return <ComponentChildren.Provider value={passed}>{children}</ComponentChildren.Provider>
+}
 
 /** Retry the failed request: the component's own, or the page's. */
 function useRetry() {
@@ -252,13 +287,14 @@ export function ModuleView({
   const { reader, pageIdentity, decodeRecord, discoveringComponents } = useDocument()
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
+  const callerChildren = useContext(ComponentChildren)
   const actions = useRouteActions(declaredActions)
 
   const fields = {
     data: decodeRecord(data),
     loaderData: decodeRecord(loaderData),
     ...(actions && { actions }),
-    children,
+    children: caller === undefined ? children : callerChildren,
   }
   const route = useRouteEntry(place, file, inputs, fields.loaderData)
   const fixedView = useMemo(

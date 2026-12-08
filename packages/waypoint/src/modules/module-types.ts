@@ -438,9 +438,12 @@ type SchemaAdmits<Module, Inputs> = Module extends { props: infer Schema }
  * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input or output differs from
  * the declared inputs give `never`. At runtime, Waypoint omits undefined object fields, requires finite numbers, and
  * normalizes `-0` to `0`.
+ *
+ * `children` isn't an input. A component that renders the content its caller passes declares it beside these props,
+ * as in `ComponentProps<Module, Inputs> & { children: ReactNode }`, and the content reaches only the view.
  */
 export type ComponentProps<Module, Inputs extends object> =
-  Extract<keyof Inputs, ReservedProp> extends never
+  Extract<keyof Inputs, ReservedProp | 'children'> extends never
     ? [Inputs] extends [ComponentInputRecord<Inputs>]
       ? SchemaAdmits<Module, Inputs> extends true
         ? Inputs & Pick<ModuleProps<Module, 'component'>, InjectedProp> & { readonly [callerInputs]: Inputs }
@@ -448,7 +451,21 @@ export type ComponentProps<Module, Inputs extends object> =
       : never
     : never
 
-/** Use the caller's inputs for a managed component. Leave React's JSX rules in place for other components. */
+/**
+ * The children a managed component's callers pass, when its view declares them. Waypoint renders them with their
+ * caller's data and failure handling, so the view gets content to render as it is, never a value to call, clone or
+ * inspect. A view whose `children` type doesn't accept every `ReactNode` receives none.
+ */
+type CallerChildren<Props> = 'children' extends keyof Props
+  ? ReactNode extends Props['children']
+    ? Pick<Props, 'children'>
+    : { children?: never }
+  : unknown
+
+/**
+ * Use the caller's inputs for a managed component, and its children when the component declares them. Leave React's
+ * JSX rules in place for other components.
+ */
 export type ManagedAttributes<Component, Props> = Props extends { readonly [callerInputs]: infer Inputs }
-  ? Inputs & { [Key in ReservedProp]?: never }
+  ? Inputs & CallerChildren<Props> & { [Key in ReservedProp]?: never }
   : JSX.LibraryManagedAttributes<Component, Props>

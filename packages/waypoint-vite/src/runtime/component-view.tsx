@@ -22,6 +22,7 @@ import {
 import { publicModuleError } from './model'
 import {
   BoundaryView,
+  ComponentChildrenProvider,
   ComponentRetry,
   DeliveredComponent,
   ModuleView,
@@ -182,7 +183,7 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
   }
 
   /** This is the component the app imports. Its Pending view, if any, wraps this occurrence. */
-  return function BoundComponent(props: Record<string, unknown>) {
+  return function BoundComponent({ children, ...inputs }: { children?: ReactNode } & Record<string, unknown>) {
     const id = useId()
     const scope = useContext(ComponentScope)
     if (!scope) throw new Error('Managed components require a Waypoint document.')
@@ -191,12 +192,16 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
 
     // Only hydration replays the same render tree. A navigation can retain a different
     // layout tree in the browser, so look up the server result by its loader inputs.
-    const caller = serializeComponentInputs(props)
+    const caller = serializeComponentInputs(inputs)
 
     // A refresh renders every loadable component the page shows, so they don't load again after it commits.
     useEffect(() => (loading === 'browser' ? showComponent?.(file, caller) : undefined), [showComponent, caller])
     const frameKey = JSON.stringify(scope.document ? [id, file, caller] : [file, caller])
-    const content = <Content key={caller} frameKey={frameKey} caller={caller} scope={scope} />
+    const content = (
+      <ComponentChildrenProvider value={children}>
+        <Content key={caller} frameKey={frameKey} caller={caller} scope={scope} />
+      </ComponentChildrenProvider>
+    )
 
     if (!view.Pending) return content
 
