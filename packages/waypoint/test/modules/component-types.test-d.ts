@@ -1,5 +1,7 @@
 import type { ComponentProps, LoaderArgs, RequestContext, SelectArgs } from '@reduxjs/waypoint'
+import type { JSX } from '@reduxjs/waypoint/jsx-runtime'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { ReactElement, ReactNode } from 'react'
 
 import * as v from 'valibot'
 import { expectTypeOf, test } from 'vitest'
@@ -20,6 +22,21 @@ test('component inputs stay distinct from the inferred raw and selected data', (
 
   expectTypeOf<ComponentProps<Module, { retry: boolean }>>().toBeNever()
   expectTypeOf<ComponentProps<Module, { data: number }>>().toBeNever()
+})
+
+test('a component that declares children receives them from its callers as content, never as an input', () => {
+  type Caller<Props> = JSX.LibraryManagedAttributes<Module['default'], Props>
+  type Props = ComponentProps<Module, Inputs>
+
+  expectTypeOf<Caller<Props & { children: ReactNode }>['children']>().toEqualTypeOf<ReactNode>()
+  expectTypeOf<Caller<Props & { children: ReactNode }>>().toHaveProperty('projectId')
+  expectTypeOf<Caller<Props>>().not.toHaveProperty('children')
+
+  // The view renders the content as it is, so children it would clone or call aren't accepted.
+  expectTypeOf<Caller<Props & { children: ReactElement }>['children']>().toEqualTypeOf<undefined>()
+  expectTypeOf<Caller<Props & { children: (count: number) => ReactNode }>['children']>().toEqualTypeOf<undefined>()
+
+  expectTypeOf<ComponentProps<Module, { children: string }>>().toBeNever()
 })
 
 test('component loaders read the request context of the document that renders them', () => {

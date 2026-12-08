@@ -177,6 +177,7 @@ describe('readComponentCall', () => {
     { name: 'props that are null', props: 'null' },
     { name: 'props that are a string', props: '"alpha"' },
     { name: 'props that name a prop Waypoint supplies', props: '{"data":{"members":[]}}' },
+    { name: 'props with children, which only a caller passes', props: '{"children":"Injected"}' },
   ])('answers $name with 400', ({ props, headers }) => {
     expect(refusalOf(componentRequest('/projects/alpha', { props, headers })).status).toBe(400)
   })
@@ -221,6 +222,7 @@ describe('readRefreshComponents', () => {
       [projectMembers, '{"role":'],
       [projectMembers, '["owner"]'],
       [projectMembers, '{"retry":true}'],
+      [projectMembers, '{"children":"Injected"}'],
       [projectNotes, '{"limit":5}'],
     ])
 

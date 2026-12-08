@@ -2,7 +2,6 @@ import type { ComponentDataModule, ComponentDocument } from '@reduxjs/waypoint/i
 import type { ReactNode } from 'react'
 
 import type { ComponentViews } from './component-view'
-import type { RenderComponent } from './model'
 import type { StateUpdates } from './state-updates'
 
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
@@ -11,7 +10,7 @@ import { cache, Suspense } from 'react'
 
 import { ComponentProvider, DefaultComponentError } from './component-view'
 import { createFlightRecordEncoder, encodeRouteInputs } from './model'
-import { BoundaryView, ModuleView } from './presentation'
+import { BoundaryView, ComponentChildrenProvider, ModuleView } from './presentation'
 
 /** The server data exports and client views for one component file. */
 type ComponentModule = { data: ComponentDataModule; view: ComponentViews }
@@ -19,16 +18,21 @@ type ComponentModule = { data: ComponentDataModule; view: ComponentViews }
 export type ComponentModules = ReadonlyMap<string, ComponentModule>
 export type ComponentRequest = ReturnType<typeof componentRequest>
 
-/** React reuses this binding when a Flight render retries after suspending. Each request gets its own binding. */
-const requestBinding = cache((): { render?: RenderComponent } => ({}))
+type RenderFromServer = (file: string, caller: string, children: ReactNode) => ReactNode
 
-/** Give the component's RSC import a default export that uses the current request's renderer. */
+/** React reuses this binding when a Flight render retries after suspending. Each request gets its own binding. */
+const requestBinding = cache((): { render?: RenderFromServer } => ({}))
+
+/**
+ * Give the component's RSC import a default export that uses the current request's renderer. Its children are content
+ * for the view, so only the other props identify the component's loader work.
+ */
 export function serverComponent(file: string) {
-  return function Reached(props: Record<string, unknown>) {
+  return function Reached({ children, ...inputs }: { children?: ReactNode } & Record<string, unknown>) {
     const render = requestBinding().render
     if (!render) throw new Error('Missing Waypoint component request.')
 
-    return render(file, serializeComponentInputs(props))
+    return render(file, serializeComponentInputs(inputs), children)
   }
 }
 
@@ -50,7 +54,17 @@ export function componentRequest(
 
   const scope = { inputs, document: isDocument }
 
-  function render(file: string, caller: string, from: 'frame' | 'server component' = 'frame'): ReactNode {
+  /**
+   * Render a component for a frame, or for a Server Component that passes these children. A browser caller provides
+   * its own children around a frame. A frame that a refresh renders beside the tree has no caller, so its view gets
+   * none.
+   */
+  function render(
+    file: string,
+    caller: string,
+    from: 'frame' | 'server component' = 'frame',
+    children?: ReactNode,
+  ): ReactNode {
     const module = modules.get(file)
     if (!module) throw new Error(`Unknown managed component "${file}".`)
 
@@ -107,32 +121,35 @@ export function componentRequest(
       )
     }
 
-    // A JSX facade already wraps the frame in its Pending boundary. A Server
-    // Component renders directly through RSC and needs the boundary here.
-    if (from === 'frame' || !view.Pending) return <Content />
+    // A JSX facade already wraps the frame in its Pending boundary and provides its children.
+    if (from === 'frame') return <Content />
 
-    const through = updates.mark()
-    const fallback = (
-      <BoundaryView
-        component={view.Pending}
-        inputs={inputs}
-        caller={caller}
-        snapshot={isDocument ? store.getState() : undefined}
-        through={through}
-        failed={false}
-      />
-    )
+    // A Server Component renders directly through RSC and needs the boundary here.
+    let content = <Content />
 
-    return (
-      <Suspense fallback={fallback}>
-        <Content />
-      </Suspense>
-    )
+    if (view.Pending) {
+      const through = updates.mark()
+      const fallback = (
+        <BoundaryView
+          component={view.Pending}
+          inputs={inputs}
+          caller={caller}
+          snapshot={isDocument ? store.getState() : undefined}
+          through={through}
+          failed={false}
+        />
+      )
+
+      content = <Suspense fallback={fallback}>{content}</Suspense>
+    }
+
+    // Flight renders the children as soon as it sends them. Outside the loader's wait, they start alongside it.
+    return <ComponentChildrenProvider value={children}>{content}</ComponentChildrenProvider>
   }
 
   /** Make this renderer available to components anywhere below the route root for this request. */
   function Root({ children }: { children: ReactNode }) {
-    requestBinding().render = (file, caller) => render(file, caller, 'server component')
+    requestBinding().render = (file, caller, children) => render(file, caller, 'server component', children)
 
     return <ComponentProvider value={scope}>{children}</ComponentProvider>
   }
