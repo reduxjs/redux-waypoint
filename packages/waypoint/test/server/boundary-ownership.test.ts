@@ -1,10 +1,14 @@
 import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred, readDocument } from '../helpers/async'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 test('a synchronously available module renders without its pending presentation', async () => {
   const pending = vi.fn(() => createElement('p', null, 'Pending page'))
@@ -48,14 +52,14 @@ test('a child with its own Error can still suspend to a parent Pending', async (
   expect(await read()).toContain('<h1>Home</h1>')
 })
 
-test.each(['loader', 'field'] as const)('streams a safe local error after a late %s failure', async (stage) => {
+test('streams a safe local error after a late field failure', async () => {
   const work = deferred<string>()
   const page = vi.fn(() => createElement('h1', null, 'Default page'))
 
   const handle = createDocumentHandler(defineRoutes([layout('shell', [route(':id', 'child')])]), {
     shell: { default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell'), children) },
     child: {
-      loader: () => (stage === 'loader' ? work.promise.then((label) => ({ label })) : { label: work.promise }),
+      loader: () => ({ label: work.promise }),
       Pending: () => createElement('p', null, 'Loading child'),
 
       Error: ({ error, params }) => {
@@ -78,6 +82,46 @@ test.each(['loader', 'field'] as const)('streams a safe local error after a late
   expect(later).toContain('Unavailable messages:')
   expect(later).not.toContain('private database failure')
   expect(page).not.toHaveBeenCalled()
+})
+
+test('a late top-level loader failure shows a safe local error in the first HTML, never the Pending view', async () => {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const work = deferred<string>()
+  const pending = vi.fn(() => createElement('p', null, 'Loading child'))
+  const page = vi.fn(() => createElement('h1', null, 'Default page'))
+
+  const handle = createDocumentHandler(defineRoutes([layout('shell', [route(':id', 'child')])]), {
+    shell: { default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell'), children) },
+    child: {
+      loader: () => work.promise.then((label) => ({ label })),
+      Pending: pending,
+
+      Error: ({ error, params }) => {
+        expect(Object.keys(error)).toEqual(['message'])
+
+        return createElement('p', null, `Unavailable ${params.id}: ${error.message}`)
+      },
+
+      default: page,
+    },
+  })
+
+  const answer = handle(new Request('https://example.com/messages'))
+  await setImmediate()
+
+  const failure = new Error('private database failure')
+  work.reject(failure)
+
+  const response = await answer
+  const html = await response.text()
+
+  expect(response.status).toBe(200)
+  expect(html).toContain('<h1>Shell</h1>')
+  expect(html).toContain('Unavailable messages:')
+  expect(html).not.toContain('private database failure')
+  expect(pending).not.toHaveBeenCalled()
+  expect(page).not.toHaveBeenCalled()
+  expect(report).toHaveBeenCalledExactlyOnceWith('Module "child" failed.', failure)
 })
 
 test('a child without presentations uses the nearest enclosing Pending and Error', async () => {

@@ -8,7 +8,7 @@ import type { ActionCall, FormSubmission } from './actions'
 import type { ComponentCall, IsLoadable } from './component-requests'
 import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
-import type { RouteAnswer } from './route-answer'
+import type { PageAnswer, RouteAnswer } from './route-answer'
 
 import { releaseQueries } from '../internal/query-cache'
 import { componentHeader } from '../modules/component-protocol'
@@ -19,10 +19,10 @@ import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleR
 import { readComponentCall } from './component-requests'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
-import { prepareRouteModules } from './module-runtime'
+import { presentRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
 import { bodyHeaders, isCachePolicy } from './response-headers'
-import { discardAnswer, withPageOptions } from './route-answer'
+import { prepareRouteAnswer, withPageOptions } from './route-answer'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 import { htmlHeaders, statusDocument } from './status-document'
 
@@ -32,7 +32,10 @@ export interface MatchedDocument {
   rawInputs: PendingProps
   /** Aborts when the renderer finishes selecting views, or when the page response ends or middleware discards it. */
   selectionSignal: AbortSignal
-  /** An unowned failure can still choose the HTTP status before the HTML shell is sent. */
+  /**
+   * Settles when a failure that no Error view can show is known, so a document that hasn't sent its HTML shell can
+   * still answer 500.
+   */
   rootFailure: Promise<null>
   initialState: DocumentState
   routes: RoutePresentation[]
@@ -178,10 +181,10 @@ function asPageRequest(request: Request) {
   })
 }
 
-/** A page that fails before it responds keeps the headers its routes chose, as one that fails after it responds does. */
-function failurePage(answer: RouteAnswer | undefined) {
-  if (answer?.kind !== 'page') return statusDocument(500)
-
+/**
+ * A page that fails before it responds keeps the headers its routes chose, as one that fails after it responds does.
+ */
+function failurePage(answer: PageAnswer) {
   return replaceFailedBody(new Response(null, { headers: answer.headers }))
 }
 
@@ -526,12 +529,14 @@ export function createRequestHandler(
     }
 
     /**
-     * Every middleware has continued, so seal the context. Then start the matched loaders together and render. A form
+     * Every middleware has continued, so seal the context. Then prepare the response and render the page. A form
      * submission that failed its action's schema renders the page with its issues and preserved fields.
      *
-     * The status and headers can't change once the response starts. Routes that export `loaderResponse` decide them,
-     * so rendering waits for the top-level results of their loaders, but not for the deferred fields inside them. The
-     * other loaders keep running meanwhile.
+     * The status and headers can't change once the response starts, and a route loader can choose them or answer in
+     * place of the page. So the matched loaders start together, and the page waits for all their top-level results
+     * before it responds, but not for the deferred fields inside them. HEAD prepares the same way and answers with the
+     * status and headers a document would have, without rendering. A failure that only rendering reveals, such as a
+     * deferred field's, isn't reflected.
      */
     async function pageStep(pass: Pass, route: MatchedRoute, submission?: FormSubmission) {
       // Middleware answered without waiting for next(), and that response has already ended. This response is never
@@ -542,17 +547,12 @@ export function createRequestHandler(
 
       const { match, rawInputs, inputs } = route
 
-      // HEAD gets the status and headers a GET would have, without rendering. Unless a route exports
-      // `loaderResponse`, they don't depend on the loaders, so HEAD needs no store or loaders. Either way, a failure
-      // that only rendering or an undeclared loader would reveal isn't reflected.
-      const declares = match.chain.some(({ file }) => bindings.get(file)!.loaderResponse)
-      if (isHead && !declares) return new Response(null, { status: 200, headers: htmlHeaders })
-
       page = startPage(pass.request)
       const { selectionSignal, lifetime } = page
       const context = pass.context.loaders
 
-      // Initialize the store with the matched destination's pattern.
+      // Initialize the store with the matched destination's pattern. The state from before the loaders is what
+      // hydration compares the delivered state with.
       const { pattern } = match.chain.at(-1)!
       const store = createStore({ pathname, pattern }, undefined, context)
       const initialState = store.getState()
@@ -563,33 +563,15 @@ export function createRequestHandler(
       lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
       const loaderArgs = { request: page.request, params: match.params, store, context }
-      const { answer: routeAnswer, ...routeModules } = prepareRouteModules(
-        match.chain,
-        bindings,
-        inputs,
-        loaderArgs,
-        selectionSignal,
-        owners,
-        browserFiles,
-      )
-      const document: MatchedDocument = {
-        ...routeModules,
-        initialState,
-        store,
-        rawInputs,
-        selectionSignal,
-        context,
-        submission,
-        rendering: context.get(documentRendering),
-      }
+      const preparation = prepareRouteAnswer(match.chain, bindings, inputs, loaderArgs)
 
-      let answer: RouteAnswer | undefined
+      let answer: RouteAnswer
 
       try {
-        answer = routeAnswer && (await waitForRequestWork(routeAnswer, lifetime.signal))
+        answer = await waitForRequestWork(preparation.answer, lifetime.signal)
       } catch (error) {
         // The page ended first, so nothing sends a Response that a loader answers with later.
-        if (routeAnswer) discardAnswer(routeAnswer)
+        preparation.discard()
         if (signal.aborted) throw error
 
         lifetime.onError(error)
@@ -599,17 +581,37 @@ export function createRequestHandler(
       // A route's native Response answers in place of the page, so nothing renders. The loaders share the page's
       // request, and the Response's body may still depend on its signal, so like a page body it owns the page's work
       // until it ends. A Response without a body, such as a redirect, ends that work now.
-      if (answer?.kind === 'response') {
-        lifetime.finishSelections()
-        return page.respond(answer.response)
-      }
+      if (answer.kind === 'response') return page.respond(answer.response)
 
-      // HEAD reaches the loaders only when a route declares, so it has the routes' answer.
-      if (isHead && answer) {
+      // The loaders' deferred work stops with the page's, and preparation already observed their deferred fields.
+      if (isHead) {
         page.end()
         if (answer.unshownFailure) return failurePage(answer)
 
         return withPageOptions(new Response(null, { headers: htmlHeaders }), answer)
+      }
+
+      const routeModules = presentRouteModules(
+        match.chain,
+        bindings,
+        inputs,
+        answer.outcomes,
+        loaderArgs,
+        preparation.reader,
+        selectionSignal,
+        owners,
+        browserFiles,
+      )
+      const document: MatchedDocument = {
+        ...routeModules,
+        reader: preparation.reader,
+        initialState,
+        store,
+        rawInputs,
+        selectionSignal,
+        context,
+        submission,
+        rendering: context.get(documentRendering),
       }
 
       let response: Response | null
@@ -630,8 +632,7 @@ export function createRequestHandler(
       }
 
       // An invalid submission's page keeps the renderer's status, which becomes 422, with the routes' headers.
-      const options = answer && (submission ? { headers: answer.headers } : answer)
-      const answered = options ? withPageOptions(response, options) : response
+      const answered = withPageOptions(response, submission ? { headers: answer.headers } : answer)
 
       return page.respond(submission ? asInvalidSubmission(answered) : answered, () => failurePage(answer))
     }

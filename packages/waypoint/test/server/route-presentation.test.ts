@@ -175,14 +175,16 @@ test('a delayed first render gets the same Redux snapshot through selected data 
     defineRoutes([layout('shell', [index('page')])]),
     {
       shell: {
-        async loader({ store }) {
-          const title = await parent.promise
+        // A deferred field, so the dispatch comes after the shell's Pending view is sent.
+        loader: ({ store }) => ({
+          title: parent.promise.then((title) => {
+            store.dispatch(visits.actions.increment())
 
-          store.dispatch(visits.actions.increment())
+            return title
+          }),
+        }),
 
-          return { title }
-        },
-
+        select: (_state: State, { loaderData, read }) => ({ title: read(loaderData.title) }),
         Pending: () => createElement('p', null, 'Preparing shell'),
         default: ({ children }) => createElement('main', null, children),
       },

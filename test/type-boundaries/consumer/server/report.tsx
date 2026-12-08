@@ -4,9 +4,6 @@ import { response } from '@reduxjs/waypoint'
 
 type Module = typeof import('./report')
 
-// The response waits for this loader, so it can choose the page's status and headers or answer with its own Response.
-export const loaderResponse = 'blocking'
-
 // Node's types give a returned native Response a type that a declaration can't name, so this loader throws them.
 export function loader({ request }: LoaderArgs<Module>) {
   const id = new URL(request.url).searchParams.get('id')

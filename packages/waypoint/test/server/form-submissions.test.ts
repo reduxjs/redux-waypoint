@@ -67,10 +67,9 @@ function createFormHandler<
   Selectors extends Record<string, unknown>,
   Params,
   Search,
-  Declarations extends Record<string, unknown>,
 >(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search, Declarations>,
+  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search>,
   middleware: RequestMiddleware[] = [],
 ) {
   const render: RenderDocument = async (document, lifetime, request) => {
@@ -648,7 +647,6 @@ describe('an invalid native submission to a route whose loader chooses the respo
     const routes = defineRoutes([route('signup', 'signup')])
     const handle = createFormHandler(routes, {
       signup: {
-        loaderResponse: 'blocking',
         loader({ request }) {
           if (request.headers.has('X-Member')) return Response.redirect('https://example.com/welcome', 302)
 

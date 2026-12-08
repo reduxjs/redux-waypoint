@@ -3,8 +3,8 @@ import type { ModuleRecord } from './module-types'
 import { isPlainRecord } from './promise-reader'
 
 /**
- * The host's standard `ResponseInit`, read from its `Response` constructor. The core compiles without DOM or Node types,
- * where there is no `Response`, so it can't name `ResponseInit` directly.
+ * The host's standard `ResponseInit`, read from its `Response` constructor. The core compiles without DOM or Node
+ * types, where there is no `Response`, so it can't name `ResponseInit` directly.
  */
 type HostResponseInit = typeof globalThis extends {
   Response: abstract new (body?: never, init?: infer Init) => unknown
@@ -74,20 +74,17 @@ function isPageStatus(status: number) {
  * keeps a loader's typing, shallow Promise resolution and deferred fields. The status and headers stay on the server:
  * they never reach Flight data or Redux state.
  *
- * Headers and status can't change once the response starts, so a route that uses `response()` exports
- * `loaderResponse = 'blocking'`. The response then waits for its loader's top-level result, but not for the deferred
- * fields inside it. The deepest route's status wins. Headers merge from the root route to the deepest one: the deepest
- * value of a header wins, `Set-Cookie` values accumulate and `Vary` keeps every value. Waypoint sets the headers that
- * describe the page's body, such as `Content-Type` and `Content-Length`. Middleware can still change the response.
+ * Headers and status can't change once the response starts, so the response waits for every matched route loader's
+ * top-level result. A streamed page doesn't wait for the deferred fields inside it. The deepest route's status wins.
+ * Headers merge from the root route to the deepest one: the deepest value of a header wins, `Set-Cookie` values
+ * accumulate and `Vary` keeps every value. Only Waypoint sets the headers that describe the page's body, such as
+ * `Content-Type` and `Content-Length`, so a loader that passes one fails. Middleware can still change the response.
  *
- * The same route's loader can also return or throw a native `Response`, such as `Response.redirect()`, to answer in
- * place of the page. The outermost route that does so wins, and its Response gets the cookies of the routes above it.
- * A client navigation follows a same-origin redirect. It loads any other Response as a document, which runs the
- * loaders again.
+ * A route loader can also return or throw a native `Response`, such as `Response.redirect()`, to answer in place of the
+ * page. The outermost route that does so wins, and its Response gets the cookies of the routes above it. A client
+ * navigation follows a same-origin redirect. It loads any other Response as a document, which runs the loaders again.
  *
  * @example
- * export const loaderResponse = 'blocking'
- *
  * export async function loader({ request }: LoaderArgs<Module>) {
  *   const session = await openSession(request)
  *   return response({ user: session.user }, { headers: { 'Set-Cookie': sessionCookie(session) } })

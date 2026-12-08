@@ -1,27 +1,33 @@
-import type { LoaderAnswer, PageOptions } from './load-module'
+import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
+import type { RouteNode } from '../routing/route-tree'
+import type { PageOptions, RouteOutcome } from './load-module'
+import type { BoundModule, DocumentStore } from './module-binding'
 
-import { discardResponse } from './load-module'
+import { createPromiseReader } from '../modules/promise-reader'
+import { discardResponse, startRouteLoader } from './load-module'
 import { copyResponse } from './middleware'
 import { isCachePolicy, varyOn } from './response-headers'
+
+/** A route loader's outcome when the page renders: its record, or the failure that its Error view shows. */
+export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
 
 /** The deepest route's status and the merged headers that the routes chose for the page they render. */
 export type PageAnswer = PageOptions & {
   kind: 'page'
-  /**
-   * A declaring route's loader failed and no Error view can show the failure, so a GET answers 500. HEAD answers
-   * without rendering, so it needs to know.
-   */
+  /** A route's loader failed where no Error view can show the failure, so a document or HEAD answers 500. */
   unshownFailure: boolean
+  /** Each matched file's settled outcome, for its views and selectors. */
+  outcomes: ReadonlyMap<string, RenderedOutcome>
 }
 
 /**
- * What the routes that export `loaderResponse` decided once their loaders' top-level results settled: a native
- * Response from one of them that answers in place of the page, or the page's status and headers.
+ * What the matched routes decided once their loaders' top-level results settled: a native Response from one of them
+ * that answers in place of the page, or the page's status and headers.
  */
 export type RouteAnswer = { kind: 'response'; response: Response } | PageAnswer
 
-/** A declaring route's answer, and whether an Error view can show its loader's failure. */
-export type DeclaringRoute = { answer: LoaderAnswer | Promise<LoaderAnswer>; hasErrorView: boolean }
+/** A matched file whose loader has started, and whether an Error view can show its failure. */
+type StartedRoute = { file: string; outcome: RouteOutcome | Promise<RouteOutcome>; hasErrorView: boolean }
 
 /**
  * Add a deeper route's headers to the headers of the routes above it. Its value of a header replaces theirs, but
@@ -38,9 +44,8 @@ function mergeHeaders(target: Headers, source: Headers, skip: (name: string) => 
 }
 
 /**
- * The Response keeps its own headers and gains the cookies of the declaring routes above it. Browsers apply cookies
- * in order, so its own come last: a Response that signs the visitor out wins over a route above it that renewed the
- * session.
+ * The Response keeps its own headers and gains the cookies of the routes above it. Browsers apply cookies in order, so
+ * its own come last: a Response that signs the visitor out wins over a route above it that renewed the session.
  */
 function withCookiesAbove(response: Response, cookies: readonly string[]) {
   // A Response from `Response.redirect()` has immutable headers, and one that can't be copied answers 500.
@@ -55,43 +60,86 @@ function withCookiesAbove(response: Response, cookies: readonly string[]) {
 }
 
 /** Nothing sends a Response that a loader answers with after Waypoint stopped waiting for it. */
-export function discardAnswer(pending: LoaderAnswer | RouteAnswer | Promise<LoaderAnswer | RouteAnswer>) {
+function discardOutcome(pending: RouteOutcome | RouteAnswer | Promise<RouteOutcome | RouteAnswer>) {
   void Promise.resolve(pending).then(
-    (answer) => {
-      if (answer.kind === 'response') discardResponse(answer.response)
+    (outcome) => {
+      if (outcome.kind === 'response') discardResponse(outcome.response)
     },
     () => {},
   )
 }
 
 /**
- * Wait for each declaring route's loader in chain order. The outermost route that answers with a native Response
- * wins, even if a deeper one settles first, so the answer never depends on timing. The routes below it can't change
- * the answer, so the response doesn't wait for them. Otherwise, the deepest route's status wins and the headers merge
- * from the root down.
+ * Wait for each route's loader in chain order. The outermost route that answers with a native Response wins, even if a
+ * deeper one settles first, so the answer never depends on timing. The routes below it can't change the answer, so the
+ * response doesn't wait for them, and their failures aren't logged. Otherwise, the deepest route's status wins and the
+ * headers merge from the root down.
  */
-export async function answerRoutes(routes: readonly DeclaringRoute[]): Promise<RouteAnswer> {
-  const page: PageAnswer = { kind: 'page', headers: new Headers(), unshownFailure: false }
+async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal): Promise<RouteAnswer> {
+  const outcomes = new Map<string, RenderedOutcome>()
+  const page: PageAnswer = { kind: 'page', headers: new Headers(), unshownFailure: false, outcomes }
 
-  for (const [index, { answer: pending, hasErrorView }] of routes.entries()) {
-    const answer = await pending
+  for (const [index, { file, outcome: pending, hasErrorView }] of routes.entries()) {
+    const outcome = await pending
 
-    if (answer.kind === 'response') {
-      for (const below of routes.slice(index + 1)) discardAnswer(below.answer)
+    if (outcome.kind === 'response') {
+      for (const below of routes.slice(index + 1)) discardOutcome(below.outcome)
 
-      return { kind: 'response', response: withCookiesAbove(answer.response, page.headers.getSetCookie()) }
+      return { kind: 'response', response: withCookiesAbove(outcome.response, page.headers.getSetCookie()) }
     }
 
-    if (answer.kind === 'failed') {
+    outcomes.set(file, outcome)
+
+    if (outcome.kind === 'failed') {
+      // Once the page has ended, a loader that uses its signal can fail because of it.
+      if (!signal.aborted) console.error(`Module "${file}" failed.`, outcome.error)
       page.unshownFailure ||= !hasErrorView
       continue
     }
 
-    if (answer.status) page.status = answer.status
-    mergeHeaders(page.headers, answer.headers)
+    if (outcome.status) page.status = outcome.status
+    mergeHeaders(page.headers, outcome.headers)
   }
 
   return page
+}
+
+/**
+ * Start one loader per distinct matched file, all at once, so no loader waits for the one above it. The page's status
+ * and headers can't change once the response starts, so `answer` waits for every loader's top-level result. Work a
+ * loader awaits decides the response, and the deferred fields of its record don't.
+ *
+ * A route's first occurrence in the chain decides whether an Error view can show its loader's failure. Waypoint logs
+ * each failure that decides the answer once, whether or not the page renders. Call `discard` if the page stops waiting
+ * for `answer`.
+ */
+export function prepareRouteAnswer(
+  chain: readonly RouteNode[],
+  bindings: ReadonlyMap<string, BoundModule>,
+  inputsByFile: ReadonlyMap<string, ParsedInputs>,
+  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
+) {
+  const reader = createPromiseReader()
+  const routes: StartedRoute[] = []
+  let hasErrorView = false
+
+  for (const { file } of chain) {
+    const module = bindings.get(file)!
+    hasErrorView ||= module.Error !== undefined
+    if (routes.some((route) => route.file === file)) continue
+
+    const outcome = startRouteLoader(file, module.loader, { ...loaderArgs, ...inputsByFile.get(file)! }, reader)
+    routes.push({ file, outcome, hasErrorView })
+  }
+
+  const answer = answerRoutes(routes, loaderArgs.request.signal)
+
+  function discard() {
+    for (const route of routes) discardOutcome(route.outcome)
+    discardOutcome(answer)
+  }
+
+  return { reader, answer, discard }
 }
 
 /**

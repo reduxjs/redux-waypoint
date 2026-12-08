@@ -6,8 +6,8 @@ import { expectTypeOf, test } from 'vitest'
 type User = { name: string }
 declare const user: User
 
-/** A route module that waits for its loader, so the loader can answer with `response()` or a native Response. */
-type Declared<Loader> = { loaderResponse: 'blocking'; loader: Loader }
+/** A route module with this loader. */
+type Route<Loader> = { loader: Loader }
 
 test('response() takes a loader record and the standard ResponseInit', () => {
   expectTypeOf(response({ user })).toEqualTypeOf<ResponseRecord<{ user: User }>>()
@@ -47,7 +47,7 @@ test('response() data is a record, as a loader returns', () => {
   response({ user, activity: Promise.resolve(['joined']) })
 })
 
-test('a declaring route’s views and selectors receive the unwrapped record of each branch', () => {
+test('a route’s views and selectors receive the unwrapped record of each branch', () => {
   async function loader(id: string | undefined) {
     if (id === 'gone') throw new Response('Gone', { status: 410 })
     if (id === undefined) return Response.redirect('https://example.com/')
@@ -56,7 +56,7 @@ test('a declaring route’s views and selectors receive the unwrapped record of 
     return { project: { id }, activity: Promise.resolve(['created']) }
   }
 
-  type Module = Declared<typeof loader>
+  type Module = Route<typeof loader>
   type ProjectRecord =
     | { project: null; activity: Promise<string[]> }
     | { project: { id: string }; activity: Promise<string[]> }
@@ -86,9 +86,9 @@ test('a field that only some branches have is optional in the others, as with pl
   type Branches = { user: User; processing?: never } | { user: User; processing: boolean }
 
   expectTypeOf<RouteProps<{ loader: typeof plain }>['loaderData']>().toEqualTypeOf<Branches>()
-  expectTypeOf<RouteProps<Declared<typeof wrapped>>['loaderData']>().toEqualTypeOf<Branches>()
-  expectTypeOf<RouteProps<Declared<typeof mixed>>['loaderData']>().toEqualTypeOf<Branches>()
-  expectTypeOf<RouteProps<Declared<typeof mixed>>['data']['processing']>().toEqualTypeOf<boolean | undefined>()
+  expectTypeOf<RouteProps<Route<typeof wrapped>>['loaderData']>().toEqualTypeOf<Branches>()
+  expectTypeOf<RouteProps<Route<typeof mixed>>['loaderData']>().toEqualTypeOf<Branches>()
+  expectTypeOf<RouteProps<Route<typeof mixed>>['data']['processing']>().toEqualTypeOf<boolean | undefined>()
 })
 
 test('a loader’s return type can name a wider record than a branch returns', () => {
@@ -101,30 +101,36 @@ test('a loader’s return type can name a wider record than a branch returns', (
     return { user, tags: ['admin'] }
   }
 
-  expectTypeOf<RouteProps<Declared<typeof loader>>['loaderData']>().toEqualTypeOf<Profile>()
+  expectTypeOf<RouteProps<Route<typeof loader>>['loaderData']>().toEqualTypeOf<Profile>()
+})
+
+test('a response() branch doesn’t make another invalid branch valid', () => {
+  expectTypeOf<RouteProps<Route<() => ResponseRecord<{ user: User }> | undefined>>['data' | 'loaderData']>().toBeNever()
+  expectTypeOf<RouteProps<Route<() => ResponseRecord<{ user: User }> | null>>['data' | 'loaderData']>().toBeNever()
+  expectTypeOf<RouteProps<Route<() => ResponseRecord<{ user: User }> | (() => string)>>['loaderData']>().toBeNever()
 })
 
 test('a loader that always answers with a native Response provides no data', () => {
-  expectTypeOf<RouteProps<Declared<() => Response>>['data' | 'loaderData']>().toBeNever()
-  expectTypeOf<RouteProps<Declared<() => Promise<Response>>>['data' | 'loaderData']>().toBeNever()
+  expectTypeOf<RouteProps<Route<() => Response>>['data' | 'loaderData']>().toBeNever()
+  expectTypeOf<RouteProps<Route<() => Promise<Response>>>['data' | 'loaderData']>().toBeNever()
 })
 
-test('without the declaration, response() and a native Response invalidate the loader result', () => {
-  type Undeclared<Result> = RouteProps<{ loader: () => Result }>['data' | 'loaderData']
+test('a managed component can’t answer with response() or a native Response', () => {
+  type Component<Loader> = { loader: Loader; default: unknown }
+  type ComponentData<Loader> = ComponentProps<Component<Loader>, {}>['data' | 'loaderData']
 
-  expectTypeOf<Undeclared<ResponseRecord<{ user: User }>>>().toBeNever()
-  expectTypeOf<Undeclared<Promise<{ user: User } | Response>>>().toBeNever()
-  expectTypeOf<
-    RouteProps<{ loaderResponse: string; loader: () => ResponseRecord<{ user: User }> }>['data']
-  >().toBeNever()
+  expectTypeOf<ComponentData<() => ResponseRecord<{ user: User }>>>().toBeNever()
+  expectTypeOf<ComponentData<() => Promise<{ user: User } | Response>>>().toBeNever()
+  expectTypeOf<SelectArgs<Component<() => ResponseRecord<{ user: User }>>, {}>['loaderData']>().toBeNever()
 })
 
-test('a managed component can’t answer with response() or export loaderResponse', () => {
-  type Component = { loader: () => ResponseRecord<{ user: User }>; default: unknown }
-  type Declaring = { loaderResponse: 'blocking'; loader: () => { user: User }; default: unknown }
+test('a route loader typed as any gets the data that a component loader typed as any gets', () => {
+  // oxlint-disable-next-line typescript/no-explicit-any
+  type Untyped = () => any
 
-  expectTypeOf<ComponentProps<Component, {}>['data' | 'loaderData']>().toBeNever()
-  expectTypeOf<ComponentProps<Declaring, {}>>().toBeNever()
+  expectTypeOf<RouteProps<Route<Untyped>>['loaderData']>().toEqualTypeOf<
+    ComponentProps<{ loader: Untyped; default: unknown }, {}>['loaderData']
+  >()
 })
 
 test('a selector can’t return a response() result', () => {

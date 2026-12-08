@@ -11,20 +11,13 @@ type LoaderOutcome = { status: 'fulfilled'; value: unknown } | { status: 'reject
 export type PageOptions = { status?: { status: number; statusText: string }; headers: Headers }
 
 /**
- * What a route that declares `loaderResponse` decided about the HTTP response once its loader's top-level result
- * settled: the status and headers of the page it renders, a native Response that answers in place of the page, or a
- * failure that adds nothing.
+ * How a route loader's top-level result settled: a record that renders with the status and headers the route chose, a
+ * native Response that answers in place of the page, or a failure for the route's Error view.
  */
-export type LoaderAnswer =
-  | ({ kind: 'page' } & PageOptions)
+export type RouteOutcome =
+  | ({ kind: 'page'; record: ObservedRecord } & PageOptions)
   | { kind: 'response'; response: Response }
-  | { kind: 'failed' }
-
-/** A route loader's record for its views and selectors, and its answer for the response. */
-type RouteLoad = {
-  record: ObservedRecord | Promise<ObservedRecord>
-  answer: LoaderAnswer | Promise<LoaderAnswer>
-}
+  | { kind: 'failed'; error: unknown }
 
 /**
  * Start the loader now, even if React never renders its route. A missing or synchronous loader needs no extra await.
@@ -82,7 +75,7 @@ function discardResult(result: unknown, reader: PromiseReader) {
   if (wrapped) observeRecord(wrapped.data, reader)
 }
 
-/** Observe the loader's record. Its deferred fields start streaming once observed. */
+/** Track each deferred field once and handle its rejection, even when the page never renders. */
 function observeLoaderRecord(file: string, value: unknown, reader: PromiseReader, producer: string) {
   const record = observeRecord(value, reader, producer)
   if (!record) throw new TypeError(`Loader for "${file}" must return a plain record.`)
@@ -145,49 +138,29 @@ function readPageOptions(file: string, init: object): PageOptions {
 }
 
 /**
- * Start a route's loader. A route that exports `loaderResponse = 'blocking'` can wrap its record with `response()`, or
- * return or throw a native Response that answers in place of the page. Any other route that does so fails, whether
- * its loader settles early or late, so the same loader never succeeds or fails depending on timing.
+ * Start a route's loader. It can wrap its record with `response()` to choose the page's status and headers, or return
+ * or throw a native Response that answers in place of the page. Its other failures go to the route's Error view.
  */
 export function startRouteLoader<Args>(
   file: string,
   loader: ((args: Args) => unknown) | undefined,
   args: Args,
   reader: PromiseReader,
-  declared: boolean,
-): RouteLoad {
-  function fail(error: unknown): RouteLoad {
-    return { record: Promise.reject(error), answer: { kind: 'failed' } }
-  }
-
-  function undeclared(result: unknown) {
-    discardResult(result, reader)
-    return fail(
-      new TypeError(
-        `Loader for "${file}" answered with response() or a Response, but its route doesn't wait for its loader. ` +
-          "Export loaderResponse = 'blocking' from the route.",
-      ),
-    )
-  }
-
+): RouteOutcome | Promise<RouteOutcome> {
   /** Classify the settled result. Returning and throwing a native Response answer the same way. */
-  function read(outcome: LoaderOutcome): RouteLoad {
+  function read(outcome: LoaderOutcome): RouteOutcome {
     const result = outcome.status === 'fulfilled' ? outcome.value : outcome.error
+    if (result instanceof Response) return { kind: 'response', response: result }
+
     const wrapped = readResponseRecord(result)
-
-    // The route never renders, so its record never settles. Each request gets its own, so whatever waits for it goes
-    // away with the request.
-    if (result instanceof Response) {
-      if (!declared) return undeclared(result)
-      return { record: new Promise<never>(() => {}), answer: { kind: 'response', response: result } }
-    }
-
-    if (!declared && wrapped) return undeclared(result)
     if (outcome.status === 'rejected') {
-      if (!wrapped) return fail(outcome.error)
+      if (!wrapped) return { kind: 'failed', error: outcome.error }
 
       discardResult(result, reader)
-      return fail(new TypeError(`Loader for "${file}" threw a response() result. Return it instead.`))
+      return {
+        kind: 'failed',
+        error: new TypeError(`Loader for "${file}" threw a response() result. Return it instead.`),
+      }
     }
 
     try {
@@ -195,14 +168,11 @@ export function startRouteLoader<Args>(
       const record = observeLoaderRecord(file, wrapped ? wrapped.data : outcome.value, reader, file)
       const options = wrapped ? readPageOptions(file, wrapped.init) : { headers: new Headers() }
 
-      return { record, answer: { kind: 'page', ...options } }
+      return { kind: 'page', record, ...options }
     } catch (error) {
-      return fail(error)
+      return { kind: 'failed', error }
     }
   }
 
-  const load = readOutcome(runLoader(loader, args, reader), read)
-  if (!(load instanceof Promise)) return load
-
-  return { record: load.then(({ record }) => record), answer: load.then(({ answer }) => answer) }
+  return readOutcome(runLoader(loader, args, reader), read)
 }

@@ -41,7 +41,6 @@ describe('response()', () => {
     const handle = createDocumentHandler(defineRoutes([layout('shell', [route('projects/:id', 'project')])]), {
       shell,
       project: {
-        loaderResponse: 'blocking',
         async loader({ params }) {
           await setImmediate()
 
@@ -82,7 +81,6 @@ describe('response()', () => {
     const activity = deferred<string>()
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader: () => response({ title: 'Home', activity: activity.promise }, { status: 202 }),
         Pending: () => createElement('p', null, 'Loading activity'),
         default: ({ data }) => createElement('h1', null, `${data.title}: ${data.activity}`),
@@ -99,16 +97,15 @@ describe('response()', () => {
     expect(await read('Busy')).toContain('Home: Busy')
   })
 
-  test('lets the other loaders keep streaming while the response waits for a declaring loader', async () => {
-    const declared = deferred<void>()
+  test('starts every loader together and streams their deferred fields once the response commits', async () => {
+    const layoutWork = deferred<void>()
     const feed = deferred<string>()
     const feedLoader = vi.fn(() => ({ feed: feed.promise }))
 
     const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
       shell: {
-        loaderResponse: 'blocking',
         async loader() {
-          await declared.promise
+          await layoutWork.promise
           return response({}, { headers: { 'X-Shell': 'ready' } })
         },
         default: shell.default,
@@ -125,7 +122,7 @@ describe('response()', () => {
 
     // Both loaders started together, and the response is still waiting for the layout.
     expect(feedLoader).toHaveBeenCalledOnce()
-    declared.resolve()
+    layoutWork.resolve()
 
     const page = await pending
     const read = readDocument(page)
@@ -142,7 +139,6 @@ describe('response()', () => {
       defineRoutes([layout('shell', [layout('section', [route('reports/:id', 'report')])])]),
       {
         shell: {
-          loaderResponse: 'blocking',
           loader: () =>
             response(
               {},
@@ -164,7 +160,6 @@ describe('response()', () => {
           default: shell.default,
         },
         report: {
-          loaderResponse: 'blocking',
           async loader() {
             return response(
               { processing: true },
@@ -200,7 +195,6 @@ describe('response()', () => {
         default: () => createElement('p', null, 'The archive is closed'),
       },
       archive: {
-        loaderResponse: 'blocking',
         loader: () => response({}, { status: 410, headers: { 'Set-Cookie': 'archive=seen' } }),
         default: () => createElement('p', null, 'Archive'),
       },
@@ -229,7 +223,6 @@ describe('response()', () => {
       defineRoutes([index('home')]),
       {
         home: {
-          loaderResponse: 'blocking',
           loader: () =>
             response(
               {},
@@ -256,7 +249,6 @@ describe('response()', () => {
   test('keeps the routes’ cookies on the 500 page when rendering fails, but not their cache policy', async () => {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader: () =>
           response(
             {},
@@ -288,7 +280,6 @@ describe('response()', () => {
     const render = vi.fn(() => null)
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader: () => response({}, { headers: { [name]: value } }),
         default: render,
       },
@@ -309,7 +300,6 @@ describe('response()', () => {
   test('fails a loader whose status text isn’t valid', async () => {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader: () => response({}, { status: 404, statusText: 'Not\nFound' }),
         default: () => null,
       },
@@ -356,7 +346,6 @@ describe('a native Response from a loader', () => {
     const handle = createDocumentHandler(defineRoutes([layout('shell', [route('projects/:id', 'project')])]), {
       shell,
       project: {
-        loaderResponse: 'blocking',
         async loader() {
           await setImmediate()
 
@@ -387,12 +376,10 @@ describe('a native Response from a loader', () => {
   test('redirects with Response.redirect(), whose headers are immutable', async () => {
     const handle = createDocumentHandler(defineRoutes([layout('shell', [route('sign-in', 'signIn')])]), {
       shell: {
-        loaderResponse: 'blocking',
         loader: () => response({}, { headers: { 'Set-Cookie': 'visit=1' } }),
         default: shell.default,
       },
       signIn: {
-        loaderResponse: 'blocking',
         loader: ({ request }) => Response.redirect(new URL('/notes', request.url), 303),
         default: () => null,
       },
@@ -410,12 +397,10 @@ describe('a native Response from a loader', () => {
       defineRoutes([layout('shell', [layout('account', [route('sign-out', 'signOut')])])]),
       {
         shell: {
-          loaderResponse: 'blocking',
           loader: () => response({}, { headers: { 'Set-Cookie': 'session=renewed; HttpOnly' } }),
           default: shell.default,
         },
         account: {
-          loaderResponse: 'blocking',
           loader: () =>
             new Response(null, {
               status: 303,
@@ -427,7 +412,6 @@ describe('a native Response from a loader', () => {
           default: shell.default,
         },
         signOut: {
-          loaderResponse: 'blocking',
           loader: () => response({}, { headers: { 'Set-Cookie': 'child=1' } }),
           default: () => null,
         },
@@ -448,7 +432,6 @@ describe('a native Response from a loader', () => {
 
     const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
       shell: {
-        loaderResponse: 'blocking',
         async loader() {
           await outer.promise
           throw new Response('Shell answer', { status: 403 })
@@ -456,7 +439,6 @@ describe('a native Response from a loader', () => {
         default: shell.default,
       },
       home: {
-        loaderResponse: 'blocking',
         loader: () => new Response(deeperBody, { status: 404 }),
         default: () => null,
       },
@@ -474,15 +456,13 @@ describe('a native Response from a loader', () => {
     await vi.waitFor(() => expect(cancelDeeperBody).toHaveBeenCalled())
   })
 
-  test('doesn’t wait for deeper declaring loaders once an outer route answers', async () => {
+  test('doesn’t wait for deeper loaders once an outer route answers', async () => {
     const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
       shell: {
-        loaderResponse: 'blocking',
         loader: () => new Response('Shell answer', { status: 401 }),
         default: shell.default,
       },
       home: {
-        loaderResponse: 'blocking',
         loader: () => new Promise<never>(() => {}),
         default: () => null,
       },
@@ -491,6 +471,46 @@ describe('a native Response from a loader', () => {
     const answer = await handle(get('/'))
 
     expect(answer.status).toBe(401)
+  })
+
+  test('doesn’t log the failure of a deeper loader once an outer route answers', async () => {
+    const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
+      shell: {
+        loader: async () => new Response('Shell answer', { status: 401 }),
+        default: shell.default,
+      },
+      home: {
+        loader() {
+          throw new Error('Signed out')
+        },
+        default: () => null,
+      },
+    })
+
+    expect((await handle(get('/'))).status).toBe(401)
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  test('still answers for a deeper route when a route above it failed without an Error view', async () => {
+    const failure = new Error('The session store is unavailable')
+    const handle = createDocumentHandler(defineRoutes([layout('shell', [route('sign-in', 'signIn')])]), {
+      shell: {
+        async loader() {
+          throw failure
+        },
+        default: shell.default,
+      },
+      signIn: {
+        loader: ({ request }) => Response.redirect(new URL('/notes', request.url), 303),
+        default: () => null,
+      },
+    })
+
+    const answer = await handle(get('/sign-in'))
+
+    expect(answer.status).toBe(303)
+    expect(answer.headers.get('Location')).toBe('https://example.com/notes')
+    expect(report).toHaveBeenCalledExactlyOnceWith('Module "shell" failed.', failure)
   })
 
   test('ends the page’s work, including the other loaders’, when its body ends', async () => {
@@ -504,7 +524,6 @@ describe('a native Response from a loader', () => {
         default: shell.default,
       },
       home: {
-        loaderResponse: 'blocking',
         loader: () => new Response('Moved on', { status: 404 }),
         default: () => null,
       },
@@ -522,7 +541,6 @@ describe('a native Response from a loader', () => {
       defineRoutes([index('home')]),
       {
         home: {
-          loaderResponse: 'blocking',
           loader: () => new Response('Loader', { status: 404 }),
           default: () => null,
         },
@@ -546,67 +564,9 @@ describe('a native Response from a loader', () => {
   })
 })
 
-describe('a route that doesn’t export loaderResponse', () => {
-  test.each([
-    ['returns response()', () => response({})],
-    ['returns a Response', () => new Response('Not found', { status: 404 })],
-    [
-      'throws a Response',
-      () => {
-        throw new Response('Not found', { status: 404 })
-      },
-    ],
-    ['resolves to a Response later', async () => new Response('Not found', { status: 404 })],
-  ])('fails when its loader %s, however quickly it settles', async (_description, loader) => {
-    const handle = createDocumentHandler(defineRoutes([index('home')]), {
-      home: { loader, default: () => null },
-    })
-
-    const page = await handle(get('/'))
-
-    expect(page.status).toBe(500)
-    expect(report).toHaveBeenCalledWith(
-      expect.stringContaining('home'),
-      expect.objectContaining({
-        message: expect.stringContaining("Export loaderResponse = 'blocking'"),
-      }),
-    )
-  })
-
-  test('still handles the rejection of a deferred field in its response() result', async () => {
-    const unhandled = vi.fn()
-    process.on('unhandledRejection', unhandled)
-
-    try {
-      const handle = createDocumentHandler(defineRoutes([index('home')]), {
-        home: {
-          loader: () => response({ activity: Promise.reject(new Error('Activity failed')) }),
-          default: () => null,
-        },
-      })
-
-      expect((await handle(get('/'))).status).toBe(500)
-      await setImmediate()
-      expect(unhandled).not.toHaveBeenCalled()
-    } finally {
-      process.off('unhandledRejection', unhandled)
-    }
-  })
-
-  test('fails when its declaration isn’t blocking', () => {
-    expect(() =>
-      createDocumentHandler(defineRoutes([index('home')]), {
-        // @ts-expect-error The only declaration is 'blocking'.
-        home: { loaderResponse: 'streaming', default: () => null },
-      }),
-    ).toThrow(`Route module "home" must export loaderResponse as 'blocking'.`)
-  })
-})
-
 test('a thrown response() fails the loader, because only a native Response answers when thrown', async () => {
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
-      loaderResponse: 'blocking',
       loader() {
         throw response({ project: null }, { status: 404 })
       },
@@ -623,16 +583,14 @@ test('a thrown response() fails the loader, because only a native Response answe
   )
 })
 
-test('a failed declaring loader adds nothing, and an Error view can still show it', async () => {
+test('a failed loader adds nothing, and an Error view can still show it', async () => {
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
     shell: {
-      loaderResponse: 'blocking',
       loader: () => response({}, { status: 202, headers: { 'Set-Cookie': 'shell=1' } }),
       Error: () => createElement('p', null, 'Home failed'),
       default: shell.default,
     },
     home: {
-      loaderResponse: 'blocking',
       async loader() {
         throw new Error('Database unavailable')
       },
@@ -648,13 +606,15 @@ test('a failed declaring loader adds nothing, and an Error view can still show i
 })
 
 describe('HEAD', () => {
-  test('runs the declaring routes’ loaders and answers with their status and headers, without rendering', async () => {
+  test('runs the loaders, answers with their status and headers without rendering, then ends their work', async () => {
     const render = vi.fn(() => null)
+    const loaderSignals: AbortSignal[] = []
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
-        loader: async () =>
-          response(
+        async loader({ request }) {
+          loaderSignals.push(request.signal)
+
+          return response(
             { deferred: new Promise<never>(() => {}) },
             {
               status: 404,
@@ -663,7 +623,8 @@ describe('HEAD', () => {
                 ['Set-Cookie', 'b=2'],
               ],
             },
-          ),
+          )
+        },
         default: render,
       },
     })
@@ -675,12 +636,36 @@ describe('HEAD', () => {
     expect(head.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
     expect(head.body).toBeNull()
     expect(render).not.toHaveBeenCalled()
+    expect(loaderSignals).toHaveLength(1)
+    expect(loaderSignals[0]?.aborted).toBe(true)
+  })
+
+  test('handles a deferred field that rejects after it has answered', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+
+    try {
+      const activity = deferred<string[]>()
+      const handle = createDocumentHandler(defineRoutes([index('home')]), {
+        home: {
+          loader: () => response({ activity: activity.promise }, { status: 202 }),
+          default: () => null,
+        },
+      })
+
+      expect((await handle(get('/', { method: 'HEAD' }))).status).toBe(202)
+
+      activity.reject(new Error('Activity failed'))
+      await setImmediate()
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
   })
 
   test('answers with a loader’s Response without its body', async () => {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader: () => Response.redirect('https://example.com/sign-in', 302),
         default: () => null,
       },
@@ -692,10 +677,9 @@ describe('HEAD', () => {
     expect(head.headers.get('Location')).toBe('https://example.com/sign-in')
   })
 
-  test('answers 500 when a declaring loader fails and no Error view can show it, as GET does', async () => {
+  test('answers 500 when a loader fails and no Error view can show it, as GET does', async () => {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader() {
           throw new Error('Database unavailable')
         },
@@ -715,7 +699,6 @@ test('a response() with invalid options still handles the rejection of its defer
   try {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
-        loaderResponse: 'blocking',
         loader: () =>
           response(
             { activity: Promise.reject(new Error('Activity failed')) },
@@ -733,12 +716,11 @@ test('a response() with invalid options still handles the rejection of its defer
   }
 })
 
-test('a disconnect while the response waits for a declaring loader cancels the loaders', async () => {
+test('a disconnect while the response waits for a loader cancels the loaders', async () => {
   const caller = new AbortController()
   let signal: AbortSignal | undefined
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
-      loaderResponse: 'blocking',
       loader({ request }) {
         signal = request.signal
         return new Promise<never>(() => {})
@@ -761,7 +743,6 @@ test('a disconnect cancels the body of a Response that a loader answers with aft
   const cancelBody = vi.fn()
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
-      loaderResponse: 'blocking',
       async loader() {
         await answered.promise
         return new Response(new ReadableStream({ cancel: cancelBody }), { status: 404 })
@@ -785,7 +766,6 @@ test('middleware that answers without waiting for the page logs nothing about th
     defineRoutes([index('home')]),
     {
       home: {
-        loaderResponse: 'blocking',
         async loader() {
           await loaded.promise
           return response({})

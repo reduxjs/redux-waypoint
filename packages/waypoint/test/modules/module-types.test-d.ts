@@ -103,7 +103,6 @@ test('a non-record branch invalidates the entire loader result', () => {
   expectTypeOf<MixedViews<null>>().toBeNever()
   expectTypeOf<MixedViews<readonly string[]>>().toBeNever()
   expectTypeOf<MixedViews<() => string>>().toBeNever()
-  expectTypeOf<MixedViews<Response>>().toBeNever()
 })
 
 test('a self-referencing module retains the supplied application store and loader inference', () => {
