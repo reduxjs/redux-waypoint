@@ -8,6 +8,7 @@ import type { ActionCall, FormSubmission } from './actions'
 import type { ComponentCall, IsLoadable } from './component-requests'
 import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
+import type { RouteAnswer } from './route-answer'
 
 import { releaseQueries } from '../internal/query-cache'
 import { componentHeader } from '../modules/component-protocol'
@@ -20,6 +21,8 @@ import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { prepareRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
+import { bodyHeaders, isCachePolicy } from './response-headers'
+import { discardAnswer, withPageOptions } from './route-answer'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 import { htmlHeaders, statusDocument } from './status-document'
 
@@ -136,35 +139,9 @@ function withoutBody(response: Response) {
   return new Response(null, response)
 }
 
-/** Headers that describe a response's body. A 500 page that replaces the body sets its own `Content-Type`. */
-const bodyHeaders = new Set([
-  'accept-ranges',
-  'content-digest',
-  'content-disposition',
-  'content-encoding',
-  'content-language',
-  'content-length',
-  'content-location',
-  'content-range',
-  'content-type',
-  'digest',
-  'etag',
-  'last-modified',
-  'repr-digest',
-  'trailer',
-  'transfer-encoding',
-])
-
-/** Headers that choose how long a cache keeps a response, besides `Cache-Control`. CDNs prefer their own headers. */
-function isCachePolicy(name: string) {
-  return (
-    name === 'expires' || name === 'surrogate-control' || name === 'edge-control' || name.endsWith('cdn-cache-control')
-  )
-}
-
 /**
- * Answer with a 500 page in place of a response whose body can't finish. Keep the headers middleware set, such as
- * cookies, security headers and `Vary`, but not those that describe the discarded body. Middleware chose its cache
+ * Answer with a 500 page in place of a response whose body can't finish. Keep the headers middleware and routes set,
+ * such as cookies, security headers and `Vary`, but not those that describe the discarded body. They chose their cache
  * policy for a successful page, so the 500 page drops that policy and is never stored.
  */
 function replaceFailedBody(response: Response) {
@@ -199,6 +176,13 @@ function asPageRequest(request: Request) {
     referrer: request.referrer,
     referrerPolicy: request.referrerPolicy,
   })
+}
+
+/** A page that fails before it responds keeps the headers its routes chose, as one that fails after it responds does. */
+function failurePage(answer: RouteAnswer | undefined) {
+  if (answer?.kind !== 'page') return statusDocument(500)
+
+  return replaceFailedBody(new Response(null, { headers: answer.headers }))
 }
 
 /** The page that answers an invalid form submission reports that the server didn't accept the fields. */
@@ -300,12 +284,12 @@ function startPage(request: Request) {
 
     /**
      * The page body owns the page's work. A page response without a body ends it now. If rendering already failed,
-     * the body can't finish, so middleware sees the 500 page instead.
+     * the body can't finish, so middleware sees the `failure` page instead.
      */
-    respond(response: Response) {
+    respond(response: Response, failure = () => statusDocument(500)) {
       if (failed) {
         void response.body?.cancel().catch(() => {})
-        return statusDocument(500)
+        return failure()
       }
 
       if (!response.body) {
@@ -544,6 +528,10 @@ export function createRequestHandler(
     /**
      * Every middleware has continued, so seal the context. Then start the matched loaders together and render. A form
      * submission that failed its action's schema renders the page with its issues and preserved fields.
+     *
+     * The status and headers can't change once the response starts. Routes that export `loaderResponse` decide them,
+     * so rendering waits for the top-level results of their loaders, but not for the deferred fields inside them. The
+     * other loaders keep running meanwhile.
      */
     async function pageStep(pass: Pass, route: MatchedRoute, submission?: FormSubmission) {
       // Middleware answered without waiting for next(), and that response has already ended. This response is never
@@ -552,12 +540,16 @@ export function createRequestHandler(
 
       pass.context.seal()
 
-      // HEAD gets the status a GET would have before rendering. It needs no store or loaders.
-      if (isHead) return new Response(null, { status: 200, headers: htmlHeaders })
+      const { match, rawInputs, inputs } = route
+
+      // HEAD gets the status and headers a GET would have, without rendering. Unless a route exports
+      // `loaderResponse`, they don't depend on the loaders, so HEAD needs no store or loaders. Either way, a failure
+      // that only rendering or an undeclared loader would reveal isn't reflected.
+      const declares = match.chain.some(({ file }) => bindings.get(file)!.loaderResponse)
+      if (isHead && !declares) return new Response(null, { status: 200, headers: htmlHeaders })
 
       page = startPage(pass.request)
       const { selectionSignal, lifetime } = page
-      const { match, rawInputs, inputs } = route
       const context = pass.context.loaders
 
       // Initialize the store with the matched destination's pattern.
@@ -571,7 +563,7 @@ export function createRequestHandler(
       lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
       const loaderArgs = { request: page.request, params: match.params, store, context }
-      const routeModules = prepareRouteModules(
+      const { answer: routeAnswer, ...routeModules } = prepareRouteModules(
         match.chain,
         bindings,
         inputs,
@@ -591,6 +583,35 @@ export function createRequestHandler(
         rendering: context.get(documentRendering),
       }
 
+      let answer: RouteAnswer | undefined
+
+      try {
+        answer = routeAnswer && (await waitForRequestWork(routeAnswer, lifetime.signal))
+      } catch (error) {
+        // The page ended first, so nothing sends a Response that a loader answers with later.
+        if (routeAnswer) discardAnswer(routeAnswer)
+        if (signal.aborted) throw error
+
+        lifetime.onError(error)
+        return statusDocument(500)
+      }
+
+      // A route's native Response answers in place of the page, so nothing renders. The loaders share the page's
+      // request, and the Response's body may still depend on its signal, so like a page body it owns the page's work
+      // until it ends. A Response without a body, such as a redirect, ends that work now.
+      if (answer?.kind === 'response') {
+        lifetime.finishSelections()
+        return page.respond(answer.response)
+      }
+
+      // HEAD reaches the loaders only when a route declares, so it has the routes' answer.
+      if (isHead && answer) {
+        page.end()
+        if (answer.unshownFailure) return failurePage(answer)
+
+        return withPageOptions(new Response(null, { headers: htmlHeaders }), answer)
+      }
+
       let response: Response | null
 
       try {
@@ -599,16 +620,20 @@ export function createRequestHandler(
         if (signal.aborted) throw error
 
         lifetime.onError(error)
-        return statusDocument(500)
+        return failurePage(answer)
       }
 
       // No route can present the failure. End the loaders' work now instead of when the 500 page is sent.
       if (!response) {
         page.end()
-        return statusDocument(500)
+        return failurePage(answer)
       }
 
-      return page.respond(submission ? asInvalidSubmission(response) : response)
+      // An invalid submission's page keeps the renderer's status, which becomes 422, with the routes' headers.
+      const options = answer && (submission ? { headers: answer.headers } : answer)
+      const answered = options ? withPageOptions(response, options) : response
+
+      return page.respond(submission ? asInvalidSubmission(answered) : answered, () => failurePage(answer))
     }
 
     const pass = startPass(request, 'streaming')

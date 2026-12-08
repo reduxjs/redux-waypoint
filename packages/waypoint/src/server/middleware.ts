@@ -34,7 +34,7 @@ export function bindMiddleware<Args extends object>(
 }
 
 /** Outer middleware and the handler may change the headers, but `Response.redirect()` headers are immutable. */
-function copyResponse(response: Response) {
+export function copyResponse(response: Response): Response {
   try {
     return new Response(response.body, response)
   } catch (error) {

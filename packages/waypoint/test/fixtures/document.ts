@@ -37,9 +37,10 @@ export function createDocumentHandler<
   Selectors extends Record<string, unknown>,
   Params,
   Search,
+  Declarations extends Record<string, unknown>,
 >(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search>,
+  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search, Declarations>,
 ): DocumentHandler
 export function createDocumentHandler<
   Results extends Record<string, unknown>,
@@ -47,9 +48,10 @@ export function createDocumentHandler<
   Params,
   Search,
   AppStore extends DocumentStore,
+  Declarations extends Record<string, unknown>,
 >(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, Selectors, NoInfer<AppStore>, Params, Search>,
+  modules: DocumentModules<Results, Selectors, NoInfer<AppStore>, Params, Search, Declarations>,
   createStore: StoreFactory<AppStore>,
   applicationMiddleware?: readonly RequestMiddleware[],
   scope?: PresentationScope,

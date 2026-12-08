@@ -231,7 +231,6 @@ test.each([
   ['a scalar', 'scalar'],
   ['an array', ['field']],
   ['a function', () => 'field'],
-  ['a Response', new Response()],
   ['a class instance', new ProjectSummary()],
 ] as const)('rejects %s returned by a loader', async (_description, result) => {
   const render = vi.fn(() => null)

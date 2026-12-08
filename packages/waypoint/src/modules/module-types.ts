@@ -5,6 +5,7 @@ import type { MiddlewareContext, RequestContext } from '../request-context'
 import type { DefaultStore } from '../store'
 import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
+import type { ResponseRecord, SomeResponseRecord } from './response'
 
 /** Decoded path params before a route schema parses them. */
 export type RawParams = Readonly<Record<string, string | undefined>>
@@ -220,13 +221,18 @@ export type RequestMiddleware<Module = never> =
   MiddlewareInputs<Module> extends infer Inputs ? MiddlewareFunction<Inputs> : never
 
 /** These are objects in TypeScript, but they aren't valid loader or selector records. */
-type NonRecordObject = readonly unknown[] | CallableFunction | HostInstance<'Response'> | { then: CallableFunction }
+type NonRecordObject =
+  | readonly unknown[]
+  | CallableFunction
+  | HostInstance<'Response'>
+  | SomeResponseRecord
+  | { then: CallableFunction }
 
 /**
  * Interfaces can describe the fields of a record without a string index signature. Accept them, and reject a
  * union if any member has a known invalid shape. The runtime still checks for a plain prototype.
  */
-type ModuleRecord<Result> = [Result] extends [object]
+export type ModuleRecord<Result> = [Result] extends [object]
   ? [Extract<Result, NonRecordObject>] extends [never]
     ? Result
     : never
@@ -236,11 +242,46 @@ type ModuleRecord<Result> = [Result] extends [object]
 type ResolvedFields<Fields> = { [Key in keyof Fields]: Awaited<Fields[Key]> }
 
 /**
+ * The record in each result of a route loader that exports `loaderResponse = 'blocking'`. `response()` wraps a record
+ * with response options, and a native Response answers the request in place of the page, so it adds no record.
+ */
+type AnsweredRecord<Result> =
+  Result extends ResponseRecord<infer Data, PropertyKey>
+    ? Data
+    : Result extends HostInstance<'Response'>
+      ? never
+      : Result
+
+/** Every key that a member of the union has. */
+type UnionKeys<Union> = Union extends unknown ? keyof Union : never
+
+/**
+ * TypeScript gives each object literal a function returns the other literals' keys as optional fields that are never
+ * set, so a view can read a field that only some branches have, as `undefined`. The records that `response()` wraps
+ * miss that step, so give each record of the union the same keys.
+ */
+type WithUnionKeys<Union, All = Union> = Union extends object
+  ? Union & { [Key in Exclude<UnionKeys<All>, keyof Union>]?: never } extends infer Record
+    ? { [Key in keyof Record]: Record[Key] }
+    : never
+  : never
+
+/**
+ * Only a route that declares `loaderResponse` can answer with `response()` or a native Response. Any other loader that
+ * returns one fails, so its result is not a record.
+ */
+type LoaderRecord<Module, Result> = Module extends { loaderResponse: 'blocking' }
+  ? [Extract<Result, SomeResponseRecord>] extends [never]
+    ? AnsweredRecord<Result>
+    : WithUnionKeys<AnsweredRecord<Result>>
+  : Result
+
+/**
  * Infer the raw fields from the loader alone so a selector can refer to its own module without circular
  * inference. With no loader, the record is empty. An invalid loader export gives `never`.
  */
 type LoaderFields<Module> = Module extends { loader: (...args: never[]) => infer Result }
-  ? { loaderData: ModuleRecord<Awaited<Result>> }
+  ? { loaderData: ModuleRecord<LoaderRecord<Module, Awaited<Result>>> }
   : 'loader' extends keyof Module
     ? never
     : { loaderData: Record<never, never> }
@@ -377,12 +418,13 @@ type SchemaAdmits<Module, Inputs> = Module extends { props: infer Schema }
 
 /**
  * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
- * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input or output differs from
- * the declared inputs give `never`. At runtime, Waypoint omits undefined object fields, requires finite numbers, and
- * normalizes `-0` to `0`.
+ * declared inputs. Invalid input types, reserved prop names, a `props` schema whose input or output differs from
+ * the declared inputs, and a `loaderResponse` export, which only routes have, give `never`. At runtime, Waypoint omits
+ * undefined object fields, requires finite numbers, and normalizes `-0` to `0`.
  */
-export type ComponentProps<Module, Inputs extends object> =
-  Extract<keyof Inputs, ReservedProp> extends never
+export type ComponentProps<Module, Inputs extends object> = 'loaderResponse' extends keyof Module
+  ? never
+  : Extract<keyof Inputs, ReservedProp> extends never
     ? [Inputs] extends [ComponentInputRecord<Inputs>]
       ? SchemaAdmits<Module, Inputs> extends true
         ? Inputs & RouteData<Module> & { readonly [callerInputs]: Inputs }

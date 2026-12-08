@@ -6,14 +6,16 @@ import type { ReadRouteData, RouteRecord } from '../modules/selection'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
+import type { LoaderAnswer } from './load-module'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 
 import { createPromiseReader, TrackedPromise } from '../modules/promise-reader'
 import { parsePath } from '../routing/path'
 import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
-import { startModuleLoader } from './load-module'
+import { startRouteLoader } from './load-module'
 import { ModuleSelection } from './module-selection'
+import { answerRoutes } from './route-answer'
 
 /**
  * Render the Error component with the inputs and location of the route that declared it. It can show in a
@@ -273,6 +275,9 @@ function createRouteLookup(
  * application can synchronously dispatch from its last loader. Every selector
  * must see that change, including selectors for earlier files in the chain.
  *
+ * `answer` settles once the routes that export `loaderResponse` know how the request is answered. It's undefined when
+ * no matched route exports it.
+ *
  * `browserFiles` names the route files whose views and selectors also run in the browser.
  */
 export function prepareRouteModules(
@@ -313,6 +318,7 @@ export function prepareRouteModules(
 
   const selections = new Map<string, ModuleSelection<DocumentState>>()
   const records = new Map<string, ObservedRecord | Promise<ObservedRecord>>()
+  const answers = new Map<string, LoaderAnswer | Promise<LoaderAnswer>>()
   const routeLookup = createRouteLookup(chain, inputsByFile, records, reader, browserFiles)
 
   /** Reuse the same loader and selection if a second node in the matched chain uses this file. */
@@ -320,8 +326,10 @@ export function prepareRouteModules(
     const existing = selections.get(file)
     if (existing) return existing
 
-    const record = startModuleLoader(file, module.loader, { ...loaderArgs, ...inputs }, reader)
+    const declared = module.loaderResponse === 'blocking'
+    const { record, answer } = startRouteLoader(file, module.loader, { ...loaderArgs, ...inputs }, reader, declared)
     records.set(file, record)
+    if (declared) answers.set(file, answer)
 
     const routeData = routeLookup(file)
     const selectionContext = { file, reader, store: loaderArgs.store, inputs, signal, routeData }
@@ -375,5 +383,11 @@ export function prepareRouteModules(
   // failures in descendants that React never reaches.
   for (const selection of selections.values()) selection.current()
 
-  return { routes, reader, waitForChange: changes.wait, rootFailure }
+  // A route's first occurrence in the chain decides whether an Error view can show its failure.
+  const hasErrorView = (file: string) => routes.find((route) => route.file === file)!.owner !== root
+  const answer = answers.size
+    ? answerRoutes(Array.from(answers, ([file, pending]) => ({ answer: pending, hasErrorView: hasErrorView(file) })))
+    : undefined
+
+  return { routes, reader, waitForChange: changes.wait, rootFailure, answer }
 }

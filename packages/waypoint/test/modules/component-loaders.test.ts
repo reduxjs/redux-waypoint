@@ -6,7 +6,7 @@ import type { DocumentStore } from '../../src/store'
 import { expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { createContextKey } from '../../src'
+import { createContextKey, response } from '../../src'
 import { parseComponentInputs, serializeComponentInputs } from '../../src/modules/component-inputs'
 import { InvalidComponentProps } from '../../src/modules/component-protocol'
 import { createRequestContext } from '../../src/request-context'
@@ -317,5 +317,28 @@ test('a props schema that throws fails the component with its error, which a ret
     status: 'failed',
     error,
     producer: JSON.stringify(['ProjectCard', caller]),
+  })
+})
+
+test.each([
+  ['response()', () => response({ name: 'Ada' }, { status: 404 })],
+  ['a Response', () => new Response('Not found', { status: 404 })],
+  [
+    'a thrown Response',
+    () => {
+      throw new Response('Not found', { status: 404 })
+    },
+  ],
+])('a component loader can’t answer with %s, so it can’t change the page’s response', async (_kind, loader) => {
+  const { request, store, context } = documentArgs('https://example.com/', '/')
+  const start = componentLoaders({ request, store, context }, { params: {}, search: {} }, request.signal)
+
+  const selection = start('Profile', { loader }, serializeComponentInputs({}))
+  const pending = selection.current()
+  if (pending.status === 'pending') await pending.work.catch(() => {})
+
+  expect(selection.current()).toMatchObject({
+    status: 'failed',
+    error: expect.objectContaining({ message: expect.stringContaining('Only a route loader can choose the response') }),
   })
 })

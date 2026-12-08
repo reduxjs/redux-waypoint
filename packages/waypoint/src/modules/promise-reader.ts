@@ -138,7 +138,7 @@ export type RecordField = readonly [PropertyKey, unknown]
 /** Keep the author's record intact, alongside a single observation of each own field. */
 export type ObservedRecord = { raw: PlainRecord; fields: RecordField[] }
 
-function isPlainRecord(value: unknown): value is PlainRecord {
+export function isPlainRecord(value: unknown): value is PlainRecord {
   if (value === null || typeof value !== 'object') return false
 
   const prototype = Object.getPrototypeOf(value)
