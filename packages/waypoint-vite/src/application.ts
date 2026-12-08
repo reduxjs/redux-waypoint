@@ -115,6 +115,15 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
   refresh()
 }
 
+/**
+ * Vite reads each scan entry as a glob pattern relative to the root, as Waypoint reads the store's filename. Escape
+ * the characters that a glob reads specially, such as the parentheses of a `(group)` directory, so the pattern matches
+ * the file it names.
+ */
+function scanPattern(file: string) {
+  return normalizePath(file).replace(/[()[\]{}*?!+@|]/g, '\\$&')
+}
+
 /** Generate the RSC, SSR, and browser entries from the same routes and managed components. */
 export function applicationEntries(
   options: WaypointOptions,
@@ -185,9 +194,11 @@ export function applicationEntries(
           ssr: serverEnvironment('ssr'),
           client: {
             build: { outDir: join(outDir, 'client') },
-            // A virtual hydration entry can be discovered after the first HTML has streamed.
-            // Prebundle its fixed dependencies before Vite can reload that in-flight document.
+            // Vite scans files for the browser's dependencies, so it can't read the virtual hydration entry. It would
+            // find the entry's imports only as the first page loads them, then reload that page. Scan the app's store
+            // module, which the entry imports, and prebundle the entry's fixed dependencies.
             optimizeDeps: {
+              ...(typeof options.store === 'string' && { entries: [scanPattern(options.store)] }),
               include: [
                 'react',
                 'react/jsx-runtime',

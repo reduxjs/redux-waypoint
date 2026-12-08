@@ -410,6 +410,23 @@ describe('a native form submission', () => {
     )
   })
 
+  test('a form with no fields of its own sends an empty object to an action whose schema admits none', async () => {
+    const handler = vi.fn()
+    const routes = defineRoutes([index('home')])
+    const handle = createFormHandler(routes, {
+      home: {
+        actions: { clear: action({ input: z.strictObject({}), handler }) },
+        default: () => 'Home',
+      },
+    })
+
+    // The only field names the action, which Waypoint removes before the schema sees the fields.
+    const response = await handle(submit('/', [named(await actionOf(routes, 'home', 'clear'))]))
+
+    expect(response.status).toBe(303)
+    expect(handler).toHaveBeenCalledWith({}, expect.anything())
+  })
+
   test('starts no mutation after the client disconnects while the schema runs', async () => {
     const checking = deferred<void>()
     const release = deferred<boolean>()

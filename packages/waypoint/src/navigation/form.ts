@@ -47,6 +47,15 @@ type CallData<Call extends RouteActionCall> = Extract<Awaited<ReturnType<Call>>,
  */
 type AcceptsField<Value> = unknown extends Value ? true : [Extract<Value, string>] extends [never] ? false : true
 
+/** An index signature's key, as opposed to the name of a declared field. */
+type IsIndexKey<Key> = string extends Key ? true : number extends Key ? true : symbol extends Key ? true : false
+
+/**
+ * An index signature whose values are `never` admits no field, so a form satisfies it by sending none. Zod infers one
+ * for `z.object({})`. A declared field of type `never` can't be satisfied, so it still fails.
+ */
+type AcceptsKey<Key, Value> = [Value] extends [never] ? IsIndexKey<Key> : AcceptsField<Value>
+
 /**
  * A form always sends an object of fields, so the schema's input must be an object whose fields each accept a
  * string. A field typed `unknown`, as coercing schemas declare it, can parse what arrives. An input
@@ -62,7 +71,7 @@ type AcceptsFields<Input> = unknown extends Input
         : [Fields] extends [readonly unknown[]]
           ? false
           : [Fields] extends [object]
-            ? false extends { [Key in keyof Fields]-?: AcceptsField<Fields[Key]> }[keyof Fields]
+            ? false extends { [Key in keyof Fields]-?: AcceptsKey<Key, Fields[Key]> }[keyof Fields]
               ? false
               : true
             : false

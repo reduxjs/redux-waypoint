@@ -40,6 +40,11 @@ export type PendingProps<Module = unknown> = ModuleInputs<Module>
 
 /** An inherited Error receives the inputs of the module that exports it. */
 export type ErrorProps<Module = unknown> = ModuleInputs<Module> & {
+  /**
+   * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
+   * in development and production. The view never receives the thrown error or its message, so a failure can't put
+   * server details on the page. The server logs a failed loader's error.
+   */
   error: { readonly message: string }
   /** Run the current page's loaders again when the failed dependency has a known server producer. */
   retry?: () => void
