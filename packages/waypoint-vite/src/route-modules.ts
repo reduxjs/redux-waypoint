@@ -199,9 +199,10 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
         this.error('Managed component data is only available on the server.')
       }
 
-      const isSsrServerHelper = environment === 'ssr' && serverHelperFile.test(file)
+      // The suffix marks an app's server-only modules. A dependency can use it for the Node build that SSR loads.
+      const isDependencyBuild = environment === 'ssr' && file.includes('/node_modules/')
 
-      if (!isRsc && !isSsrServerHelper && serverFile.test(file)) {
+      if (!isRsc && !isDependencyBuild && serverFile.test(file)) {
         this.error(`Server-only module imported in the ${environment} environment: ${file}`)
       }
 

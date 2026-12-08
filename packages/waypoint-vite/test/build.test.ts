@@ -582,9 +582,8 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     }
     expect(index.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
 
-    const database = await ssr.runner.import<typeof import('./fixtures/database.server')>('/database.server.ts')
-
-    expect(database.loadIndex()).toEqual({ name: 'index' })
+    // SSR renders the same views as the browser, so it refuses server helpers as the browser does.
+    await expect(ssr.runner.import('/database.server.ts')).rejects.toThrow(/database\.server\.ts/)
     await expect(ssr.runner.import('/detail.server.tsx')).rejects.toThrow(/detail\.server\.tsx/)
 
     const ssrProject = await ssr.runner.import<ProjectView>('/project.tsx')

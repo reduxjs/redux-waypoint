@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createBuilder } from 'vite'
+import { createBuilder, createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../waypoint/src/index'
@@ -32,6 +32,12 @@ const routes = defineRoutes([
     route('notes', './routes/notes.tsx', [index('./routes/pinned.server.tsx')]),
   ]),
 ])
+
+/** Each of these client routes reaches server-only code through a plain module. */
+const leaks = [
+  { reaches: 'a Server Component', route: './routes/leaky-component.tsx', module: /components\/Initials\.server\.tsx/ },
+  { reaches: 'a server helper', route: './routes/leaky-helper.tsx', module: /projects\.server\.ts/ },
+]
 
 let origin: string
 let directory: string
@@ -212,5 +218,109 @@ describe('a managed component rendered by a client route', () => {
     expect(html).toContain(
       '<section aria-label="Pinned"><button aria-expanded="true">Pinned</button><p id="pinned">Pinned by the server</p></section>',
     )
+  })
+})
+
+describe('server-only modules', () => {
+  const leakingRoutes = defineRoutes(leaks.map((leak, position) => route(`leak-${position}`, leak.route)))
+
+  test('development loads them only in the RSC environment, even through a plain module', async () => {
+    const server = await createServer({
+      root,
+      configFile: false,
+      // Other suites' development servers share the package's dependency cache. This root bundles different ones.
+      cacheDir: join(artifacts, 'server-components-cache'),
+      logLevel: 'silent',
+      resolve: { alias: sourceAliases },
+      plugins: [waypoint({ routes: leakingRoutes })],
+      server: { middlewareMode: true, hmr: false, watch: null },
+    })
+
+    try {
+      const { client, ssr, rsc } = server.environments
+      if (!client || !ssr || !isRunnableDevEnvironment(ssr) || !rsc || !isRunnableDevEnvironment(rsc)) {
+        throw new Error('Expected runnable server environments')
+      }
+
+      const heading = await rsc.runner.import('/components/ProjectHeading.server.tsx')
+      expect(heading).toHaveProperty('ProjectHeading')
+
+      for (const leak of leaks) {
+        const file = leak.route.slice(1)
+
+        await expect(ssr.runner.import(file)).rejects.toThrow(/Server-only module imported in the ssr environment/)
+        await expect(ssr.runner.import(file)).rejects.toThrow(leak.module)
+      }
+
+      for (const file of ['/components/ProjectHeading.server.tsx', '/projects.server.ts']) {
+        await expect(client.transformRequest(file)).rejects.toThrow(
+          /Server-only module imported in the client environment/,
+        )
+      }
+    } finally {
+      await server.close()
+    }
+  })
+
+  test('a dependency’s own Node build still loads in SSR when its file name ends in .server.js', async () => {
+    const app = await mkdtemp(join(artifacts, 'server-components-dependency-'))
+    const sdk = join(app, 'node_modules', 'project-sdk')
+
+    try {
+      await mkdir(join(sdk, 'dist'), { recursive: true })
+      await mkdir(join(app, 'routes'))
+
+      const exports = { browser: './dist/index.client.js', default: './dist/index.server.js' }
+      await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'project-sdk', type: 'module', exports }))
+      await writeFile(join(sdk, 'dist', 'index.server.js'), "export const build = 'Node'")
+      await writeFile(join(sdk, 'dist', 'index.client.js'), "export const build = 'browser'")
+      await writeFile(
+        join(app, 'routes', 'home.tsx'),
+        "import { build } from 'project-sdk'\n\nexport default function Home() {\n  return <p>{build}</p>\n}\n",
+      )
+
+      const builder = await createBuilder({
+        root: app,
+        configFile: false,
+        logLevel: 'silent',
+        resolve: { alias: sourceAliases },
+        plugins: [waypoint({ routes: defineRoutes([index('./routes/home.tsx')]) })],
+        build: { outDir: join(app, 'dist') },
+      })
+
+      await builder.buildApp()
+
+      const { default: handle }: { default: Handler } = await import(
+        pathToFileURL(join(app, 'dist', 'server.mjs')).href
+      )
+      expect(await (await handle(new Request('https://example.test/'))).text()).toContain('<p>Node</p>')
+    } finally {
+      await rm(app, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test.each(leaks)('a build fails when a client route reaches $reaches through a plain module', async (leak) => {
+    const output = await mkdtemp(join(artifacts, 'server-components-leak-'))
+
+    try {
+      const builder = await createBuilder({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        resolve: { alias: sourceAliases },
+        plugins: [waypoint({ routes: defineRoutes([index(leak.route)]) })],
+        build: { outDir: output },
+      })
+
+      const failure = await builder.buildApp().then(
+        () => undefined,
+        (error: unknown) => String(error),
+      )
+
+      expect(failure).toMatch(/Server-only module imported in the \w+ environment/)
+      expect(failure).toMatch(leak.module)
+    } finally {
+      await rm(output, { recursive: true, force: true, maxRetries: 3 })
+    }
   })
 })
