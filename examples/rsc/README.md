@@ -10,8 +10,8 @@ directives. Waypoint decides where each route runs from its filename:
 - The two **compose** through `children`: a client layout wraps Server Component pages, and a Server Component
   article renders a client route inside it.
 
-A plain component imported into a `.server.tsx` file renders on the server too, so interactive parts belong in their
-own client routes.
+A plain component imported into a `.server.tsx` file renders on the server too, so interactive parts belong in client
+routes or managed components.
 
 | File                         | Runs                             | What the browser receives                      |
 | ---------------------------- | -------------------------------- | ---------------------------------------------- |

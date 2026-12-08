@@ -3,8 +3,9 @@
   "compilerOptions": {
     "skipLibCheck": true,
     "jsx": "react-jsx",
+    "jsxImportSource": "@reduxjs/waypoint",
     "types": ["node", "react", "react-dom"],
     "customConditions": ["react-server", "node"]
   },
-  "include": ["routes", "*.ts"]
+  "include": ["components", "routes", "*.ts"]
 }

@@ -8,6 +8,7 @@ const styles = `
   header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #ddd; }
   header, button { font-family: system-ui, sans-serif; }
   .meta { color: gray; }
+  aside { border-top: 1px solid #ddd; margin-top: 2rem; }
 `
 
 const textSizes = [80, 100, 120, 140]

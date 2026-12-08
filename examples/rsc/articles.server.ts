@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
 /**
  * The articles live in this server's memory. A real application would read them from a database or a CMS. The
  * `.server` suffix keeps this module, and the text of every article, out of the browser's JavaScript.
@@ -33,6 +35,20 @@ Neither needs a directive at the top of the file.
 A layout can be a client component that wraps Server Components, and a Server Component route can render a client
 child route through its children.`,
   },
+  {
+    slug: 'composing-server-components',
+    title: 'Composing Server Components',
+    author: 'Hedy',
+    published: '2026-11-30',
+    body: `A Server Component can render other Server Components, like any React component. The byline above is one. Its
+file ends in .server.tsx, the list of articles renders it too, and its date formatting never reaches the browser.
+
+An async Server Component waits for its data where it renders. The articles below come from a slower query, so the
+shelf around them shows a placeholder until they arrive, and the rest of the article doesn't wait.
+
+The shelf is a managed component, so it folds away in the browser. The Server Component passes it the list of
+articles as its children, already rendered.`,
+  },
 ]
 
 export function listArticles(): Article[] {
@@ -42,6 +58,13 @@ export function listArticles(): Article[] {
 export function findArticle(slug: string): Article | null {
   const article = articles.find((article) => article.slug === slug)
   return article ? structuredClone(article) : null
+}
+
+/** The other articles, after a short wait that stands in for a slower query, such as a recommendation service. */
+export async function findMoreToRead(slug: string): Promise<Article[]> {
+  await delay(500)
+
+  return listArticles().filter((article) => article.slug !== slug)
 }
 
 /** Reading time at 200 words a minute, rounded up. */
