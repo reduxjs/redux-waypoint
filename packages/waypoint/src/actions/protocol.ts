@@ -1,6 +1,9 @@
 /** The browser names the action to run as `<owner>:<URI-encoded action name>`. The server names each owner. */
 export const actionHeader = 'X-Waypoint-Action'
 
+/** Identifies Waypoint's success and invalid JSON envelopes, or a successful native answer from the handler. */
+export const actionResultHeader = 'X-Waypoint-Action-Result'
+
 /** A fetch can't read the Location of a redirect it doesn't follow, so action answers name it here instead. */
 export const redirectHeader = 'X-Waypoint-Redirect'
 

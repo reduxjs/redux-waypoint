@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { JsonValue } from './component-inputs'
-import type { ActionArgs } from './module-types'
+import type { ActionArgs, HostInstance } from './module-types'
 
 /**
  * The names of an input object's fields, for each object in a union. A form names a numeric key such as `0` with a
@@ -25,7 +25,7 @@ export type InputField<Schema extends StandardSchemaV1> = FieldNames<StandardSch
 export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Result = unknown, Args = ActionArgs> {
   /** A Standard Schema that validates the caller's input before the handler runs. */
   readonly input: Schema
-  /** Perform the mutation with the validated input. Throw a Response to answer with it, such as a redirect. */
+  /** Perform the mutation with the validated input. Return or throw a Response to answer with it, such as a redirect. */
   handler(input: StandardSchemaV1.InferOutput<Schema>, args: Args): Result | PromiseLike<Result>
   /**
    * The fields a Form shows again when a submission fails the schema, so the visitor can correct them. The page
@@ -44,13 +44,17 @@ export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Resu
   readonly revalidate?: boolean
 }
 
-/** Action results travel to the browser as JSON. A handler can also return nothing. */
-type ActionData<Result> = void | undefined | JsonValue<Result>
+/** A native Response answers the request directly. Other results travel as JSON, or the handler can return nothing. */
+type ActionOutput<Result> =
+  | HostInstance<'Response'>
+  | void
+  | undefined
+  | JsonValue<Exclude<Result, HostInstance<'Response'>>>
 
 /** Report a result that isn't JSON at the handler, where the action declares it. */
-type CheckedResult<Result> = [Result] extends [ActionData<Result>]
+type CheckedResult<Result> = [Result] extends [ActionOutput<Result>]
   ? unknown
-  : { handler(...args: never): ActionData<Result> | PromiseLike<ActionData<Result>> }
+  : { handler(...args: never): ActionOutput<Result> | PromiseLike<ActionOutput<Result>> }
 
 /**
  * The browser sends the input as JSON, so a schema that expects a Date, a Map or a bigint would never receive one.
@@ -91,6 +95,10 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  * `ActionArgs<Module, AppStore>` to type them. The client calls the action through the route component's `actions`
  * prop, with the schema's input type, and receives the handler's result. After a success, the page refreshes, so its
  * loaders read the change, unless the action sets `revalidate: false`.
+ *
+ * Return or throw a native Response to answer a form submission directly. A hydrated call follows a redirect through
+ * navigation and reports an HTTP error as `failed`. A successful native answer schedules a refresh and rejects the
+ * call because it has no action result data.
  *
  * @example
  * export const actions = {

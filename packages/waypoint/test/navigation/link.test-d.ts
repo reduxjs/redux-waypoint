@@ -22,6 +22,8 @@ test('Link and useNavigate infer required parameters from the destination pathna
     navigate('/projects/:id', { params: { id: '42' }, search: { page: 2 }, replace: true })
     navigate('/projects')
     navigate(destination)
+    navigate(destination, { params: {} })
+    navigate(destination, { params: { id: '42' } })
     navigate('?sort=name')
     navigate('#settings')
     navigate('https://example.com/')

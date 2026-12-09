@@ -358,6 +358,43 @@ describe('a native form submission', () => {
     expect(app.names.get('alpha')).toBe('Alpha')
   })
 
+  test('an asynchronously returned Response answers both a native form and a hydrated action as HTTP', async () => {
+    const routes = defineRoutes([index('home')])
+    const handle = createFormHandler(routes, {
+      home: {
+        actions: {
+          save: action({
+            input: z.object({}),
+            async handler() {
+              const headers = new Headers({ 'X-Record': '42' })
+              headers.append('Set-Cookie', 'first=a; Path=/')
+              headers.append('Set-Cookie', 'second=b; Path=/')
+              return Response.json({ data: 'Created' }, { status: 201, statusText: 'Created', headers })
+            },
+          }),
+        },
+        default: () => 'Home',
+      },
+    })
+    const identity = await actionOf(routes, 'home', 'save')
+    const form = submit('/', [named(identity)])
+    const hydrated = new Request(form.url, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com', 'Content-Type': 'application/json', 'X-Waypoint-Action': identity },
+      body: '{}',
+    })
+
+    for (const request of [form, hydrated]) {
+      const answer = await handle(request)
+      expect(answer.status).toBe(201)
+      expect(answer.statusText).toBe('Created')
+      expect(answer.headers.get('X-Record')).toBe('42')
+      expect(answer.headers.getSetCookie()).toEqual(['first=a; Path=/', 'second=b; Path=/'])
+      expect(answer.headers.get('X-Waypoint-Action-Result')).toBe(request === hydrated ? 'native' : null)
+      expect(await answer.json()).toEqual({ data: 'Created' })
+    }
+  })
+
   test('an unexpected error answers with the 500 page', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => {})
     const routes = defineRoutes([index('home')])

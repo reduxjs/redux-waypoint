@@ -6,6 +6,7 @@ export type { RenderedData, RouteEntry, RouteView } from '../navigation/route-da
 export {
   actionHeader,
   actionIdentity,
+  actionResultHeader,
   actionRevalidateHeader,
   invalidStatus,
   isJsonType,

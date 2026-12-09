@@ -14,6 +14,17 @@ export const actions = {
       return { id: params.id, name: input.name, pinned: input.pinned ?? false }
     },
   }),
+  download: action({
+    input: z.undefined(),
+    handler: () => new Response('Exported'),
+  }),
+  save: action({
+    input: z.boolean(),
+    async handler(leave) {
+      if (leave) return Response.redirect('https://example.com/')
+      return { saved: true }
+    },
+  }),
   archive: action({
     input: z.undefined(),
     handler() {},

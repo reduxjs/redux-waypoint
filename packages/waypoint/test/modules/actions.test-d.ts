@@ -24,6 +24,8 @@ test('the browser sends the schema input and receives the handler’s result', (
   expectTypeOf<ReturnType<Actions['rename']>>().toEqualTypeOf<
     Promise<ActionResult<{ id: number; name: string; pinned: boolean }>>
   >()
+  expectTypeOf<Actions['download']>().toEqualTypeOf<ActionCall<undefined, never>>()
+  expectTypeOf<Actions['save']>().toEqualTypeOf<ActionCall<boolean, { saved: boolean }>>()
   expectTypeOf<ReturnType<Actions['archive']>>().toEqualTypeOf<Promise<ActionResult<void>>>()
 })
 
@@ -50,6 +52,12 @@ test('a handler’s result must travel as JSON', () => {
     input: z.undefined(),
     // @ts-expect-error A Date doesn't survive the JSON round trip.
     handler: () => ({ renamedAt: new Date() }),
+  })
+
+  action({
+    input: z.boolean(),
+    // @ts-expect-error A native Response branch doesn't make a Date valid JSON data.
+    handler: (download) => (download ? new Response() : new Date()),
   })
 
   action({

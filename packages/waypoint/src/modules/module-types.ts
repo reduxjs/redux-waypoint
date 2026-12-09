@@ -55,7 +55,7 @@ export type ErrorProps<Module = unknown> = ModuleInputs<Module> & {
 type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
-type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
+export type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
 /** Arguments every server operation receives. */
@@ -153,11 +153,10 @@ export type ActionOptions = {
 
 /**
  * Call the action on the server. The input is optional when the schema accepts undefined. The promise rejects only
- * when no answer arrives, for example after a network failure or an abort, or when the answer isn't one Waypoint
- * sent. The handler may still be running then, so Waypoint doesn't refresh the page. If a success's status arrives
- * but its body doesn't, the promise rejects, and Waypoint still refreshes because the handler finished. That includes
- * an action declared with `revalidate: false`, since the page can't show a result it didn't get. Waypoint never
- * retries an action.
+ * when no answer arrives or the answer cannot supply an action result. An unanswered request may still be running,
+ * so it doesn't schedule a refresh. A successful native Response from the handler, or a success whose body never
+ * arrives, rejects and schedules a refresh even for an action with `revalidate: false`. The handler finished and the
+ * caller can't show its result. Waypoint never retries an action.
  */
 export type ActionCall<Input, Data> = (
   ...args: undefined extends Input ? [input?: Input, options?: ActionOptions] : [input: Input, options?: ActionOptions]
@@ -166,7 +165,7 @@ export type ActionCall<Input, Data> = (
 /** The browser sends the schema's input type, and the handler receives its output type. */
 type RouteAction<Declared> =
   Declared extends Action<infer Schema, infer Result, never>
-    ? ActionCall<StandardSchemaV1.InferInput<Schema>, Awaited<Result>>
+    ? ActionCall<StandardSchemaV1.InferInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
     : never
 
 /** A module that exports `actions` receives a callable for each one. */

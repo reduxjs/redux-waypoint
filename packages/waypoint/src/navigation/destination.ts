@@ -118,8 +118,8 @@ export function destinationHref(
     pathname = location.pathname
     if (query === '') search = location.search
   } else if (path.startsWith('/')) {
-    // Interpolate templates even when no params were supplied, so a missing `:id` is reported here.
-    if (options.params || /\/(?:\*|:)/.test(path)) pathname = interpolatePath(path, options.params ?? {})
+    // Only the pathname selects interpolation. A caller with a dynamic destination can pass params for either kind.
+    if (/\/(?:\*|:)/.test(path)) pathname = interpolatePath(path, options.params ?? {})
   } else {
     pathname = resolveRelativePath(path, location.bases)
   }

@@ -9,6 +9,7 @@ import type { BoundModule, DocumentStore } from './module-binding'
 import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
 import {
   actionHeader,
+  actionResultHeader,
   actionRevalidateHeader,
   invalidStatus,
   isFormType,
@@ -19,6 +20,8 @@ import {
 } from '../actions/protocol'
 import { releaseQueries } from '../internal/query-cache'
 import { isAction } from '../modules/action'
+import { discardResponse } from './load-module'
+import { copyResponse } from './middleware'
 import { waitForRequestWork } from './request-work'
 import { statusDocument } from './status-document'
 
@@ -235,10 +238,16 @@ function seeOther(request: Request) {
   return new Response(null, { status: 303, headers: { Location: pathname + search, ...noStore } })
 }
 
+/** A successful native answer tells the hydrated caller that its handler ran, even though it has no action data. */
+function nativeActionResponse(response: Response, answer: ActionCall['answer']) {
+  const copy = copyResponse(response)
+  if (answer === 'data' && copy.ok) copy.headers.set(actionResultHeader, 'native')
+  return copy
+}
+
 /**
  * Run the named action after every middleware has continued. It must belong to a route in the matched chain, so a
- * layout and an index that share a URL each answer only for their own actions. A thrown Response, like an abort,
- * propagates so the middleware chain answers with it.
+ * layout and an index that share a URL each answer only for their own actions.
  */
 export async function runAction(
   call: ActionCall,
@@ -256,7 +265,10 @@ export async function runAction(
       return showInvalid({ owner: call.owner, name: call.name, issues, values })
     }
 
-    return Response.json({ issues }, { status: invalidStatus, headers: noStore })
+    return Response.json(
+      { issues },
+      { status: invalidStatus, headers: { ...noStore, [actionResultHeader]: 'invalid' } },
+    )
   }
 
   // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
@@ -268,19 +280,27 @@ export async function runAction(
   const running = run()
 
   // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.
-  const release = () => releaseQueries(store)
+  const release = (result: unknown) => {
+    releaseQueries(store)
+    if (signal.aborted && result instanceof Response) discardResponse(result)
+  }
+
   void running.then(release, release)
 
   try {
     const data = await waitForRequestWork(running, signal)
 
+    if (data instanceof Response) return nativeActionResponse(data, call.answer)
     if (call.answer === 'document') return seeOther(args.request)
 
     // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.
-    const headers = action.revalidate === false ? { ...noStore, [actionRevalidateHeader]: 'none' } : noStore
+    const headers = new Headers({ ...noStore, [actionResultHeader]: 'success' })
+    if (action.revalidate === false) headers.set(actionRevalidateHeader, 'none')
+
     return Response.json({ data }, { headers })
   } catch (error) {
-    if (signal.aborted || error instanceof Response) throw error
+    if (signal.aborted) throw error
+    if (error instanceof Response) return nativeActionResponse(error, call.answer)
 
     console.error(error)
     return statusDocument(500)
@@ -315,7 +335,8 @@ export function withVisibleRedirect(response: Response): Response {
 
   const headers = new Headers(response.headers)
   // A redirect may follow a change to the session or other server state, so it always refreshes the page.
-  for (const name of ['Location', 'Content-Type', 'Content-Length', actionRevalidateHeader]) headers.delete(name)
+  for (const name of ['Location', 'Content-Type', 'Content-Length', actionResultHeader, actionRevalidateHeader])
+    headers.delete(name)
   headers.set(redirectHeader, location)
   headers.set('Cache-Control', 'no-store')
 

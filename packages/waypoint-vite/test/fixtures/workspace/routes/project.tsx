@@ -54,7 +54,7 @@ export const actions = {
   archive: action({
     input: v.object({}),
     handler(_input, { request }: ActionArgs<Module, AppStore>) {
-      throw Response.redirect(new URL('/archived', request.url), 303)
+      return Response.redirect(new URL('/archived', request.url), 303)
     },
   }),
 }

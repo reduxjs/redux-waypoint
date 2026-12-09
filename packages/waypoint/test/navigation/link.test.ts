@@ -14,3 +14,12 @@ test('a Link keeps its destination, text and ordinary anchor attributes in HTML'
   expect(html).toContain('rel="external"')
   expect(html).toContain('>Read notes</a>')
 })
+
+test('a Link given runtime params renders a concrete href verbatim and interpolates a template', () => {
+  function renderLink(to: string) {
+    return renderToStaticMarkup(createElement(Link, { to, params: { id: 'a/b' } }, 'Tag'))
+  }
+
+  expect(renderLink('/tags/a b/%7e#tag')).toContain('href="/tags/a b/%7e#tag"')
+  expect(renderLink('/tags/a b/:id#tag')).toContain('href="/tags/a%20b/a%2Fb#tag"')
+})

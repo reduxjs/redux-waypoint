@@ -27,3 +27,15 @@ test('typed paths use ordinary Waypoint interpolation and preserve distinct URL 
   expect(() => destinationHref('/people/:id', {})).toThrow(/Missing parameter/)
   expect(() => destinationHref('javascript:void(0)', {})).toThrow(/Unsupported/)
 })
+
+test('concrete destinations keep their spelling even when a dynamic caller passes params', () => {
+  const to = '/tags/a b/%7e/café?from=/:id#/*'
+  expect(destinationHref(to, {})).toBe(to)
+  expect(destinationHref(to, { params: {} })).toBe(to)
+  expect(destinationHref(to, { params: { id: 'unused' }, search: { q: 'a b' } })).toBe('/tags/a b/%7e/café?q=a%20b#/*')
+
+  expect(destinationHref('../a b', { params: {} }, project)).toBe('/teams/a%2Fb/a b')
+  expect(destinationHref('https://example.org/:id#top', { params: { id: 'local' } })).toBe(
+    'https://example.org/:id#top',
+  )
+})
