@@ -31,7 +31,7 @@ describe('defineRoutes', () => {
 
   test('normalizes plain declaration data and assigns IDs by position even for reused modules', () => {
     const home = index('  ./routes/../routes/[index].tsx  ')
-    const declarations = [layout('shell.tsx', [home]), layout('shell.tsx', [home])]
+    const declarations = [layout('shell.tsx', [home]), route('archive', 'shell.tsx', [home])]
     const nodes = defineRoutes(declarations)
 
     expect(defineRoutes(declarations)).toEqual(nodes)
@@ -69,8 +69,10 @@ describe('defineRoutes', () => {
   })
 
   test('rejects two default children of the same parent', () => {
-    expect(() => defineRoutes([index('a'), index('b')])).toThrow(/one index/i)
-    expect(() => defineRoutes([route('projects', 'root', [index('a'), index('b')])])).toThrow(/one index.*projects/i)
+    expect(() => defineRoutes([index('a'), index('b')])).toThrow('"/" (a) and "/" (b)')
+    expect(() => defineRoutes([route('projects', 'root', [index('a'), index('b')])])).toThrow(
+      '"/projects" (a) and "/projects" (b)',
+    )
   })
 
   test('rejects structural mistakes from untyped callers', () => {

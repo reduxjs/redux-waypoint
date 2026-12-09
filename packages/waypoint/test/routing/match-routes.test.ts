@@ -30,6 +30,16 @@ describe('matching a route tree', () => {
     expect(edit?.params).toEqual({ projectId: '42' })
   })
 
+  test('a nested index replaces only its nearest path-bearing ancestor', () => {
+    const tree = defineRoutes([
+      route('projects', 'projects', [route(':id', 'project', [layout('tabs', [index('overview')])])]),
+    ])
+    const match = createRouteMatcher(tree)
+
+    expect(match('/projects')?.chain).toEqual([tree[0]])
+    expect(match('/projects/42')?.chain).toEqual(tree)
+  })
+
   test('a layout alone never supplies a destination', () => {
     const tree = defineRoutes([layout('root', [route('about', 'about'), layout('nested', [])])])
     const match = createRouteMatcher(tree)
@@ -138,49 +148,62 @@ describe('ranking destinations', () => {
     }
   })
 
-  test('only diagnoses ambiguity among the best matches for the requested pathname', () => {
-    const tree = defineRoutes([route('projects/:a', 'first'), route('projects/:b', 'second'), staticRoute])
-    const match = createRouteMatcher(tree)
+  test('a static winner at one URL cannot resolve a tie at other URLs', () => {
+    const declarations = [route('projects/:a', 'first'), route('projects/:b', 'second'), staticRoute]
 
-    expect(match('/projects/new')).toEqual({ chain: [tree[2]], params: {} })
-    expect(() => match('/projects/7')).toThrow(/ambiguous/i)
+    expect(() => defineRoutes(declarations)).toThrow(
+      /ambiguous.*"\/projects\/:a" \(first\).*"\/projects\/:b" \(second\)/i,
+    )
   })
 
-  test('considers a tied pattern only when its repeated parameters agree', () => {
-    const tree = defineRoutes([route(':id/:id', 'same'), route(':from/:to', 'pair')])
-    const match = createRouteMatcher(tree)
+  test('indexes replace their own ancestor and can tie a destination on another branch', () => {
+    const indexed = route('posts/:postId', 'parent', [layout('shell', [index('post-index')])])
+    const other = layout('other-shell', [route('posts/:id', 'other-post')])
 
-    expect(match('/x/y')).toEqual({ chain: [tree[1]], params: { from: 'x', to: 'y' } })
-    expect(() => match('/x/%78')).toThrow(/ambiguous/i)
-  })
-
-  test('diagnoses static patterns with equivalent decoded text', () => {
-    const tree = defineRoutes([route('caf%C3%A9', 'encoded'), route('café', 'literal')])
-    const match = createRouteMatcher(tree)
-
-    expect(() => match('/café')).toThrow(/ambiguous.*caf%C3%A9.*encoded.*café.*literal/i)
-  })
-
-  test('an index can supersede its ancestor while still tying a destination on a different branch', () => {
-    const declarations = [
-      route('posts/:postId', 'parent', [layout('shell', [index('post-index')])]),
-      layout('other-shell', [route('posts/:id', 'other-post')]),
-    ]
-
-    for (const siblings of [declarations, [...declarations].reverse()]) {
-      const tree = defineRoutes(siblings)
-      const match = createRouteMatcher(tree)
-
-      expect(() => match('/posts/42')).toThrow(/ambiguous/i)
+    for (const declarations of [
+      [indexed, other],
+      [other, indexed],
+    ]) {
+      expect(() => defineRoutes(declarations)).toThrow(/"\/posts\/:postId" \(post-index\)/)
+      expect(() => defineRoutes(declarations)).toThrow(/"\/posts\/:id" \(other-post\)/)
     }
   })
 
   test('reports competing indexes under separate pathless layouts sharing a parent', () => {
-    const tree = defineRoutes([
+    const declarations = [
       route('projects', 'projects', [layout('tabs', [index('overview')]), layout('feed', [index('activity')])]),
-    ])
-    const match = createRouteMatcher(tree)
+    ]
 
-    expect(() => match('/projects')).toThrow(/ambiguous/i)
+    expect(() => defineRoutes(declarations)).toThrow(/"\/projects" \(overview\).*"\/projects" \(activity\)/)
+  })
+
+  test.each([
+    [':id/:id', ':from/:to'],
+    ['caf%C3%A9', 'café'],
+    ['a%2Fb/:id/', 'a%2fb/:name/'],
+    ['files/:id/*', 'files/:folder/*'],
+  ])('rejects tied destinations %s and %s during definition', (left, right) => {
+    expect(() => defineRoutes([route(left, 'first.tsx'), route(right, 'second.tsx')])).toThrow(
+      `"/${left}" (first.tsx) and "/${right}" (second.tsx)`,
+    )
+  })
+
+  test('keeps distinct static segments, trailing slashes and literal parameter markers', () => {
+    const staticPaths = ['a%2Fb', 'a/b', 'a/b/', '%3Aid', '%2A', '1', '2']
+    const declarations = staticPaths.map((path) => route(path, path))
+    const match = createRouteMatcher(defineRoutes([...declarations, route(':id', 'named'), route('*', 'splat')]))
+
+    for (const path of staticPaths) {
+      expect(match('/' + path)?.chain.at(-1)?.file).toBe(path)
+    }
+  })
+
+  test('a matcher built from manifest data also rejects ties at startup', () => {
+    const nodes = [
+      { id: 0, parentId: null, kind: 'route', pattern: '/:id', file: 'first.tsx' },
+      { id: 1, parentId: null, kind: 'route', pattern: '/:name', file: 'second.tsx' },
+    ] as const
+
+    expect(() => createRouteMatcher(nodes)).toThrow(/ambiguous.*first\.tsx.*second\.tsx/i)
   })
 })

@@ -93,32 +93,9 @@ function routeDeclarations(directory: RouteDirectory, prefix: string): RouteDecl
     children.push(route(childPath(literalSegment(name, file)), file))
   }
 
-  let paramDirectory: string | undefined
-
   for (const subdirectory of directory.directories) {
     const name = relative(directory.path, subdirectory.path)
     const segment = directorySegment(name, subdirectory.path)
-
-    if (segment.startsWith(':')) {
-      if (paramDirectory) {
-        throw new Error(
-          `Ambiguous parameter directories "${paramDirectory}" and "${subdirectory.path}". Use one parameter name.`,
-        )
-      }
-
-      paramDirectory = subdirectory.path
-    }
-
-    // For example, `about.tsx` conflicts with `about/index.tsx` or `about/layout.tsx` because both would claim
-    // `/about`.
-    const siblingModule = name === 'index' || name === 'layout' ? undefined : directory.modules.get(name)
-    const destination = subdirectory.modules.get('layout') ?? subdirectory.modules.get('index')
-
-    if (siblingModule && destination) {
-      throw new Error(
-        `Conflicting routes "${siblingModule}" and "${destination}" both declare the same URL. Choose one destination.`,
-      )
-    }
 
     children.push(...routeDeclarations(subdirectory, childPath(segment)))
   }
