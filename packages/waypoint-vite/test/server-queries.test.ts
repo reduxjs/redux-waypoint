@@ -115,14 +115,14 @@ describe('a query whose implementation only the server has', () => {
     try {
       const html = await readDocument(await request('/broken', 'Ada'))()
 
-      expect(markup(html)).toContain('<p id="broken">Unable to load this query.</p>')
+      expect(markup(html)).toContain('<p id="broken">Unable to complete this request.</p>')
       expect(markup(html)).toContain(
-        '<p id="selected">{&quot;message&quot;:&quot;Unable to load this query.&quot;}</p>',
+        '<p id="selected">{&quot;message&quot;:&quot;Unable to complete this request.&quot;}</p>',
       )
       expect(html).not.toMatch(implementationOnly)
 
       const flight = await (await request('/broken', 'Ada', { Accept: 'text/x-component' })).text()
-      expect(flight).toContain('Unable to load this query.')
+      expect(flight).toContain('Unable to complete this request.')
       expect(flight).not.toMatch(implementationOnly)
 
       expect(log.mock.calls.flat()).toContainEqual(

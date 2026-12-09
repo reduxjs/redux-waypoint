@@ -12,7 +12,12 @@ import { isRejected } from '@reduxjs/toolkit'
 export interface QueryApi<ReducerPath extends string = string> {
   readonly reducerPath: ReducerPath
   readonly reducer: Reducer
-  readonly endpoints: { readonly [endpointName: string]: { initiate(arg: unknown, options: object): unknown } }
+  readonly endpoints: {
+    readonly [endpointName: string]: {
+      initiate(arg: unknown, options: object): unknown
+      matchRejected(action: unknown): boolean
+    }
+  }
   readonly util: {
     upsertQueryEntries(entries: readonly QueryUpsert[], options: UpsertEntriesOptions): UnknownAction
     resetApiState(): UnknownAction
@@ -86,8 +91,7 @@ export function assertQueryApisDeclared(state: object, apis: readonly QueryApi[]
  * What a server store saves for an error that a query or mutation threw, such as a database driver's. Its message and
  * stack can describe the server, so only the server's log has them, as for a loader's error.
  */
-const thrownQueryError = { message: 'Unable to load this query.' }
-const thrownMutationError = { message: 'Unable to complete this mutation.' }
+const thrownError = { message: 'Unable to complete this request.' }
 
 /**
  * Save Waypoint's message in place of each error that a query or mutation of these APIs throws. RTK Query saves a
@@ -95,13 +99,9 @@ const thrownMutationError = { message: 'Unable to complete this mutation.' }
  * store has. RTK Query logs the thrown error, and middleware outside this one still sees it in the rejected action.
  */
 export function maskThrownQueryErrors(apis: readonly QueryApi[]): Middleware {
-  // RTK Query names its thunks after the API's reducer path.
-  const replacements = new Map(
-    apis.flatMap(({ reducerPath }) => [
-      [`${reducerPath}/executeQuery/rejected`, thrownQueryError],
-      [`${reducerPath}/executeMutation/rejected`, thrownMutationError],
-    ]),
-  )
+  // Read the endpoints when an action arrives, so those injected after the store was created count too.
+  const isEndpointRejection = (action: unknown) =>
+    apis.some((api) => Object.values(api.endpoints).some((endpoint) => endpoint.matchRejected(action)))
 
   return () => (next) => (action) => {
     // A returned error is rejected with a value. RTK's own rejections, for an abort or a skipped request, describe
@@ -110,8 +110,7 @@ export function maskThrownQueryErrors(apis: readonly QueryApi[]): Middleware {
       return next(action)
     }
 
-    const replacement = replacements.get(action.type)
-    return next(replacement ? { ...action, error: replacement } : action)
+    return next(isEndpointRejection(action) ? { ...action, error: thrownError } : action)
   }
 }
 

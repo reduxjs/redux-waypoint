@@ -203,7 +203,7 @@ describe('an error that a query threw', () => {
     server.requests[0]!.crash(unreachable)
     server.requests[1]!.fail(503)
 
-    await expect(alpha.unwrap()).rejects.toEqual({ message: 'Unable to load this query.' })
+    await expect(alpha.unwrap()).rejects.toEqual({ message: 'Unable to complete this request.' })
     await expect(beta.unwrap()).rejects.toEqual({ status: 503 })
     expect(JSON.stringify(changedQueries(before, server.store.getState()))).not.toMatch(/hunter2|query-cache\.test/)
   })
@@ -225,8 +225,25 @@ describe('an error that a query threw', () => {
     await server.store.dispatch(server.api.endpoints.archiveProject.initiate('alpha'))
 
     expect(Object.values(server.store.getState().projectsApi.mutations)).toEqual([
-      expect.objectContaining({ status: 'rejected', error: { message: 'Unable to complete this mutation.' } }),
+      expect.objectContaining({ status: 'rejected', error: { message: 'Unable to complete this request.' } }),
     ])
+  })
+
+  test('a server store saves Waypoint’s message for an endpoint injected after the store was created', async () => {
+    const server = createProjectService({}, 'server')
+    const reports = server.api.injectEndpoints({
+      endpoints: (build) => ({
+        getReport: build.query<string, string>({
+          queryFn() {
+            throw unreachable
+          },
+        }),
+      }),
+    })
+
+    const report = await server.store.dispatch(reports.endpoints.getReport.initiate('alpha'))
+
+    expect(report.error).toEqual({ message: 'Unable to complete this request.' })
   })
 
   test('a server store keeps RTK’s own error for a query that stopped', async () => {

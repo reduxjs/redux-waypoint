@@ -132,7 +132,7 @@ test('the browser reads the entries of queries that only the server can run', { 
       const broken = await openPage(browser, origin, '/broken', 'Ada')
 
       // `useQueryState` reads the entry without subscribing, so it keeps Waypoint's message for the thrown error.
-      assert.equal(await broken.page.locator('#broken').textContent(), 'Unable to load this query.')
+      assert.equal(await broken.page.locator('#broken').textContent(), 'Unable to complete this request.')
       assert.deepEqual(broken.errors, [])
       await broken.close()
 
