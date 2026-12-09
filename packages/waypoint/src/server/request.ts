@@ -196,8 +196,8 @@ function asInvalidSubmission(response: Response) {
 }
 
 /**
- * No cache keeps an answer to a form submission, whatever middleware chose for the page. The page for an invalid
- * submission has the visitor's input.
+ * No cache keeps the response, whatever middleware chose for the page. The page for an invalid submission has the
+ * visitor's input, and a page that shows a loader's failure would keep showing it after its cause is gone.
  */
 function withoutStorage(response: Response) {
   const headers = new Headers(response.headers)
@@ -415,6 +415,9 @@ export function createRequestHandler(
     // Set once every middleware has continued and the page starts.
     let page: ReturnType<typeof startPage> | undefined
 
+    // Set when a route loader failed for the page, whether an Error view shows the failure or the page answers 500.
+    let loaderFailed = false
+
     /** Run the application middleware for one pass, around matching the route and running its middleware. */
     function runPass(pass: Pass, routeStep: (args: RequestMiddlewareArgs) => Response | Promise<Response>) {
       const args = { request: pass.request, context: pass.context.middleware }
@@ -580,6 +583,8 @@ export function createRequestHandler(
       // until it ends. A Response without a body, such as a redirect, ends that work now.
       if (answer.kind === 'response') return page.respond(answer.response)
 
+      loaderFailed = answer.failed
+
       // The loaders' deferred work stops with the page's, and preparation already observed their deferred fields.
       if (isHead) {
         page.end()
@@ -656,10 +661,16 @@ export function createRequestHandler(
     // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
     if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)
 
-    const answer = action ? withoutStorage(withSeeOther(response)) : response
+    let answer = action ? withSeeOther(response) : response
+
+    // A page whose Error view shows a loader's failure still answers 200, so middleware that checks `response.ok`
+    // can't tell it from a successful page. A response that middleware answers with in place of that page after
+    // next() isn't stored either. The handler can't reliably tell a replacement from the page in a new body, and an
+    // uncached replacement costs less than a cached failure.
+    if (action || loaderFailed) answer = withoutStorage(answer)
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
-    // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
+    // response keeps the body that middleware chose, including the 500 page that pageStep answers with when rendering
     // fails before the page responds.
     if (page?.sendsFailedBody(answer)) return deliver(replaceFailedBody(answer), isHead)
 

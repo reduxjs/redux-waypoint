@@ -17,6 +17,8 @@ export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
  */
 export type PageAnswer = PageOptions & {
   kind: 'page'
+  /** A route's loader failed, so no cache may keep the page, whatever headers middleware sets on it. */
+  failed: boolean
   /** A route's loader failed where no Error view can show the failure, so a document or HEAD answers 500. */
   unshownFailure: boolean
   /** Each matched file's settled outcome, for its views and selectors. */
@@ -80,8 +82,7 @@ function discardOutcome(pending: RouteOutcome | RouteAnswer | Promise<RouteOutco
  */
 async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal): Promise<RouteAnswer> {
   const outcomes = new Map<string, RenderedOutcome>()
-  const page: PageAnswer = { kind: 'page', headers: new Headers(), unshownFailure: false, outcomes }
-  let failed = false
+  const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, outcomes }
 
   for (const [index, { file, outcome: pending, hasErrorView }] of routes.entries()) {
     const outcome = await pending
@@ -97,7 +98,7 @@ async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal
     if (outcome.kind === 'failed') {
       // Once the page has ended, a loader that uses its signal can fail because of it.
       if (!signal.aborted) console.error(`Module "${file}" failed.`, outcome.error)
-      failed = true
+      page.failed = true
       page.unshownFailure ||= !hasErrorView
       continue
     }
@@ -109,7 +110,7 @@ async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal
   // The routes chose their cache policy for a successful page. A cache that kept this one would keep showing the
   // failure after its cause is gone. The headers are sent before rendering starts, so a failure that only rendering
   // reveals, such as a deferred field's, keeps the routes' policy.
-  if (failed) setNoStore(page.headers)
+  if (page.failed) setNoStore(page.headers)
 
   return page
 }

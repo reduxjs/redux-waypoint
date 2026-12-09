@@ -174,12 +174,15 @@ async function requestBrokenReport(method: 'GET' | 'HEAD') {
   }
 }
 
-test('a document that shows a loader’s failure keeps the routes’ status and cookies, but not their cache policy', async () => {
+test('a document that shows a loader’s failure keeps the routes’ status and cookies, but no cache policy', async () => {
   const page = await requestBrokenReport('GET')
 
+  // The page answers 200, so the report's middleware publishes it, but no cache may keep it.
   expect(page.status).toBe(200)
   expect(page.headers.get('Cache-Control')).toBe('no-store')
+  expect(page.headers.get('CDN-Cache-Control')).toBeNull()
   expect(page.headers.getSetCookie()).toHaveLength(2)
+  expect(page.headers.get('Vary')).toBe(publicReportVary)
   expect(await page.text()).toContain('This report can’t be shown right now.')
 })
 

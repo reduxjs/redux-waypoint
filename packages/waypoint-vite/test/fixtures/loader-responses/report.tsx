@@ -9,10 +9,10 @@ const titles = new Map([
   ['annual', 'Annual report'],
 ])
 
-/** Published reports are public, so browsers and CDNs may keep their pages in each language. */
-const publishReport: RequestMiddleware<Module> = async ({ params }, next) => {
+/** Reports are public, so browsers and CDNs may keep each report page that succeeds, in each language. */
+const publishReport: RequestMiddleware<Module> = async (_args, next) => {
   const page = await next()
-  if (!titles.has(params.id)) return
+  if (!page.ok) return
 
   page.headers.set('Cache-Control', 'public, max-age=600')
   page.headers.set('CDN-Cache-Control', 'max-age=3600')
