@@ -178,7 +178,7 @@ try {
       if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
       const summary = await fetch('http://127.0.0.1:' + port + '/summary', { signal: AbortSignal.timeout(15000) })
       assert.equal(summary.status, mode === 'explicit' ? 200 : 404)
-      if (mode === 'explicit') assert.match(await summary.text(), /Selected from server, hook from server/)
+      if (mode === 'explicit') assert.match(await summary.text(), /Selected from server, hook from server, archived packed-query-implementation-only/)
       const html = await response.text()
       assert.ok(html.includes('<strong>Badge 42</strong>'))
       assert.match(html, /<h1>Packed application<\\/h1>/)
@@ -223,11 +223,11 @@ try {
     if (explicit) assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
     const summary = await handle(new Request('https://example.test/summary'))
     assert.equal(summary.status, explicit ? 200 : 404)
-    if (explicit) assert.match(await summary.text(), /Selected from server, hook from server/)
+    if (explicit) assert.match(await summary.text(), /Selected from server, hook from server, archived packed-query-implementation-only/)
     await checkGuarded((path, init) => handle(new Request('https://example.test' + path, init)), explicit)
     for (const asset of await readdir('client', { recursive: true })) {
       if (asset.endsWith('.js')) {
-        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|packed-middleware-only|component-loader-only|__vite-browser-external/)
+        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|packed-middleware-only|packed-query-implementation-only|component-loader-only|__vite-browser-external/)
       }
     }
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]

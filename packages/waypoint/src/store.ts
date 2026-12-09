@@ -13,10 +13,15 @@ import type {
 import type { QueryApi } from './internal/query-cache'
 import type { RequestContext } from './request-context'
 
-import { combineReducers, configureStore } from '@reduxjs/toolkit'
+import { applyMiddleware, combineReducers, configureStore } from '@reduxjs/toolkit'
 
 import { withDocumentHydration } from './internal/hydration'
-import { assertQueryApisDeclared, assertQueryApisInstalled, registerQueryApis } from './internal/query-cache'
+import {
+  assertQueryApisDeclared,
+  assertQueryApisInstalled,
+  maskThrownQueryErrors,
+  registerQueryApis,
+} from './internal/query-cache'
 
 /** The original pathname and the winning destination's composed URL pattern for this document. */
 export type RouteState = { pathname: string; pattern: string }
@@ -45,15 +50,25 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
   reducer?: Reducers
   /**
    * RTK's middleware callback. A server request store also receives the request context. SSR and browser stores
-   * receive undefined. To send a server-only credential with RTK Query requests, pass it as the thunk's
-   * `extraArgument` and read it in `prepareHeaders(headers, { extra })`. Never put a credential in state or query
-   * arguments: Waypoint sends both to the browser.
+   * receive undefined. To give RTK Query a server-only value that middleware set, such as a credential or a database
+   * client, pass it as the thunk's `extraArgument`. RTK Query passes it to `prepareHeaders` and `queryFn` as `extra`,
+   * so loaders and actions can run queries with it. A browser store has none: an endpoint that needs one returns an
+   * error there, and the browser reads the entries that loaders delivered with `select` or `useQueryState`. A query
+   * hook runs the query again for a failed entry, as RTK does for any entry without data. Never put a credential in
+   * state or query arguments: Waypoint sends both to the browser.
    */
   middleware?: (
     getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers>>,
     context: RequestContext | undefined,
   ) => Middlewares
-  /** RTK Query APIs whose reducer and middleware this store includes, so Waypoint can deliver their cache entries. */
+  /**
+   * RTK Query APIs whose reducer and middleware this store includes, so Waypoint can deliver their cache entries. A
+   * server request's store saves an error that a query or mutation throws as Waypoint's message, as for a loader's
+   * error, so a loader that awaits the query gets that message too. RTK Query logs the original error, and the app's
+   * middleware sees it in the rejected action. A mutation's `initiate()` result still has the original error, which a
+   * loader or action that returns the result would send to the browser. Catch what a server implementation throws in
+   * its endpoint, and return the failures that the browser should see.
+   */
   apis?: readonly QueryApi<NoInfer<Extract<keyof Reducers, string>>>[]
 }
 
@@ -106,6 +121,11 @@ export function prepareStore<
 
     const store = configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
       ...(middleware && { middleware: (getDefaultMiddleware) => middleware(getDefaultMiddleware, context) }),
+      // A server request's store sends what it has to the browser. Inside the app's middleware, this enhancer sees
+      // every action that reaches the reducer, including those that thunks dispatch, and leaves the store's type alone.
+      ...(context && {
+        enhancers: (getDefaultEnhancers) => getDefaultEnhancers().concat(applyMiddleware(maskThrownQueryErrors(apis))),
+      }),
       reducer: withDocumentHydration(combineRequestReducers(reducerMap)),
       ...(snapshot && { preloadedState: { ...snapshot, waypoint: initialRoute } }),
     })
