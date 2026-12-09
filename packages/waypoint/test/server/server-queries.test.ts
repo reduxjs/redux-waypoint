@@ -18,6 +18,7 @@ import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
 
 type Book = { id: string; title: string; reader: string }
+type Loan = { id: string; due: string }
 
 /**
  * A reader's shelf, which only the server can open. The API module declares what it provides, so it needs no import
@@ -25,6 +26,7 @@ type Book = { id: string; title: string; reader: string }
  */
 interface Shelf {
   find(id: string): Promise<Book | undefined>
+  borrow(id: string): Promise<Loan>
 }
 
 /** Middleware sets the signed-in reader's shelf for every request. */
@@ -33,10 +35,34 @@ const shelf = createContextKey<Shelf>('shelf')
 /** The store's thunk extra argument. Only the stores of server requests have a shelf. */
 type ShelfExtra = { shelf: Shelf | undefined }
 
-/** `SERVER_ONLY` answers a query that runs where there is no shelf, such as in the browser. */
-type ShelfError = { status: 404 } | { status: 'SERVER_ONLY'; error: string }
+/**
+ * `SERVER_ONLY` answers a request where there is no shelf, such as in the browser, and `SERVER_ERROR` one whose shelf
+ * failed.
+ */
+type ShelfError = { status: 404 } | { status: 'SERVER_ONLY' | 'SERVER_ERROR'; error: string }
 
-const shelfOf = (api: BaseQueryApi) => (api.extra as ShelfExtra).shelf
+/** A request's data, or an error that the browser may see. */
+type ShelfResult<Result> = { data: Result } | { error: ShelfError }
+
+/**
+ * Run a request with the reader's shelf. An error that the shelf throws can describe the server, and a mutation's
+ * result has it as RTK Query serialized it, so the endpoint logs it and returns `SERVER_ERROR` instead. The cache
+ * entry, the request's result and an action's answer all have the returned error.
+ */
+async function fromShelf<Result>(
+  api: BaseQueryApi,
+  run: (reading: Shelf) => Promise<ShelfResult<Result>>,
+): Promise<ShelfResult<Result>> {
+  const reading = (api.extra as ShelfExtra).shelf
+  if (!reading) return { error: { status: 'SERVER_ONLY', error: `"${api.endpoint}" runs only on the server.` } }
+
+  try {
+    return await run(reading)
+  } catch (error) {
+    console.error(`"${api.endpoint}" failed.`, error)
+    return { error: { status: 'SERVER_ERROR', error: `"${api.endpoint}" failed on the server.` } }
+  }
+}
 
 const booksApi = createApi({
   reducerPath: 'booksApi',
@@ -45,13 +71,14 @@ const booksApi = createApi({
   endpoints: (build) => ({
     getBook: build.query<Book, string>({
       providesTags: (_result, _error, id) => [{ type: 'Book', id }],
-      async queryFn(id, api) {
-        const reading = shelfOf(api)
-        if (!reading) return { error: { status: 'SERVER_ONLY', error: `"${api.endpoint}" runs only on the server.` } }
-
-        const book = await reading.find(id)
-        return book ? { data: book } : { error: { status: 404 } }
-      },
+      queryFn: (id, api) =>
+        fromShelf(api, async (reading) => {
+          const book = await reading.find(id)
+          return book ? { data: book } : { error: { status: 404 } }
+        }),
+    }),
+    borrowBook: build.mutation<Loan, string>({
+      queryFn: (id, api) => fromShelf(api, async (reading) => ({ data: await reading.borrow(id) })),
     }),
   }),
 })
@@ -71,6 +98,9 @@ type BookStore = ReturnType<typeof createStore>
 /** The library's connection string. The implementation has it, and no page, state or answer may show it. */
 const connection = 'postgres://library:hunter2@db.internal'
 
+/** The book that can't be borrowed, because the library can't reach its database to record the loan. */
+const lost = 'lost'
+
 /**
  * Open the reader's shelf on the server. A test can delay a reader's lookups and let them finish later, so requests can
  * overlap.
@@ -86,6 +116,11 @@ function createLibrary() {
       await held.get(reader)
 
       return { id, title: `Book ${id}`, reader }
+    },
+    async borrow(id: string) {
+      if (id === lost) throw new Error(`Unable to connect to ${connection}`)
+
+      return { id, due: '2027-01-05' }
     },
   })
 
@@ -126,6 +161,13 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
               return { borrowed: `${book.title} for ${book.reader}` }
             },
           }),
+          /** Answer with the mutation's result as it is, error included. */
+          checkOut: action({
+            input: z.undefined(),
+            async handler(_input, { params, store }: ActionArgs<BookModule, BookStore>) {
+              return await store.dispatch(booksApi.endpoints.borrowBook.initiate(params.id))
+            },
+          }),
         },
         default: ({ data }) => createElement('p', null, `${data.book.title} for ${data.book.reader}`),
       },
@@ -139,7 +181,7 @@ function readBook(id: string, reader: string) {
   return new Request(`https://example.com/books/${id}`, { headers: { 'X-Reader': reader } })
 }
 
-async function borrowRequest(id: string, reader: string) {
+async function actionRequest(name: 'borrow' | 'checkOut', id: string, reader: string) {
   const node: RouteNode = routes.find((candidate) => candidate.file === 'book')!
 
   return new Request(`https://example.com/books/${id}`, {
@@ -149,7 +191,7 @@ async function borrowRequest(id: string, reader: string) {
       Origin: 'https://example.com',
       'Sec-Fetch-Site': 'same-origin',
       'X-Reader': reader,
-      'X-Waypoint-Action': actionIdentity(await actionOwner(routes, node), 'borrow'),
+      'X-Waypoint-Action': actionIdentity(await actionOwner(routes, node), name),
     },
   })
 }
@@ -190,10 +232,30 @@ describe('a query with a server-only implementation', () => {
     const library = createLibrary()
     const handle = libraryApp(library)
 
-    const answer = await handle(await borrowRequest('beta', 'Grace'))
+    const answer = await handle(await actionRequest('borrow', 'beta', 'Grace'))
 
     expect(await answer.json()).toEqual({ data: { borrowed: 'Book beta for Grace' } })
     expect(library.lookups).toEqual(['Grace:beta'])
+  })
+
+  test('an action that answers with a mutation’s result sends the error that the endpoint returned', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const handle = libraryApp()
+      const answer = await (await handle(await actionRequest('checkOut', lost, 'Ada'))).text()
+
+      expect(JSON.parse(answer)).toEqual({
+        data: { error: { status: 'SERVER_ERROR', error: '"borrowBook" failed on the server.' } },
+      })
+      expect(answer).not.toContain('hunter2')
+      expect(log).toHaveBeenCalledWith(
+        '"borrowBook" failed.',
+        expect.objectContaining({ message: expect.stringMatching(/hunter2/) }),
+      )
+    } finally {
+      log.mockRestore()
+    }
   })
 
   test('fails the request when middleware set no implementation, instead of running without one', async () => {
