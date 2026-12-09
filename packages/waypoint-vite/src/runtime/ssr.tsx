@@ -42,10 +42,8 @@ async function waitForPreamble(stream: ReadableStream<Uint8Array>, onError: (err
  * request store. Discovery also renders the components a refresh names, in the scope the server gave them. The
  * resulting HTML is discarded, so there is no hydration snapshot to replay.
  */
-async function renderDiscovery(
-  flight: ReadableStream<Uint8Array>,
-  { store, reachComponent, signal, onError, onAllReady, reportPresentationFailure }: ComponentDiscovery,
-) {
+async function renderDiscovery(flight: ReadableStream<Uint8Array>, options: ComponentDiscovery) {
+  const { store, reachComponent, signal, onError, onAllReady, reportPresentationFailure } = options
   signal.throwIfAborted()
 
   const reader = createDocumentReader()
@@ -63,7 +61,8 @@ async function renderDiscovery(
       reader,
       decodeRecord: createFlightRecordDecoder(),
       reachComponent,
-      readComponent: model.components && readComponentFrames(model.components, signal, onError).read,
+      readComponent:
+        model.components && readComponentFrames(model.components, signal, onError, options.usedComponentFrame).read,
     }
 
     return (

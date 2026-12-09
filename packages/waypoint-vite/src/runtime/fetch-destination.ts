@@ -29,7 +29,7 @@ function isDestinationFor(model: FlightDestination, url: URL) {
 }
 
 function isShell(shell: DestinationShell) {
-  return Number.isInteger(shell?.through) && Array.isArray(shell.modules)
+  return Number.isInteger(shell?.through) && Array.isArray(shell.modules) && Array.isArray(shell.componentFrames)
 }
 
 /** Wait for `work`, unless the visit ends first. */
@@ -51,9 +51,8 @@ async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
 /**
  * Fetch a destination and wait until React can show it. A navigation commits in one synchronous render, where content
  * that suspends hides everything up to the nearest Pending or Suspense boundary, which may be the whole document. So
- * wait for the server to render the destination's shell, then for the update frames and client modules that the
- * server sent before it. The frames stay in the destination's buffer until it commits. Content inside a boundary keeps
- * streaming, and its fallback shows until it arrives.
+ * wait for the updates, client modules and component frames SSR used to render the shell. Content inside a boundary
+ * can keep streaming while the browser shows its fallback.
  */
 export async function fetchDestination(
   url: URL,
@@ -61,17 +60,23 @@ export async function fetchDestination(
   revalidate = false,
   shownComponents?: string,
 ): Promise<Destination> {
-  const destination = await readDestination(url, signal, revalidate, shownComponents)
+  const { frames, ...destination } = await readDestination(url, signal, revalidate, shownComponents)
 
   const shell = await untilAborted(destination.model.shell, signal)
-  if (!isShell(shell)) throw new Error('Unexpected Waypoint destination.')
+  if (!isShell(shell) || (shell.componentFrames.length > 0 && !frames)) {
+    throw new Error('Unexpected Waypoint destination.')
+  }
 
   await untilAborted(
-    Promise.all([destination.updates.arrived(shell.through), clientModulesLoaded(shell.modules)]),
+    Promise.all([
+      destination.updates.arrived(shell.through),
+      clientModulesLoaded(shell.modules),
+      ...shell.componentFrames.map((key) => frames?.arrived(key)),
+    ]),
     signal,
   )
 
-  return destination
+  return { ...destination, readComponent: frames?.read }
 }
 
 /**
@@ -83,7 +88,7 @@ async function readDestination(
   signal: AbortSignal,
   revalidate: boolean,
   shownComponents: string | undefined,
-): Promise<Destination> {
+) {
   const headers: Record<string, string> = { Accept: flightType }
   if (revalidate) headers[revalidateHeader] = '1'
   if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
@@ -122,7 +127,7 @@ async function readDestination(
 
   const frames = model.components && readComponentFrames(model.components, signal, reportError)
 
-  const destination = { url: finalUrl, model, updates, readComponent: frames?.read }
+  const destination = { url: finalUrl, model, updates, frames }
   if (!revalidate) return destination
 
   // Keep the current page visible until SSR has finished visiting the refreshed views

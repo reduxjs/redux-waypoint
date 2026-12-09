@@ -36,7 +36,7 @@ test('an SSR entry that fails before reading releases its copy of Flight', async
       createStore(route),
       new AbortController().signal,
       () => Promise.reject(failure),
-      { finishShell: shell.resolve, frames },
+      { finishShell: () => shell.resolve(), frames },
     )
     const reader = browser.getReader()
 
@@ -119,7 +119,7 @@ test.each([
   ['a navigation with component frames', true],
 ])('%s finishes its shell once, when SSR writes the first HTML', async (_name, withFrames) => {
   const shell = deferred<void>()
-  const finishShell = vi.fn(shell.resolve)
+  const finishShell = vi.fn(() => shell.resolve())
   const html = new TransformStream<Uint8Array, Uint8Array>()
   const writer = html.writable.getWriter()
   const frames = withFrames ? new ComponentFrameWriter(() => null) : undefined

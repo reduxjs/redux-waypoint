@@ -329,7 +329,7 @@ test('a navigation shell names the update frames and client modules sent before 
 
   // The layout's Suspense boundary shows its fallback until the route and its managed component arrive, so the
   // browser can show the shell while their frames and code are still on the way.
-  expect(flightRow(flight, shellMarker)).toEqual({ through: 0, modules: sentBefore })
+  expect(flightRow(flight, shellMarker)).toEqual({ through: 0, modules: sentBefore, componentFrames: [] })
   expect(sentLater).not.toEqual([])
   expect(sentLater.filter((id) => sentBefore.includes(id))).toEqual([])
 })

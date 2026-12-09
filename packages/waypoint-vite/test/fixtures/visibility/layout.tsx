@@ -23,6 +23,7 @@ export default function Layout({ children }: RouteProps<Module>) {
       <nav>
         <Link to="/">Home</Link>
         <Link to="/shell">Shell</Link>
+        <Link to="/managed">Managed</Link>
         <Link to="/selected">Selected</Link>
         <Link to="/streamed/child">Streamed</Link>
         <Link to="/nested/child">Nested</Link>
