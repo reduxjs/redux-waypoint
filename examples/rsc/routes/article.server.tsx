@@ -1,6 +1,6 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { Link } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 import { findArticle, paragraphs } from '../articles.server'
@@ -13,7 +13,10 @@ type Module = typeof import('./article.server')
 export const params = z.object({ slug: z.string() })
 
 export function loader({ params }: LoaderArgs<Module>) {
-  return { article: findArticle(params.slug) }
+  const article = findArticle(params.slug)
+  if (!article) return response({ article: null }, { status: 404 })
+
+  return { article }
 }
 
 /**

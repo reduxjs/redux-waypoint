@@ -1,6 +1,6 @@
 import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action, Form, Link } from '@reduxjs/waypoint'
+import { action, Form, Link, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 import { z } from 'zod'
 
@@ -11,7 +11,10 @@ type Module = typeof import('./contact')
 export const params = z.object({ contactId: z.string() })
 
 export function loader({ params }: LoaderArgs<Module>) {
-  return { contact: findContact(params.contactId) }
+  const contact = findContact(params.contactId)
+  if (!contact) return response({ contact: null }, { status: 404 })
+
+  return { contact }
 }
 
 export const actions = {

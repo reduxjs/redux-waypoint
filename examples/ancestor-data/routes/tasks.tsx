@@ -24,7 +24,7 @@ export function select(state: AppState, { routeData, loaderData, read }: SelectA
   const tasks = read(loaderData.tasks)
 
   return {
-    projectName: project.loaderData.project.name,
+    projectName: project.loaderData.project?.name,
     starred: state.starred.includes(project.params.projectId),
     tasks,
     remaining: tasks.filter((task) => !task.done).length,
