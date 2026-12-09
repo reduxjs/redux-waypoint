@@ -1,11 +1,4 @@
-# Redux Waypoint examples
-
-Each directory here is a small application that shows one part of Redux Waypoint. They don't share code, so you can
-read any of them on its own. Every example keeps its data in the server's memory and needs no database, account or
-outside service.
-
-Start with [`basic`](basic). It covers the core authoring model that the other examples build on: routes, loaders,
-actions, selectors, Redux state and navigation.
+# Redux Waypoint examples 🧭
 
 | Example                                    | Application              | What it shows                                                                          |
 | ------------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
@@ -19,16 +12,3 @@ actions, selectors, Redux state and navigation.
 | [`forms`](forms)                           | Contact editor           | Typed actions, validation, preserved fields, pending state and progressive enhancement |
 | [`rtk-query`](rtk-query)                   | Weather dashboard        | RTK Query results loaded on the server and hydrated into the browser's cache           |
 | [`activity-feed`](activity-feed)           | Project activity feed    | RTK Query infinite queries, batched lookups, mutations and tag invalidation            |
-
-## Run an example
-
-From the repository root, install once, then build and start the example you want:
-
-```sh
-pnpm install
-pnpm --filter waypoint-example-basic... build
-pnpm --filter waypoint-example-basic start
-```
-
-Then open http://127.0.0.1:3000. Replace `basic` with any directory name above. Each example's README lists the files
-worth reading first.
