@@ -1,7 +1,9 @@
-import type { Reducer, ReducersMapObject, Store, UnknownAction } from '@reduxjs/toolkit'
+import type { Middleware, Reducer, ReducersMapObject, Store, UnknownAction } from '@reduxjs/toolkit'
 import type { CombinedState, EndpointDefinitions, UpsertEntriesOptions } from '@reduxjs/toolkit/query'
 
 import type { DocumentState, DocumentStore } from '../store'
+
+import { isRejected } from '@reduxjs/toolkit'
 
 /**
  * The parts of an RTK Query API that Waypoint uses. Method syntax keeps APIs with specific endpoint and argument
@@ -77,6 +79,39 @@ export function assertQueryApisDeclared(state: object, apis: readonly QueryApi[]
         `Reducer "${key}" is an RTK Query API. Add it to defineStore's apis option so Waypoint can deliver its cache entries.`,
       )
     }
+  }
+}
+
+/**
+ * What a server store saves for an error that a query or mutation threw, such as a database driver's. Its message and
+ * stack can describe the server, so only the server's log has them, as for a loader's error.
+ */
+const thrownQueryError = { message: 'Unable to load this query.' }
+const thrownMutationError = { message: 'Unable to complete this mutation.' }
+
+/**
+ * Save Waypoint's message in place of each error that a query or mutation of these APIs throws. RTK Query saves a
+ * thrown error's name, message and stack where it saves a returned error, and the server renders and delivers what its
+ * store has. RTK Query logs the thrown error, and middleware outside this one still sees it in the rejected action.
+ */
+export function maskThrownQueryErrors(apis: readonly QueryApi[]): Middleware {
+  // RTK Query names its thunks after the API's reducer path.
+  const replacements = new Map(
+    apis.flatMap(({ reducerPath }) => [
+      [`${reducerPath}/executeQuery/rejected`, thrownQueryError],
+      [`${reducerPath}/executeMutation/rejected`, thrownMutationError],
+    ]),
+  )
+
+  return () => (next) => (action) => {
+    // A returned error is rejected with a value. RTK's own rejections, for an abort or a skipped request, describe
+    // nothing about the server.
+    if (!isRejected(action) || action.meta.rejectedWithValue || action.meta.aborted || action.meta.condition) {
+      return next(action)
+    }
+
+    const replacement = replacements.get(action.type)
+    return next(replacement ? { ...action, error: replacement } : action)
   }
 }
 

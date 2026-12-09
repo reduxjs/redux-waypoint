@@ -1,5 +1,9 @@
+import type { Middleware, UnknownAction } from '@reduxjs/toolkit'
+import type { MockInstance } from 'vitest'
+
 import type { StateChanges } from '../../src/internal/hydration'
 
+import { isRejected } from '@reduxjs/toolkit'
 import { createApi, fakeBaseQuery, setupListeners } from '@reduxjs/toolkit/query'
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -13,10 +17,14 @@ import {
   stateChanges,
 } from '../../src/internal/hydration'
 import { changedQueries } from '../../src/internal/query-cache'
+import { createRequestContext } from '../../src/request-context'
 import { prepareStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
 const route = { pathname: '/projects/alpha/summary', pattern: '/projects/:id/summary' }
+
+/** What a service's client throws when it can't reach the service. Its message names the server's database. */
+const unreachable = new Error('Unable to connect to postgres://reader:hunter2@db.internal')
 
 type Summary = { id: string; openTasks: number }
 type ServiceError = { status: number }
@@ -27,6 +35,8 @@ type SummaryRequest = {
   signal: AbortSignal
   respond(openTasks: number): void
   fail(status: number): void
+  /** Throw from the query, as a service's client does when it can't reach the service. */
+  crash(error: Error): void
 }
 
 /** When an API refetches entries that already have a result. RTK Query refetches none of them by default. */
@@ -34,9 +44,9 @@ type RefetchConfig = { refetchOnMountOrArgChange?: boolean; refetchOnFocus?: boo
 
 /**
  * Create a store with an RTK Query API for a project service. The server and the browser each create their own API
- * instance with the same reducer path, as their separate bundles do.
+ * instance with the same reducer path, as their separate bundles do. Only a server request's store has a context.
  */
-function createProjectService(refetch: RefetchConfig = {}) {
+function createProjectService(refetch: RefetchConfig = {}, environment: 'server' | 'browser' = 'browser') {
   const requests: SummaryRequest[] = []
   const lifecycles: string[] = []
 
@@ -55,6 +65,7 @@ function createProjectService(refetch: RefetchConfig = {}) {
             signal,
             respond: (openTasks) => answer.resolve({ data: { id, openTasks } }),
             fail: (status) => answer.resolve({ error: { status } }),
+            crash: (error) => answer.reject(error),
           })
 
           return answer.promise
@@ -64,14 +75,27 @@ function createProjectService(refetch: RefetchConfig = {}) {
         },
       }),
       closeTask: build.mutation<number, string>({ queryFn: () => ({ data: 1 }) }),
+      archiveProject: build.mutation<void, string>({
+        queryFn() {
+          throw unreachable
+        },
+      }),
     }),
   })
 
+  /** The rejected actions that the app's own middleware sees. */
+  const rejections: UnknownAction[] = []
+  const recordRejections: Middleware = () => (next) => (action) => {
+    if (isRejected(action)) rejections.push(action)
+
+    return next(action)
+  }
+
   const store = prepareStore({
     reducer: { [api.reducerPath]: api.reducer },
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware, recordRejections),
     apis: [api],
-  })(route)
+  })(route, undefined, environment === 'server' ? createRequestContext().loaders : undefined)
 
   type RequestOptions = Parameters<typeof api.endpoints.getSummary.initiate>[1]
 
@@ -80,6 +104,7 @@ function createProjectService(refetch: RefetchConfig = {}) {
     store,
     requests,
     lifecycles,
+    rejections,
     /** Subscribe to a project's summary, as a query hook does. */
     subscribe: (id: string, options?: RequestOptions) => store.dispatch(api.endpoints.getSummary.initiate(id, options)),
     summary: (id: string) => api.endpoints.getSummary.select(id)(store.getState()),
@@ -159,6 +184,67 @@ test('changed settled entries are delivered with only their public fields', asyn
         startedTimeStamp: expect.any(Number),
       },
     },
+  })
+})
+
+describe('an error that a query threw', () => {
+  /** Silence RTK Query's log of each thrown error, and let a test check it. */
+  let log: MockInstance<Console['error']>
+  beforeEach(() => {
+    log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => log.mockRestore())
+
+  test('a server store saves Waypoint’s message in its place, and a loader that awaits the query gets it', async () => {
+    const server = createProjectService({}, 'server')
+    const before = server.store.getState()
+    const [alpha, beta] = [server.subscribe('alpha'), server.subscribe('beta')]
+
+    server.requests[0]!.crash(unreachable)
+    server.requests[1]!.fail(503)
+
+    await expect(alpha.unwrap()).rejects.toEqual({ message: 'Unable to load this query.' })
+    await expect(beta.unwrap()).rejects.toEqual({ status: 503 })
+    expect(JSON.stringify(changedQueries(before, server.store.getState()))).not.toMatch(/hunter2|query-cache\.test/)
+  })
+
+  test('RTK Query logs the error, and the app’s middleware sees it in the rejected action', async () => {
+    const server = createProjectService({}, 'server')
+    const alpha = server.subscribe('alpha')
+    server.requests[0]!.crash(unreachable)
+    await alpha
+
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('"getSummary"'), unreachable)
+    expect(server.rejections).toEqual([
+      expect.objectContaining({ error: expect.objectContaining({ message: unreachable.message }) }),
+    ])
+  })
+
+  test('a server store saves Waypoint’s message for an error that a mutation threw', async () => {
+    const server = createProjectService({}, 'server')
+    await server.store.dispatch(server.api.endpoints.archiveProject.initiate('alpha'))
+
+    expect(Object.values(server.store.getState().projectsApi.mutations)).toEqual([
+      expect.objectContaining({ status: 'rejected', error: { message: 'Unable to complete this mutation.' } }),
+    ])
+  })
+
+  test('a server store keeps RTK’s own error for a query that stopped', async () => {
+    const server = createProjectService({}, 'server')
+    const alpha = server.subscribe('alpha')
+    alpha.abort()
+    await alpha
+
+    expect(server.summary('alpha').error).toMatchObject({ name: 'AbortError' })
+  })
+
+  test('a browser store keeps the error that its own query threw', async () => {
+    const browser = createProjectService()
+    const alpha = browser.subscribe('alpha')
+    browser.requests[0]!.crash(unreachable)
+    await alpha
+
+    expect(browser.summary('alpha').error).toMatchObject({ name: 'Error', message: unreachable.message })
   })
 })
 
