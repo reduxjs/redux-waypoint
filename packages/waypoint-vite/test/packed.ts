@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const packages = fileURLToPath(new URL('../../', import.meta.url))
-const root = await mkdtemp(join(tmpdir(), 'waypoint-vite-'))
+// Windows can spell TEMP with an 8.3 alias. Install and start Vite from the same canonical path its plugins resolve.
+const root = await mkdtemp(join(await realpath(tmpdir()), 'waypoint-vite-'))
 const app = join(root, 'application')
 const modules = join(app, 'node_modules')
 const viteWorkspace = join(packages, 'waypoint-vite')
