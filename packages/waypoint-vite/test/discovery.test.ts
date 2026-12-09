@@ -95,6 +95,16 @@ test('only real destinations and layouts introduce nodes', async () => {
   expect(createRouteMatcher(manifest)('/loose/a')).toBeNull()
 })
 
+test('parameter directories with distinct destinations match their explicit declarations', async () => {
+  await write('routes', ['[id]/edit.tsx', '[name]/[tab]/index.tsx'])
+  const manifest = discoverRoutes(root, join(root, 'routes'))
+
+  expect(manifest).toEqual(
+    defineRoutes([route(':id/edit', './routes/[id]/edit.tsx'), route(':name/:tab', './routes/[name]/[tab]/index.tsx')]),
+  )
+  expect(createRouteMatcher(manifest)('/project/edit')?.chain.at(-1)?.file).toBe('./routes/[id]/edit.tsx')
+})
+
 test('a reserved file and an ordinary directory of the same name have distinct URLs', async () => {
   await write('routes', ['layout.tsx', 'index.tsx', 'index/index.tsx', 'layout/index.tsx'])
   const manifest = discoverRoutes(root, join(root, 'routes'))
@@ -105,9 +115,9 @@ test('a reserved file and an ordinary directory of the same name have distinct U
 test.each([
   [['index.tsx', 'index.jsx'], /Duplicate index.*index\.jsx.*index\.tsx/],
   [['pages/layout.tsx', 'pages/layout.jsx'], /Duplicate layout.*layout\.jsx.*layout\.tsx/],
-  [['about.tsx', 'about/index.tsx'], /Conflicting routes.*about\.tsx.*about\/index\.tsx/],
-  [['about.tsx', 'about/layout.tsx'], /Conflicting routes.*about\.tsx.*about\/layout\.tsx/],
-  [['[id]/view.tsx', '[name]/edit.tsx'], /Ambiguous parameter directories.*\[id\].*\[name\]/],
+  [['about.tsx', 'about/index.tsx'], /Ambiguous routes.*about\.tsx.*about\/index\.tsx/],
+  [['about.tsx', 'about/layout.tsx'], /Ambiguous routes.*about\.tsx.*about\/layout\.tsx/],
+  [['[id]/view.tsx', '[name]/view.tsx'], /Ambiguous routes.*:id\/view.*\[id\]\/view.*:name\/view.*\[name\]\/view/],
   [['[...rest]/index.tsx'], /Invalid route name.*\[\.\.\.rest\]/],
   [['[9bad]/index.tsx'], /Invalid route name.*\[9bad\]/],
   [['[id].tsx'], /Invalid route name.*\[id\]\.tsx/],

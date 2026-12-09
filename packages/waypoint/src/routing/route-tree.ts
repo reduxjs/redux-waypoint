@@ -1,4 +1,4 @@
-import { parsePath } from './path'
+import { prepareDestinations } from './destinations'
 
 /** Source-independent input to normalization. Module filenames are opaque strings. */
 export type RouteDeclaration =
@@ -25,18 +25,13 @@ function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['
 
   // A parent's trailing slash already separates the child. Keep the child's own trailing slash.
   const separator = parent.endsWith('/') ? '' : '/'
-  const pattern: RouteNode['pattern'] = `${parent}${separator}${path}`
-
-  // This also catches a child that would add a segment after its parent's splat.
-  parsePath(pattern)
-
-  return pattern
+  return `${parent}${separator}${path}`
 }
 
 /**
  * Build an ordered tree from route declarations. Layouts and indexes inherit their parent's URL.
  * Follow parentId to recover their enclosing modules even when several nodes share a pattern.
- * Filenames are preserved for build-time resolution.
+ * Filenames are preserved for build-time resolution. Destinations that can tie for the same URL are rejected here.
  */
 export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteManifest {
   if (!Array.isArray(declarations)) throw new TypeError('defineRoutes expects an array of declarations.')
@@ -49,7 +44,6 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
   /** Visit parents before children so each new node can use its parent's ID and pattern. */
   function visit(siblings: readonly RouteDeclaration[], parent: RouteNode | null): void {
     const parentPattern = parent?.pattern ?? '/'
-    let hasIndex = false
 
     for (const declaration of siblings) {
       // JavaScript callers can pass values TypeScript would reject.
@@ -77,9 +71,6 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
 
       if (kind === 'index') {
         if ('children' in declaration) throw new Error(`An index cannot have children ("${file}").`)
-        if (hasIndex) throw new Error(`Only one index is allowed per parent ("${parentPattern}").`)
-
-        hasIndex = true
         continue
       }
 
@@ -97,5 +88,6 @@ export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteMa
   }
 
   visit(declarations, null)
+  prepareDestinations(nodes)
   return nodes
 }
