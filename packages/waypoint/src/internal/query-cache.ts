@@ -96,7 +96,8 @@ const thrownError = { message: 'Unable to complete this request.' }
 /**
  * Save Waypoint's message in place of each error that a query or mutation of these APIs throws. RTK Query saves a
  * thrown error's name, message and stack where it saves a returned error, and the server renders and delivers what its
- * store has. RTK Query logs the thrown error, and middleware outside this one still sees it in the rejected action.
+ * store has. RTK Query logs the thrown error, and middleware outside this one still sees it in the rejected action. A
+ * mutation's `initiate()` result comes from its thunk rather than the store, so it still has the thrown error.
  */
 export function maskThrownQueryErrors(apis: readonly QueryApi[]): Middleware {
   // Read the endpoints when an action arrives, so those injected after the store was created count too.

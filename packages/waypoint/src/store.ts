@@ -65,7 +65,9 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
    * RTK Query APIs whose reducer and middleware this store includes, so Waypoint can deliver their cache entries. A
    * server request's store saves an error that a query or mutation throws as Waypoint's message, as for a loader's
    * error, so a loader that awaits the query gets that message too. RTK Query logs the original error, and the app's
-   * middleware sees it in the rejected action. Return the failures that the browser should see.
+   * middleware sees it in the rejected action. A mutation's `initiate()` result still has the original error, which a
+   * loader or action that returns the result would send to the browser. Catch what a server implementation throws in
+   * its endpoint, and return the failures that the browser should see.
    */
   apis?: readonly QueryApi<NoInfer<Extract<keyof Reducers, string>>>[]
 }

@@ -220,13 +220,15 @@ describe('an error that a query threw', () => {
     ])
   })
 
-  test('a server store saves Waypoint’s message for an error that a mutation threw', async () => {
+  test('a server store saves Waypoint’s message for a mutation’s thrown error, and its result keeps it', async () => {
     const server = createProjectService({}, 'server')
-    await server.store.dispatch(server.api.endpoints.archiveProject.initiate('alpha'))
+    const archived = await server.store.dispatch(server.api.endpoints.archiveProject.initiate('alpha'))
 
     expect(Object.values(server.store.getState().projectsApi.mutations)).toEqual([
       expect.objectContaining({ status: 'rejected', error: { message: 'Unable to complete this request.' } }),
     ])
+    // RTK Query settles a mutation's result from its thunk, so an endpoint that can throw catches what it throws.
+    expect(archived.error).toMatchObject({ message: unreachable.message })
   })
 
   test('a server store saves Waypoint’s message for an endpoint injected after the store was created', async () => {
