@@ -1007,104 +1007,29 @@ test.each([
 })
 
 describe('middleware that chooses a cache policy after next()', () => {
-  /** Let browsers and CDNs keep the response, as middleware might for every page. */
-  function publish(headers: Headers) {
-    headers.set('Cache-Control', 'public, max-age=600')
-    headers.set('CDN-Cache-Control', 'max-age=3600')
-    headers.set('Surrogate-Control', 'max-age=3600')
-    headers.set('Expires', 'Thu, 01 Jan 2099 00:00:00 GMT')
+  /** Let browsers and CDNs keep every successful response, as middleware might for a public site. */
+  function publish(response: Response) {
+    if (!response.ok) return response
+
+    response.headers.set('Cache-Control', 'public, max-age=600')
+    response.headers.set('CDN-Cache-Control', 'max-age=3600')
+    response.headers.set('Surrogate-Control', 'max-age=3600')
+    response.headers.set('Expires', 'Thu, 01 Jan 2099 00:00:00 GMT')
+
+    return response
   }
 
-  /** The renderer answers like Flight, with a body that no cache may keep. */
-  function flightPage(applicationMiddleware: RequestMiddleware[], routeMiddleware: RequestMiddleware[] = []) {
-    return createRequestHandler(
-      defineRoutes([index('page')]),
-      { page: { middleware: routeMiddleware, default: () => null } },
-      createDefaultStore,
-      async () =>
-        new Response('Flight', { headers: { 'Content-Type': 'text/x-component', 'Cache-Control': 'no-store' } }),
-      applicationMiddleware,
-    )
+  const publishPage: RequestMiddleware = async (_args, next) => {
+    publish(await next())
   }
-
-  const publishers: [string, RequestMiddleware][] = [
-    [
-      'changes its headers',
-      async (_args, next) => {
-        publish((await next()).headers)
-      },
-    ],
-    [
-      'returns a copy',
-      async (_args, next) => {
-        const page = await next()
-        const copy = new Response(page.body, page)
-        publish(copy.headers)
-
-        return copy
-      },
-    ],
-    [
-      'returns a clone',
-      async (_args, next) => {
-        const clone = (await next()).clone()
-        publish(clone.headers)
-
-        return clone
-      },
-    ],
-    [
-      'transforms its body',
-      async (_args, next) => {
-        const page = await next()
-        const transformed = new Response(page.body!.pipeThrough(new TransformStream()), page)
-        publish(transformed.headers)
-
-        return transformed
-      },
-    ],
-  ]
-
-  test.each(publishers)('can’t make a Flight page storable when it %s', async (_, publisher) => {
-    const response = await flightPage([publisher])(request('/'))
-
-    expect(response.status).toBe(200)
-    expect(response.headers.get('Cache-Control')).toBe('no-store')
-    expect(response.headers.get('CDN-Cache-Control')).toBeNull()
-    expect(response.headers.get('Surrogate-Control')).toBeNull()
-    expect(response.headers.get('Expires')).toBeNull()
-    expect(await response.text()).toBe('Flight')
-  })
-
-  test('can’t make a Flight page storable from a route either', async () => {
-    const [, publisher] = publishers[0]!
-    const response = await flightPage([], [publisher])(request('/'))
-
-    expect(response.headers.get('Cache-Control')).toBe('no-store')
-    expect(response.headers.get('CDN-Cache-Control')).toBeNull()
-  })
-
-  test('keeps the other headers it sets on a Flight page', async () => {
-    const response = await flightPage([setResponsePolicy])(request('/'))
-
-    expect([...response.headers]).toEqual([
-      ['cache-control', 'no-store'],
-      ['content-security-policy', "default-src 'self'"],
-      ['content-type', 'text/x-component'],
-      ['set-cookie', 'session=ada; HttpOnly'],
-      ['set-cookie', 'theme=dark'],
-      ['vary', 'Cookie'],
-    ])
-  })
 
   test('decides the cache policy of an HTML page', async () => {
-    const [, publisher] = publishers[0]!
     const handle = createRequestHandler(
       defineRoutes([index('page')]),
       { page: { default: () => null } },
       createDefaultStore,
       render,
-      [publisher],
+      [publishPage],
     )
 
     const response = await handle(request('/'))
@@ -1113,21 +1038,7 @@ describe('middleware that chooses a cache policy after next()', () => {
     expect(response.headers.get('CDN-Cache-Control')).toBe('max-age=3600')
   })
 
-  test('decides the cache policy of a response it answers with in place of a Flight page', async () => {
-    const response = await flightPage([
-      async (_args, next) => {
-        await next()
-        return new Response('Back soon', { status: 503, headers: { 'Cache-Control': 'public, max-age=60' } })
-      },
-    ])(request('/'))
-
-    expect(response.status).toBe(503)
-    expect(response.headers.get('Cache-Control')).toBe('public, max-age=60')
-    expect(await response.text()).toBe('Back soon')
-  })
-
   test('decides the cache policy of a loader’s Response, which answers in place of the page', async () => {
-    const [, publisher] = publishers[0]!
     const handle = createDocumentHandler(
       defineRoutes([index('page')]),
       {
@@ -1137,7 +1048,7 @@ describe('middleware that chooses a cache policy after next()', () => {
         },
       },
       createDefaultStore,
-      [publisher],
+      [publishPage],
     )
 
     const response = await handle(request('/'))

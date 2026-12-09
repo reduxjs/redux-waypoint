@@ -21,7 +21,7 @@ import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { presentRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
-import { bodyHeaders, hasNoStore, setNoStore } from './response-headers'
+import { bodyHeaders, setNoStore } from './response-headers'
 import { prepareRouteAnswer, withPageOptions } from './route-answer'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 import { htmlHeaders, statusDocument } from './status-document'
@@ -261,17 +261,8 @@ function startPage(request: Request) {
   const signal = AbortSignal.any([request.signal, pageWork.signal])
   const selectionSignal = AbortSignal.any([signal, selectionWork.signal])
   let failed = false
-  let noStore = false
   let body: ReadableStream<Uint8Array> | undefined
   let read = false
-
-  /**
-   * Whether `response` sends the page body. Middleware that wraps the body has already locked or read it. A pipe
-   * releases its lock when the body fails, so a body that was read also counts as sent.
-   */
-  function sendsBody(response: Response) {
-    return body !== undefined && (response.body === body || body.locked || read)
-  }
 
   const lifetime: RenderLifetime = {
     signal,
@@ -312,19 +303,13 @@ function startPage(request: Request) {
       return new Response(body, response)
     },
 
-    /** Whether rendering failed after the page answered and `response` sends the page body, which can't finish. */
+    /**
+     * Whether rendering failed after the page answered and `response` sends the page body, which can't finish.
+     * Middleware that wraps the body has already locked or read it. A pipe releases its lock when the body fails, so a
+     * body that was read also counts as sent.
+     */
     sendsFailedBody(response: Response) {
-      return failed && sendsBody(response)
-    },
-
-    /** The renderer marked the page body `no-store`, as it marks Flight, so the body stays unstored after middleware. */
-    keepNoStore() {
-      noStore = true
-    },
-
-    /** Whether `response` sends a page body that the renderer marked `no-store`. */
-    sendsNoStoreBody(response: Response) {
-      return noStore && sendsBody(response)
+      return failed && body !== undefined && (response.body === body || body.locked || read)
     },
   }
 }
@@ -643,8 +628,6 @@ export function createRequestHandler(
         return failurePage(answer)
       }
 
-      if (hasNoStore(response.headers)) page.keepNoStore()
-
       // An invalid submission's page keeps the renderer's status, which becomes 422, with the routes' headers.
       const answered = withPageOptions(response, submission ? { headers: answer.headers } : answer)
 
@@ -673,14 +656,11 @@ export function createRequestHandler(
     // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
     if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)
 
-    let answer = action ? withSeeOther(response) : response
+    const answer = action ? withoutStorage(withSeeOther(response)) : response
 
-    // No cache keeps the answer to a form submission, or a page body that the renderer marked `no-store`, such as
-    // Flight, whatever middleware chose for the page.
-    if (action || page?.sendsNoStoreBody(answer)) answer = withoutStorage(answer)
-
-    // Rendering failed after the page responded, so a response that sends the page body can't finish. The 500 page
-    // that pageStep answers with when rendering fails before the page responds is delivered as middleware left it.
+    // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
+    // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
+    // fails before the page responds.
     if (page?.sendsFailedBody(answer)) return deliver(replaceFailedBody(answer), isHead)
 
     return deliver(answer, isHead)

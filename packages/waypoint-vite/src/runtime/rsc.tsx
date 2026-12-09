@@ -26,7 +26,7 @@ import type {
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
-import { createRequestHandler, readRefreshComponents, varyOn } from '@reduxjs/waypoint/internal/server'
+import { createRequestHandler, readRefreshComponents, setNoStore, varyOn } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
@@ -363,6 +363,11 @@ export function createFlightHandler(
     // tell them apart. Without an endpoint the handler still answers a component request with a 404. Routes and
     // middleware may vary on other fields too.
     varyOn(response.headers, `Accept, ${componentHeader}, ${revalidateHeader}`)
+
+    // No cache may keep a Flight response. Middleware can choose a cache policy after next() or pass the body through
+    // a stream that reads it only once the response is sent, so the delivered response's type decides.
+    const mediaType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
+    if (mediaType === flightType) setNoStore(response.headers)
 
     return response
   }

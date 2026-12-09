@@ -95,27 +95,41 @@ test('the deepest route’s status wins over the default', async () => {
 /** The shell's loader, the report's middleware and Waypoint each vary the public report on their own fields. */
 const publicReportVary = 'Cookie, accept, Accept-Language, X-Waypoint-Component, X-Waypoint-Revalidate'
 
-test('a public report’s document keeps the cache policy that its route middleware chose', async () => {
-  const page = await requestReport('q3', 'document')
+/** The public reports and their titles. Route middleware relays the annual report through an async generator. */
+const publicReports = [
+  ['q3', 'Third quarter'],
+  ['annual', 'Annual report'],
+] as const
 
-  expect(page.status).toBe(202)
-  expect(page.headers.get('Cache-Control')).toBe('public, max-age=600')
-  expect(page.headers.get('CDN-Cache-Control')).toBe('max-age=3600')
-  expect(page.headers.get('Vary')).toBe(publicReportVary)
-  expect(await page.text()).toContain('Third quarter')
-})
+test.each(publicReports)(
+  'the public %s report’s document keeps the cache policy that its route middleware chose',
+  async (id, title) => {
+    const page = await requestReport(id, 'document')
 
-test.each(['navigation', 'revalidation'] as const)(
-  'a Flight %s of a public report stays unstored after its route middleware chose a cache policy',
-  async (kind) => {
-    const answer = await requestReport('q3', kind)
+    expect(page.status).toBe(202)
+    expect(page.headers.get('Cache-Control')).toBe('public, max-age=600')
+    expect(page.headers.get('CDN-Cache-Control')).toBe('max-age=3600')
+    expect(page.headers.get('Vary')).toBe(publicReportVary)
+    expect(await page.text()).toContain(title)
+  },
+)
+
+test.each([
+  ['navigation', 'q3', 'Third quarter'],
+  ['revalidation', 'q3', 'Third quarter'],
+  ['navigation', 'annual', 'Annual report'],
+  ['revalidation', 'annual', 'Annual report'],
+] as const)(
+  'a Flight %s of the public %s report stays unstored after its route middleware chose a cache policy',
+  async (kind, id, title) => {
+    const answer = await requestReport(id, kind)
 
     expect(answer.status).toBe(202)
     expect(answer.headers.get('Content-Type')).toBe('text/x-component')
     expect(answer.headers.get('Cache-Control')).toBe('no-store')
     expect(answer.headers.get('CDN-Cache-Control')).toBeNull()
     expect(answer.headers.get('Vary')).toBe(publicReportVary)
-    expect(await answer.text()).toContain('Third quarter')
+    expect(await answer.text()).toContain(title)
   },
 )
 
@@ -124,8 +138,10 @@ test.each(['document', 'navigation'] as const)('a loader’s thrown Response ans
 
   expect(answer.status).toBe(410)
   expect(await answer.text()).toBe('This report was deleted.')
-  // The route's own Response keeps its headers. The shell above it still renews the session.
+  // The route's own Response keeps its headers, and isn't Flight, so it has no cache policy. The shell above it still
+  // renews the session.
   expect(answer.headers.get('Content-Type')).toBe('text/plain;charset=UTF-8')
+  expect(answer.headers.get('Cache-Control')).toBeNull()
   expect(answer.headers.getSetCookie()).toHaveLength(2)
   expect(answer.headers.get('Vary')).toBe('Accept, X-Waypoint-Component, X-Waypoint-Revalidate')
 })
