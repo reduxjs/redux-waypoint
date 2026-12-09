@@ -14,6 +14,7 @@ import { createBuilder } from 'vite'
 
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
+import { deferred } from '../../../waypoint/test/helpers/async.ts'
 import { routes } from '../fixtures/workspace/routes.ts'
 
 /** The workspace app's source. Its pages read the project service that the tests run and control. */
@@ -148,6 +149,37 @@ export async function openPage(
   })
 
   return record
+}
+
+/**
+ * Hold the next navigation or refresh after the server has rendered it, so it shows the data it read then. The browser
+ * receives the page when the test releases it, unless a newer visit cancels it first. `delivered` tells which happened.
+ */
+export async function holdPage(page: Page, kind: 'navigation' | 'refresh') {
+  const rendered = deferred<void>()
+  const release = deferred<void>()
+  const delivered = deferred<boolean>()
+  let held = false
+
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const headers = request.headers()
+    const isRefresh = headers['x-waypoint-revalidate'] === '1'
+    const isFlight = headers.accept === 'text/x-component'
+    if (held || !isFlight || isRefresh !== (kind === 'refresh')) return route.fallback()
+
+    held = true
+    page.on('requestfinished', (finished) => finished === request && delivered.resolve(true))
+    page.on('requestfailed', (failed) => failed === request && delivered.resolve(false))
+
+    const response = await route.fetch()
+    rendered.resolve()
+
+    await release.promise
+    await route.fulfill({ response }).catch(() => delivered.resolve(false))
+  })
+
+  return { rendered: rendered.promise, delivered: delivered.promise, release: () => release.resolve() }
 }
 
 /** The root layout marks the page once React has hydrated it. */

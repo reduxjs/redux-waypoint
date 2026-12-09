@@ -39,7 +39,9 @@ Loader fields sent to client components must be public and representable by Flig
 
 Register a client-capable route's `.tsx` file normally. Its `loader` runs in RSC. SSR and the browser receive its ordinary component, selector, and boundaries. An explicit `.server.tsx` route renders as a Server Component, so a layout can receive its result through `children`. Server helpers ending in `.server.ts` can be imported by loaders. Browser imports of server-only modules and Node built-ins produce build errors.
 
-Use `vite` for development and `vite build` for production. The build writes an ESM Fetch handler at `dist/server.mjs` and public assets under `dist/client/`. Deploy the whole `dist/` directory and run `waypoint-server` from its parent directory, or host the Fetch handler and public assets separately. With a custom CDN or asset base URL, mount the client files at that URL.
+Use `vite` for development. When Vite reports a server-only module edit, Waypoint revalidates the current route in place. Mounted client components keep their state, including unsaved form fields.
+
+Use `vite build` for production. The build writes an ESM Fetch handler at `dist/server.mjs` and public assets under `dist/client/`. Deploy the whole `dist/` directory and run `waypoint-server` from its parent directory, or host the Fetch handler and public assets separately. With a custom CDN or asset base URL, mount the client files at that URL.
 
 The split follows references between module-level bindings. Initializers and imports used only by a loader or input schema stay on the server. Shared bindings are available on both sides and must be safe to run in both environments. Unclaimed initializers and explicit side-effect imports run with the module. Keep work that needs the request inside the loader.
 
