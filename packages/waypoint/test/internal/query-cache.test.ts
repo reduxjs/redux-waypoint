@@ -248,13 +248,23 @@ describe('an error that a query threw', () => {
     expect(report.error).toEqual({ message: 'Unable to complete this request.' })
   })
 
-  test('a server store keeps RTK’s own error for a query that stopped', async () => {
+  test('a server store keeps the name of the error for a query that stopped, with Waypoint’s message', async () => {
     const server = createProjectService({}, 'server')
     const alpha = server.subscribe('alpha')
     alpha.abort()
     await alpha
 
-    expect(server.summary('alpha').error).toMatchObject({ name: 'AbortError' })
+    expect(server.summary('alpha').error).toEqual({ name: 'AbortError', message: 'Unable to complete this request.' })
+  })
+
+  test('a server store saves Waypoint’s message for an abort error that the implementation threw', async () => {
+    const server = createProjectService({}, 'server')
+    const alpha = server.subscribe('alpha')
+
+    // fetch rejects with one when the implementation's own signal stops it, and RTK marks the rejection as an abort.
+    server.requests[0]!.crash(new DOMException(unreachable.message, 'AbortError'))
+
+    await expect(alpha.unwrap()).rejects.toEqual({ name: 'AbortError', message: 'Unable to complete this request.' })
   })
 
   test('a browser store keeps the error that its own query threw', async () => {

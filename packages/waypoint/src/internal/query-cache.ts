@@ -94,10 +94,17 @@ export function assertQueryApisDeclared(state: object, apis: readonly QueryApi[]
 const thrownError = { message: 'Unable to complete this request.' }
 
 /**
+ * What it saves for a request that stopped. RTK marks any error named `AbortError` as an abort, including an
+ * implementation's own, so the store keeps only the name, which still tells a reader that the request was cancelled.
+ */
+const abortedError = { name: 'AbortError', ...thrownError }
+
+/**
  * Save Waypoint's message in place of each error that a query or mutation of these APIs throws. RTK Query saves a
  * thrown error's name, message and stack where it saves a returned error, and the server renders and delivers what its
- * store has. RTK Query logs the thrown error, and middleware outside this one still sees it in the rejected action. A
- * mutation's `initiate()` result comes from its thunk rather than the store, so it still has the thrown error.
+ * store has. RTK Query logs an error that it catches while the request runs, and middleware outside this one still sees
+ * it in the rejected action. A mutation's `initiate()` result comes from its thunk rather than the store, so it still
+ * has the thrown error.
  */
 export function maskThrownQueryErrors(apis: readonly QueryApi[]): Middleware {
   // Read the endpoints when an action arrives, so those injected after the store was created count too.
@@ -105,13 +112,10 @@ export function maskThrownQueryErrors(apis: readonly QueryApi[]): Middleware {
     apis.some((api) => Object.values(api.endpoints).some((endpoint) => endpoint.matchRejected(action)))
 
   return () => (next) => (action) => {
-    // A returned error is rejected with a value. RTK's own rejections, for an abort or a skipped request, describe
-    // nothing about the server.
-    if (!isRejected(action) || action.meta.rejectedWithValue || action.meta.aborted || action.meta.condition) {
-      return next(action)
-    }
+    // An error that the endpoint returned rejects with a value, and the app chose what it says.
+    if (!isRejected(action) || action.meta.rejectedWithValue || !isEndpointRejection(action)) return next(action)
 
-    return next(isEndpointRejection(action) ? { ...action, error: thrownError } : action)
+    return next({ ...action, error: action.meta.aborted ? abortedError : thrownError })
   }
 }
 
