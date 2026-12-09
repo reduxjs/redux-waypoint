@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 import { defineRoutes, layout, route } from '../../waypoint/src/index'
 import { waypoint } from '../src'
@@ -118,4 +118,35 @@ test('HEAD has the status and headers that GET has, without rendering', async ()
   expect(head.headers.getSetCookie()).toHaveLength(2)
   expect(head.headers.get('Cache-Control')).toBe('private, max-age=60')
   expect(head.body).toBeNull()
+})
+
+/** Read the report whose loader fails, with the failure's log kept out of the test output. */
+async function requestBrokenReport(method: 'GET' | 'HEAD') {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  try {
+    return await handle(new Request('https://example.com/reports/broken', { method }))
+  } finally {
+    report.mockRestore()
+  }
+}
+
+test('a document that shows a loader’s failure keeps the routes’ status and cookies, but not their cache policy', async () => {
+  const page = await requestBrokenReport('GET')
+
+  expect(page.status).toBe(200)
+  expect(page.headers.get('Cache-Control')).toBe('no-store')
+  expect(page.headers.getSetCookie()).toHaveLength(2)
+  expect(await page.text()).toContain('This report can’t be shown right now.')
+})
+
+test('HEAD of a page that shows a loader’s failure has the status and headers that GET has', async () => {
+  const head = await requestBrokenReport('HEAD')
+  const page = await requestBrokenReport('GET')
+
+  expect(head.status).toBe(page.status)
+  expect(head.headers.get('Cache-Control')).toBe('no-store')
+  expect([...head.headers]).toEqual([...page.headers])
+  expect(head.body).toBeNull()
+  await page.body?.cancel()
 })
