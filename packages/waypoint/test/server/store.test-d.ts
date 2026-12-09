@@ -1,3 +1,4 @@
+import type { SerializedError } from '@reduxjs/toolkit'
 import type { LoaderArgs, RequestContext } from '@reduxjs/waypoint'
 
 import { createApi as createCoreApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
@@ -96,6 +97,59 @@ test('a middleware callback can read the request context and infers the thunk ex
   }
 
   createDocumentHandler([], modules, createStore)
+})
+
+test('an endpoint that runs a server-only implementation from the extra argument keeps RTK Query’s types', () => {
+  type Book = { id: string; title: string }
+  interface Shelf {
+    find(id: string): Promise<Book | undefined>
+  }
+
+  type ShelfExtra = { shelf: Shelf | undefined }
+  type ShelfError = { status: 404 } | { status: 'SERVER_ONLY'; error: string }
+  const shelf = createContextKey<Shelf>('shelf')
+
+  const booksApi = createReactApi({
+    reducerPath: 'booksApi',
+    baseQuery: fakeBaseQuery<ShelfError>(),
+    endpoints: (build) => ({
+      getBook: build.query<Book, string>({
+        async queryFn(id, { extra, endpoint }) {
+          const { shelf } = extra as ShelfExtra
+          if (!shelf) return { error: { status: 'SERVER_ONLY', error: `"${endpoint}" runs only on the server.` } }
+
+          const book = await shelf.find(id)
+          return book ? { data: book } : { error: { status: 404 } }
+        },
+      }),
+    }),
+  })
+
+  const createStore = defineStore({
+    reducer: { [booksApi.reducerPath]: booksApi.reducer },
+    middleware: (getDefaultMiddleware, context) => {
+      const extraArgument: ShelfExtra = { shelf: context?.get(shelf) }
+
+      return getDefaultMiddleware({ thunk: { extraArgument } }).concat(booksApi.middleware)
+    },
+    apis: [booksApi],
+  })
+  type AppStore = ReturnType<typeof createStore>
+
+  const loader = async ({ store }: LoaderArgs<{}, AppStore>) => ({
+    book: await store.dispatch(booksApi.endpoints.getBook.initiate('alpha')).unwrap(),
+  })
+  expectTypeOf<Awaited<ReturnType<typeof loader>>['book']>().toEqualTypeOf<Book>()
+
+  const state = createStore({ pathname: '/', pattern: '/' }).getState()
+  expectTypeOf(booksApi.endpoints.getBook.select('alpha')(state).data).toEqualTypeOf<Book | undefined>()
+
+  const useBook = () => booksApi.endpoints.getBook.useQueryState('alpha')
+  expectTypeOf<ReturnType<typeof useBook>['data']>().toEqualTypeOf<Book | undefined>()
+  expectTypeOf<ReturnType<typeof useBook>['error']>().toEqualTypeOf<ShelfError | SerializedError | undefined>()
+
+  // @ts-expect-error The browser selects the entry by the same argument type as the loader.
+  booksApi.endpoints.getBook.select(1)
 })
 
 const coreApi = createCoreApi({

@@ -50,9 +50,12 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
   reducer?: Reducers
   /**
    * RTK's middleware callback. A server request store also receives the request context. SSR and browser stores
-   * receive undefined. To send a server-only credential with RTK Query requests, pass it as the thunk's
-   * `extraArgument` and read it in `prepareHeaders(headers, { extra })`. Never put a credential in state or query
-   * arguments: Waypoint sends both to the browser.
+   * receive undefined. To give RTK Query a server-only value that middleware set, such as a credential or a database
+   * client, pass it as the thunk's `extraArgument`. RTK Query passes it to `prepareHeaders` and `queryFn` as `extra`,
+   * so loaders and actions can run queries with it. A browser store has none: an endpoint that needs one returns an
+   * error there, and the browser reads the entries that loaders delivered with `select` or `useQueryState`. A query
+   * hook runs the query again for a failed entry, as RTK does for any entry without data. Never put a credential in
+   * state or query arguments: Waypoint sends both to the browser.
    */
   middleware?: (
     getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers>>,
