@@ -1341,7 +1341,10 @@ describe('an action that doesn’t revalidate', () => {
    * away. The page's own requests still go through the held fetches.
    */
   function noteFrom(controller: ReturnType<typeof browser>['controller'], answered = Promise.resolve()) {
-    const answer = Response.json({ data: { text: 'Saved' } }, { headers: { 'X-Waypoint-Action-Revalidate': 'none' } })
+    const answer = Response.json(
+      { data: { text: 'Saved' } },
+      { headers: { 'X-Waypoint-Action-Result': 'success', 'X-Waypoint-Action-Revalidate': 'none' } },
+    )
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => answered.then(() => answer)),
@@ -1364,7 +1367,11 @@ describe('an action that doesn’t revalidate', () => {
   test('refreshes the page after all when its result never arrives', async () => {
     const { controller } = browser()
     const fetches = holdFetches()
-    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Waypoint-Action-Result': 'success',
+      'X-Waypoint-Action-Revalidate': 'none',
+    }
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('{"data":', { headers })),

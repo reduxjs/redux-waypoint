@@ -55,7 +55,7 @@ export type ErrorProps<Module = unknown> = ModuleInputs<Module> & {
 type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
-type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
+export type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
 /** Arguments every server operation receives. */
@@ -166,7 +166,7 @@ export type ActionCall<Input, Data> = (
 /** The browser sends the schema's input type, and the handler receives its output type. */
 type RouteAction<Declared> =
   Declared extends Action<infer Schema, infer Result, never>
-    ? ActionCall<StandardSchemaV1.InferInput<Schema>, Awaited<Result>>
+    ? ActionCall<StandardSchemaV1.InferInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
     : never
 
 /** A module that exports `actions` receives a callable for each one. */

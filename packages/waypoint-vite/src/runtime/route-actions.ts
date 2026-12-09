@@ -4,6 +4,7 @@ import type { NavigationController } from '@reduxjs/waypoint/internal/navigation
 import {
   actionHeader,
   actionIdentity,
+  actionResultHeader,
   actionRevalidateHeader,
   invalidStatus,
   isJsonType,
@@ -120,7 +121,8 @@ export async function callAction(
     return { status: 'redirect', location: redirect }
   }
 
-  if (response.ok && isJson(response)) {
+  const result = response.headers.get(actionResultHeader)
+  if (result === 'success' && response.ok && isJson(response)) {
     // The handler finished before the server answered, so the refresh is owed even if the body never arrives. A
     // navigation that starts while the body arrives reads the change. An answer that declines the refresh leaves the
     // controller alone while its body arrives, so it neither waits for nor satisfies the refreshes that other answers
@@ -136,7 +138,7 @@ export async function callAction(
     return { status: 'success', data }
   }
 
-  if (response.status === invalidStatus && isJson(response)) {
+  if (result === 'invalid' && response.status === invalidStatus && isJson(response)) {
     const { issues } = (await response.json()) as { issues: ActionIssue[] }
     return { status: 'invalid', issues }
   }

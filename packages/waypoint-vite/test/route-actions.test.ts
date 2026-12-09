@@ -8,6 +8,8 @@ import { callAction } from '../src/runtime/route-actions'
 
 const owner = '0123456789abcdef0123456789abcdef'
 const actions = { owner, names: ['rename'], url: '/projects/alpha' }
+const successHeaders = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Result': 'success' }
+const invalidHeaders = { 'X-Waypoint-Action-Result': 'invalid' }
 
 /**
  * A controller showing one visit to `page`. The page only describes the visit, since visits don't compare URLs. The
@@ -56,7 +58,7 @@ function answer(response: Response) {
 
 /** A success whose answer names a revalidation policy. `none` declines the refresh. */
 function successWithPolicy(data: unknown, policy = 'none') {
-  return Response.json({ data }, { headers: { 'X-Waypoint-Action-Revalidate': policy } })
+  return Response.json({ data }, { headers: { ...successHeaders, 'X-Waypoint-Action-Revalidate': policy } })
 }
 
 function redirectTo(location: string) {
@@ -68,7 +70,7 @@ afterEach(() => {
 })
 
 test('posts the input as JSON to the page and resolves a success once the page shows its change', async () => {
-  const fetch = answer(Response.json({ data: { name: 'Apollo' } }))
+  const fetch = answer(Response.json({ data: { name: 'Apollo' } }, { headers: successHeaders }))
   const browser = controllerOn('/projects/alpha')
 
   const calling = callAction(browser.controller, actions, 'rename', { name: 'Apollo' })
@@ -88,8 +90,13 @@ test('posts the input as JSON to the page and resolves a success once the page s
 })
 
 test.each([
-  ['schema issues', Response.json({ issues: [{ message: 'Enter a name.' }] }, { status: 422 }), 'invalid'],
+  [
+    'schema issues',
+    Response.json({ issues: [{ message: 'Enter a name.' }] }, { status: 422, headers: invalidHeaders }),
+    'invalid',
+  ],
   ['a 422 that Waypoint didn’t send', new Response('Unprocessable', { status: 422 }), 'failed'],
+  ['the handler’s own JSON error', Response.json({ issues: [] }, { status: 422 }), 'failed'],
   ['a denial', new Response('Forbidden', { status: 403 }), 'failed'],
 ])('answers %s without refreshing the page', async (_case, response, status) => {
   answer(response)
@@ -101,9 +108,19 @@ test.each([
   expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
 })
 
+test('a handler’s own successful JSON response is an unexpected action answer', async () => {
+  const fetch = answer(Response.json({ data: 'A document, not action data' }))
+  const { controller } = controllerOn('/projects/alpha')
+
+  await expect(callAction(controller, actions, 'rename', {})).rejects.toThrow(/Unexpected response.*200/)
+  expect(fetch).toHaveBeenCalledOnce()
+  expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
+  expect(controller.navigate).not.toHaveBeenCalled()
+})
+
 test('a success refreshes the page once its status arrives, even if its body never does', async () => {
   const body = new TransformStream<Uint8Array, Uint8Array>()
-  answer(new Response(body.readable, { headers: { 'Content-Type': 'application/json' } }))
+  answer(new Response(body.readable, { headers: successHeaders }))
   const { controller } = controllerOn('/projects/alpha')
 
   const calling = callAction(controller, actions, 'rename', { name: 'Apollo' })
@@ -115,7 +132,7 @@ test('a success refreshes the page once its status arrives, even if its body nev
 })
 
 test('aborting after a success arrives resolves with it while the page refreshes', async () => {
-  answer(Response.json({ data: { name: 'Apollo' } }))
+  answer(Response.json({ data: { name: 'Apollo' } }, { headers: successHeaders }))
   const { controller } = controllerOn('/projects/alpha')
   const unmounted = new AbortController()
 
@@ -143,7 +160,7 @@ describe('a success whose action declines the refresh', () => {
 
   test('rejects and refreshes the page after all if its body never arrives', async () => {
     const body = new TransformStream<Uint8Array, Uint8Array>()
-    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    const headers = { ...successHeaders, 'X-Waypoint-Action-Revalidate': 'none' }
     answer(new Response(body.readable, { headers }))
     const { controller } = controllerOn('/projects/alpha')
 
@@ -158,7 +175,7 @@ describe('a success whose action declines the refresh', () => {
   })
 
   test('rejects and refreshes the page after all if its body isn’t JSON', async () => {
-    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    const headers = { ...successHeaders, 'X-Waypoint-Action-Revalidate': 'none' }
     answer(new Response('{"data":', { headers }))
     const { controller } = controllerOn('/projects/alpha')
 
@@ -174,7 +191,7 @@ describe('a success whose action declines the refresh', () => {
 
     const calling = callAction(browser.controller, actions, 'note', { text: 'Saved' })
     browser.startNavigation('/projects/beta')
-    const headers = { 'Content-Type': 'application/json', 'X-Waypoint-Action-Revalidate': 'none' }
+    const headers = { ...successHeaders, 'X-Waypoint-Action-Revalidate': 'none' }
     response.resolve(new Response(body.readable, { headers }))
     await vi.waitFor(() => expect(browser.controller.revalidateAfterAction).toHaveBeenCalledOnce())
 
@@ -236,7 +253,11 @@ describe('a success whose action declines the refresh', () => {
   })
 
   test.each([
-    ['schema issues', Response.json({ issues: [{ message: 'Enter a note.' }] }, { status: 422 }), 'invalid'],
+    [
+      'schema issues',
+      Response.json({ issues: [{ message: 'Enter a note.' }] }, { status: 422, headers: invalidHeaders }),
+      'invalid',
+    ],
     ['a denial', new Response('Forbidden', { status: 403 }), 'failed'],
   ])('answers %s as any action does', async (_case, response, status) => {
     response.headers.set('X-Waypoint-Action-Revalidate', 'none')

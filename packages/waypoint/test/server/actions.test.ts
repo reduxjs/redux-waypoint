@@ -147,6 +147,7 @@ describe('a declared action', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     // The browser refreshes the page after it, since the action keeps the default.
     expect(response.headers.has('X-Waypoint-Action-Revalidate')).toBe(false)
+    expect(response.headers.get('X-Waypoint-Action-Result')).toBe('success')
     expect(await response.json()).toEqual({ data: { id: 'alpha', name: 'Renamed' } })
     expect(app.events).toEqual(['shell before', 'rename', 'shell after'])
     expect(app.names.get('alpha')).toBe('Renamed')
@@ -163,6 +164,7 @@ describe('a declared action', () => {
     const response = await app.handle(post('/projects/alpha', app.rename, { name: '   ' }, { 'X-Viewer': 'Ada' }))
 
     expect(response.status).toBe(422)
+    expect(response.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
     expect(await response.json()).toEqual({ issues: [{ message: expect.any(String), path: ['name'] }] })
     expect(app.events).toEqual(['shell before', 'shell after'])
     expect(app.names.get('alpha')).toBe('Alpha')
@@ -243,6 +245,7 @@ describe('a declared action', () => {
     const started = deferred<void>()
     const saving = deferred<void>()
     const saved = vi.fn()
+    const cancel = vi.fn()
     const routes = defineRoutes([index('home')])
     const handle = createDocumentHandler(routes, {
       home: {
@@ -253,6 +256,7 @@ describe('a declared action', () => {
               started.resolve()
               await saving.promise
               saved(request.signal.aborted)
+              return new Response(new ReadableStream({ cancel }))
             },
           }),
         },
@@ -275,6 +279,7 @@ describe('a declared action', () => {
     saving.resolve()
     await vi.waitFor(() => expect(saved).toHaveBeenCalledWith(true))
     await vi.waitFor(() => expect(releaseQueries).toHaveBeenCalledOnce())
+    expect(cancel).toHaveBeenCalledOnce()
   })
 })
 
@@ -323,6 +328,7 @@ describe('an action that doesn’t revalidate', () => {
 
     expect(response.status).toBe(204)
     expect(response.headers.get('X-Waypoint-Redirect')).toBe('https://example.com/projects')
+    expect(response.headers.has('X-Waypoint-Action-Result')).toBe(false)
     expect(response.headers.has(revalidateHeader)).toBe(false)
   })
 })
