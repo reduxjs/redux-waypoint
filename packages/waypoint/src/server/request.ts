@@ -21,7 +21,7 @@ import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { presentRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
-import { bodyHeaders, isCachePolicy } from './response-headers'
+import { bodyHeaders, setNoStore } from './response-headers'
 import { prepareRouteAnswer, withPageOptions } from './route-answer'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 import { htmlHeaders, statusDocument } from './status-document'
@@ -152,9 +152,9 @@ function replaceFailedBody(response: Response) {
 
   const failure = statusDocument(500)
   for (const [name, value] of response.headers) {
-    if (!bodyHeaders.has(name) && !isCachePolicy(name)) failure.headers.append(name, value)
+    if (!bodyHeaders.has(name)) failure.headers.append(name, value)
   }
-  failure.headers.set('Cache-Control', 'no-store')
+  setNoStore(failure.headers)
 
   return failure
 }
@@ -196,15 +196,12 @@ function asInvalidSubmission(response: Response) {
 }
 
 /**
- * No cache keeps an answer to a form submission, whatever middleware chose for the page. The page for an invalid
- * submission has the visitor's input.
+ * No cache keeps the response, whatever middleware chose for the page. The page for an invalid submission has the
+ * visitor's input, and a page that shows a loader's failure would keep showing it after its cause is gone.
  */
 function withoutStorage(response: Response) {
   const headers = new Headers(response.headers)
-  for (const name of [...headers.keys()]) {
-    if (isCachePolicy(name)) headers.delete(name)
-  }
-  headers.set('Cache-Control', 'no-store')
+  setNoStore(headers)
 
   // The copy keeps the same body stream, so the page still recognizes its own body.
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
@@ -418,6 +415,9 @@ export function createRequestHandler(
     // Set once every middleware has continued and the page starts.
     let page: ReturnType<typeof startPage> | undefined
 
+    // Set when a route loader failed for the page, whether an Error view shows the failure or the page answers 500.
+    let loaderFailed = false
+
     /** Run the application middleware for one pass, around matching the route and running its middleware. */
     function runPass(pass: Pass, routeStep: (args: RequestMiddlewareArgs) => Response | Promise<Response>) {
       const args = { request: pass.request, context: pass.context.middleware }
@@ -583,6 +583,8 @@ export function createRequestHandler(
       // until it ends. A Response without a body, such as a redirect, ends that work now.
       if (answer.kind === 'response') return page.respond(answer.response)
 
+      loaderFailed = answer.failed
+
       // The loaders' deferred work stops with the page's, and preparation already observed their deferred fields.
       if (isHead) {
         page.end()
@@ -659,10 +661,16 @@ export function createRequestHandler(
     // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
     if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)
 
-    const answer = action ? withoutStorage(withSeeOther(response)) : response
+    let answer = action ? withSeeOther(response) : response
+
+    // A page whose Error view shows a loader's failure still answers 200, so middleware that checks `response.ok`
+    // can't tell it from a successful page. A response that middleware answers with in place of that page after
+    // next() isn't stored either. The handler can't reliably tell a replacement from the page in a new body, and an
+    // uncached replacement costs less than a cached failure.
+    if (action || loaderFailed) answer = withoutStorage(answer)
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
-    // response is delivered as middleware left it, including the 500 page that pageStep answers with when rendering
+    // response keeps the body that middleware chose, including the 500 page that pageStep answers with when rendering
     // fails before the page responds.
     if (page?.sendsFailedBody(answer)) return deliver(replaceFailedBody(answer), isHead)
 

@@ -26,7 +26,7 @@ import type {
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
-import { createRequestHandler, readRefreshComponents, varyOn } from '@reduxjs/waypoint/internal/server'
+import { createRequestHandler, readRefreshComponents, setNoStore, varyOn } from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
@@ -34,7 +34,7 @@ import { componentRequest } from './component-request'
 import { ShownFrame } from './component-view'
 import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
-import { flightType } from './model'
+import { flightType, revalidateHeader } from './model'
 import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
@@ -336,7 +336,7 @@ export function createFlightHandler(
       : undefined
 
     if (isNavigation) {
-      const revalidate = request.headers.get('X-Waypoint-Revalidate') === '1'
+      const revalidate = request.headers.get(revalidateHeader) === '1'
       const shown = revalidate ? readRefreshComponents(request, isLoadable) : []
       return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components, shown)
     }
@@ -359,9 +359,15 @@ export function createFlightHandler(
   return async (request: Request) => {
     const response = await handle(request)
 
-    // A component request asks the same URL with the same Accept, so a cache must tell the two apart. Without an
-    // endpoint the handler still answers that request with a 404. Routes and middleware may vary on other fields too.
-    varyOn(response.headers, `Accept, ${componentHeader}`)
+    // A component request and a refresh ask for the same URL with the same Accept as a navigation, so a cache must
+    // tell them apart. Without an endpoint the handler still answers a component request with a 404. Routes and
+    // middleware may vary on other fields too.
+    varyOn(response.headers, `Accept, ${componentHeader}, ${revalidateHeader}`)
+
+    // No cache may keep a Flight response. Middleware can choose a cache policy after next() or pass the body through
+    // a stream that reads it only once the response is sent, so the delivered response's type decides.
+    const mediaType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
+    if (mediaType === flightType) setNoStore(response.headers)
 
     return response
   }

@@ -36,6 +36,19 @@ export function isCachePolicy(name: string) {
   )
 }
 
+/** Whether `Cache-Control` forbids every cache from storing the response. */
+export function hasNoStore(headers: Headers) {
+  return /\bno-store\b/i.test(headers.get('Cache-Control') ?? '')
+}
+
+/** Replace every cache policy, including the CDNs' own headers, with `Cache-Control: no-store`. */
+export function setNoStore(headers: Headers) {
+  for (const name of [...headers.keys()]) {
+    if (isCachePolicy(name)) headers.delete(name)
+  }
+  headers.set('Cache-Control', 'no-store')
+}
+
 /**
  * Add `values` to the `Vary` header, keeping each field name once, as first spelled. A `*` already varies on
  * everything, so it replaces the list.

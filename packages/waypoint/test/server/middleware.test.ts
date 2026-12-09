@@ -739,13 +739,39 @@ const failLoading = () => {
 }
 
 const earlyFailures = [
-  ['the page shell throws', { default: failRendering }],
-  ['no route can present a loader failure', { loader: failLoading, default: () => null }],
+  [
+    'the page shell throws',
+    { default: failRendering },
+    // Middleware saw the 500 page, so its response is delivered as it left it.
+    [
+      ['cache-control', 'private'],
+      ['cdn-cache-control', 'max-age=60'],
+      ['content-security-policy', "default-src 'self'"],
+      ['content-type', 'text/html; charset=utf-8'],
+      ['set-cookie', 'session=ada; HttpOnly'],
+      ['set-cookie', 'theme=dark'],
+      ['surrogate-control', 'max-age=60'],
+      ['vary', 'Cookie'],
+    ],
+  ],
+  [
+    'no route can present a loader failure',
+    { loader: failLoading, default: () => null },
+    // No cache may keep a page that a loader's failure decided, so only the cache policy changes.
+    [
+      ['cache-control', 'no-store'],
+      ['content-security-policy', "default-src 'self'"],
+      ['content-type', 'text/html; charset=utf-8'],
+      ['set-cookie', 'session=ada; HttpOnly'],
+      ['set-cookie', 'theme=dark'],
+      ['vary', 'Cookie'],
+    ],
+  ],
 ] as const
 
 test.each(earlyFailures)(
-  'when %s, the 500 page keeps the headers that application middleware set after next()',
-  async (_, page) => {
+  'when %s, application middleware sets the 500 page’s headers after next()',
+  async (_, page, headers) => {
     const report = captureErrorLog()
 
     try {
@@ -759,17 +785,7 @@ test.each(earlyFailures)(
       expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
       expect(report).toHaveBeenCalledOnce()
 
-      // Middleware saw the 500 page, so its response is delivered as it left it.
-      expect([...response.headers]).toEqual([
-        ['cache-control', 'private'],
-        ['cdn-cache-control', 'max-age=60'],
-        ['content-security-policy', "default-src 'self'"],
-        ['content-type', 'text/html; charset=utf-8'],
-        ['set-cookie', 'session=ada; HttpOnly'],
-        ['set-cookie', 'theme=dark'],
-        ['surrogate-control', 'max-age=60'],
-        ['vary', 'Cookie'],
-      ])
+      expect([...response.headers]).toEqual(headers)
     } finally {
       report.mockRestore()
     }
@@ -1004,6 +1020,183 @@ test.each([
   expect(await text).toBe('Members')
   expect(page.loaderSignal().aborted).toBe(true)
   expect(page.canceled).not.toHaveBeenCalled()
+})
+
+describe('middleware that chooses a cache policy after next()', () => {
+  /** Let browsers and CDNs keep every successful response, as middleware might for a public site. */
+  function publish(response: Response) {
+    if (!response.ok) return response
+
+    response.headers.set('Cache-Control', 'public, max-age=600')
+    response.headers.set('CDN-Cache-Control', 'max-age=3600')
+    response.headers.set('Surrogate-Control', 'max-age=3600')
+    response.headers.set('Expires', 'Thu, 01 Jan 2099 00:00:00 GMT')
+
+    return response
+  }
+
+  const publishPage: RequestMiddleware = async (_args, next) => {
+    publish(await next())
+  }
+
+  /** Pass each chunk on. The generator starts reading the body only once the response it sends is read. */
+  async function* relay(body: ReadableStream<Uint8Array>) {
+    yield* body
+  }
+
+  const publishers: [string, RequestMiddleware][] = [
+    ['changes its headers', publishPage],
+    [
+      'returns a copy',
+      async (_args, next) => {
+        const page = await next()
+        return publish(new Response(page.body, page))
+      },
+    ],
+    ['returns a clone', async (_args, next) => publish((await next()).clone())],
+    [
+      'transforms its body',
+      async (_args, next) => {
+        const page = await next()
+        return publish(new Response(page.body?.pipeThrough(new TransformStream()), page))
+      },
+    ],
+    [
+      'relays its body through an async generator',
+      async (_args, next) => {
+        const page = await next()
+        return publish(new Response(page.body && ReadableStream.from(relay(page.body)), page))
+      },
+    ],
+  ]
+
+  /** A page whose loader fails, with an Error view that shows the failure, so the page still answers 200. */
+  function failingPage(applicationMiddleware: RequestMiddleware[], routeMiddleware: RequestMiddleware[] = []) {
+    const handle = createDocumentHandler(
+      defineRoutes([index('page')]),
+      {
+        page: {
+          middleware: routeMiddleware,
+          loader: failLoading,
+          Error: () => createElement('p', null, 'The page is unavailable.'),
+          default: () => null,
+        },
+      },
+      createDefaultStore,
+      applicationMiddleware,
+    )
+
+    return async (init?: RequestInit) => {
+      const report = captureErrorLog()
+
+      try {
+        return await handle(request('/', init))
+      } finally {
+        report.mockRestore()
+      }
+    }
+  }
+
+  function expectUnstored(response: Response) {
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.get('CDN-Cache-Control')).toBeNull()
+    expect(response.headers.get('Surrogate-Control')).toBeNull()
+    expect(response.headers.get('Expires')).toBeNull()
+  }
+
+  test.each(publishers)('can’t make a page that shows a loader’s failure storable when it %s', async (_, publisher) => {
+    const response = await failingPage([publisher])()
+
+    expect(response.status).toBe(200)
+    expectUnstored(response)
+    expect(await response.text()).toContain('<p>The page is unavailable.</p>')
+  })
+
+  test.each([
+    ['application', 'GET'],
+    ['application', 'HEAD'],
+    ['route', 'GET'],
+    ['route', 'HEAD'],
+  ] as const)(
+    '%s middleware can’t make a page that shows a loader’s failure storable for %s',
+    async (owner, method) => {
+      const page = owner === 'application' ? failingPage([publishPage]) : failingPage([], [publishPage])
+      const response = await page({ method })
+
+      expect(response.status).toBe(200)
+      expectUnstored(response)
+    },
+  )
+
+  test('keeps the other headers it sets on a page that shows a loader’s failure', async () => {
+    const response = await failingPage([setResponsePolicy])()
+
+    expect([...response.headers]).toEqual([
+      ['cache-control', 'no-store'],
+      ['content-security-policy', "default-src 'self'"],
+      ['content-type', 'text/html; charset=utf-8'],
+      ['set-cookie', 'session=ada; HttpOnly'],
+      ['set-cookie', 'theme=dark'],
+      ['vary', 'Cookie'],
+    ])
+  })
+
+  test('can’t store a response it answers with in place of a page that shows a loader’s failure', async () => {
+    const response = await failingPage([
+      async (_args, next) => {
+        await next()
+        return new Response('Back soon', { headers: { 'Cache-Control': 'public, max-age=60' } })
+      },
+    ])()
+
+    // Waypoint can't tell this response from the page in a new body, so it keeps both out of caches.
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await response.text()).toBe('Back soon')
+  })
+
+  test('decides the cache policy of a response it answers with without calling next()', async () => {
+    const response = await failingPage([
+      () => new Response('Back soon', { headers: { 'Cache-Control': 'public, max-age=60' } }),
+    ])()
+
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=60')
+    expect(await response.text()).toBe('Back soon')
+  })
+
+  test('decides the cache policy of an HTML page', async () => {
+    const handle = createRequestHandler(
+      defineRoutes([index('page')]),
+      { page: { default: () => null } },
+      createDefaultStore,
+      render,
+      [publishPage],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=600')
+    expect(response.headers.get('CDN-Cache-Control')).toBe('max-age=3600')
+  })
+
+  test('decides the cache policy of a loader’s Response, which answers in place of the page', async () => {
+    const handle = createDocumentHandler(
+      defineRoutes([index('page')]),
+      {
+        page: {
+          loader: () => new Response('Report', { headers: { 'Cache-Control': 'no-store' } }),
+          default: () => null,
+        },
+      },
+      createDefaultStore,
+      [publishPage],
+    )
+
+    const response = await handle(request('/'))
+
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=600')
+    expect(await response.text()).toBe('Report')
+  })
 })
 
 async function* upperCase(body: ReadableStream<Uint8Array>) {

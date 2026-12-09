@@ -5,7 +5,7 @@ import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
-import { DocumentRequired, flightType } from './model'
+import { DocumentRequired, flightType, revalidateHeader } from './model'
 import { clientModulesLoaded } from './module-loads'
 import { readStateUpdates } from './state-updates'
 
@@ -85,7 +85,7 @@ async function readDestination(
   shownComponents: string | undefined,
 ): Promise<Destination> {
   const headers: Record<string, string> = { Accept: flightType }
-  if (revalidate) headers['X-Waypoint-Revalidate'] = '1'
+  if (revalidate) headers[revalidateHeader] = '1'
   if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
 
   const response = await fetch(url, {

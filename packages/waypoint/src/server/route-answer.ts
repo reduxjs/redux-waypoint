@@ -6,14 +6,19 @@ import type { BoundModule, DocumentStore } from './module-binding'
 import { createPromiseReader } from '../modules/promise-reader'
 import { discardResponse, startRouteLoader } from './load-module'
 import { copyResponse } from './middleware'
-import { isCachePolicy, varyOn } from './response-headers'
+import { hasNoStore, isCachePolicy, setNoStore, varyOn } from './response-headers'
 
 /** A route loader's outcome when the page renders: its record, or the failure that its Error view shows. */
 export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
 
-/** The deepest route's status and the merged headers that the routes chose for the page they render. */
+/**
+ * The deepest route's status and the merged headers that the routes chose for the page they render. A page that shows
+ * a loader's failure has `Cache-Control: no-store` in place of their cache policy.
+ */
 export type PageAnswer = PageOptions & {
   kind: 'page'
+  /** A route's loader failed, so no cache may keep the page, whatever headers middleware sets on it. */
+  failed: boolean
   /** A route's loader failed where no Error view can show the failure, so a document or HEAD answers 500. */
   unshownFailure: boolean
   /** Each matched file's settled outcome, for its views and selectors. */
@@ -77,7 +82,7 @@ function discardOutcome(pending: RouteOutcome | RouteAnswer | Promise<RouteOutco
  */
 async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal): Promise<RouteAnswer> {
   const outcomes = new Map<string, RenderedOutcome>()
-  const page: PageAnswer = { kind: 'page', headers: new Headers(), unshownFailure: false, outcomes }
+  const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, outcomes }
 
   for (const [index, { file, outcome: pending, hasErrorView }] of routes.entries()) {
     const outcome = await pending
@@ -93,6 +98,7 @@ async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal
     if (outcome.kind === 'failed') {
       // Once the page has ended, a loader that uses its signal can fail because of it.
       if (!signal.aborted) console.error(`Module "${file}" failed.`, outcome.error)
+      page.failed = true
       page.unshownFailure ||= !hasErrorView
       continue
     }
@@ -100,6 +106,11 @@ async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal
     if (outcome.status) page.status = outcome.status
     mergeHeaders(page.headers, outcome.headers)
   }
+
+  // The routes chose their cache policy for a successful page. A cache that kept this one would keep showing the
+  // failure after its cause is gone. The headers are sent before rendering starts, so a failure that only rendering
+  // reveals, such as a deferred field's, keeps the routes' policy.
+  if (page.failed) setNoStore(page.headers)
 
   return page
 }
@@ -148,7 +159,7 @@ export function prepareRouteAnswer(
  */
 export function withPageOptions(rendered: Response, options: PageOptions): Response {
   const headers = new Headers(rendered.headers)
-  const noStore = /\bno-store\b/i.test(rendered.headers.get('Cache-Control') ?? '')
+  const noStore = hasNoStore(rendered.headers)
 
   mergeHeaders(headers, options.headers, (name) => noStore && (name === 'cache-control' || isCachePolicy(name)))
 

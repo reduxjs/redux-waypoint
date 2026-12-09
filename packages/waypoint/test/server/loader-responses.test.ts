@@ -605,6 +605,100 @@ test('a failed loader adds nothing, and an Error view can still show it', async 
   expect(await page.text()).toContain('Home failed')
 })
 
+describe('a loader failure that an Error view shows', () => {
+  /**
+   * The layout chooses a cache policy for browsers and CDNs, renews the session and sets a security header. Each
+   * route's loader fails at one URL, and each route has an Error view that shows its failure.
+   */
+  function reportsApp() {
+    return createDocumentHandler(defineRoutes([layout('shell', [route('reports/:id', 'report')])]), {
+      shell: {
+        loader({ params }) {
+          if (params.id === 'offline') throw new Error('Session service unavailable')
+
+          return response(
+            {},
+            {
+              headers: [
+                ['Set-Cookie', 'session=renewed; HttpOnly'],
+                ['Cache-Control', 'public, max-age=300'],
+                ['CDN-Cache-Control', 'max-age=600'],
+                ['Surrogate-Control', 'max-age=600'],
+                ['Expires', 'Thu, 01 Jan 2099 00:00:00 GMT'],
+                ['X-Frame-Options', 'DENY'],
+                ['Vary', 'Cookie'],
+              ],
+            },
+          )
+        },
+        Error: () => createElement('p', null, 'Reports are unavailable.'),
+        default: shell.default,
+      },
+      report: {
+        loader({ params }) {
+          if (params.id === 'broken') throw new Error('Report service unavailable')
+
+          return response(
+            { id: params.id },
+            {
+              headers: [
+                ['Cache-Control', 'public, max-age=60'],
+                ['Cloudflare-CDN-Cache-Control', 'max-age=60'],
+              ],
+            },
+          )
+        },
+        Error: () => createElement('p', null, 'This report is unavailable.'),
+        default: ({ data }) => createElement('h1', null, `Report ${data.id}`),
+      },
+    })
+  }
+
+  test.each(['GET', 'HEAD'])(
+    '%s drops the cache policy the routes chose for a successful page, and keeps their other headers',
+    async (method) => {
+      const page = await reportsApp()(get('/reports/broken', { method }))
+
+      // The status stays the one the routes chose.
+      expect(page.status).toBe(200)
+      expect([...page.headers]).toEqual([
+        ['cache-control', 'no-store'],
+        ['content-type', 'text/html; charset=utf-8'],
+        ['set-cookie', 'session=renewed; HttpOnly'],
+        ['vary', 'Cookie'],
+        ['x-frame-options', 'DENY'],
+      ])
+    },
+  )
+
+  test('a layout’s failure drops the cache policy of the routes below it', async () => {
+    const page = await reportsApp()(get('/reports/offline'))
+
+    expect(page.status).toBe(200)
+    expect(page.headers.get('Cache-Control')).toBe('no-store')
+    expect(page.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
+    expect(await page.text()).toContain('<body><p>Reports are unavailable.</p></body>')
+  })
+
+  test('the page shows the failure in the route’s Error view', async () => {
+    const page = await reportsApp()(get('/reports/broken'))
+
+    expect(await page.text()).toContain('<main><p>This report is unavailable.</p></main>')
+  })
+
+  test('a page whose loaders succeed keeps every cache policy the routes chose', async () => {
+    const page = await reportsApp()(get('/reports/q3'))
+
+    expect(page.status).toBe(200)
+    expect(page.headers.get('Cache-Control')).toBe('public, max-age=60')
+    expect(page.headers.get('CDN-Cache-Control')).toBe('max-age=600')
+    expect(page.headers.get('Cloudflare-CDN-Cache-Control')).toBe('max-age=60')
+    expect(page.headers.get('Surrogate-Control')).toBe('max-age=600')
+    expect(page.headers.get('Expires')).toBe('Thu, 01 Jan 2099 00:00:00 GMT')
+    expect(await page.text()).toContain('<h1>Report q3</h1>')
+  })
+})
+
 describe('HEAD', () => {
   test('runs the loaders, answers with their status and headers without rendering, then ends their work', async () => {
     const render = vi.fn(() => null)
