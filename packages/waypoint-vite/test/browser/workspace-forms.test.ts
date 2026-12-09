@@ -84,6 +84,10 @@ function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
 }
 
+function focusedField(page: Page) {
+  return page.evaluate<string>('document.activeElement.name')
+}
+
 function text(page: Page, selector: string) {
   return page.locator(selector).textContent()
 }
@@ -151,25 +155,47 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         const nameField = page.getByLabel('New name')
 
         const tooLong = 'Apollo'.repeat(8)
-        await rename(page, tooLong)
+        await nameField.fill(tooLong)
+        await page.keyboard.press('Enter')
         await waitForText(page, '#rename-result', 'Use at most 40 characters.')
 
         // React reset the form, and the field's default is the name the action preserved.
         assert.equal(await nameField.inputValue(), tooLong)
+        assert.equal(await focusedField(page), 'name')
         assert.equal(await text(page, '#project-name'), 'Project invalid')
         assert.equal(record.refreshes, 0)
 
-        await nameField.fill('Apollo')
-        await nameField.press('Enter')
+        await page.keyboard.press('ControlOrMeta+a')
+        await page.keyboard.type('Apollo')
+        await page.keyboard.press('Enter')
         await waitForText(page, '#rename-result', 'Renamed to Apollo')
 
         assert.equal(await text(page, '#project-name'), 'Apollo')
         assert.equal(await nameField.inputValue(), '')
-        assert.equal(record.actions, 2)
+        assert.equal(await focusedField(page), 'name')
+
+        await page.keyboard.type('Orion')
+        await page.keyboard.press('Enter')
+        await waitForText(page, '#rename-result', 'Renamed to Orion')
+        assert.equal(await focusedField(page), 'name')
+        assert.equal(record.actions, 3)
         assert.equal(record.submissions, 0)
         assert.deepEqual(record.errors, [])
       },
     )
+
+    await t.test('moving focus to another form while the action is pending leaves it there', async () => {
+      const { page } = await openProject(workspace, 'focus')
+      const renaming = await holdAction(page, 'rename')
+      await rename(page, 'Apollo')
+      await renaming.arrived
+      const progress = page.getByLabel('Progress')
+      await progress.focus()
+
+      renaming.release()
+      await waitForText(page, '#rename-result', 'Renamed to Apollo')
+      assert.equal(await focusedField(page), 'entry')
+    })
 
     await t.test(
       'a rename answered while a navigation loads stays pending through it and the refresh after it',
@@ -221,12 +247,32 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         assert.equal(await text(page, '#rename-result'), '')
         assert.equal(await page.getByRole('heading', { name: 'Activity' }).count(), 1)
         assert.equal(await page.locator('#project[data-marked]').count(), 1)
+        assert.equal(await page.evaluate('document.activeElement.textContent'), 'Activity')
         assert.equal(await pinned.textContent(), pinnedSummary)
         assert.equal(record.refreshes, 1)
         assert.deepEqual(record.documents, [`GET ${origin}/projects/navigating`])
         assert.deepEqual(record.errors, [])
       },
     )
+
+    await t.test('an answer received after its form unmounts leaves focus on the destination', async () => {
+      const { page } = await openProject(workspace, 'focus-away')
+      const renaming = await holdAction(page, 'rename')
+      await rename(page, 'Apollo')
+      await renaming.arrived
+
+      await button(page, 'Archive').click()
+      await page.getByRole('heading', { name: 'Archived projects' }).waitFor()
+      assert.equal(await page.getByLabel('New name').count(), 0)
+
+      await button(page, 'Reload pinned').focus()
+      const refresh = await holdPage(page, 'refresh')
+      renaming.release()
+      await refresh.rendered
+      refresh.release()
+      await button(page, 'Refresh page').waitFor()
+      assert.equal(await page.evaluate('document.activeElement.textContent'), 'Reload pinned')
+    })
 
     await t.test('a navigation during a rename’s refresh replaces the refresh and shows the new name', async () => {
       const record = await openProject(workspace, 'leaving')
@@ -332,6 +378,7 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       await button(page, 'Pause').click()
       await waitForText(page, '#status-result', 'Marked paused')
       assert.equal(await text(page, '#project-status'), 'Status: paused')
+      assert.equal(await page.evaluate('document.activeElement.value'), 'paused')
 
       await rename(page, 'Apollo')
       await waitForText(page, '#rename-result', 'Renamed to Apollo')
@@ -341,6 +388,16 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       assert.equal(record.actions, 2)
       assert.equal(record.submissions, 0)
       assert.deepEqual(record.errors, [])
+    })
+
+    await t.test('a removed submit button does not transfer focus to another button of the same name', async () => {
+      const { page } = await openProject(workspace, 'focus-removed')
+      await button(page, 'Mark active').click()
+      await waitForText(page, '#status-result', 'Marked active')
+
+      assert.equal(await button(page, 'Mark active').count(), 0)
+      assert.equal(await button(page, 'Pause').isVisible(), true)
+      assert.equal(await page.evaluate('document.activeElement === document.body'), true)
     })
 
     await t.test('an action that declines the refresh shows its answer, and a rename still refreshes', async () => {
