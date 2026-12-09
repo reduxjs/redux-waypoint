@@ -92,6 +92,28 @@ test('the deepest route’s status wins over the default', async () => {
   expect(await page.text()).toContain('Third quarter')
 })
 
+test('a public report’s document keeps the cache policy that its route middleware chose', async () => {
+  const page = await requestReport('q3', 'document')
+
+  expect(page.status).toBe(202)
+  expect(page.headers.get('Cache-Control')).toBe('public, max-age=600')
+  expect(page.headers.get('CDN-Cache-Control')).toBe('max-age=3600')
+  expect(await page.text()).toContain('Third quarter')
+})
+
+test.each(['navigation', 'revalidation'] as const)(
+  'a Flight %s of a public report stays unstored after its route middleware chose a cache policy',
+  async (kind) => {
+    const answer = await requestReport('q3', kind)
+
+    expect(answer.status).toBe(202)
+    expect(answer.headers.get('Content-Type')).toBe('text/x-component')
+    expect(answer.headers.get('Cache-Control')).toBe('no-store')
+    expect(answer.headers.get('CDN-Cache-Control')).toBeNull()
+    expect(await answer.text()).toContain('Third quarter')
+  },
+)
+
 test.each(['document', 'navigation'] as const)('a loader’s thrown Response answers a %s request', async (kind) => {
   const answer = await requestReport('gone', kind)
 

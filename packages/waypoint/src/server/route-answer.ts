@@ -6,7 +6,7 @@ import type { BoundModule, DocumentStore } from './module-binding'
 import { createPromiseReader } from '../modules/promise-reader'
 import { discardResponse, startRouteLoader } from './load-module'
 import { copyResponse } from './middleware'
-import { isCachePolicy, setNoStore, varyOn } from './response-headers'
+import { hasNoStore, isCachePolicy, setNoStore, varyOn } from './response-headers'
 
 /** A route loader's outcome when the page renders: its record, or the failure that its Error view shows. */
 export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
@@ -158,7 +158,7 @@ export function prepareRouteAnswer(
  */
 export function withPageOptions(rendered: Response, options: PageOptions): Response {
   const headers = new Headers(rendered.headers)
-  const noStore = /\bno-store\b/i.test(rendered.headers.get('Cache-Control') ?? '')
+  const noStore = hasNoStore(rendered.headers)
 
   mergeHeaders(headers, options.headers, (name) => noStore && (name === 'cache-control' || isCachePolicy(name)))
 

@@ -1,8 +1,19 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { LoaderArgs, RequestMiddleware, RouteProps } from '@reduxjs/waypoint'
 
 import { response } from '@reduxjs/waypoint'
 
 type Module = typeof import('./report')
+
+/** The third quarter's report is public, so browsers and CDNs may keep its page. */
+const publishReport: RequestMiddleware<Module> = async ({ params }, next) => {
+  const page = await next()
+  if (params.id !== 'q3') return
+
+  page.headers.set('Cache-Control', 'public, max-age=600')
+  page.headers.set('CDN-Cache-Control', 'max-age=3600')
+}
+
+export const middleware: RequestMiddleware<Module>[] = [publishReport]
 
 export async function loader({ params, request }: LoaderArgs<Module>) {
   if (params.id === 'moved') return Response.redirect(new URL('/reports/q3', request.url), 302)

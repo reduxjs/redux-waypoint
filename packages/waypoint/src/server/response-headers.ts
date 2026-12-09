@@ -36,6 +36,11 @@ export function isCachePolicy(name: string) {
   )
 }
 
+/** Whether `Cache-Control` forbids every cache from storing the response. */
+export function hasNoStore(headers: Headers) {
+  return /\bno-store\b/i.test(headers.get('Cache-Control') ?? '')
+}
+
 /** Replace every cache policy, including the CDNs' own headers, with `Cache-Control: no-store`. */
 export function setNoStore(headers: Headers) {
   for (const name of [...headers.keys()]) {
