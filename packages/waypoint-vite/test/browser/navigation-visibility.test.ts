@@ -11,6 +11,7 @@ const routes = defineRoutes([
   layout('./visibility/layout.tsx', [
     index('./visibility/home.tsx'),
     route('shell', './visibility/shell.tsx'),
+    route('managed', './visibility/managed.tsx'),
     route('selected', './visibility/selected.tsx'),
     route('streamed', './visibility/streamed.tsx', [route('child', './visibility/streamed-child.tsx')]),
     route('nested', './visibility/nested.tsx', [route('child', './visibility/nested-child.tsx')]),
@@ -104,12 +105,14 @@ const holdableModules = `
 `
 
 /**
- * Hold each Redux update frame that the page reads after `holdFrames()`, until `releaseFrames()`, as if it were still in
- * transit. Count the streams that the page finishes reading meanwhile, which tells when the rest of a response arrived.
+ * Hold decoded frames with the specified field until the test releases them. Count the streams that finish reading
+ * meanwhile, so the test can tell when the rest of the response has arrived.
  */
 const holdableFrames = `
   let gate
-  window.holdFrames = () => {
+  let field
+  window.holdFrames = (name) => {
+    field = name
     let release
     gate = new Promise((resolve) => (release = resolve))
     window.heldFrames = 0
@@ -129,7 +132,7 @@ const holdableFrames = `
     return reading.then(async (result) => {
       if (result.done) {
         window.finishedReads++
-      } else if (typeof result.value === 'object' && result.value !== null && 'slices' in result.value) {
+      } else if (typeof result.value === 'object' && result.value !== null && field in result.value) {
         window.heldFrames++
         await held
       }
@@ -432,7 +435,7 @@ test('a navigation keeps a page on screen until its destination can show', { tim
           await link('Home').click()
           await heading('Home').waitFor()
 
-          await page.evaluate('holdFrames()')
+          await page.evaluate("holdFrames('slices')")
           const read = hold('revised', 'detail')
           const response = page.waitForResponse((response) => isFlight(response.request()))
           await link('Revised').click()
@@ -454,6 +457,57 @@ test('a navigation keeps a page on screen until its destination can show', { tim
           assert.equal(await layoutCount.isVisible(), true)
         },
       )
+
+      await t.test(
+        'the current page stays visible until the destination shell’s managed component frame arrives',
+        async () => {
+          await link('Home').click()
+          await heading('Home').waitFor()
+
+          hold('managed', 'detail').succeed()
+          await page.evaluate("holdFrames('key')")
+          await link('Managed').click()
+          await page.waitForFunction('window.heldFrames > 0 && window.finishedReads > 0 && window.loadingModules === 0')
+          assert.equal(await heading('Home').isVisible(), true)
+          assert.equal(await navigation.textContent(), 'loading')
+          assert.equal(page.url(), `${origin}/`)
+
+          await page.evaluate('releaseFrames()')
+          await page.getByText('Badge shell', { exact: true }).waitFor()
+          assert.equal(page.url(), `${origin}/managed`)
+          assert.equal(await layoutCount.isVisible(), true)
+        },
+      )
+
+      await t.test('a newer visit can commit while a managed component frame is still in transit', async () => {
+        await link('Home').click()
+        await heading('Home').waitFor()
+        await page.evaluate("holdFrames('key')")
+        await link('Managed').click()
+        await page.waitForFunction('window.heldFrames > 0')
+
+        await link('Shell').click()
+        await heading('Server detail for shell').waitFor()
+        await page.evaluate('releaseFrames()')
+        assert.equal(page.url(), `${origin}/shell`)
+        assert.equal(await layoutCount.isVisible(), true)
+      })
+
+      await t.test('a managed component inside Pending can fail after the shell commits', async () => {
+        await link('Home').click()
+        await heading('Home').waitFor()
+
+        const detail = hold('managed', 'detail')
+        await link('Managed').click()
+        await detail.started.promise
+        await page.getByText('Loading managed detail').waitFor()
+        assert.equal(await page.getByText('Badge shell', { exact: true }).isVisible(), true)
+        assert.equal(await navigation.textContent(), 'idle')
+
+        detail.fail()
+        await page.getByText('Managed detail unavailable').waitFor()
+        assert.equal(await layoutCount.isVisible(), true)
+      })
 
       assert.deepEqual(await page.evaluate<string[]>('window.hidden'), [])
       assert.deepEqual(errors, [])

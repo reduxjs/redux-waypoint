@@ -56,6 +56,7 @@ export function readComponentFrames(
   stream: ReadableStream<ComponentFrame>,
   signal: AbortSignal,
   onError: (error: unknown) => void,
+  onRead?: (key: string) => void,
 ) {
   const reader = stream.getReader()
   const received = new Map<string, ReactNode>()
@@ -103,10 +104,9 @@ export function readComponentFrames(
   const complete = consume()
   void complete.catch(onError)
 
-  function read(key: string, waitForFrame: boolean) {
-    if (signal.aborted) return undefined
-    if (received.has(key)) return received.get(key)
-    if (closed || !waitForFrame) return undefined
+  /** Both a suspended view and the shell handshake can wait for the same frame. */
+  function arrived(key: string) {
+    if (received.has(key) || closed || signal.aborted) return undefined
 
     let waiter = waiting.get(key)
     if (!waiter) {
@@ -114,8 +114,20 @@ export function readComponentFrames(
       waiting.set(key, waiter)
     }
 
-    throw waiter.promise
+    return waiter.promise
   }
 
-  return { read, complete }
+  function read(key: string, waitForFrame: boolean) {
+    if (signal.aborted) return undefined
+    if (received.has(key)) {
+      onRead?.(key)
+      return received.get(key)
+    }
+
+    const pending = waitForFrame && arrived(key)
+    if (pending) throw pending
+    return undefined
+  }
+
+  return { read, arrived, complete }
 }

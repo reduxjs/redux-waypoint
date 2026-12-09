@@ -171,11 +171,11 @@ async function navigationResponse(
   const modules = new Set<string>()
 
   /**
-   * The browser renders the shell once it has the update frames and client modules sent before SSR finished rendering
-   * it. Content sent later belongs inside a boundary, which shows its fallback until that content arrives.
+   * The browser renders the shell once it has the component frames SSR read, plus the updates and client modules sent
+   * before SSR finished rendering it. A boundary can show its fallback while later content streams.
    */
-  function finishShell() {
-    shell.resolve({ through: updates.mark(), modules: [...modules] })
+  function finishShell(componentFrames: readonly string[]) {
+    shell.resolve({ through: updates.mark(), modules: [...modules], componentFrames })
   }
 
   function renderContent() {

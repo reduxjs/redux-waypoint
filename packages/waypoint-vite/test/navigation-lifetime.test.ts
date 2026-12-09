@@ -110,7 +110,7 @@ function destination(url = next, updates = finishedUpdates(), changes: StateChan
     model: {
       root: url.pathname,
       route: { pathname: url.pathname, pattern: url.pathname },
-      shell: Promise.resolve({ through: 0, modules: [] }),
+      shell: Promise.resolve({ through: 0, modules: [], componentFrames: [] }),
       changes,
     },
     updates,

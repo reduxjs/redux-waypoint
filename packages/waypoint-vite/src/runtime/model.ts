@@ -47,9 +47,9 @@ export type RefreshCheckpoint = { state: DocumentState; changes: StateChanges }
 /**
  * What the browser needs before it renders a destination's shell. SSR has rendered everything above the destination's
  * first Pending or Suspense boundary, or has stopped early. `through` counts the update frames the server sent before
- * then, and `modules` lists the client references that the destination's Flight sent before then.
+ * then. `modules` lists the client references sent and `componentFrames` the frame keys SSR read by that point.
  */
-export type DestinationShell = { through: number; modules: readonly string[] }
+export type DestinationShell = { through: number; modules: readonly string[]; componentFrames: readonly string[] }
 
 export type FlightDestination = {
   /** Settles once SSR has rendered the destination's shell, so React can render it in the browser without suspending. */
@@ -114,6 +114,7 @@ type RenderCallbacks = {
 export type ComponentDiscovery = RenderCallbacks & {
   store: DocumentStore
   reachComponent: ServerSlots['reachComponent']
+  usedComponentFrame(key: string): void
   reportPresentationFailure(): void
 }
 
