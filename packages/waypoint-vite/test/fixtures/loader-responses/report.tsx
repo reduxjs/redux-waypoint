@@ -4,13 +4,14 @@ import { response } from '@reduxjs/waypoint'
 
 type Module = typeof import('./report')
 
-/** The third quarter's report is public, so browsers and CDNs may keep its page. */
+/** The third quarter's report is public, so browsers and CDNs may keep its page in each language. */
 const publishReport: RequestMiddleware<Module> = async ({ params }, next) => {
   const page = await next()
   if (params.id !== 'q3') return
 
   page.headers.set('Cache-Control', 'public, max-age=600')
   page.headers.set('CDN-Cache-Control', 'max-age=3600')
+  page.headers.append('Vary', 'Accept-Language')
 }
 
 export const middleware: RequestMiddleware<Module>[] = [publishReport]

@@ -190,7 +190,7 @@ test.each(['document', 'navigation', 'revalidation'] as const)(
 
     expect(response.status).toBe(303)
     expect(response.headers.get('Location')).toBe(`${origin}/sign-in`)
-    expect(response.headers.get('Vary')).toBe('Accept, X-Waypoint-Component')
+    expect(response.headers.get('Vary')).toBe('Accept, X-Waypoint-Component, X-Waypoint-Revalidate')
     expect(arrivals).toEqual(['/session'])
   },
 )

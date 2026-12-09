@@ -18,6 +18,9 @@ export type StoreFactory = (
 /** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
 export const flightType = 'text/x-component'
 
+/** A navigation that refreshes the page it shows sends this header with the value `1`. */
+export const revalidateHeader = 'X-Waypoint-Revalidate'
+
 /** The server answered with a redirect or a client error, which only a document request can present. */
 export class DocumentRequired extends Error {}
 

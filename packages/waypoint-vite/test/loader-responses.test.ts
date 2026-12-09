@@ -60,7 +60,7 @@ test('a document has the routes’ status and headers, and the session token onl
     'theme=dark; Path=/',
   ])
   expect(page.headers.get('Cache-Control')).toBe('private, max-age=60')
-  expect(page.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component')
+  expect(page.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component, X-Waypoint-Revalidate')
 
   // The document has the rendered page, the store's state and the inline Flight data, but not the header values.
   expect(html).toContain('There’s no report with that ID.')
@@ -78,7 +78,7 @@ test.each(['navigation', 'revalidation'] as const)(
     expect(answer.headers.get('Content-Type')).toBe('text/x-component')
     expect(answer.headers.get('Cache-Control')).toBe('no-store')
     expect(answer.headers.getSetCookie()).toHaveLength(2)
-    expect(answer.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component')
+    expect(answer.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component, X-Waypoint-Revalidate')
     // The browser renders the route's view from its unwrapped record.
     expect(body).toContain('["report",null]')
     expect(body).not.toContain(sessionToken)
@@ -92,12 +92,16 @@ test('the deepest route’s status wins over the default', async () => {
   expect(await page.text()).toContain('Third quarter')
 })
 
+/** The shell's loader, the report's middleware and Waypoint each vary the public report on their own fields. */
+const publicReportVary = 'Cookie, accept, Accept-Language, X-Waypoint-Component, X-Waypoint-Revalidate'
+
 test('a public report’s document keeps the cache policy that its route middleware chose', async () => {
   const page = await requestReport('q3', 'document')
 
   expect(page.status).toBe(202)
   expect(page.headers.get('Cache-Control')).toBe('public, max-age=600')
   expect(page.headers.get('CDN-Cache-Control')).toBe('max-age=3600')
+  expect(page.headers.get('Vary')).toBe(publicReportVary)
   expect(await page.text()).toContain('Third quarter')
 })
 
@@ -110,6 +114,7 @@ test.each(['navigation', 'revalidation'] as const)(
     expect(answer.headers.get('Content-Type')).toBe('text/x-component')
     expect(answer.headers.get('Cache-Control')).toBe('no-store')
     expect(answer.headers.get('CDN-Cache-Control')).toBeNull()
+    expect(answer.headers.get('Vary')).toBe(publicReportVary)
     expect(await answer.text()).toContain('Third quarter')
   },
 )
@@ -122,7 +127,7 @@ test.each(['document', 'navigation'] as const)('a loader’s thrown Response ans
   // The route's own Response keeps its headers. The shell above it still renews the session.
   expect(answer.headers.get('Content-Type')).toBe('text/plain;charset=UTF-8')
   expect(answer.headers.getSetCookie()).toHaveLength(2)
-  expect(answer.headers.get('Vary')).toBe('Accept, X-Waypoint-Component')
+  expect(answer.headers.get('Vary')).toBe('Accept, X-Waypoint-Component, X-Waypoint-Revalidate')
 })
 
 test.each(['document', 'navigation', 'revalidation'] as const)('a loader redirects a %s request', async (kind) => {
