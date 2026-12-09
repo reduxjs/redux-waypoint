@@ -1,6 +1,6 @@
 # Redux Waypoint 🧭 Vite integration
 
-Install `@reduxjs/waypoint` in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. The plugin discovers routes in the application's `routes/` directory.
+Install `@reduxjs/waypoint` and its peers (`@reduxjs/toolkit`, React, React DOM, React Redux, and React types) in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. The plugin discovers routes in the application's `routes/` directory.
 
 ```ts
 import { waypoint } from '@reduxjs/waypoint-vite'

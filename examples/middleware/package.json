@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@reduxjs/toolkit": "catalog:",
     "@reduxjs/waypoint": "workspace:*",
     "@reduxjs/waypoint-server": "workspace:*",
     "react": "catalog:",
