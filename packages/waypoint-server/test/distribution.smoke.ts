@@ -1,13 +1,38 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { request } from 'node:http'
+import { findPackageJSON } from 'node:module'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { text } from 'node:stream/consumers'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { withWaypointServer } from '../../../test/with-waypoint-server.ts'
 
-test('the packed server serves a built application outside its installation', async () => {
+/** The OS can deliver the signal after kill() returns. Probe fresh connections until the listener has closed. */
+async function waitForListenerClose(origin: string) {
+  const { hostname, port } = new URL(origin)
+  const signal = AbortSignal.timeout(3_000)
+  while (!signal.aborted) {
+    const socket = createConnection(Number(port), hostname)
+    try {
+      await once(socket, 'connect', { signal })
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ECONNREFUSED') return
+      throw error
+    } finally {
+      socket.destroy()
+    }
+    await delay(10)
+  }
+  signal.throwIfAborted()
+}
+
+test('the packed server serves a built application outside its installation', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'waypoint-distribution-'))
 
   try {
@@ -48,7 +73,12 @@ test('the packed server serves a built application outside its installation', as
 
     await writeFile(
       join(application, 'dist/server.mjs'),
-      `export default request => new Response(new URL(request.url).pathname, { status: 201 })`,
+      `export default request => {
+        const path = new URL(request.url).pathname
+        if (path === '/echo') return new Response(request.body)
+        if (path === '/pending') return new Response(new ReadableStream())
+        return new Response(path, { status: 201 })
+      }`,
     )
     await mkdir(join(application, 'dist/client'))
     await writeFile(join(application, 'dist/client/app.js'), 'export const hydrated = true')
@@ -65,6 +95,99 @@ test('the packed server serves a built application outside its installation', as
       assert.match(asset.headers.get('Content-Type') ?? '', /javascript/)
       assert.equal(await asset.text(), 'export const hydrated = true')
     })
+
+    await t.test('serves the handler and assets from a custom Vite output directory', async () => {
+      const example = new URL('../../../examples/basic/', import.meta.url)
+      const vite = findPackageJSON('vite', new URL('package.json', example))
+      assert.ok(vite)
+      const outDir = 'release/web'
+      const build = join(application, outDir)
+      execFileSync(
+        process.execPath,
+        [join(dirname(vite), 'bin/vite.js'), 'build', '--outDir', build, '--logLevel', 'error'],
+        {
+          cwd: example,
+          stdio: 'inherit',
+        },
+      )
+
+      await withWaypointServer(
+        manifest,
+        application,
+        async (origin) => {
+          const document = await fetch(origin)
+          assert.equal(document.status, 200)
+          assert.match(await document.text(), /Add a todo of your own/)
+
+          const assets = join(build, 'client/assets')
+          const script = (await readdir(assets)).find((file) => file.endsWith('.js'))
+          assert.ok(script)
+          const response = await fetch(new URL('/assets/' + script, origin))
+          assert.equal(response.status, 200)
+          assert.equal(await response.text(), await readFile(join(assets, script), 'utf8'))
+        },
+        { WAYPOINT_OUT_DIR: outDir },
+      )
+    })
+
+    await t.test('an empty PORT uses the default and explicit invalid ports fail before loading the bundle', () => {
+      const cli = join(dirname(manifest), 'dist/cli.mjs')
+      // Use a missing build so the default-port case doesn't need port 3000 to be free on the test host.
+      for (const port of ['', ' ', '3000x', '-1', '65536']) {
+        const result = spawnSync(process.execPath, [cli], {
+          cwd: root,
+          env: { ...process.env, PORT: port, WAYPOINT_OUT_DIR: 'missing' },
+          encoding: 'utf8',
+        })
+        assert.equal(result.status, 1)
+        assert.match(result.stderr, port === '' ? /Expected an application bundle/ : /PORT must be an integer/)
+      }
+    })
+
+    // Windows terminates a child directly for kill('SIGTERM') and kill('SIGINT'), bypassing JavaScript listeners.
+    for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+      await t.test(
+        `${signal} closes the listener and drains an active stream`,
+        { skip: process.platform === 'win32' },
+        async () => {
+          await withWaypointServer(manifest, application, async (origin, child) => {
+            const timeout = AbortSignal.timeout(10_000)
+            const upload = request(new URL('/echo', origin), { method: 'POST', signal: timeout })
+            const receiving = once(upload, 'response', { signal: timeout })
+            upload.write('before')
+            const [response] = await receiving
+
+            const body = text(response)
+            const exited = once(child, 'exit', { signal: timeout })
+            const finishUpload = async () => {
+              child.kill(signal)
+              await waitForListenerClose(origin)
+              upload.end(' and after')
+            }
+
+            const [contents, status] = await Promise.all([body, exited, finishUpload()])
+            assert.equal(contents, 'before and after')
+            assert.deepEqual(status, [0, null])
+          })
+        },
+      )
+    }
+
+    await t.test(
+      'the shutdown deadline ends a stream that never finishes',
+      { skip: process.platform === 'win32' },
+      async () => {
+        await withWaypointServer(manifest, application, async (origin, child) => {
+          const timeout = AbortSignal.timeout(12_000)
+          const response = await fetch(new URL('/pending', origin), { signal: timeout })
+          const exited = once(child, 'exit', { signal: timeout })
+          const interrupted = assert.rejects(response.text())
+          child.kill('SIGTERM')
+          assert.deepEqual(await exited, [1, null])
+          await interrupted
+        })
+      },
+    )
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }

@@ -35,13 +35,13 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rsc.json && tsc -p tsconfig.ssr.json && tsc -p tsconfig.browser.json && tsc -p test/tsconfig.navigation.json"
   },
   "dependencies": {
-    "@reduxjs/waypoint": "workspace:*",
     "magic-string": "catalog:",
     "oxc-walker": "catalog:",
     "rsc-html-stream": "catalog:"
   },
   "devDependencies": {
     "@reduxjs/toolkit": "catalog:",
+    "@reduxjs/waypoint": "workspace:*",
     "@reduxjs/waypoint-server": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
@@ -56,6 +56,7 @@
     "vite": "catalog:"
   },
   "peerDependencies": {
+    "@reduxjs/waypoint": "workspace:~",
     "@vitejs/plugin-rsc": "~0.5.39",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

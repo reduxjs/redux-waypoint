@@ -1,6 +1,6 @@
 # Redux Waypoint 🧭 Vite integration
 
-Install `@reduxjs/waypoint` in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. The plugin discovers routes in the application's `routes/` directory.
+Install `@reduxjs/waypoint` and its peers (`@reduxjs/toolkit`, React, React DOM, React Redux, and React types) in the application and `@reduxjs/waypoint-vite`, Vite, and `@vitejs/plugin-rsc` as development dependencies. The plugin discovers routes in the application's `routes/` directory.
 
 ```ts
 import { waypoint } from '@reduxjs/waypoint-vite'
@@ -41,7 +41,7 @@ Register a client-capable route's `.tsx` file normally. Its `loader` runs in RSC
 
 Use `vite` for development. When Vite reports a server-only module edit, Waypoint revalidates the current route in place. Mounted client components keep their state, including unsaved form fields.
 
-Use `vite build` for production. The build writes an ESM Fetch handler at `dist/server.mjs` and public assets under `dist/client/`. Deploy the whole `dist/` directory and run `waypoint-server` from its parent directory, or host the Fetch handler and public assets separately. With a custom CDN or asset base URL, mount the client files at that URL.
+Use `vite build` for production. The build writes an ESM Fetch handler at `dist/server.mjs` and public assets under `dist/client/`. Deploy the whole build directory and run `waypoint-server` from the application root (set `WAYPOINT_OUT_DIR` for a custom `build.outDir`), or host the Fetch handler and public assets separately. With a custom CDN or asset base URL, mount the client files at that URL.
 
 The split follows references between module-level bindings. Initializers and imports used only by a loader or input schema stay on the server. Shared bindings are available on both sides and must be safe to run in both environments. Unclaimed initializers and explicit side-effect imports run with the module. Keep work that needs the request inside the loader.
 

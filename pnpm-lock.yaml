@@ -190,7 +190,7 @@ catalogs:
       specifier: 2.16.0
       version: 2.16.0
     '@standard-schema/spec':
-      specifier: 1.1.0
+      specifier: ^1.1.0
       version: 1.1.0
     '@types/node':
       specifier: 24.19.2
@@ -205,13 +205,13 @@ catalogs:
       specifier: 0.5.39
       version: 0.5.39
     magic-string:
-      specifier: 1.4.5
+      specifier: ^1.4.5
       version: 1.4.5
     oxc-parser:
       specifier: 0.156.0
       version: 0.156.0
     oxc-walker:
-      specifier: 1.1.1
+      specifier: ^1.1.1
       version: 1.1.1
     oxfmt:
       specifier: 0.79.0
@@ -235,7 +235,7 @@ catalogs:
       specifier: 9.3.1
       version: 9.3.1
     rsc-html-stream:
-      specifier: 0.0.8
+      specifier: ~0.0.8
       version: 0.0.8
     tsdown:
       specifier: 0.23.7
@@ -416,6 +416,9 @@ importers:
 
   examples/file-routing:
     dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -456,6 +459,9 @@ importers:
 
   examples/forms:
     dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -539,6 +545,9 @@ importers:
 
   examples/middleware:
     dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -579,6 +588,9 @@ importers:
 
   examples/rsc:
     dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -662,6 +674,9 @@ importers:
 
   examples/streaming:
     dependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -702,13 +717,13 @@ importers:
 
   packages/waypoint:
     dependencies:
-      '@reduxjs/toolkit':
-        specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@standard-schema/spec':
         specifier: 'catalog:'
         version: 1.1.0
     devDependencies:
+      '@reduxjs/toolkit':
+        specifier: 'catalog:'
+        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -743,7 +758,7 @@ importers:
   packages/waypoint-server:
     dependencies:
       '@reduxjs/waypoint-node':
-        specifier: workspace:*
+        specifier: workspace:~
         version: link:../waypoint-node
     devDependencies:
       '@types/node':
@@ -752,9 +767,6 @@ importers:
 
   packages/waypoint-vite:
     dependencies:
-      '@reduxjs/waypoint':
-        specifier: workspace:*
-        version: link:../waypoint
       magic-string:
         specifier: 'catalog:'
         version: 1.4.5
@@ -768,6 +780,9 @@ importers:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
         version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../waypoint
       '@reduxjs/waypoint-server':
         specifier: workspace:*
         version: link:../waypoint-server

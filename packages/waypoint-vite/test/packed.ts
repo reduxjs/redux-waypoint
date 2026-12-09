@@ -1,47 +1,81 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { findPackageJSON } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const packages = fileURLToPath(new URL('../../', import.meta.url))
-const root = await mkdtemp(join(tmpdir(), 'waypoint-vite-'))
+// Windows can spell TEMP with an 8.3 alias. Install and start Vite from the same canonical path its plugins resolve.
+const root = await mkdtemp(join(await realpath(tmpdir()), 'waypoint-vite-'))
 const app = join(root, 'application')
 const modules = join(app, 'node_modules')
-const packed = ['@reduxjs/waypoint', '@reduxjs/waypoint-vite']
+const viteWorkspace = join(packages, 'waypoint-vite')
+
+/** Resolve through each importer's actual pnpm peer context, including its symlinks. */
+async function installedPackage(name: string, from = join(app, 'package.json')) {
+  const manifest = findPackageJSON(name, from)
+  assert.ok(manifest, `Expected ${name} to resolve from ${from}`)
+  return realpath(manifest)
+}
 
 try {
-  // Install the two real npm artifacts. Supply only their declared dependencies from the
-  // existing pnpm installation; the consumer has no workspace links or TS path aliases.
-  const provided = new Set(packed)
-
-  for (const name of packed) {
-    const workspace = join(packages, name.slice('@reduxjs/'.length))
-    const installed = join(modules, name)
-    await mkdir(installed, { recursive: true })
-
-    const archive = await readFile(join(workspace, '.artifacts/package.tgz'))
-    execFileSync('tar', ['--strip-components', '1', '-xzf', '-'], { cwd: installed, input: archive })
-
-    const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
-
-    for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) {
-      if (provided.has(dependency)) continue
-
-      const link = join(modules, dependency)
-      await mkdir(dirname(link), { recursive: true })
-      await symlink(await realpath(join(workspace, 'node_modules', dependency)), link, 'junction')
-      provided.add(dependency)
-    }
+  await mkdir(app)
+  const dependencies: Record<string, string> = {}
+  for (const name of ['waypoint', 'waypoint-vite']) {
+    await cp(join(packages, name, '.artifacts/package.tgz'), join(app, name + '.tgz'))
+    dependencies['@reduxjs/' + name] = 'file:./' + name + '.tgz'
   }
 
-  // The shared component fixtures check their props with valibot, which the application installs for itself.
-  await symlink(
-    await realpath(join(packages, 'waypoint-vite/node_modules/valibot')),
-    join(modules, 'valibot'),
-    'junction',
-  )
+  // Install the same application dependencies as the workspace, but let pnpm resolve the artifacts' own dependencies
+  // and peers. A manually linked node_modules would hide nested copies of React, Redux Toolkit or Waypoint.
+  for (const name of [
+    '@reduxjs/toolkit',
+    '@types/node',
+    '@types/react',
+    '@types/react-dom',
+    '@vitejs/plugin-rsc',
+    'react',
+    'react-dom',
+    'react-redux',
+    'valibot',
+    'vite',
+  ]) {
+    const installed = JSON.parse(await readFile(join(viteWorkspace, 'node_modules', name, 'package.json'), 'utf8'))
+    dependencies[name] = installed.version
+  }
+  await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, dependencies }))
+  const pnpm = process.env.npm_execpath
+  assert.ok(pnpm, 'Run this test through pnpm pack:check')
+  execFileSync(pnpm, ['install', '--prefer-offline', '--strict-peer-dependencies'], { cwd: app, stdio: 'inherit' })
+
+  const core = JSON.parse(await readFile(join(modules, '@reduxjs/waypoint/package.json'), 'utf8'))
+  const plugin = JSON.parse(await readFile(join(modules, '@reduxjs/waypoint-vite/package.json'), 'utf8'))
+  assert.equal(plugin.peerDependencies['@reduxjs/waypoint'], '~' + core.version)
+  assert.match(core.peerDependencies['@reduxjs/toolkit'], /^\^/)
+  assert.equal(plugin.dependencies['@reduxjs/waypoint'], undefined)
+  assert.equal(core.dependencies['@reduxjs/toolkit'], undefined)
+
+  for (const range of Object.values<string>({ ...core.dependencies, ...plugin.dependencies })) {
+    assert.match(range, /^[~^]/)
+  }
+
+  const waypoint = await installedPackage('@reduxjs/waypoint')
+  const integration = await installedPackage('@reduxjs/waypoint-vite')
+  const toolkit = await installedPackage('@reduxjs/toolkit')
+  const react = await installedPackage('react')
+  assert.equal(await installedPackage('@reduxjs/waypoint', integration), waypoint)
+  assert.equal(await installedPackage('@reduxjs/toolkit', waypoint), toolkit)
+  for (const parent of [
+    waypoint,
+    integration,
+    toolkit,
+    await installedPackage('react-redux'),
+    await installedPackage('react-dom'),
+  ]) {
+    assert.equal(await installedPackage('react', parent), react)
+  }
 
   // Waypoint refers to RTK Query only in declarations, so applications without it load nothing new.
   const waypointDist = join(modules, '@reduxjs/waypoint/dist')
@@ -57,7 +91,7 @@ try {
   await cp(new URL('./fixtures/packed-middleware.server.ts', import.meta.url), join(app, 'packed-middleware.server.ts'))
   await cp(new URL('./fixtures/packed-queries/', import.meta.url), join(app, 'queries'), { recursive: true })
 
-  // This app has no package.json, so NodeNext compiles its `.ts` files as CommonJS, which can't import the ESM-only
+  // Without a package type, NodeNext compiles the app's `.ts` files as CommonJS, which can't import the ESM-only
   // packages. An ESM copy checks the store's `apis` declarations as a NodeNext application sees them.
   await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.nodenext.mts'))
 
@@ -121,16 +155,13 @@ try {
   )
 
   // Check the shipped hydration sources and the RTK Query store and route as the consumer's browser compiler sees them.
-  // Install normal consumer typings, including Node, so an accidental ambient leak is observable.
-  for (const name of ['@types/react-dom', '@types/node']) {
-    if (provided.has(name)) continue
-
-    const devTypes = await realpath(join(packages, 'waypoint-vite/node_modules', name))
-    await symlink(devTypes, join(modules, name), 'junction')
-  }
-  for (const file of ['packed-browser.mts', 'tsconfig.packed-browser.json']) {
-    await cp(new URL('./fixtures/' + file, import.meta.url), join(app, file))
-  }
+  await cp(new URL('./fixtures/packed-browser.mts', import.meta.url), join(app, 'packed-browser.mts'))
+  const browserConfig = JSON.parse(
+    await readFile(new URL('./fixtures/tsconfig.packed-browser.json', import.meta.url), 'utf8'),
+  )
+  // TypeScript treats an explicit source root literally. Use its installed location so its own dependencies resolve.
+  browserConfig.files = await Promise.all(browserConfig.files.map((file: string) => realpath(join(app, file))))
+  await writeFile(join(app, 'tsconfig.packed-browser.json'), JSON.stringify(browserConfig))
 
   execFileSync(process.execPath, [tsc, '-p', 'tsconfig.packed-browser.json'], { cwd: app, stdio: 'inherit' })
 

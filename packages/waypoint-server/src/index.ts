@@ -13,10 +13,11 @@ type ApplicationBundle = { default?: Parameters<typeof createNodeHandler>[0] }
 /**
  * Load an application's built Fetch handler and return an HTTP server ready for listen().
  * The caller owns the server's address and lifetime. By default the application root is the
- * current working directory.
+ * current working directory, and the build directory is `dist` relative to that root.
  */
-export async function createWaypointServer(rootDirectory = process.cwd()): Promise<Server> {
-  const bundlePath = resolve(rootDirectory, 'dist/server.mjs')
+export async function createWaypointServer(rootDirectory = process.cwd(), outDir = 'dist'): Promise<Server> {
+  const buildDirectory = resolve(rootDirectory, outDir)
+  const bundlePath = resolve(buildDirectory, 'server.mjs')
 
   if (!statSync(bundlePath, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(
@@ -30,6 +31,17 @@ export async function createWaypointServer(rootDirectory = process.cwd()): Promi
     throw new TypeError(`The application bundle "${bundlePath}" must default-export a request handler.`)
   }
 
-  const handle = await withClientAssets(resolve(rootDirectory, 'dist/client'), bundle.default)
-  return createServer(createNodeHandler(handle))
+  const handle = await withClientAssets(resolve(buildDirectory, 'client'), bundle.default)
+  const listener = createNodeHandler(handle)
+  const server = createServer((request, response) => {
+    // close() stops new connections. An existing connection can still pipeline a request while its first one drains.
+    if (!server.listening) {
+      response.writeHead(503, { Connection: 'close' }).end()
+      return
+    }
+
+    listener(request, response)
+  })
+
+  return server
 }

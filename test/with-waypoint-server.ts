@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process'
 import type { Readable } from 'node:stream'
 
 import { spawn } from 'node:child_process'
@@ -21,7 +22,7 @@ async function listeningUrl(stdout: Readable): Promise<string> {
 export async function withWaypointServer(
   manifestPath: string,
   applicationDir: string | URL,
-  run: (origin: string) => Promise<void>,
+  run: (origin: string, server: ChildProcess) => Promise<void>,
   environment: NodeJS.ProcessEnv = {},
 ): Promise<void> {
   const { bin } = JSON.parse(await readFile(manifestPath, 'utf8'))
@@ -38,7 +39,7 @@ export async function withWaypointServer(
   const closed = once(server, 'close')
 
   try {
-    await run(await listeningUrl(server.stdout))
+    await run(await listeningUrl(server.stdout), server)
   } finally {
     server.kill()
     await closed
