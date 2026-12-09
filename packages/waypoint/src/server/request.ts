@@ -21,7 +21,7 @@ import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { presentRouteModules } from './module-runtime'
 import { waitForRequestWork } from './request-work'
-import { bodyHeaders, isCachePolicy } from './response-headers'
+import { bodyHeaders, setNoStore } from './response-headers'
 import { prepareRouteAnswer, withPageOptions } from './route-answer'
 import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
 import { htmlHeaders, statusDocument } from './status-document'
@@ -152,9 +152,9 @@ function replaceFailedBody(response: Response) {
 
   const failure = statusDocument(500)
   for (const [name, value] of response.headers) {
-    if (!bodyHeaders.has(name) && !isCachePolicy(name)) failure.headers.append(name, value)
+    if (!bodyHeaders.has(name)) failure.headers.append(name, value)
   }
-  failure.headers.set('Cache-Control', 'no-store')
+  setNoStore(failure.headers)
 
   return failure
 }
@@ -201,10 +201,7 @@ function asInvalidSubmission(response: Response) {
  */
 function withoutStorage(response: Response) {
   const headers = new Headers(response.headers)
-  for (const name of [...headers.keys()]) {
-    if (isCachePolicy(name)) headers.delete(name)
-  }
-  headers.set('Cache-Control', 'no-store')
+  setNoStore(headers)
 
   // The copy keeps the same body stream, so the page still recognizes its own body.
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
