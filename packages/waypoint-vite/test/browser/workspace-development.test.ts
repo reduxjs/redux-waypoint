@@ -4,15 +4,15 @@ import type { HotPayload, ViteDevServer } from 'vite'
 import type { Workspace } from './workspace.ts'
 
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 
 import { withProjectService } from '../../../../test/project-service.ts'
-import { hydrated, openPage, showing, workspacePlugins, workspaceRoot } from './workspace.ts'
+import { holdPage, hydrated, openPage, showing, workspacePlugins, workspaceRoot } from './workspace.ts'
 
 /**
  * Serve the workspace app from Vite's development server, with no dependency configuration of its own. The server
@@ -21,17 +21,21 @@ import { hydrated, openPage, showing, workspacePlugins, workspaceRoot } from './
  * start.
  */
 async function withDevelopmentWorkspace(run: (workspace: Workspace, server: ViteDevServer) => Promise<void>) {
-  const cacheDir = await mkdtemp(join(tmpdir(), 'waypoint-workspace-deps-'))
+  // Each server watches its own source so tests can edit modules while other fixtures are running.
+  const artifacts = fileURLToPath(new URL('../../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+  const root = await mkdtemp(join(artifacts, 'workspace-dev-'))
 
   try {
+    await cp(workspaceRoot, root, { recursive: true })
     await withProjectService(async (service, hold) => {
       process.env.PROJECT_SERVICE_ORIGIN = service
 
       const server = await createServer({
-        root: workspaceRoot,
+        root,
         configFile: false,
         logLevel: 'error',
-        cacheDir,
+        cacheDir: join(root, 'node_modules/.vite'),
         plugins: [workspacePlugins()],
         server: { host: '127.0.0.1', port: 0 },
       })
@@ -52,8 +56,14 @@ async function withDevelopmentWorkspace(run: (workspace: Workspace, server: Vite
       }
     })
   } finally {
-    await rm(cacheDir, { recursive: true, force: true, maxRetries: 3 })
+    await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
+}
+
+/** Change the name the project loader reads in this server's copy of the fixture. */
+async function editProjectName(server: ViteDevServer, prefix: string) {
+  const source = await readFile(join(workspaceRoot, 'projects.server.ts'), 'utf8')
+  await writeFile(join(server.config.root, 'projects.server.ts'), source.replace('Project ${id}', prefix + ' ${id}'))
 }
 
 /** Under load, the first page can wait a while for Vite to prebundle the browser's dependencies into an empty cache. */
@@ -99,32 +109,86 @@ test(
   },
 )
 
+test('an edit during client navigation refreshes the destination after it commits', { timeout: 120_000 }, async () => {
+  await withDevelopmentWorkspace(async (workspace, server) => {
+    const { origin } = workspace
+    const record = await openPage(workspace)
+    const { page, errors, documents } = record
+    const connected = page.waitForEvent('websocket')
+
+    await page.goto('/projects/alpha/summary', firstLoad)
+    await hydrated(page)
+
+    // The layout's query hook loads in the browser, and the page's hook reads the entry the document sent.
+    await showing(page, '#pinned-summary', 'Pinned: 3 open tasks').waitFor()
+    await showing(page, '#summary-hook', 'Query hook: 3 open tasks').waitFor()
+
+    // A reload would drop this mark along with the rest of the page's JavaScript state.
+    await page.evaluate('globalThis.sameDocument = true')
+
+    const navigation = await holdPage(page, 'navigation')
+    await page.getByRole('link', { name: 'Beta summary' }).click()
+    await navigation.rendered
+
+    // Keep the destination rendered with the old code in transit until the browser receives the edit.
+    const socket = await connected
+    const update = socket.waitForEvent('framereceived', ({ payload }) => String(payload).includes('"rsc:update"'))
+    await editProjectName(server, 'Updated')
+    await update
+    assert.equal(page.url(), `${origin}/projects/alpha/summary`)
+    navigation.release()
+
+    await showing(page, '#project-name', 'Updated beta').waitFor()
+    assert.equal(record.refreshes, 1)
+    await page.getByRole('heading', { name: 'Project beta' }).waitFor()
+    await showing(page, '#summary-hook', 'Query hook: 3 open tasks').waitFor()
+
+    assert.equal(await page.evaluate('globalThis.sameDocument'), true)
+    assert.equal(page.url(), `${origin}/projects/beta/summary`)
+    assert.deepEqual(documents, [`GET ${origin}/projects/alpha/summary`])
+    assert.deepEqual(errors, [])
+  })
+})
+
 test(
-  'the development server hydrates a page with a query hook and navigates in place',
+  'a server-only edit updates the current page and preserves client state and form drafts',
   { timeout: 120_000 },
   async () => {
-    await withDevelopmentWorkspace(async (workspace) => {
-      const { origin } = workspace
-      const { page, errors, documents } = await openPage(workspace)
-
-      await page.goto('/projects/alpha/summary', firstLoad)
+    await withDevelopmentWorkspace(async (workspace, server) => {
+      const record = await openPage(workspace, { user: 'ada' })
+      const { page } = record
+      const path = '/projects/alpha/members'
+      await page.goto(path, firstLoad)
       await hydrated(page)
-
-      // The layout's query hook loads in the browser, and the page's hook reads the entry the document sent.
+      await showing(page, '#project-name', 'Project alpha').waitFor()
       await showing(page, '#pinned-summary', 'Pinned: 3 open tasks').waitFor()
-      await showing(page, '#summary-hook', 'Query hook: 3 open tasks').waitFor()
 
-      // A reload would drop this mark along with the rest of the page's JavaScript state.
-      await page.evaluate('globalThis.sameDocument = true')
+      const compared = page.getByRole('button', { name: 'beta', exact: true })
+      await compared.click()
+      const draft = page.getByLabel('New name')
+      await draft.fill('Unsaved project name')
 
-      await page.getByRole('link', { name: 'Beta summary' }).click()
-      await page.getByRole('heading', { name: 'Project beta' }).waitFor()
-      await showing(page, '#summary-hook', 'Query hook: 3 open tasks').waitFor()
+      await editProjectName(server, 'Updated')
+      await showing(page, '#project-name', 'Updated alpha').waitFor()
 
-      assert.equal(await page.evaluate('globalThis.sameDocument'), true)
-      assert.equal(page.url(), `${origin}/projects/beta/summary`)
-      assert.deepEqual(documents, [`GET ${origin}/projects/alpha/summary`])
-      assert.deepEqual(errors, [])
+      // Hold the next render open. Saving again must start a fresh render that can commit the latest edit.
+      const members = workspace.hold('alpha', 'members')
+      const refreshStarted = () => page.waitForRequest((request) => request.headers()['x-waypoint-revalidate'] === '1')
+      await Promise.all([refreshStarted(), appendFile(join(server.config.root, 'middleware.server.ts'), '\n')])
+      await Promise.all([refreshStarted(), editProjectName(server, 'Revised')])
+      members.succeed()
+      await showing(page, '#project-name', 'Revised alpha').waitFor()
+
+      assert.equal(await compared.getAttribute('aria-pressed'), 'true')
+      assert.equal(await draft.inputValue(), 'Unsaved project name')
+      // The pinned query lives only in the browser's Redux store. Its mounted hook keeps the cached entry.
+      assert.deepEqual(
+        record.serviceRequests.filter((request) => request === '/projects/pinned/summary'),
+        ['/projects/pinned/summary'],
+      )
+      assert.deepEqual(record.documents, [`GET ${workspace.origin}${path}`])
+      assert.equal(record.refreshes, 3)
+      assert.deepEqual(record.errors, [])
     })
   },
 )

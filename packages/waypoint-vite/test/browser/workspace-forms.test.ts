@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
-import { hydrated, openPage, withBuiltWorkspace } from './workspace.ts'
+import { holdPage, hydrated, openPage, withBuiltWorkspace } from './workspace.ts'
 
 /**
  * Chrome logs an invalid answer's 422 status and a connection the test cuts. Neither is an error in the page.
@@ -30,37 +30,6 @@ async function holdAction(page: Page, name: string, answer = (route: Route) => r
   })
 
   return { arrived: arrived.promise, release: () => release.resolve() }
-}
-
-/**
- * Hold the next navigation or refresh after the server has rendered it, so it shows the data it read then. The browser
- * receives the page when the test releases it, unless a newer visit cancels it first. `delivered` tells which happened.
- */
-async function holdPage(page: Page, kind: 'navigation' | 'refresh') {
-  const rendered = deferred<void>()
-  const release = deferred<void>()
-  const delivered = deferred<boolean>()
-  let held = false
-
-  await page.route('**/*', async (route) => {
-    const request = route.request()
-    const headers = request.headers()
-    const isRefresh = headers['x-waypoint-revalidate'] === '1'
-    const isFlight = headers.accept === 'text/x-component'
-    if (held || !isFlight || isRefresh !== (kind === 'refresh')) return route.fallback()
-
-    held = true
-    page.on('requestfinished', (finished) => finished === request && delivered.resolve(true))
-    page.on('requestfailed', (failed) => failed === request && delivered.resolve(false))
-
-    const response = await route.fetch()
-    rendered.resolve()
-
-    await release.promise
-    await route.fulfill({ response }).catch(() => delivered.resolve(false))
-  })
-
-  return { rendered: rendered.promise, delivered: delivered.promise, release: () => release.resolve() }
 }
 
 /** Open a project and wait until the app hydrates, so its forms submit through Waypoint. */

@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import type { ReactNode } from 'react'
 
 import type { DocumentContextValue } from './document-context'
@@ -15,6 +17,7 @@ import { createDocumentContext, inlineFlightInput } from './document-context'
 import { watchModuleLoads } from './module-loads'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
+import { isNavigating } from './route-actions'
 
 /** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
 export async function hydrateDocument(createStore: StoreFactory) {
@@ -44,7 +47,25 @@ export async function hydrateDocument(createStore: StoreFactory) {
 
     /** Keep the navigation controller and document store mounted when the destination changes. */
     function Application({ root, context }: { root: ReactNode; context: DocumentContextValue }) {
-      useEffect(navigation.mount, [])
+      useEffect(() => {
+        const unmount = navigation.mount()
+        const hot = import.meta.hot
+        if (!hot) return unmount
+
+        function serverUpdated() {
+          // A navigation may already have read the old code. Let it finish, then refresh the page that commits,
+          // just as for a server mutation. Otherwise a new edit can supersede a refresh still reading the old code.
+          const { controller } = navigation
+          if (isNavigating(controller)) void controller.revalidateAfterAction()
+          else void controller.revalidate()
+        }
+
+        hot.on('rsc:update', serverUpdated)
+        return () => {
+          hot.off('rsc:update', serverUpdated)
+          unmount()
+        }
+      }, [])
 
       return (
         <NavigationProvider controller={navigation.controller}>
