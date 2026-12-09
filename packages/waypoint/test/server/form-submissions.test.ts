@@ -390,7 +390,7 @@ describe('a native form submission', () => {
       expect(answer.statusText).toBe('Created')
       expect(answer.headers.get('X-Record')).toBe('42')
       expect(answer.headers.getSetCookie()).toEqual(['first=a; Path=/', 'second=b; Path=/'])
-      expect(answer.headers.has('X-Waypoint-Action-Result')).toBe(false)
+      expect(answer.headers.get('X-Waypoint-Action-Result')).toBe(request === hydrated ? 'native' : null)
       expect(await answer.json()).toEqual({ data: 'Created' })
     }
   })

@@ -750,6 +750,30 @@ async function respond(fetch: HeldFetch | undefined) {
 }
 
 describe('after an action answers', () => {
+  test('a native action answer lets an overlapping navigation commit, then refreshes its destination', async () => {
+    const { controller, store } = browser()
+    const fetches = holdFetches()
+    const response = deferred<Response>()
+    const post = vi.fn(() => response.promise)
+    vi.stubGlobal('fetch', post)
+
+    const actions = { owner: '0123456789abcdef0123456789abcdef', names: ['save'], url: '/' }
+    const saving = callAction(controller, actions, 'save', {})
+    controller.navigate('/next', false)
+    response.resolve(new Response(null, { status: 204, headers: { 'X-Waypoint-Action-Result': 'native' } }))
+
+    await expect(saving).rejects.toThrow(/Unexpected response.*204/)
+    expect(fetches).toHaveLength(1)
+    expect(fetches[0]!.signal.aborted).toBe(false)
+
+    await respond(fetches[0])
+    expect(store.getState().waypoint.pathname).toBe('/next')
+    expect(fetches[1]).toMatchObject({ url: next, revalidate: true })
+    await respond(fetches[1])
+    expect(fetches).toHaveLength(2)
+    expect(post).toHaveBeenCalledOnce()
+  })
+
   test('the page refreshes once, and the action waits until the refresh commits', async () => {
     const { controller, show } = browser()
     const fetches = holdFetches()

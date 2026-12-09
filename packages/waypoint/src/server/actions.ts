@@ -238,10 +238,16 @@ function seeOther(request: Request) {
   return new Response(null, { status: 303, headers: { Location: pathname + search, ...noStore } })
 }
 
+/** A successful native answer tells the hydrated caller that its handler ran, even though it has no action data. */
+function nativeActionResponse(response: Response, answer: ActionCall['answer']) {
+  const copy = copyResponse(response)
+  if (answer === 'data' && copy.ok) copy.headers.set(actionResultHeader, 'native')
+  return copy
+}
+
 /**
  * Run the named action after every middleware has continued. It must belong to a route in the matched chain, so a
- * layout and an index that share a URL each answer only for their own actions. A thrown Response, like an abort,
- * propagates so the middleware chain answers with it.
+ * layout and an index that share a URL each answer only for their own actions.
  */
 export async function runAction(
   call: ActionCall,
@@ -284,7 +290,7 @@ export async function runAction(
   try {
     const data = await waitForRequestWork(running, signal)
 
-    if (data instanceof Response) return copyResponse(data)
+    if (data instanceof Response) return nativeActionResponse(data, call.answer)
     if (call.answer === 'document') return seeOther(args.request)
 
     // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.
@@ -293,7 +299,8 @@ export async function runAction(
 
     return Response.json({ data }, { headers })
   } catch (error) {
-    if (signal.aborted || error instanceof Response) throw error
+    if (signal.aborted) throw error
+    if (error instanceof Response) return nativeActionResponse(error, call.answer)
 
     console.error(error)
     return statusDocument(500)

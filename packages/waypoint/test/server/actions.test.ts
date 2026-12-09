@@ -210,6 +210,31 @@ describe('a declared action', () => {
     expect(response.headers.has('Content-Type')).toBe(false)
   })
 
+  test.each([
+    ['returned 200', () => Response.json({ data: 'Saved' }), 200],
+    ['returned 204', () => new Response(null, { status: 204 }), 204],
+    [
+      'thrown 204',
+      () => {
+        throw new Response(null, { status: 204 })
+      },
+      204,
+    ],
+  ] as const)(
+    'marks a %s from a hydrated action even when JSON results would decline a refresh',
+    async (_case, handler, status) => {
+      const routes = defineRoutes([index('home')])
+      const handle = createDocumentHandler(routes, {
+        home: { actions: { save: action({ input: z.undefined(), revalidate: false, handler }) }, default: () => null },
+      })
+
+      const response = await handle(post('/', await actionOf(routes, 'home', 'save')))
+      expect(response.status).toBe(status)
+      expect(response.headers.get('X-Waypoint-Action-Result')).toBe('native')
+      expect(response.headers.has('X-Waypoint-Action-Revalidate')).toBe(false)
+    },
+  )
+
   test('an unexpected error answers with a 500 page that doesn’t reveal it', async () => {
     const report = captureErrorLog()
     const app = await projectsApp()
@@ -373,6 +398,7 @@ describe('an action request that ends before its handler starts', () => {
 
     const response = await handle(post('/', await actionOf(routes, 'home', 'save')))
     expect(response.status).toBe(202)
+    expect(response.headers.has('X-Waypoint-Action-Result')).toBe(false)
 
     await validation.checking
     validation.release()

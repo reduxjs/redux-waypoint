@@ -97,7 +97,8 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  * loaders read the change, unless the action sets `revalidate: false`.
  *
  * Return or throw a native Response to answer a form submission directly. A hydrated call follows a redirect through
- * navigation, reports an HTTP error as `failed`, and rejects other native answers as unexpected.
+ * navigation and reports an HTTP error as `failed`. A successful native answer schedules a refresh and rejects the
+ * call because it has no action result data.
  *
  * @example
  * export const actions = {

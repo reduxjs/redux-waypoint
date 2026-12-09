@@ -108,7 +108,7 @@ test.each([
   expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
 })
 
-test('a handler’s own successful JSON response is an unexpected action answer', async () => {
+test('an unmarked middleware success rejects without recording a mutation', async () => {
   const fetch = answer(Response.json({ data: 'A document, not action data' }))
   const { controller } = controllerOn('/projects/alpha')
 
@@ -117,6 +117,20 @@ test('a handler’s own successful JSON response is an unexpected action answer'
   expect(controller.revalidateAfterAction).not.toHaveBeenCalled()
   expect(controller.navigate).not.toHaveBeenCalled()
 })
+
+test.each([Response.json({ data: 'Saved' }), new Response(null, { status: 204 })])(
+  'a successful native $status answer schedules revalidation and rejects immediately',
+  async (response) => {
+    response.headers.set('X-Waypoint-Action-Result', 'native')
+    const fetch = answer(response)
+    const { controller } = controllerOn('/projects/alpha')
+
+    await expect(callAction(controller, actions, 'rename', {})).rejects.toThrow(`with status ${response.status}`)
+    expect(controller.revalidateAfterAction).toHaveBeenCalledOnce()
+    expect(controller.navigate).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledOnce()
+  },
+)
 
 test('a success refreshes the page once its status arrives, even if its body never does', async () => {
   const body = new TransformStream<Uint8Array, Uint8Array>()
