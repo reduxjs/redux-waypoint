@@ -9,7 +9,8 @@ export default function ReadToggle() {
 
   return (
     <label>
-      <input type="checkbox" checked={read} onChange={() => setRead(!read)} /> I've read this article
+      <input type="checkbox" checked={read} onChange={(event) => setRead(event.currentTarget.checked)} /> I've read this
+      article
     </label>
   )
 }

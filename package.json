@@ -14,7 +14,7 @@
     "test:browser": "pnpm -r run test:browser",
     "test:examples": "node --test test/examples.smoke.ts",
     "test:watch": "vitest --watch",
-    "typecheck": "pnpm -r run typecheck && tsc -p tsconfig.tools.json"
+    "typecheck": "pnpm --filter \"./packages/*\" -r run build && pnpm -r run typecheck && tsc -p tsconfig.tools.json"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",

@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { findPackageJSON } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const packages = fileURLToPath(new URL('../../', import.meta.url))
@@ -45,6 +45,13 @@ try {
     const installed = JSON.parse(await readFile(join(viteWorkspace, 'node_modules', name, 'package.json'), 'utf8'))
     dependencies[name] = installed.version
   }
+
+  const reader = new URL('../../../examples/rsc/', import.meta.url)
+  for (const name of ['typescript', 'zod']) {
+    const installed = JSON.parse(await readFile(new URL(`node_modules/${name}/package.json`, reader), 'utf8'))
+    dependencies[name] = installed.version
+  }
+
   await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, dependencies }))
   const pnpm = process.env.npm_execpath
   assert.ok(pnpm, 'Run this test through pnpm pack:check')
@@ -132,7 +139,7 @@ try {
   `,
   )
 
-  const tsc = fileURLToPath(new URL('bin/tsc', import.meta.resolve('typescript/package.json')))
+  const tsc = join(modules, 'typescript/bin/tsc')
   execFileSync(
     process.execPath,
     [
@@ -234,6 +241,29 @@ try {
     })
     await rename(join(app, 'dist'), join(root, mode))
   }
+
+  // Check the article reader's own projects and Vite config against the packages installed above.
+  const readerApp = join(app, 'article-reader')
+  await cp(reader, readerApp, {
+    recursive: true,
+    filter: (path) => !['node_modules', 'dist'].includes(basename(path)) && !path.endsWith('.tsbuildinfo'),
+  })
+  await writeFile(
+    join(readerApp, 'browser-types.ts'),
+    `document.title = 'Article reader'
+    // @ts-expect-error The server project's Node globals must not leak into client components.
+    type ServerProcess = typeof process
+    `,
+  )
+  await writeFile(
+    join(readerApp, 'environment.server.ts'),
+    `export type ServerProcess = typeof process
+    // @ts-expect-error Server data modules have no browser document.
+    export type BrowserDocument = typeof document
+    `,
+  )
+  execFileSync(process.execPath, [tsc, '-b'], { cwd: readerApp, stdio: 'inherit' })
+  execFileSync(process.execPath, [vite, 'build', '--logLevel', 'error'], { cwd: readerApp, stdio: 'inherit' })
 
   // Serve only the built artifacts after removing the sources and npm installation.
   await rm(app, { recursive: true, force: true, maxRetries: 3 })

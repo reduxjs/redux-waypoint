@@ -6,7 +6,7 @@
     "build": "vite build",
     "dev": "vite",
     "start": "waypoint-server",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "@reduxjs/toolkit": "catalog:",
@@ -23,6 +23,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-rsc": "catalog:",
+    "typescript": "catalog:",
     "vite": "catalog:"
   }
 }
