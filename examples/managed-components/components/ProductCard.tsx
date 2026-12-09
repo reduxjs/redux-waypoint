@@ -17,7 +17,10 @@ type Inputs = { productId: string }
  */
 export const props = z.strictObject({ productId: z.string() })
 
-/** Look the product up through RTK Query. The browser receives the cache entry the lookup settles. */
+/**
+ * Look the product up through RTK Query. The lookup runs on the server, also for a card that the browser loads, and the
+ * browser receives the cache entry that it settles.
+ */
 export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
   const lookup = store.dispatch(productsApi.endpoints.getProduct.initiate(props.productId))
 

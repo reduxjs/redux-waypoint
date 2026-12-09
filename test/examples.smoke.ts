@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { withBuiltExample } from './with-waypoint-server.ts'
@@ -13,6 +13,8 @@ type Destination = {
   headers?: Record<string, string>
   /** Sample data that only reaches the page when that worked. The document renders it, and Flight sends it. */
   content: string
+  /** Sample data that only the server has. No script that the browser loads contains it. */
+  serverOnly?: string
 }
 
 /** One page for each example where its concept is at work, and content that appears only when it worked. */
@@ -43,6 +45,7 @@ const destinations: Record<string, Destination> = {
     shows: 'product cards loaded by their own loaders',
     path: '/?products=coffee-maker,blender',
     content: '12 cups',
+    serverOnly: '2 slices',
   },
   middleware: {
     shows: 'a note its signed-in owner can read',
@@ -67,7 +70,7 @@ test('every example has a destination', () => {
   assert.deepEqual(Object.keys(destinations).sort(), names.sort())
 })
 
-for (const [name, { shows, path, headers = {}, content }] of Object.entries(destinations)) {
+for (const [name, { shows, path, headers = {}, content, serverOnly }] of Object.entries(destinations)) {
   test(`the built ${name} example serves ${shows} through waypoint-server`, async () => {
     const application = new URL(`${name}/`, examples)
     assert.ok(existsSync(new URL('dist/server.mjs', application)), `Build ${name} first with pnpm build`)
@@ -101,5 +104,14 @@ for (const [name, { shows, path, headers = {}, content }] of Object.entries(dest
       assert.match(navigation.headers.get('content-type') ?? '', /^text\/x-component\b/i)
       assert.ok((await navigation.text()).includes(content), `The Flight response should send "${content}"`)
     })
+
+    if (!serverOnly) return
+
+    const client = new URL('dist/client/', application)
+    for (const file of readdirSync(client, { recursive: true, encoding: 'utf8' })) {
+      if (!file.endsWith('.js')) continue
+
+      assert.ok(!readFileSync(new URL(file, client), 'utf8').includes(serverOnly), `${file} has "${serverOnly}"`)
+    }
   })
 }

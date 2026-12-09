@@ -32,5 +32,5 @@ Then open http://127.0.0.1:3000. For development with hot reloading, run
 
 1. `components/ProductCard.tsx` has the card's `props` schema, `loader`, `select`, `Pending` and `Error`.
 2. `routes/compare.tsx` keeps the compared products in React state and renders a card for each.
-3. `products-api.ts` defines the RTK Query endpoint over the sample catalog.
+3. `products-api.ts` defines the RTK Query endpoints over the sample catalog in `catalog.server.ts`.
 4. `store.ts` adds the API to the Redux store, so Waypoint can deliver its cache entries.
