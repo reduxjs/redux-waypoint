@@ -12,7 +12,10 @@ const activityPath = /^\/api\/projects\/(?<projectId>[^/]+)\/activity$/
 const jsonApi: RequestMiddleware = ({ request }) => {
   const url = new URL(request.url)
   if (!url.pathname.startsWith('/api/')) return
-  if (request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } })
+  // Waypoint sends the same headers for HEAD and omits the response body.
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
+  }
 
   const projectId = activityPath.exec(url.pathname)?.groups?.projectId
   if (projectId) {

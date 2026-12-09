@@ -1,8 +1,8 @@
-import type { ErrorProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState } from '../store'
 
-import { Link } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 import { useDispatch } from 'react-redux'
 import { z } from 'zod'
 
@@ -20,7 +20,10 @@ export const params = z.object({
 })
 
 export function loader({ params }: LoaderArgs<Module>) {
-  return { project: getProject(params.projectId) }
+  const project = getProject(params.projectId)
+  if (!project) return response({ project: null }, { status: 404 })
+
+  return { project }
 }
 
 /**
@@ -31,18 +34,17 @@ export function select(state: AppState, { params, loaderData }: SelectArgs<Modul
   return { ...loaderData.project, starred: state.starred.includes(params.projectId) }
 }
 
-/** Shown in place of the project when its loader fails, for example for a project that doesn't exist. */
-export function Error({ params }: ErrorProps<Module>) {
-  return (
-    <p role="alert">
-      There's no project named {params.projectId}. <Link to="/">See all projects</Link>
-    </p>
-  )
-}
-
-export default function Project({ data, params, children }: RouteProps<Module>) {
+export default function Project({ data, loaderData, params, children }: RouteProps<Module>) {
   const dispatch = useDispatch()
   const { projectId } = params
+
+  if (!loaderData.project) {
+    return (
+      <p>
+        There's no project named {projectId}. <Link to="/">See all projects</Link>
+      </p>
+    )
+  }
 
   return (
     <section>

@@ -1,6 +1,6 @@
 import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action, Link } from '@reduxjs/waypoint'
+import { action, Link, response } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 import { findTodo, removeTodo } from '../todos.server'
@@ -11,7 +11,10 @@ type Module = typeof import('./todo')
 export const params = z.object({ id: z.string() })
 
 export function loader({ params }: LoaderArgs<Module>) {
-  return { todo: findTodo(params.id) }
+  const todo = findTodo(params.id)
+  if (!todo) return response({ todo: null }, { status: 404 })
+
+  return { todo }
 }
 
 export const actions = {

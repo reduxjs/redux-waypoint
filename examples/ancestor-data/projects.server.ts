@@ -33,12 +33,8 @@ export function listProjects(): Project[] {
   return projects.map(({ slug, name, lead, description }) => ({ slug, name, lead, description }))
 }
 
-/** Read one project. A missing project throws, so the project route shows its Error view. */
-export function getProject(slug: string): Project {
-  const project = listProjects().find((project) => project.slug === slug)
-  if (!project) throw new Error(`There's no project named ${slug}.`)
-
-  return project
+export function getProject(slug: string) {
+  return listProjects().find((project) => project.slug === slug)
 }
 
 /** Tasks arrive asynchronously, as a database query's would. */

@@ -115,3 +115,49 @@ for (const [name, { shows, path, headers = {}, content, serverOnly }] of Object.
     }
   })
 }
+
+for (const [name, path, message] of [
+  ['basic', '/todos/missing', 'no todo here'],
+  ['forms', '/contacts/missing', 'no contact here'],
+  ['rsc', '/articles/missing', 'no article here'],
+  ['rtk-query', '/cities/missing', 'no forecast for this city'],
+  ['ancestor-data', '/projects/missing/tasks', 'no project named'],
+  ['file-routing', '/books/missing', 'no book with that ID'],
+] as const) {
+  test(`the ${name} example renders a missing record in its layout with status 404`, async () => {
+    await withBuiltExample(new URL(`${name}/`, examples), async (origin) => {
+      const url = new URL(path, origin)
+      const document = await fetch(url)
+      assert.equal(document.status, 404)
+      const markup = (await document.text()).replace(/<script\b[^]*?<\/script>/gi, '')
+      assert.match(markup, /<title>[^<]+<\/title>/)
+      assert.ok(markup.includes(message), markup)
+
+      const head = await fetch(url, { method: 'HEAD' })
+      assert.equal(head.status, 404)
+      assert.equal(await head.text(), '')
+    })
+  })
+}
+
+test('the activity API answers HEAD with the JSON status and headers', async () => {
+  await withBuiltExample(new URL('activity-feed/', examples), async (origin) => {
+    for (const [path, status] of [
+      ['/api/projects/atlas/activity', 200],
+      ['/api/projects/missing/activity', 404],
+      ['/api/authors?ids=ada', 200],
+      ['/api/missing', 404],
+    ] as const) {
+      const url = new URL(path, origin)
+      const get = await fetch(url)
+      assert.equal(get.status, status)
+      assert.equal(get.headers.get('Content-Type'), 'application/json')
+      await get.json()
+
+      const head = await fetch(url, { method: 'HEAD' })
+      assert.equal(head.status, get.status)
+      assert.equal(head.headers.get('Content-Type'), get.headers.get('Content-Type'))
+      assert.equal(await head.text(), '')
+    }
+  })
+})

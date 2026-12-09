@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
-import { Link } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 import { selectUnit } from '../store'
@@ -12,10 +12,14 @@ type Module = typeof import('./forecast')
 
 export const params = z.object({ cityId: z.string() })
 
-export function loader({ params, store }: LoaderArgs<Module, AppStore>) {
-  const request = store.dispatch(weatherApi.endpoints.getForecast.initiate(params.cityId))
+export async function loader({ params, store }: LoaderArgs<Module, AppStore>) {
+  const { error } = await store.dispatch(weatherApi.endpoints.getForecast.initiate(params.cityId))
+  if (error) {
+    if ('status' in error && error.status === 404) return response({}, { status: 404 })
+    throw error
+  }
 
-  return { forecastLoaded: request.then(() => {}) }
+  return {}
 }
 
 function toUnit(celsius: number, unit: 'C' | 'F') {
@@ -26,9 +30,7 @@ function toUnit(celsius: number, unit: 'C' | 'F') {
  * Combine the cached forecast with the unit preference. When either changes, in the cache or in the units slice, the
  * selector runs again and the page updates.
  */
-export function select(state: AppState, { params, loaderData, read }: SelectArgs<Module>) {
-  read(loaderData.forecastLoaded)
-
+export function select(state: AppState, { params }: SelectArgs<Module>) {
   const forecast = weatherApi.endpoints.getForecast.select(params.cityId)(state).data
   const unit = selectUnit(state)
 
@@ -43,7 +45,7 @@ export function select(state: AppState, { params, loaderData, read }: SelectArgs
 export default function Forecast({ data, params }: RouteProps<Module>) {
   // The hook finds the entry the server delivered, so it doesn't fetch it again. Pass the loader's argument so both
   // use the same cache entry.
-  const { isFetching, refetch } = useGetForecastQuery(params.cityId)
+  const { isFetching, refetch } = useGetForecastQuery(params.cityId, { skip: !data.days })
 
   if (!data.days) {
     return (
