@@ -119,7 +119,9 @@ function StatusForm({ setStatus }: { setStatus: ProjectActions['setStatus'] }) {
     <Form action={setStatus}>
       {(result) => (
         <>
-          <SubmitButton name="status" value="active" label="Mark active" pendingLabel="Saving…" />
+          {result?.status === 'success' && result.data.status === 'active' ? null : (
+            <SubmitButton name="status" value="active" label="Mark active" pendingLabel="Saving…" />
+          )}
           <SubmitButton name="status" value="paused" label="Pause" pendingLabel="Saving…" />
           <output id="status-result">{describe(result, ({ status }) => `Marked ${status}`)}</output>
         </>

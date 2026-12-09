@@ -3,11 +3,12 @@ import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react'
 import type { FormFields } from '../actions/form-fields'
 import type { ActionIssue, ActionResult } from '../modules/module-types'
 
-import { createElement, Fragment, startTransition, useContext, useRef, useState } from 'react'
+import { createElement, startTransition, useContext, useImperativeHandle, useRef, useState } from 'react'
 
 import { preservedFields, readFormFields } from '../actions/form-fields'
 import { withNativeSubmission } from './native-submission'
 import { NavigationContext } from './navigation-context'
+import { ResettableFields } from './resettable-fields'
 
 /**
  * The last answer a Form received.
@@ -150,6 +151,7 @@ type Answer<Data> = { result: FormResult<Data>; visit: object | undefined; key: 
 export function Form<Call extends RouteActionCall>({
   action,
   children,
+  ref,
   ...formAttributes
 }: FormProps<Call> & CheckedAction<Call>): ReactElement {
   const target = formTargets.get(action)
@@ -161,6 +163,8 @@ export function Form<Call extends RouteActionCall>({
     submission && { result: submission, visit: controller?.currentVisit(), key: 0 },
   )
   const submitting = useRef(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  useImperativeHandle(ref, () => formRef.current!, [])
 
   /** React calls this with the form's fields after hydration. */
   async function submit(form: FormData) {
@@ -194,7 +198,15 @@ export function Form<Call extends RouteActionCall>({
 
   return createElement(
     'form',
-    { ...formAttributes, action: withNativeSubmission(submit, url, identity) },
-    createElement(Fragment, { key: answer?.key ?? 0 }, contents),
+    { ...formAttributes, ref: formRef, action: withNativeSubmission(submit, url, identity) },
+    createElement(
+      ResettableFields,
+      {
+        form: formRef,
+        resetKey: answer?.key ?? 0,
+        restoreFocus: result?.status === 'success' || result?.status === 'invalid',
+      },
+      contents,
+    ),
   )
 }
