@@ -1,11 +1,18 @@
 import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
+import type { DiagnosticReason } from '../helpers/diagnostic'
+
 import { expectTypeOf, test } from 'vitest'
 
 type Layout = typeof import('../fixtures/module-types/layout')
 type Project = typeof import('../fixtures/module-types/project')
 type Activity = typeof import('../fixtures/module-types/activity')
+
+type LoaderReason =
+  'Return a plain record from every loader branch. Only route loaders can answer with Response or response().'
+type SelectorReason = 'Return a plain record from every select branch.'
+type AsyncSelectorReason = 'Return a record synchronously from select. Use read() inside select to wait for a promise.'
 
 test('a layout with no loader receives children, decoded params, and empty data', () => {
   type Props = Parameters<Layout['default']>[0]
@@ -85,24 +92,28 @@ test('preserves each branch of a union of valid records', () => {
 })
 
 test('invalid loader results provide no usable data or loaderData', () => {
-  type LoaderViews<Result> = RouteProps<{ loader: () => Result }>['data' | 'loaderData']
+  type LoaderIssue<Result> = DiagnosticReason<RouteProps<{ loader: () => Result }>['data' | 'loaderData']>
 
-  expectTypeOf<LoaderViews<number>>().toBeNever()
-  expectTypeOf<LoaderViews<Promise<string[]>>>().toBeNever()
-  expectTypeOf<LoaderViews<() => string>>().toBeNever()
-  expectTypeOf<LoaderViews<void>>().toBeNever()
-  expectTypeOf<LoaderViews<Promise<Response>>>().toBeNever()
+  expectTypeOf<LoaderIssue<number>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<LoaderIssue<Promise<string[]>>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<LoaderIssue<() => string>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<LoaderIssue<void>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<RouteProps<{ loader: () => never }>['data' | 'loaderData']>().toBeNever()
 
-  expectTypeOf<RouteProps<{ loader: string }>>().toBeNever()
+  expectTypeOf<
+    DiagnosticReason<RouteProps<{ loader: string }>['data']>
+  >().toEqualTypeOf<'Export loader as a function that returns a record or omit the export.'>()
 })
 
 test('a non-record branch invalidates the entire loader result', () => {
-  type MixedViews<Other> = RouteProps<{ loader: () => Promise<{ name: string } | Other> }>['data' | 'loaderData']
+  type MixedIssue<Other> = DiagnosticReason<
+    RouteProps<{ loader: () => Promise<{ name: string } | Other> }>['data' | 'loaderData']
+  >
 
-  expectTypeOf<MixedViews<number>>().toBeNever()
-  expectTypeOf<MixedViews<null>>().toBeNever()
-  expectTypeOf<MixedViews<readonly string[]>>().toBeNever()
-  expectTypeOf<MixedViews<() => string>>().toBeNever()
+  expectTypeOf<MixedIssue<number>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<MixedIssue<null>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<MixedIssue<readonly string[]>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<MixedIssue<() => string>>().toEqualTypeOf<LoaderReason>()
 })
 
 test('a self-referencing module retains the supplied application store and loader inference', () => {
@@ -153,15 +164,16 @@ test('invalid selector returns invalidate the projection and preserve the loader
   type Raw = { id: string }
   type Props<Result> = RouteProps<{ loader: () => Raw; select: () => Result }>
 
+  expectTypeOf<Props<never>['data']>().toBeNever()
   expectTypeOf<Props<Promise<Raw>>['loaderData']>().toEqualTypeOf<Raw>()
 
-  expectTypeOf<Props<Promise<Raw>>['data']>().toBeNever()
-  expectTypeOf<Props<Raw | PromiseLike<Raw>>['data']>().toBeNever()
-  expectTypeOf<Props<Raw | null>['data']>().toBeNever()
-  expectTypeOf<Props<string>['data']>().toBeNever()
-  expectTypeOf<Props<readonly string[]>['data']>().toBeNever()
-  expectTypeOf<Props<() => Raw>['data']>().toBeNever()
-  expectTypeOf<Props<Response>['data']>().toBeNever()
+  expectTypeOf<DiagnosticReason<Props<Promise<Raw>>['data']>>().toEqualTypeOf<AsyncSelectorReason>()
+  expectTypeOf<DiagnosticReason<Props<Raw | PromiseLike<Raw>>['data']>>().toEqualTypeOf<AsyncSelectorReason>()
+  expectTypeOf<DiagnosticReason<Props<Raw | null>['data']>>().toEqualTypeOf<SelectorReason>()
+  expectTypeOf<DiagnosticReason<Props<string>['data']>>().toEqualTypeOf<SelectorReason>()
+  expectTypeOf<DiagnosticReason<Props<readonly string[]>['data']>>().toEqualTypeOf<SelectorReason>()
+  expectTypeOf<DiagnosticReason<Props<() => Raw>['data']>>().toEqualTypeOf<SelectorReason>()
+  expectTypeOf<DiagnosticReason<Props<Response>['data']>>().toEqualTypeOf<SelectorReason>()
 })
 
 test('each module in a union keeps its own loader record and presentation data', () => {
@@ -183,5 +195,28 @@ test('local schema outputs reach every authoring helper in the shipped declarati
   expectTypeOf<RouteProps<Module>['data']>().toEqualTypeOf<{ label: string }>()
   expectTypeOf<LoaderArgs<{}>['search']>().toEqualTypeOf<
     Readonly<Record<string, string | readonly string[] | undefined>>
+  >()
+})
+
+test('a selector cannot hide an invalid loader and a non-function select points to its export', () => {
+  type Module = { loader: () => { id: string } | undefined; select: () => { id: string } }
+
+  expectTypeOf<DiagnosticReason<SelectArgs<Module>['loaderData']>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<DiagnosticReason<RouteProps<Module>['data']>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<
+    DiagnosticReason<RouteProps<{ select: string }>['data']>
+  >().toEqualTypeOf<'Export select as a synchronous function or omit the export.'>()
+})
+
+test('a malformed input schema names the export, while an omitted or undefined schema gives raw inputs', () => {
+  type Module = { params: { id: string }; search: () => string }
+  expectTypeOf<
+    DiagnosticReason<LoaderArgs<Module>['params']>
+  >().toEqualTypeOf<'Export params as a Standard Schema or omit it to use raw URL inputs.'>()
+  expectTypeOf<
+    DiagnosticReason<RouteProps<Module>['search']>
+  >().toEqualTypeOf<'Export search as a Standard Schema or omit it to use raw URL inputs.'>()
+  expectTypeOf<LoaderArgs<{ params: undefined; search: undefined }>['params' | 'search']>().toEqualTypeOf<
+    LoaderArgs<{}>['params' | 'search']
   >()
 })

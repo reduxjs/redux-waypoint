@@ -7,6 +7,13 @@ import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
 import type { ResponseRecord, SomeResponseRecord } from './response'
 
+declare const invalid: unique symbol
+
+/** A failed authoring check. The private key prevents callers from supplying this type as props or loader data. */
+interface Invalid<Reason extends string> {
+  readonly [invalid]: Reason
+}
+
 /** Decoded path params before a route schema parses them. */
 export type RawParams = Readonly<Record<string, string | undefined>>
 
@@ -15,17 +22,16 @@ export type RawSearch = Readonly<Record<string, string | readonly string[] | und
 
 /**
  * Use the Standard Schema's output type when a schema is present. An undefined schema leaves the input raw.
- * Other exports are invalid.
+ * Read only the schema export so inferring inputs never depends on the loader or selector return type.
  */
-type SchemaOutput<Schema, Raw> = Schema extends StandardSchemaV1
-  ? StandardSchemaV1.InferOutput<Schema>
-  : Schema extends undefined
-    ? Raw
-    : never
-
-/** Read only the named schema export. Inferring inputs never depends on a loader or selector return type. */
-type InputOf<Module, Key extends PropertyKey, Raw> =
-  Module extends Record<Key, infer Schema> ? SchemaOutput<Schema, Raw> : Raw
+type InputOf<Module, Key extends 'params' | 'search', Raw> =
+  Module extends Record<Key, infer Schema>
+    ? [Schema] extends [StandardSchemaV1 | undefined]
+      ? Schema extends StandardSchemaV1
+        ? StandardSchemaV1.InferOutput<Schema>
+        : Raw
+      : Invalid<`Export ${Key} as a Standard Schema or omit it to use raw URL inputs.`>
+    : Raw
 
 type ModuleInputs<Module> = {
   params: InputOf<Module, 'params', RawParams>
@@ -231,20 +237,23 @@ type NonRecordObject =
   | CallableFunction
   | HostInstance<'Response'>
   | SomeResponseRecord
+  | Invalid<string>
   | { then: CallableFunction }
 
 /**
  * Interfaces can describe the fields of a record without a string index signature. Accept them, and reject a
  * union if any member has a known invalid shape. The runtime still checks for a plain prototype.
  */
-export type ModuleRecord<Result> = [Result] extends [object]
+export type ModuleRecord<Result, Failure = never> = [Result] extends [object]
   ? [Extract<Result, NonRecordObject>] extends [never]
     ? Result
-    : never
-  : never
+    : Failure
+  : Failure
 
 /** Await each field independently, preserving any promises inside its resolved value. */
-type ResolvedFields<Fields> = { [Key in keyof Fields]: Awaited<Fields[Key]> }
+type ResolvedFields<Fields> = [Fields] extends [Invalid<string>]
+  ? Fields
+  : { [Key in keyof Fields]: Awaited<Fields[Key]> }
 
 /**
  * The record in each result of a route loader. `response()` wraps a record with response options, and a native Response
@@ -292,12 +301,17 @@ type LoaderRecord<Result, Owner extends LoaderOwner> = Owner extends 'component'
 
 /**
  * Infer the raw fields from the loader alone so a selector can refer to its own module without circular
- * inference. With no loader, the record is empty. An invalid loader export gives `never`.
+ * inference. With no loader, the record is empty. A route that always answers with a Response never supplies data.
  */
 type LoaderFields<Module, Owner extends LoaderOwner> = Module extends { loader: (...args: never[]) => infer Result }
-  ? { loaderData: ModuleRecord<LoaderRecord<Awaited<Result>, Owner>> }
+  ? {
+      loaderData: ModuleRecord<
+        LoaderRecord<Awaited<Result>, Owner>,
+        Invalid<'Return a plain record from every loader branch. Only route loaders can answer with Response or response().'>
+      >
+    }
   : 'loader' extends keyof Module
-    ? never
+    ? { loaderData: Invalid<'Export loader as a function that returns a record or omit the export.'> }
     : { loaderData: Record<never, never> }
 
 /**
@@ -335,17 +349,18 @@ export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Input
     read<Value>(value: Value): Awaited<Value>
   }
 
-/**
- * Use the selector's record if present, otherwise the loader's. A selector must be synchronous. Await only the
- * record's top-level fields. An invalid loader record or selector gives `never`.
- */
-type ProjectedData<Module, LoaderData> = [LoaderData] extends [never]
-  ? never
+/** Keep the loader's failure visible even if the selector would otherwise supply a valid record. */
+type ProjectedData<Module, LoaderData> = [LoaderData] extends [Invalid<string>]
+  ? LoaderData
   : Module extends { select: (...args: never[]) => infer Result }
-    ? ResolvedFields<ModuleRecord<Result>>
+    ? ResolvedFields<ModuleRecord<Result, InvalidSelectorResult<Result>>>
     : 'select' extends keyof Module
-      ? never
+      ? Invalid<'Export select as a synchronous function or omit the export.'>
       : ResolvedFields<LoaderData>
+
+type InvalidSelectorResult<Result> = [Extract<Result, { then: CallableFunction }>] extends [never]
+  ? Invalid<'Return a plain record from every select branch.'>
+  : Invalid<'Return a record synchronously from select. Use read() inside select to wait for a promise.'>
 
 /** The props of a module whose loader belongs to `Owner`. Only a route's loader can answer with `response()`. */
 type ModuleProps<Module, Owner extends LoaderOwner> = Module extends unknown
@@ -424,31 +439,37 @@ type SameProps<Declared, Schema> = [ComparableProps<Declared>] extends [Comparab
  * without changing its type, such as one that trims a string or coerces to the same type, so Waypoint also rejects
  * those props when it validates them.
  */
-type SchemaAdmits<Module, Inputs> = Module extends { props: infer Schema }
+type PropsSchemaIssue<Module, Inputs> = Module extends { props: infer Schema }
   ? Schema extends StandardSchemaV1
     ? SameProps<Inputs, StandardSchemaV1.InferInput<Schema>> extends true
-      ? SameProps<Inputs, StandardSchemaV1.InferOutput<Schema>>
-      : false
-    : false
-  : true
+      ? SameProps<Inputs, StandardSchemaV1.InferOutput<Schema>> extends true
+        ? never
+        : 'Make the props schema output match the caller inputs. Apply defaults and transformations in the loader or view.'
+      : 'Make the props schema input match the caller inputs, including optional and nested fields.'
+    : 'Export props as a Standard Schema that validates the caller inputs.'
+  : never
+
+type ComponentInputIssue<Module, Inputs> =
+  Extract<keyof Inputs, ReservedProp | 'children'> extends never
+    ? [Inputs] extends [ComponentInputRecord<Inputs>]
+      ? PropsSchemaIssue<Module, Inputs>
+      : 'Declare caller inputs as a JSON object. Use JSON values for its fields and array items.'
+    : 'children' extends keyof Inputs
+      ? 'Declare children beside ComponentProps, outside the caller inputs.'
+      : `Remove "${Extract<keyof Inputs, ReservedProp>}" from the caller inputs. Waypoint supplies this prop.`
 
 /**
  * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
  * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input or output differs from
- * the declared inputs give `never`. At runtime, Waypoint omits undefined object fields, requires finite numbers, and
- * normalizes `-0` to `0`.
+ * the declared inputs report the failed check. At runtime, Waypoint omits undefined object fields, requires finite
+ * numbers, and normalizes `-0` to `0`.
  *
  * `children` isn't an input. A component that renders the content its caller passes declares it beside these props,
  * as in `ComponentProps<Module, Inputs> & { children: ReactNode }`, and the content reaches only the view.
  */
-export type ComponentProps<Module, Inputs extends object> =
-  Extract<keyof Inputs, ReservedProp | 'children'> extends never
-    ? [Inputs] extends [ComponentInputRecord<Inputs>]
-      ? SchemaAdmits<Module, Inputs> extends true
-        ? Inputs & Pick<ModuleProps<Module, 'component'>, InjectedProp> & { readonly [callerInputs]: Inputs }
-        : never
-      : never
-    : never
+export type ComponentProps<Module, Inputs extends object> = [ComponentInputIssue<Module, Inputs>] extends [never]
+  ? Inputs & Pick<ModuleProps<Module, 'component'>, InjectedProp> & { readonly [callerInputs]: Inputs }
+  : Invalid<ComponentInputIssue<Module, Inputs>>
 
 /**
  * The children a managed component's callers pass, when its view declares them. Waypoint renders them with their
@@ -462,9 +483,12 @@ type CallerChildren<Props> = 'children' extends keyof Props
   : unknown
 
 /**
- * Use the caller's inputs for a managed component, and its children when the component declares them. Leave React's
- * JSX rules in place for other components.
+ * Use the caller's inputs for a managed component, and its children when the component declares them. Keep an input
+ * failure required even if React would otherwise apply default props. Other components use React's usual JSX rules.
  */
-export type ManagedAttributes<Component, Props> = Props extends { readonly [callerInputs]: infer Inputs }
-  ? Inputs & CallerChildren<Props> & { [Key in ReservedProp]?: never }
-  : JSX.LibraryManagedAttributes<Component, Props>
+export type ManagedAttributes<Component, Props> =
+  Props extends Invalid<string>
+    ? Props
+    : Props extends { readonly [callerInputs]: infer Inputs }
+      ? Inputs & CallerChildren<Props> & { [Key in ReservedProp]?: never }
+      : JSX.LibraryManagedAttributes<Component, Props>

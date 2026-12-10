@@ -1,5 +1,7 @@
 import type { ComponentProps, ResponseRecord, RouteData, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
+import type { DiagnosticReason } from '../helpers/diagnostic'
+
 import { response } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
@@ -8,6 +10,9 @@ declare const user: User
 
 /** A route module with this loader. */
 type Route<Loader> = { loader: Loader }
+
+type LoaderReason =
+  'Return a plain record from every loader branch. Only route loaders can answer with Response or response().'
 
 test('response() takes a loader record and the standard ResponseInit', () => {
   expectTypeOf(response({ user })).toEqualTypeOf<ResponseRecord<{ user: User }>>()
@@ -105,9 +110,12 @@ test('a loader’s return type can name a wider record than a branch returns', (
 })
 
 test('a response() branch doesn’t make another invalid branch valid', () => {
-  expectTypeOf<RouteProps<Route<() => ResponseRecord<{ user: User }> | undefined>>['data' | 'loaderData']>().toBeNever()
-  expectTypeOf<RouteProps<Route<() => ResponseRecord<{ user: User }> | null>>['data' | 'loaderData']>().toBeNever()
-  expectTypeOf<RouteProps<Route<() => ResponseRecord<{ user: User }> | (() => string)>>['loaderData']>().toBeNever()
+  type Mixed<Other> = RouteProps<Route<() => ResponseRecord<{ user: User }> | Other>>
+  type Issue<Other> = DiagnosticReason<Mixed<Other>['data' | 'loaderData']>
+
+  expectTypeOf<Issue<undefined>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<Issue<null>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<Issue<() => string>>().toEqualTypeOf<LoaderReason>()
 })
 
 test('a loader that always answers with a native Response provides no data', () => {
@@ -119,9 +127,13 @@ test('a managed component can’t answer with response() or a native Response', 
   type Component<Loader> = { loader: Loader; default: unknown }
   type ComponentData<Loader> = ComponentProps<Component<Loader>, {}>['data' | 'loaderData']
 
-  expectTypeOf<ComponentData<() => ResponseRecord<{ user: User }>>>().toBeNever()
-  expectTypeOf<ComponentData<() => Promise<{ user: User } | Response>>>().toBeNever()
-  expectTypeOf<SelectArgs<Component<() => ResponseRecord<{ user: User }>>, {}>['loaderData']>().toBeNever()
+  expectTypeOf<DiagnosticReason<ComponentData<() => ResponseRecord<{ user: User }>>>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<
+    DiagnosticReason<ComponentData<() => Promise<{ user: User } | Response>>>
+  >().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<
+    DiagnosticReason<SelectArgs<Component<() => ResponseRecord<{ user: User }>>, {}>['loaderData']>
+  >().toEqualTypeOf<LoaderReason>()
 })
 
 test('a route loader typed as any gets the data that a component loader typed as any gets', () => {
@@ -136,5 +148,20 @@ test('a route loader typed as any gets the data that a component loader typed as
 test('a selector can’t return a response() result', () => {
   type Props = RouteProps<{ loader: () => { user: User }; select: () => ResponseRecord<{ user: User }> }>
 
-  expectTypeOf<Props['data']>().toBeNever()
+  expectTypeOf<DiagnosticReason<Props['data']>>().toEqualTypeOf<'Return a plain record from every select branch.'>()
+})
+
+test('a diagnostic cannot itself be used as a valid loader or selector record', () => {
+  type BadData = RouteProps<{ select: () => Promise<User> }>['data']
+  type Loader = RouteProps<{ loader: () => User | BadData }>
+  expectTypeOf<DiagnosticReason<Loader['data']>>().toEqualTypeOf<LoaderReason>()
+  expectTypeOf<
+    DiagnosticReason<RouteProps<{ select: () => BadData }>['data']>
+  >().toEqualTypeOf<'Return a plain record from every select branch.'>()
+
+  function wrap(data: BadData) {
+    // @ts-expect-error A diagnostic is not a response record.
+    return response(data)
+  }
+  expectTypeOf(wrap).toBeFunction()
 })

@@ -1,3 +1,5 @@
+import type { LoaderArgs } from '@reduxjs/waypoint'
+
 import type { ProductsExtra } from './products-api'
 
 import { defineStore } from '@reduxjs/waypoint'
@@ -17,5 +19,7 @@ const createStore = defineStore({
 
 export default createStore
 
-export type AppStore = ReturnType<typeof createStore>
+type AppStore = ReturnType<typeof createStore>
 export type AppState = ReturnType<AppStore['getState']>
+
+export type AppLoaderArgs<Module, Inputs extends object = never> = LoaderArgs<Module, AppStore, Inputs>

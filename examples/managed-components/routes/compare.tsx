@@ -1,6 +1,6 @@
-import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import type { AppState, AppStore } from '../store'
+import type { AppLoaderArgs, AppState } from '../store'
 
 import { useState } from 'react'
 import { z } from 'zod'
@@ -19,7 +19,7 @@ export const search = z.object({
 })
 
 /** List the catalog's products on the server, for the buttons that add one. */
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: AppLoaderArgs<Module>) {
   const listing = store.dispatch(productsApi.endpoints.listProducts.initiate())
 
   return { listed: listing.then(() => {}) }

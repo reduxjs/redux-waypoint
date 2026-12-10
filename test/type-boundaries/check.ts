@@ -41,6 +41,14 @@ async function checkCompiler(directory: string) {
     'dist/browser-dev.tsbuildinfo',
   ])
 
+  // Check the advice developers actually see at the failing expression in a packed application.
+  const invalid = compile(directory, ['-p', 'controls/tsconfig.invalid-modules.json'], /error TS/)
+  assert.match(invalid, /Property 'title'.*Return a record synchronously from select/)
+  assert.match(invalid, /Property 'id'.*Return a plain record from every loader branch/)
+  assert.match(invalid, /Property 'id'.*Export params as a Standard Schema/)
+  assert.match(invalid, /missing.*Declare caller inputs as a JSON object/)
+  assert.equal(invalid.match(/error TS\d+:/g)?.length, 4, invalid)
+
   const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
 
   assert.match(browser, /node_modules\/@reduxjs\/waypoint\/dist\/index\.d\.mts/)

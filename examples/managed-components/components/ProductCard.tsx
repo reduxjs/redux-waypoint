@@ -1,6 +1,6 @@
-import type { ComponentProps, ErrorProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorProps, SelectArgs } from '@reduxjs/waypoint'
 
-import type { AppState, AppStore } from '../store'
+import type { AppLoaderArgs, AppState } from '../store'
 
 import { z } from 'zod'
 
@@ -21,7 +21,7 @@ export const props = z.strictObject({ productId: z.string() })
  * Look the product up through RTK Query. The lookup runs on the server, also for a card that the browser loads, and the
  * browser receives the cache entry that it settles.
  */
-export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props, store }: AppLoaderArgs<Module, Inputs>) {
   const lookup = store.dispatch(productsApi.endpoints.getProduct.initiate(props.productId))
 
   // Unwrapping rejects when the product doesn't exist, so the card shows its Error view.
