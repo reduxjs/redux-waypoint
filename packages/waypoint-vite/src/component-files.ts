@@ -39,10 +39,12 @@ export function isComponentSource(file: string) {
 export function componentExports(file: string) {
   const code = readFileSync(file, 'utf8')
   const parsed = parseSync(file, code)
+
   const error = parsed.errors[0]
   if (error) {
     const message = `Cannot inspect managed component candidate "${file}": ${error.message}`
     const diagnostic = moduleDiagnostic(message, file, code, error.labels[0]?.start ?? 0)
+
     throw Object.assign(
       new Error(`${message}\n${file}:${diagnostic.loc.line}:${diagnostic.loc.column + 1}\n${diagnostic.frame}`),
       { loc: diagnostic.loc, frame: diagnostic.frame },
