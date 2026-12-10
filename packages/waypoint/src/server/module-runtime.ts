@@ -6,6 +6,7 @@ import type { ReadRouteData, RouteRecord } from '../modules/selection'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
+import type { ReportFailure } from './error-reporting'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 import type { RenderedOutcome } from './route-answer'
@@ -269,7 +270,8 @@ export function presentRouteModules(
   reader: PromiseReader,
   signal: AbortSignal,
   actionOwners: ReadonlyMap<number, string>,
-  browserFiles: ReadonlySet<string> = new Set(),
+  browserFiles: ReadonlySet<string>,
+  report: ReportFailure,
 ) {
   // A Redux dispatch can change a route's selected props only if the route has a selector.
   const hasSelectors = chain.some(({ file }) => bindings.get(file)!.select)
@@ -289,7 +291,7 @@ export function presentRouteModules(
     if (signal.aborted) return
 
     if (result.status === 'failed') {
-      console.error(`Module "${file}" failed.`, result.error)
+      report(result.error, { phase: 'selection', file })
       if (root.readiness('region').status === 'failed') reportRootFailure(null)
     }
 

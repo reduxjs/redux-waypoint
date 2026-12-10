@@ -16,11 +16,10 @@ export type WaypointOptions = {
   /** Optional shared module whose default export is a defineStore() factory. */
   store?: string
   /**
-   * Optional .server module whose `middleware` array runs before route matching for each request that Waypoint serves:
-   * documents, client navigations and refreshes, component requests, action calls and native form submissions. It
-   * also sees the 404 and 400 pages for unmatched URLs and invalid inputs. Waypoint answers a request that fails its
-   * protocol checks, such as an unsupported method or a malformed action call, before the middleware runs. Only the
-   * server imports it.
+   * Optional .server module exporting application middleware. It runs for every method before Waypoint reads the
+   * body, validates its protocol or matches routes. An endpoint that answers directly owns its authorization and
+   * cross-origin policy. Call next() with the body unread to continue into Waypoint. Optionally export
+   * `reportError: RequestErrorReporter` to receive server failures with the request, phase and available file name.
    */
   middleware?: string
 } & (

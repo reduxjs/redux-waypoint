@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
 import { defineRoutes, route } from '../../waypoint/src/index'
 import { deferred, readDocument } from '../../waypoint/test/helpers/async'
@@ -94,7 +94,7 @@ beforeAll(async () => {
   await mkdir(artifacts, { recursive: true })
   directory = await mkdtemp(join(artifacts, 'middleware-'))
 
-  const routes = defineRoutes([route('projects/:id', './guarded.tsx')])
+  const routes = defineRoutes([route('projects/:id', './guarded.tsx'), route('broken', './failure.server.tsx')])
   const builder = await createBuilder({
     root: fileURLToPath(new URL('./fixtures/middleware/', import.meta.url)),
     configFile: false,
@@ -257,4 +257,26 @@ test('only the RSC build includes the application middleware', async () => {
   expect(await builtCode('rsc')).toContain('/session')
   expect(await builtCode('ssr')).not.toContain('/session')
   expect(await builtCode('client')).not.toContain('/session')
+})
+
+test.each([
+  ['/projects/alpha?failBadge', 'component', 'components/ViewerBadge.tsx', 'private badge failure'],
+  ['/broken', 'render', undefined, 'private Flight render failure'],
+] as const)('the built middleware module reports server errors from %s', async (path, phase, file, message) => {
+  const report = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const request = new Request(origin + path, { headers: { Cookie: 'session=ada' } })
+    const response = await handle(request)
+    expect(await response.text()).not.toContain(message)
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith(
+      'server-error-fixture',
+      expect.objectContaining({ message }),
+      request.url,
+      phase,
+      file,
+    )
+  } finally {
+    report.mockRestore()
+  }
 })

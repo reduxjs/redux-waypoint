@@ -1,4 +1,4 @@
-import type { ComponentDataModule, ComponentDocument } from '@reduxjs/waypoint/internal/server'
+import type { ComponentDataModule, ComponentDocument, ReportFailure } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
 import type { ComponentViews } from './component-view'
@@ -46,6 +46,7 @@ export function componentRequest(
   modules: ComponentModules,
   updates: StateUpdates,
   isDocument: boolean,
+  report: ReportFailure,
 ) {
   const { store, rawInputs, selectionSignal, context } = document
   const loadComponent = componentLoaders({ request, store, context }, rawInputs, selectionSignal, document.reader)
@@ -89,7 +90,7 @@ export function componentRequest(
       const through = updates.mark()
 
       if (outcome.status === 'failed') {
-        console.error(`Component "${file}" failed.`, outcome.error)
+        report(outcome.error, { phase: 'component', file })
 
         return (
           <BoundaryView

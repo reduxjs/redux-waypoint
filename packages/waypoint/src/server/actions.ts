@@ -4,6 +4,7 @@ import type { FormFields } from '../actions/form-fields'
 import type { Action } from '../modules/action'
 import type { ActionArgs, ActionIssue, InputSchemas, ParsedInputs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
+import type { ReportFailure } from './error-reporting'
 import type { BoundModule, DocumentStore } from './module-binding'
 
 import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
@@ -146,8 +147,8 @@ function isSameOriginSubmission(request: Request) {
 }
 
 /** Read the body as text, or return undefined once it's larger than an action may send. */
-async function readLimitedBody(request: Request) {
-  if (Number(request.headers.get('Content-Length')) > maxBodyBytes) return undefined
+async function readLimitedBody(request: Request, headers: Headers) {
+  if (Number(headers.get('Content-Length')) > maxBodyBytes) return undefined
   if (!request.body) return ''
 
   const reader = request.body.getReader()
@@ -155,28 +156,38 @@ async function readLimitedBody(request: Request) {
   let size = 0
   let text = ''
 
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength
-    if (size > maxBodyBytes) {
-      void reader.cancel().catch(() => {})
-      return undefined
+  const cancel = () => {
+    void reader.cancel(request.signal.reason).catch(() => {})
+  }
+  request.signal.addEventListener('abort', cancel, { once: true })
+  try {
+    request.signal.throwIfAborted()
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      size += chunk.value.byteLength
+      if (size > maxBodyBytes) {
+        void reader.cancel().catch(() => {})
+        return undefined
+      }
+
+      text += decoder.decode(chunk.value, { stream: true })
     }
 
-    text += decoder.decode(chunk.value, { stream: true })
+    return text + decoder.decode()
+  } finally {
+    request.signal.removeEventListener('abort', cancel)
+    reader.releaseLock()
   }
-
-  return text + decoder.decode()
 }
 
 /**
- * Check an action request before any middleware runs, and return the error page if it fails. Waypoint's fetch names
+ * Check an action request before route middleware runs, and return the error page if it fails. Waypoint's fetch names
  * the action in its header and sends JSON. A cross-site form can't set that header or content type, and a cross-site
  * fetch that sets them needs a CORS preflight that Waypoint never approves. A native form has neither, so it sends
  * URL-encoded fields that name the action, and must come from this site.
  */
-export async function readActionCall(incoming: Request): Promise<ActionCall | Response> {
+export async function readActionCall(incoming: Request, bodyRequest = incoming): Promise<ActionCall | Response> {
   const contentType = incoming.headers.get('Content-Type')
-  if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming)
+  if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming, bodyRequest)
 
   if (!isSameOriginCall(incoming)) return statusDocument(403)
   if (!isJsonType(contentType)) return statusDocument(415)
@@ -184,7 +195,8 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
   const identity = readActionIdentity(incoming.headers.get(actionHeader))
   if (!identity) return statusDocument(400)
 
-  const body = await waitForRequestWork(readLimitedBody(incoming), incoming.signal)
+  if (bodyRequest.bodyUsed || bodyRequest.body?.locked) return statusDocument(400)
+  const body = await waitForRequestWork(readLimitedBody(bodyRequest, incoming.headers), bodyRequest.signal)
   if (body === undefined) return statusDocument(413)
 
   try {
@@ -195,10 +207,11 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
 }
 
 /** Read a native form submission. One field names the action, and the others become the action's input. */
-async function readFormSubmission(incoming: Request): Promise<ActionCall | Response> {
+async function readFormSubmission(incoming: Request, bodyRequest: Request): Promise<ActionCall | Response> {
   if (!isSameOriginSubmission(incoming)) return statusDocument(403)
 
-  const body = await waitForRequestWork(readLimitedBody(incoming), incoming.signal)
+  if (bodyRequest.bodyUsed || bodyRequest.body?.locked) return statusDocument(400)
+  const body = await waitForRequestWork(readLimitedBody(bodyRequest, incoming.headers), bodyRequest.signal)
   if (body === undefined) return statusDocument(413)
 
   const fields = new URLSearchParams(body)
@@ -218,6 +231,7 @@ function publicIssue({ message, path }: StandardSchemaV1.Issue): ActionIssue {
 }
 
 type ActionContext = {
+  report: ReportFailure
   chain: readonly RouteNode[]
   owners: ReadonlyMap<number, string>
   bindings: ReadonlyMap<string, BoundModule>
@@ -248,8 +262,8 @@ function validateInput(schema: BoundAction['input'], input: unknown) {
 }
 
 /** A successful native answer tells the hydrated caller that its handler ran, even though it has no action data. */
-function nativeActionResponse(response: Response, answer: ActionCall['answer']) {
-  const copy = copyResponse(response)
+function nativeActionResponse(response: Response, answer: ActionCall['answer'], report: (error: unknown) => void) {
+  const copy = copyResponse(response, report)
   if (answer === 'data' && copy.ok) copy.headers.set(actionResultHeader, 'native')
   return copy
 }
@@ -260,46 +274,50 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer']) 
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, bindings, inputsByFile, args, createStore, showInvalid, signal }: ActionContext,
+  { chain, owners, bindings, inputsByFile, args, createStore, showInvalid, signal, report }: ActionContext,
 ): Promise<Response> {
   const owner = chain.find((node) => owners.get(node.id) === call.owner)
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
   if (!owner || !action) return statusDocument(404)
 
-  const validation = await waitForRequestWork(Promise.resolve(validateInput(action.input, call.input)), signal)
-  if (validation.issues) {
-    const issues = validation.issues.map(publicIssue)
-    if (call.answer === 'document') {
-      const values = preservedFields(call.input as FormFields, action.preserve ?? [])
-      return showInvalid({ owner: call.owner, name: call.name, issues, values })
+  const reportAction = (error: unknown) => report(error, { phase: 'action', file: owner.file, action: call.name })
+  try {
+    const validation = await waitForRequestWork(Promise.resolve(validateInput(action.input, call.input)), signal)
+    if (validation.issues) {
+      const issues = validation.issues.map(publicIssue)
+      if (call.answer === 'document') {
+        const values = preservedFields(call.input as FormFields, action.preserve ?? [])
+        return showInvalid({ owner: call.owner, name: call.name, issues, values })
+      }
+
+      return Response.json(
+        { issues },
+        { status: invalidStatus, headers: { ...noStore, [actionResultHeader]: 'invalid' } },
+      )
     }
 
-    return Response.json(
-      { issues },
-      { status: invalidStatus, headers: { ...noStore, [actionResultHeader]: 'invalid' } },
-    )
-  }
+    // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
+    // Nothing would send this result, so start no mutation for it.
+    if (args.request.signal.aborted) return statusDocument(500)
 
-  // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
-  // Nothing would send this result, so start no mutation for it.
-  if (args.request.signal.aborted) return statusDocument(500)
+    const store = createStore()
+    const run = async () => action.handler(validation.value, { ...inputsByFile.get(owner.file)!, ...args, store })
+    const running = run()
 
-  const store = createStore()
-  const run = async () => action.handler(validation.value, { ...inputsByFile.get(owner.file)!, ...args, store })
-  const running = run()
+    // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.
+    const release = (result: unknown) => {
+      releaseQueries(store)
+      if (signal.aborted && result instanceof Response) discardResponse(result)
+    }
 
-  // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.
-  const release = (result: unknown) => {
-    releaseQueries(store)
-    if (signal.aborted && result instanceof Response) discardResponse(result)
-  }
+    void running.then(release, release)
 
-  void running.then(release, release)
+    const data = await waitForRequestWork(running, signal).catch((error: unknown) => {
+      if (error instanceof Response && !signal.aborted) return error
+      throw error
+    })
 
-  try {
-    const data = await waitForRequestWork(running, signal)
-
-    if (data instanceof Response) return nativeActionResponse(data, call.answer)
+    if (data instanceof Response) return nativeActionResponse(data, call.answer, reportAction)
     if (call.answer === 'document') return seeOther(args.request)
 
     // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.
@@ -308,10 +326,9 @@ export async function runAction(
 
     return Response.json({ data }, { headers })
   } catch (error) {
-    if (signal.aborted) throw error
-    if (error instanceof Response) return nativeActionResponse(error, call.answer)
+    if (signal.aborted || error instanceof Response) throw error
 
-    console.error(error)
+    reportAction(error)
     return statusDocument(500)
   }
 }

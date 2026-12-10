@@ -262,6 +262,29 @@ describe('a native form submission', () => {
     expect(app.loads).toHaveBeenCalledExactlyOnceWith('GET')
   })
 
+  test.each(['returns', 'throws'])(
+    'application middleware %s a 303 to deny a native form before next()',
+    async (mode) => {
+      const app = await projectsApp([
+        () => {
+          const redirect = Response.redirect('https://example.com/sign-in', 303)
+          if (mode === 'throws') throw redirect
+          return redirect
+        },
+      ])
+      const request = submit('/projects/alpha', [named(app.rename), ['name', 'Denied']])
+      const response = await app.handle(request)
+
+      expect(response.status).toBe(303)
+      expect(response.headers.get('Location')).toBe('https://example.com/sign-in')
+      expect(response.headers.has('X-Waypoint-Redirect')).toBe(false)
+      expect(request.bodyUsed).toBe(false)
+      expect(app.events).toEqual([])
+      expect(app.loads).not.toHaveBeenCalled()
+      expect(app.names.get('alpha')).toBe('Alpha')
+    },
+  )
+
   test('a redirect from middleware is an ordinary HTTP redirect', async () => {
     const app = await projectsApp()
 
@@ -806,14 +829,14 @@ describe('native form submission checks', () => {
     ['with neither fetch metadata nor an origin', 403, { Origin: '', 'Sec-Fetch-Site': '' }],
     ['as multipart form data', 415, { 'Content-Type': 'multipart/form-data; boundary=x' }],
     ['as plain text', 415, { 'Content-Type': 'text/plain' }],
-  ])('rejects a submission %s before middleware runs', async (_case, status, headers) => {
+  ])('rejects a submission %s before route middleware runs', async (_case, status, headers) => {
     guard.mockClear()
     handler.mockClear()
 
     const response = await handle(submit('/', [named(await overview)], headers))
 
     expect(response.status).toBe(status)
-    expect(guard).not.toHaveBeenCalled()
+    expect(guard).toHaveBeenCalledOnce()
     expect(handler).not.toHaveBeenCalled()
   })
 
@@ -822,14 +845,17 @@ describe('native form submission checks', () => {
     ['that names two actions', [named(identity), named(identity)]],
     ['with a malformed identity', [named('archive')]],
     ['that names its action in a field value', [['$waypoint-action', identity]]],
-  ] as [string, [string, string][]][])('rejects a submission %s before middleware runs', async (_case, fields) => {
-    guard.mockClear()
+  ] as [string, [string, string][]][])(
+    'rejects a submission %s before route middleware runs',
+    async (_case, fields) => {
+      guard.mockClear()
 
-    const response = await handle(submit('/', fields))
+      const response = await handle(submit('/', fields))
 
-    expect(response.status).toBe(400)
-    expect(guard).not.toHaveBeenCalled()
-  })
+      expect(response.status).toBe(400)
+      expect(guard).toHaveBeenCalledOnce()
+    },
+  )
 
   test('reads the action only from the body', async () => {
     guard.mockClear()
@@ -838,16 +864,16 @@ describe('native form submission checks', () => {
     const response = await handle(submit(`/?${query}`, [['note', 'x']]))
 
     expect(response.status).toBe(400)
-    expect(guard).not.toHaveBeenCalled()
+    expect(guard).toHaveBeenCalledOnce()
   })
 
-  test('rejects a body larger than 1 MiB before middleware runs', async () => {
+  test('rejects a body larger than 1 MiB before route middleware runs', async () => {
     guard.mockClear()
 
     const response = await handle(submit('/', [named(await overview), ['note', 'x'.repeat(1024 * 1024)]]))
 
     expect(response.status).toBe(413)
-    expect(guard).not.toHaveBeenCalled()
+    expect(guard).toHaveBeenCalledOnce()
   })
 
   test.each([
@@ -869,6 +895,6 @@ describe('native form submission checks', () => {
     const response = await handle(submit('/', [named(await overview)], { 'X-Waypoint-Action': await overview }))
 
     expect(response.status).toBe(415)
-    expect(guard).not.toHaveBeenCalled()
+    expect(guard).toHaveBeenCalledOnce()
   })
 })

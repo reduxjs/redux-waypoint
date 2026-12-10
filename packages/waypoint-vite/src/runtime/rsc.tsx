@@ -1,4 +1,4 @@
-import type { RequestMiddleware } from '@reduxjs/waypoint'
+import type { RequestErrorReporter, RequestMiddleware } from '@reduxjs/waypoint'
 import type {
   ComponentCall,
   ComponentDocument,
@@ -7,6 +7,7 @@ import type {
   ModuleTable,
   RenderDocument,
   RenderLifetime,
+  ReportFailure,
   RouteNode,
 } from '@reduxjs/waypoint/internal/server'
 
@@ -39,16 +40,30 @@ import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
 
+// Flight sends this digest in place of a server exception. SSR may observe that same failure while decoding the stream.
+const flightErrorDigest = 'waypoint-document'
+
+function isReportedFlightError(error: unknown) {
+  return error instanceof Error && 'digest' in error && error.digest === flightErrorDigest
+}
+
 function encodeFlight(
   model: DocumentContent | FlightDestination | FlightDelivery | ComponentContent,
   signal: AbortSignal,
+  report: ReportFailure,
   onClientReference?: (reference: { id: string }) => void,
 ) {
   // Each serialized error reaches the client with this digest. `onClientReference` is an experimental plugin-rsc option
   // that reports each client reference as Flight sends it.
   return renderToReadableStream(
     model,
-    { signal, onError: () => 'waypoint-document' },
+    {
+      signal,
+      onError(error: unknown) {
+        if (!signal.aborted) report(error, { phase: 'render' })
+        return flightErrorDigest
+      },
+    },
     onClientReference && { onClientReference },
   )
 }
@@ -60,9 +75,10 @@ function encodeFlight(
 function encodeDelivery(
   renderContent: () => ReadableStream<Uint8Array>,
   updates: StateUpdates,
-  signal: AbortSignal,
+  lifetime: RenderLifetime,
   onContentEnd?: () => void,
 ) {
+  const { signal, report } = lifetime
   const content = new TransformStream<Uint8Array, Uint8Array>()
 
   function finish() {
@@ -76,7 +92,7 @@ function encodeDelivery(
   try {
     void renderContent().pipeTo(content.writable, { signal }).then(finish, finish)
 
-    return encodeFlight({ content: content.readable, updates: updates.stream }, signal)
+    return encodeFlight({ content: content.readable, updates: updates.stream }, signal, report)
   } catch (error) {
     finish()
     throw error
@@ -179,15 +195,18 @@ async function navigationResponse(
   }
 
   function renderContent() {
-    const flight = encodeFlight(model, lifetime.signal, ({ id }) => modules.add(id))
+    const flight = encodeFlight(model, lifetime.signal, lifetime.report, ({ id }) => modules.add(id))
     return discoverNavigationComponents(flight, store, lifetime.signal, renderHtml, {
       finishShell,
       frames,
       finishRefresh: checkpoint && finishRefresh,
+      reportError(error) {
+        if (!isReportedFlightError(error)) lifetime.report(error, { phase: 'discovery' })
+      },
     })
   }
 
-  const body = encodeDelivery(renderContent, updates, lifetime.signal, lifetime.finishSelections)
+  const body = encodeDelivery(renderContent, updates, lifetime, lifetime.finishSelections)
   return new Response(body, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
 }
 
@@ -204,7 +223,12 @@ async function documentResponse(
   renderHtml: RenderHtml,
   components?: ComponentRequest,
 ): Promise<Response | null> {
-  const { signal, onError } = lifetime
+  const { signal } = lifetime
+  function onError(error: unknown) {
+    if (isReportedFlightError(error)) lifetime.failRender()
+    else lifetime.onError(error)
+  }
+
   const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
   const root = renderRouteChain(document, views, updates, slots)
   const model = slots.content(components ? components.root(root) : root)
@@ -222,7 +246,7 @@ async function documentResponse(
   signal.addEventListener('abort', finishSlots, { once: true })
 
   try {
-    const flight = encodeDelivery(() => encodeFlight(model, signal), updates, signal)
+    const flight = encodeDelivery(() => encodeFlight(model, signal, lifetime.report), updates, lifetime)
     const complete = document.rendering === 'complete'
     const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots, complete })
     const body = await Promise.race([html, document.rootFailure])
@@ -238,16 +262,17 @@ async function documentResponse(
 /** Slices a component left out of its responses, by filename. Each is reported once per server process. */
 const reportedSlices = new Set<string>()
 
-function reportDroppedSlices(file: string) {
+function reportDroppedSlices(file: string, report: ReportFailure) {
   return (keys: readonly string[]) => {
     for (const key of keys) {
       const id = JSON.stringify([file, key])
       if (reportedSlices.has(id)) continue
 
       reportedSlices.add(id)
-      console.error(
+      report(
         `Managed component "${file}" changed Redux slice "${key}" while loading for the browser. Only RTK Query ` +
           'results reach the browser from a component request, so the browser keeps its own value.',
+        { phase: 'component-state', file },
       )
     }
   }
@@ -265,16 +290,16 @@ async function componentResponse(
   request: Request,
   modules: ComponentModules,
 ) {
-  const updates = new StateUpdates(document.store, reportDroppedSlices(file))
+  const updates = new StateUpdates(document.store, reportDroppedSlices(file, lifetime.report))
   updates.follow()
 
-  const components = componentRequest(document, request, modules, updates, false)
+  const components = componentRequest(document, request, modules, updates, false, lifetime.report)
   const model: ComponentContent = { component: components.render(file, caller) }
 
   const body = encodeDelivery(
-    () => encodeFlight(model, lifetime.signal),
+    () => encodeFlight(model, lifetime.signal, (error) => lifetime.report(error, { phase: 'render', file })),
     updates,
-    lifetime.signal,
+    lifetime,
     lifetime.finishSelections,
   )
   return new Response(body, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
@@ -317,6 +342,7 @@ export function createFlightHandler(
   renderHtml: RenderHtml,
   componentModules: ComponentModules = new Map(),
   middleware: readonly RequestMiddleware[] = [],
+  reportError?: RequestErrorReporter,
 ) {
   // Only a client route view receives the `actions` prop. A server-only route's component never runs in the browser.
   for (const [file, module] of Object.entries(modules)) {
@@ -332,7 +358,7 @@ export function createFlightHandler(
     const isNavigation = request.headers.get('Accept') === flightType
     const updates = new StateUpdates(document.store)
     const components = componentModules.size
-      ? componentRequest(document, request, componentModules, updates, !isNavigation)
+      ? componentRequest(document, request, componentModules, updates, !isNavigation, lifetime.report)
       : undefined
 
     if (isNavigation) {
@@ -354,7 +380,16 @@ export function createFlightHandler(
 
   // A client route's selector also runs in the browser, which has none of a server-only route's data.
   const browserFiles = new Set(views.keys())
-  const handle = createRequestHandler(routes, modules, createStore, render, middleware, endpoint, browserFiles)
+  const handle = createRequestHandler(
+    routes,
+    modules,
+    createStore,
+    render,
+    middleware,
+    endpoint,
+    browserFiles,
+    reportError,
+  )
 
   return async (request: Request) => {
     const response = await handle(request)

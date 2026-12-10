@@ -1,5 +1,7 @@
 import type { RequestMiddleware } from '../modules/module-types'
+import type { ReportFailure } from './error-reporting'
 
+import { logFailure } from './error-reporting'
 import { waitForRequestWork } from './request-work'
 import { statusDocument } from './status-document'
 
@@ -8,7 +10,7 @@ type Downstream = () => Response | Promise<Response>
 type MiddlewareResult = Response | void | Promise<Response | void>
 
 /** One middleware bound to the arguments for its place in the chain. */
-export type MiddlewareStep = (next: Next) => MiddlewareResult
+export type MiddlewareStep = ((next: Next) => MiddlewareResult) & { file?: string }
 
 /**
  * Check a `middleware` export when the handler is created, so a mistake fails before the first request. Requests run
@@ -29,27 +31,30 @@ export function readMiddleware(value: unknown, owner: string): readonly RequestM
 export function bindMiddleware<Args extends object>(
   middleware: (args: Args, next: Next) => MiddlewareResult,
   args: NoInfer<Args>,
+  file?: string,
 ): MiddlewareStep {
-  return (next) => middleware({ ...args }, next)
+  const step: MiddlewareStep = (next) => middleware({ ...args }, next)
+  if (file) step.file = file
+  return step
 }
 
 /** Outer middleware and the handler may change the headers, but `Response.redirect()` headers are immutable. */
-export function copyResponse(response: Response): Response {
+export function copyResponse(response: Response, report: (error: unknown) => void): Response {
   try {
     return new Response(response.body, response)
   } catch (error) {
     // `Response.error()` and a Response whose body was already read or locked can't be copied.
-    console.error(error)
+    report(error)
     return statusDocument(500)
   }
 }
 
 /** A thrown Response answers the request. Any other error is logged and answered with a 500 page. */
-function recover(error: unknown, signal: AbortSignal) {
+function recover(error: unknown, signal: AbortSignal, report: (error: unknown) => void) {
   signal.throwIfAborted()
-  if (error instanceof Response) return copyResponse(error)
+  if (error instanceof Response) return copyResponse(error, report)
 
-  console.error(error)
+  report(error)
   return statusDocument(500)
 }
 
@@ -110,6 +115,7 @@ async function runStep(
   downstream: Downstream,
   signal: AbortSignal,
   finished: AbortSignal,
+  report: (error: unknown) => void,
 ): Promise<Response> {
   let nextResponse: Promise<Response> | undefined
   let settled = false
@@ -144,26 +150,30 @@ async function runStep(
   } catch (error) {
     // recover() rethrows an abort. The aborted request sends nothing, so it discards the downstream response too.
     if (signal.aborted) discardDownstream(nextResponse, finished)
-    return answer(recover(error, signal), error instanceof Response)
+    return answer(recover(error, signal, report), error instanceof Response)
   } finally {
     settled = true
   }
 
   if (result === undefined) return nextResponse ?? downstream()
   if (!(result instanceof Response)) {
-    return answer(recover(new TypeError('Middleware must return a Response or nothing.'), signal), false)
+    return answer(recover(new TypeError('Middleware must return a Response or nothing.'), signal, report), false)
   }
 
-  return answer(copyResponse(result), true)
+  return answer(copyResponse(result, report), true)
 }
 
 /** The final step answers like middleware does: a thrown Response is used, and other errors become a 500 page. */
-function runLast(last: Downstream, signal: AbortSignal): Response | Promise<Response> {
+function runLast(
+  last: Downstream,
+  signal: AbortSignal,
+  report: (error: unknown) => void,
+): Response | Promise<Response> {
   try {
     const response = last()
-    return response instanceof Promise ? response.catch((error: unknown) => recover(error, signal)) : response
+    return response instanceof Promise ? response.catch((error: unknown) => recover(error, signal, report)) : response
   } catch (error) {
-    return recover(error, signal)
+    return recover(error, signal, report)
   }
 }
 
@@ -178,18 +188,27 @@ export function runMiddleware(
   last: Downstream,
   signal: AbortSignal,
   finished: AbortSignal,
+  report: ReportFailure = logFailure,
 ): Response | Promise<Response> {
   function run(index: number): Response | Promise<Response> {
     // Nothing runs after an abort, so no loader starts late.
     signal.throwIfAborted()
 
-    if (index === steps.length) return runLast(last, signal)
+    if (index === steps.length) {
+      return runLast(last, signal, (error) => {
+        // Middleware may have finished its own response while next() was still reading the request body.
+        if (!finished.aborted || error !== finished.reason) report(error, { phase: 'request' })
+      })
+    }
 
     // Only the end of the chain runs `last`. A missing step fails closed, so it can't skip later authorization.
     const step = steps[index]
-    if (typeof step !== 'function') return recover(new TypeError(`Middleware step ${index} is not a function.`), signal)
+    const reportStep = (error: unknown) =>
+      report(error, step?.file ? { phase: 'middleware', file: step.file } : { phase: 'middleware' })
+    if (typeof step !== 'function')
+      return recover(new TypeError(`Middleware step ${index} is not a function.`), signal, reportStep)
 
-    return runStep(step, () => run(index + 1), signal, finished)
+    return runStep(step, () => run(index + 1), signal, finished, reportStep)
   }
 
   return run(0)

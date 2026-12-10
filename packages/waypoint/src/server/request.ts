@@ -1,4 +1,10 @@
-import type { ParsedInputs, PendingProps, RequestMiddleware, RequestMiddlewareArgs } from '../modules/module-types'
+import type {
+  ParsedInputs,
+  PendingProps,
+  RequestErrorReporter,
+  RequestMiddleware,
+  RequestMiddlewareArgs,
+} from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
 import type { DocumentRendering, RequestContext } from '../request-context'
 import type { RouteMatch } from '../routing/match-routes'
@@ -6,10 +12,12 @@ import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { ActionCall, FormSubmission } from './actions'
 import type { ComponentCall, IsLoadable } from './component-requests'
+import type { ReportFailure } from './error-reporting'
 import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 import type { PageAnswer, RouteAnswer } from './route-answer'
 
+import { actionHeader } from '../actions/protocol'
 import { releaseQueries } from '../internal/query-cache'
 import { componentHeader } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
@@ -17,6 +25,7 @@ import { createRequestContext, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { readComponentCall } from './component-requests'
+import { requestReporter } from './error-reporting'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { presentRouteModules } from './module-runtime'
@@ -51,11 +60,15 @@ export interface MatchedDocument {
 }
 
 export interface RenderLifetime {
+  /** Report a failure without ending the page's remaining work. */
+  report: ReportFailure
   /**
    * Aborts on disconnect, a rendering failure, the end of the page response's body, or when middleware discards the
    * page response.
    */
   signal: AbortSignal
+  /** End rendering after a failure whose original cause has already been reported. */
+  failRender(): void
   /** Log the rendering error and stop any work still running for the page. */
   onError(error: unknown): void
   /** Stop observing selections. Deferred loader fields can keep streaming. */
@@ -94,6 +107,7 @@ function responseBody(
   signal: AbortSignal,
   work: AbortController,
   onRead?: () => void,
+  onFailure?: (error: unknown) => void,
 ) {
   const reader = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }).getReader()
 
@@ -118,6 +132,7 @@ function responseBody(
           controller.close()
           endWork()
         } catch (error) {
+          if (!signal.aborted) onFailure?.(error)
           controller.error(error)
           endWork(error)
         }
@@ -211,23 +226,23 @@ function withoutStorage(response: Response) {
  * Middleware uses the response's request, whose signal aborts when the delivered body ends or the caller disconnects.
  * Middleware can still be producing its response after the page ends, for example by proxying a fetch.
  */
-function startRequest(incoming: Request, body?: string) {
+function startRequest(incoming: Request, onFailure: (error: unknown) => void) {
   const responseWork = new AbortController()
   const signal = AbortSignal.any([incoming.signal, responseWork.signal])
 
-  // A hosting adapter may wrap the incoming Request. Clone a bodyless GET before attaching the response signal. Waypoint
-  // has already read an action's body, so its copy gets the same text.
-  const request =
-    body === undefined
-      ? withSignal(incoming.clone(), signal)
-      : new Request(incoming.url, {
-          method: incoming.method,
-          headers: incoming.headers,
-          body,
-          signal,
-          referrer: incoming.referrer,
-          referrerPolicy: incoming.referrerPolicy,
-        })
+  // A hosting adapter may wrap the request. For a bodyless request its clone gives us a native Request.
+  // Share an upload's stream directly: cloning it would tee it and buffer an unused branch.
+  const request = incoming.body
+    ? new Request(incoming.url, {
+        method: incoming.method,
+        headers: incoming.headers,
+        body: incoming.body,
+        duplex: 'half',
+        signal,
+        referrer: incoming.referrer,
+        referrerPolicy: incoming.referrerPolicy,
+      })
+    : withSignal(incoming.clone(), signal)
 
   /** Keep the response's work running until its body ends. HEAD gets the status and headers without a body. */
   function deliver(response: Response, isHead: boolean) {
@@ -243,7 +258,7 @@ function startRequest(incoming: Request, body?: string) {
       return withoutBody(response)
     }
 
-    return new Response(responseBody(response.body, request.signal, responseWork), response)
+    return new Response(responseBody(response.body, request.signal, responseWork, undefined, onFailure), response)
   }
 
   return { request, deliver }
@@ -255,7 +270,7 @@ function startRequest(incoming: Request, body?: string) {
  * producing Flight data after React finishes choosing views, so selections have a separate signal that can end
  * earlier.
  */
-function startPage(request: Request) {
+function startPage(request: Request, report: ReportFailure, componentFile?: string) {
   const pageWork = new AbortController()
   const selectionWork = new AbortController()
   const signal = AbortSignal.any([request.signal, pageWork.signal])
@@ -264,15 +279,21 @@ function startPage(request: Request) {
   let body: ReadableStream<Uint8Array> | undefined
   let read = false
 
+  function failRender() {
+    failed = true
+    pageWork.abort(new Error('Document rendering failed.'))
+  }
+
   const lifetime: RenderLifetime = {
+    report,
+    failRender,
     signal,
     finishSelections: () => selectionWork.abort(),
     onError(error) {
       if (signal.aborted) return
 
-      console.error(error)
-      failed = true
-      pageWork.abort(new Error('Document rendering failed.'))
+      report(error, componentFile ? { phase: 'render', file: componentFile } : { phase: 'render' })
+      failRender()
     },
   }
 
@@ -281,6 +302,7 @@ function startPage(request: Request) {
     selectionSignal,
     lifetime,
     end: () => pageWork.abort(),
+    isRenderAbort: (error: unknown) => failed && signal.reason === error,
 
     /**
      * The page body owns the page's work. A page response without a body ends it now. If rendering already failed,
@@ -328,7 +350,7 @@ function routeMiddleware(
     const fileArgs = { ...args, ...inputsByFile.get(file)! }
     const middleware = bindings.get(file)!.middleware ?? []
 
-    return middleware.map((run) => bindMiddleware(run, fileArgs))
+    return middleware.map((run) => bindMiddleware(run, fileArgs, file))
   })
 }
 
@@ -364,7 +386,10 @@ export function createRequestHandler(
   applicationMiddleware: readonly RequestMiddleware[] = [],
   components?: ComponentEndpoint,
   browserFiles: ReadonlySet<string> = new Set(),
+  reportError?: RequestErrorReporter,
 ) {
+  if (reportError !== undefined && typeof reportError !== 'function')
+    throw new TypeError('The application reportError export must be a function.')
   const matchRoutes = createRouteMatcher(routes)
   const bindings = bindModules(routes, modules)
   const checkedApplicationMiddleware = readMiddleware(applicationMiddleware, 'The application middleware module')
@@ -375,45 +400,29 @@ export function createRequestHandler(
   const actionOwners = nameActionOwners(routes, bindings)
 
   return async (incoming: Request): Promise<Response> => {
-    if (!allowed.includes(incoming.method)) {
-      return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
-    }
-
-    // Hashing is asynchronous, so a request may wait for the names that pages and actions use for action owners.
-    const owners = acceptsActions ? await actionOwners : new Map<number, string>()
-
     incoming.signal.throwIfAborted()
+    const report = requestReporter(incoming, reportError)
 
-    // A component request passes its own protocol checks. Without an endpoint, no component can load this way.
-    let component: { call: ComponentCall; endpoint: ComponentEndpoint } | undefined
-    if (incoming.headers.has(componentHeader)) {
-      if (!components) return statusDocument(404)
-
-      const call = readComponentCall(incoming, components.isLoadable)
-      if (call instanceof Response) return call
-
-      component = { call, endpoint: components }
-    }
-
-    // Only a POST can run an action, and only after the request passes the protocol checks.
-    let action: ActionCall | undefined
-    if (incoming.method === 'POST' && !component) {
-      const call = await readActionCall(incoming)
-      if (call instanceof Response) return call
-
-      action = call
-    }
-
+    // Capture the fetch protocol from the incoming headers. Application middleware can answer before any validation.
+    const componentRequested = incoming.headers.has(componentHeader)
+    const actionFetch = !componentRequested && incoming.method === 'POST' && incoming.headers.has(actionHeader)
     const isHead = incoming.method === 'HEAD'
     const { pathname, search } = new URL(incoming.url)
-    const { request, deliver } = startRequest(incoming, action?.body)
+
+    // A native form identifies its action in the body. Keep ordinary HTTP semantics until next() reads it.
+    let nativeSubmission = false
+
+    // Set once every middleware has continued and the page starts.
+    let page: ReturnType<typeof startPage> | undefined
+
+    const { request, deliver } = startRequest(incoming, (error) => {
+      // A render failure already reported its cause before aborting the page stream.
+      if (!page?.isRenderAbort(error)) report(error, { phase: 'response' })
+    })
 
     // Waits race the incoming signal. The response's signal also aborts when an answer that didn't wait for the page
     // ends, but that isn't a cancellation.
     const { signal } = incoming
-
-    // Set once every middleware has continued and the page starts.
-    let page: ReturnType<typeof startPage> | undefined
 
     // Set when a route loader failed for the page, whether an Error view shows the failure or the page answers 500.
     let loaderFailed = false
@@ -423,7 +432,7 @@ export function createRequestHandler(
       const args = { request: pass.request, context: pass.context.middleware }
       const steps = checkedApplicationMiddleware.map((middleware) => bindMiddleware(middleware, args))
 
-      return runMiddleware(steps, () => routeStep(args), signal, pass.request.signal)
+      return runMiddleware(steps, () => routeStep(args), signal, pass.request.signal, report)
     }
 
     /** Match and validate the URL. */
@@ -433,7 +442,9 @@ export function createRequestHandler(
 
       try {
         const rawInputs = { params: match.params, search: readSearch(search) }
-        const validation = resolveRouteInputs(match.chain, bindings, rawInputs)
+        const validation = resolveRouteInputs(match.chain, bindings, rawInputs, (error, file) => {
+          if (!signal.aborted) report(error, { phase: 'inputs', file })
+        })
         const inputs = validation instanceof Promise ? await waitForRequestWork(validation, signal) : validation
         signal.throwIfAborted()
 
@@ -442,7 +453,6 @@ export function createRequestHandler(
         signal.throwIfAborted()
         if (error instanceof InvalidRouteInput) return statusDocument(400)
 
-        console.error(error)
         return statusDocument(500)
       }
     }
@@ -451,7 +461,7 @@ export function createRequestHandler(
     function runRouteMiddleware(route: MatchedRoute, args: RequestMiddlewareArgs, last: () => Promise<Response>) {
       const steps = routeMiddleware(route.match.chain, bindings, route.inputs, args)
 
-      return runMiddleware(steps, last, signal, args.request.signal)
+      return runMiddleware(steps, last, signal, args.request.signal, report)
     }
 
     /** Every middleware has continued, so seal the context and run the action with a store for this request. */
@@ -464,8 +474,9 @@ export function createRequestHandler(
       const { pattern } = route.match.chain.at(-1)!
 
       return runAction(call, {
+        report,
         chain: route.match.chain,
-        owners,
+        owners: await actionOwners,
         bindings,
         inputsByFile: route.inputs,
         args: { request: pass.request, context: pass.context.loaders },
@@ -490,7 +501,7 @@ export function createRequestHandler(
 
       pass.context.seal()
 
-      page = startPage(pass.request)
+      page = startPage(pass.request, report, call.file)
       const { selectionSignal, lifetime } = page
       const context = pass.context.loaders
 
@@ -547,7 +558,7 @@ export function createRequestHandler(
 
       const { match, rawInputs, inputs } = route
 
-      page = startPage(pass.request)
+      page = startPage(pass.request, report)
       const { selectionSignal, lifetime } = page
       const context = pass.context.loaders
 
@@ -563,7 +574,7 @@ export function createRequestHandler(
       lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
       const loaderArgs = { request: page.request, params: match.params, store, context }
-      const preparation = prepareRouteAnswer(match.chain, bindings, inputs, loaderArgs)
+      const preparation = prepareRouteAnswer(match.chain, bindings, inputs, loaderArgs, report)
 
       let answer: RouteAnswer
 
@@ -601,8 +612,9 @@ export function createRequestHandler(
         loaderArgs,
         preparation.reader,
         selectionSignal,
-        owners,
+        await actionOwners,
         browserFiles,
+        report,
       )
       const document: MatchedDocument = {
         ...routeModules,
@@ -641,33 +653,63 @@ export function createRequestHandler(
 
     const pass = startPass(request, 'streaming')
     const response = await runPass(pass, async (args) => {
+      if (!allowed.includes(request.method)) {
+        return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
+      }
+
+      let component: { call: ComponentCall; endpoint: ComponentEndpoint } | undefined
+      let action: ActionCall | undefined
+      let routePass = pass
+      if (componentRequested) {
+        if (!components) return statusDocument(404)
+        const call = readComponentCall(incoming, components.isLoadable)
+        if (call instanceof Response) return call
+        component = { call, endpoint: components }
+      } else if (request.method === 'POST') {
+        // Validate the incoming protocol headers even if middleware changed its own request headers.
+        const call = await readActionCall(incoming, request)
+        if (call instanceof Response) return call
+        action = call
+        nativeSubmission = call.answer === 'document'
+
+        // Validation consumed the stream. Route middleware and the handler receive its bounded, validated body.
+        routePass = {
+          ...pass,
+          request: new Request(request, {
+            body: call.body,
+            referrer: request.referrer,
+            referrerPolicy: request.referrerPolicy,
+          }),
+        }
+      }
+
       const route = await matchRoute()
       if (route instanceof Response) return route
 
-      return runRouteMiddleware(route, args, () => {
+      return runRouteMiddleware(route, { ...args, request: routePass.request }, () => {
         if (component) return componentStep(component, pass, route)
 
-        return action ? actionStep(action, pass, route) : pageStep(pass, route)
+        return action ? actionStep(action, routePass, route) : pageStep(pass, route)
       })
     })
 
     // The browser's fetch can't follow a redirect either, and no cache keeps the answer, whatever middleware chose for
     // the page.
-    if (component) {
+    if (componentRequested && incoming.method === 'GET') {
       const answer = withoutStorage(withVisibleRedirect(response))
       return deliver(page?.sendsFailedBody(answer) ? replaceFailedBody(answer) : answer, false)
     }
 
     // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
-    if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)
+    if (actionFetch) return deliver(withVisibleRedirect(response), false)
 
-    let answer = action ? withSeeOther(response) : response
+    let answer = nativeSubmission ? withSeeOther(response) : response
 
     // A page whose Error view shows a loader's failure still answers 200, so middleware that checks `response.ok`
     // can't tell it from a successful page. A response that middleware answers with in place of that page after
     // next() isn't stored either. The handler can't reliably tell a replacement from the page in a new body, and an
     // uncached replacement costs less than a cached failure.
-    if (action || loaderFailed) answer = withoutStorage(answer)
+    if (nativeSubmission || loaderFailed) answer = withoutStorage(answer)
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
     // response keeps the body that middleware chose, including the 500 page that pageStep answers with when rendering

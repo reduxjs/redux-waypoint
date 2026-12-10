@@ -1,5 +1,6 @@
 import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
+import type { ReportFailure } from './error-reporting'
 import type { PageOptions, RouteOutcome } from './load-module'
 import type { BoundModule, DocumentStore } from './module-binding'
 
@@ -52,9 +53,9 @@ function mergeHeaders(target: Headers, source: Headers, skip: (name: string) => 
  * The Response keeps its own headers and gains the cookies of the routes above it. Browsers apply cookies in order, so
  * its own come last: a Response that signs the visitor out wins over a route above it that renewed the session.
  */
-function withCookiesAbove(response: Response, cookies: readonly string[]) {
+function withCookiesAbove(response: Response, cookies: readonly string[], report: (error: unknown) => void) {
   // A Response from `Response.redirect()` has immutable headers, and one that can't be copied answers 500.
-  const copy = copyResponse(response)
+  const copy = copyResponse(response, report)
   if (cookies.length === 0) return copy
 
   const own = copy.headers.getSetCookie()
@@ -80,24 +81,32 @@ function discardOutcome(pending: RouteOutcome | RouteAnswer | Promise<RouteOutco
  * response doesn't wait for them, and their failures aren't logged. Otherwise, the deepest route's status wins and the
  * headers merge from the root down.
  */
-async function answerRoutes(routes: readonly StartedRoute[], signal: AbortSignal): Promise<RouteAnswer> {
+async function answerRoutes(
+  routes: readonly StartedRoute[],
+  signal: AbortSignal,
+  report: ReportFailure,
+): Promise<RouteAnswer> {
   const outcomes = new Map<string, RenderedOutcome>()
   const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, outcomes }
 
   for (const [index, { file, outcome: pending, hasErrorView }] of routes.entries()) {
+    const reportLoader = (error: unknown) => report(error, { phase: 'loader', file })
     const outcome = await pending
 
     if (outcome.kind === 'response') {
       for (const below of routes.slice(index + 1)) discardOutcome(below.outcome)
 
-      return { kind: 'response', response: withCookiesAbove(outcome.response, page.headers.getSetCookie()) }
+      return {
+        kind: 'response',
+        response: withCookiesAbove(outcome.response, page.headers.getSetCookie(), reportLoader),
+      }
     }
 
     outcomes.set(file, outcome)
 
     if (outcome.kind === 'failed') {
       // Once the page has ended, a loader that uses its signal can fail because of it.
-      if (!signal.aborted) console.error(`Module "${file}" failed.`, outcome.error)
+      if (!signal.aborted) reportLoader(outcome.error)
       page.failed = true
       page.unshownFailure ||= !hasErrorView
       continue
@@ -129,6 +138,7 @@ export function prepareRouteAnswer(
   bindings: ReadonlyMap<string, BoundModule>,
   inputsByFile: ReadonlyMap<string, ParsedInputs>,
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
+  report: ReportFailure,
 ) {
   const reader = createPromiseReader()
   const routes: StartedRoute[] = []
@@ -143,7 +153,7 @@ export function prepareRouteAnswer(
     routes.push({ file, outcome, hasErrorView })
   }
 
-  const answer = answerRoutes(routes, loaderArgs.request.signal)
+  const answer = answerRoutes(routes, loaderArgs.request.signal, report)
 
   function discard() {
     for (const route of routes) discardOutcome(route.outcome)

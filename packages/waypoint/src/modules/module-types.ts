@@ -228,6 +228,34 @@ type MiddlewareInputs<Module> = [Module] extends [never]
   ? {}
   : { params: InputOf<Module, 'params', RawParams>; search: InputOf<Module, 'search', RawSearch> }
 
+/** Server operation that observed the failure. File names use the route or component manifest's spelling. */
+export type FailureContext = {
+  phase:
+    | 'middleware'
+    | 'request'
+    | 'inputs'
+    | 'loader'
+    | 'selection'
+    | 'action'
+    | 'component'
+    | 'render'
+    | 'discovery'
+    | 'component-state'
+    | 'response'
+  file?: string
+  action?: string
+}
+
+/**
+ * Export `reportError` from the application middleware module to receive the original server error and incoming
+ * request. Waypoint does not await the reporter. If it throws or rejects, the original error and the reporter
+ * failure go to console.error.
+ */
+export type RequestErrorReporter = (
+  error: unknown,
+  context: FailureContext & { request: HostInstance<'Request'> },
+) => void | Promise<void>
+
 /** Arguments for `RequestMiddleware`. Omit `Module` for application middleware. */
 export type RequestMiddlewareArgs<Module = never> = MiddlewareInputs<Module> & ServerArgs<MiddlewareContext>
 
@@ -252,6 +280,11 @@ type MiddlewareFunction<Inputs> = (
  * page is shown, as it does for any GET, and sees the page's 422 from `next()`. The action doesn't run again. So
  * middleware can run twice for one submission: work it does for each request, such as counting it or rotating a
  * cookie, must allow for that, and it must not keep a lock across `next()` that the second run would wait for.
+ *
+ * Application middleware can handle any HTTP method. An endpoint that answers directly owns its authorization
+ * and cross-origin policy. Waypoint makes redirects readable to its marked action and component fetches. A native
+ * form names its action in the body, so middleware redirecting it before next() should return 303 to have the browser
+ * follow with a GET. When continuing into Waypoint, leave the body unread or read a clone.
  *
  * Middleware can ask for a complete document instead of a streamed one by setting `documentRendering` in the context.
  * The page for an invalid native form submission starts as complete.

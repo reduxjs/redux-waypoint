@@ -25,10 +25,20 @@ test.each(['complete', 'error'] as const)('releases loader work when the respons
   }
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-  const handle = createRequestHandler(routes, modules, createDefaultStore, (_document, lifetime) => {
-    lifetime.finishSelections()
-    return Promise.resolve(new Response(readable))
-  })
+  const report = vi.fn()
+  const handle = createRequestHandler(
+    routes,
+    modules,
+    createDefaultStore,
+    (_document, lifetime) => {
+      lifetime.finishSelections()
+      return Promise.resolve(new Response(readable))
+    },
+    [],
+    undefined,
+    undefined,
+    report,
+  )
   const incoming = new Request('https://example.org/')
   const response = await handle(incoming)
   const signal = await loaderSignal.promise
@@ -47,6 +57,7 @@ test.each(['complete', 'error'] as const)('releases loader work when the respons
       const rejected = expect(body).rejects.toBe(error)
       await writer.abort(error)
       await rejected
+      expect(report).toHaveBeenCalledExactlyOnceWith(error, { request: incoming, phase: 'response' })
     }
 
     expect(signal.aborted).toBe(true)
