@@ -22,7 +22,7 @@ export const workspaceRoot = fileURLToPath(new URL('../fixtures/workspace/', imp
 
 /** The workspace app's Waypoint plugins, the same in a build and on the development server. */
 export function workspacePlugins() {
-  return waypoint({ routes, store: './store.ts', middleware: './middleware.server.ts' })
+  return waypoint({ routes })
 }
 
 /** A running workspace app, the project service it reads and a browser to open its pages in. */

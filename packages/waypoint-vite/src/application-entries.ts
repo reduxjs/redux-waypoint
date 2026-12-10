@@ -1,14 +1,9 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
 
 import type { ComponentFile } from './component-files'
-import type { WaypointOptions } from './index'
 import type { ResolvedRouteFiles } from './route-modules'
 
-import { resolve } from 'node:path'
-import { normalizePath } from 'vite'
-
 import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from './module-ids'
-import { serverHelperFile } from './route-modules'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
@@ -17,40 +12,27 @@ export const entries = {
 } as const
 
 /** Import the app's store factory, or use `defineStore()` when the app didn't configure one. */
-function generateStoreImport(root: string, file: string | undefined) {
+function generateStoreImport(file: string | undefined) {
   if (file === undefined) return "import { defineStore } from '@reduxjs/waypoint'; const createStore = defineStore()"
-
-  if (typeof file !== 'string' || !file.trim()) {
-    throw new Error('Expected a store module filename in the Waypoint configuration.')
-  }
 
   const message = `Waypoint store module "${file}" must default-export a store factory created with defineStore().`
 
   return [
-    `import createStore from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
+    `import createStore from ${JSON.stringify(file)}`,
     `if (typeof createStore !== 'function') throw new TypeError(${JSON.stringify(message)})`,
   ].join('\n')
 }
 
 /** Import the app's request middleware, or run none when the app didn't configure a module. */
-function generateMiddlewareImport(root: string, file: string | undefined) {
+function generateMiddlewareImport(file: string | undefined) {
   if (file === undefined) return 'const middleware = [], reportError = undefined'
-
-  if (typeof file !== 'string' || !file.trim()) {
-    throw new Error('Expected a middleware module filename in the Waypoint configuration.')
-  }
-
-  // Waypoint refuses to load .server modules in the browser, so an accidental client import fails the build.
-  if (!serverHelperFile.test(file)) {
-    throw new Error(`Waypoint middleware module "${file}" must be a .server module, such as middleware.server.ts.`)
-  }
 
   const message = `Waypoint middleware module "${file}" must export middleware as an array of functions.`
 
   // Vite's development transform turns a missing named import into undefined. Read the namespace and require the
   // export, so a misnamed export fails in development and in builds instead of running no middleware.
   return [
-    `import * as application from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
+    `import * as application from ${JSON.stringify(file)}`,
     'const middleware = application.middleware',
     "const reportError = Reflect.get(application, 'reportError')",
     `if (!Array.isArray(middleware)) throw new TypeError(${JSON.stringify(message)})`,
@@ -130,14 +112,13 @@ function browserEntry(storeImport: string) {
 
 /** Generate all entries from the same validated manifest and store import. */
 export function generateEntries(
-  root: string,
-  options: Pick<WaypointOptions, 'store' | 'middleware'>,
+  modules: { store: string | undefined; middleware: string | undefined },
   routes: RouteManifest,
   files: ResolvedRouteFiles,
   components: ReadonlyMap<string, ComponentFile>,
 ) {
-  const storeImport = generateStoreImport(root, options.store)
-  const middlewareImport = generateMiddlewareImport(root, options.middleware)
+  const storeImport = generateStoreImport(modules.store)
+  const middlewareImport = generateMiddlewareImport(modules.middleware)
 
   return new Map([
     ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport, components)],

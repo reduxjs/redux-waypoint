@@ -39,9 +39,14 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
     name: 'test-client-graph',
 
     configResolved(config) {
-      const routes = resolveRouteFiles(config, routeFiles, files)
+      const routes = resolveRouteFiles(config, routeFiles)
+      for (const id of routes.clientIds) files.add(id)
 
-      for (const [id, component] of discoverComponents(config, new Set(routes.byFilename.values()))) {
+      for (const [id, component] of discoverComponents(
+        config,
+        new Set(routes.byFilename.values()),
+        join(appRoot, 'components'),
+      )) {
         components.set(id, component)
         files.add(id)
       }
@@ -62,7 +67,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
-    plugins: [graph, ...routeModules(files, components)],
+    plugins: [graph, ...routeModules(files, { files: components, directory: join(appRoot, 'components') })],
     build: {
       write: false,
       sourcemap: true,
@@ -686,7 +691,7 @@ test('the application middleware module must export middleware', async () => {
 
     // The module exports its middleware under another name.
     await expect(rsc.runner.import(entries.rsc)).rejects.toThrow(
-      'Waypoint middleware module "./viewer.server.ts" must export middleware as an array of functions.',
+      /Waypoint middleware module ".*viewer\.server\.ts" must export middleware as an array of functions\./,
     )
   } finally {
     await server.close()
@@ -825,14 +830,39 @@ test.each(['../pages', root, '', 'public/pages'])('diagnoses an invalid route di
   )
 })
 
+test('development guards newly added managed sources in the configured components directory', async () => {
+  const app = await mkdtemp(join(root, '.component-boundary-'))
+  const cards = join(app, 'ui', 'cards')
+  await mkdir(cards, { recursive: true })
+  const server = await createServer({
+    root: app,
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [waypoint({ componentsDir: 'ui/cards' })],
+    server: { middlewareMode: true, watch: null, hmr: false },
+  })
+  try {
+    await writeFile(
+      join(cards, 'Private.tsx'),
+      'export function loader() { return {secret: "private"} }; export default () => null',
+    )
+    await expect(server.environments.client.transformRequest('/ui/cards/Private.tsx?raw')).rejects.toThrow(
+      /Waiting for Waypoint to register managed component/,
+    )
+  } finally {
+    await server.close()
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
 test('development rebinds an ordinary component when it gains or loses a loader', async () => {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
 
   const app = await mkdtemp(join(artifacts, 'component-edits-'))
-  const components = join(app, 'components')
+  const components = join(app, 'ui', 'cards')
   const routes = join(app, 'routes')
-  await Promise.all([mkdir(components), mkdir(routes)])
+  await Promise.all([mkdir(components, { recursive: true }), mkdir(routes)])
 
   const file = join(components, 'Title.tsx')
   const ordinary = 'export default function Title() { return <h1>Ordinary</h1> }'
@@ -840,7 +870,7 @@ test('development rebinds an ordinary component when it gains or loses a loader'
   await writeFile(file, ordinary)
   await writeFile(
     join(routes, 'index.tsx'),
-    "import Title from '../components/Title'; export default function Page() { return <Title /> }",
+    "import Title from '../ui/cards/Title'; export default function Page() { return <Title /> }",
   )
 
   const server = await createServer({
@@ -848,7 +878,7 @@ test('development rebinds an ordinary component when it gains or loses a loader'
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
-    plugins: [waypoint()],
+    plugins: [waypoint({ componentsDir: 'ui/cards' })],
     server: { host: '127.0.0.1', port: 0 },
   })
 

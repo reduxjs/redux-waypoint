@@ -1,11 +1,11 @@
 import type { Plugin, ResolvedConfig } from 'vite'
 
-import type { ComponentFile } from './component-files'
+import type { ComponentFile, ComponentRegistry } from './component-files'
 import type { ForwardedExport, RouteAnalysis } from './separate'
 
 import { existsSync, realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, relative, resolve } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
 import { componentExports, isComponentSource } from './component-files'
@@ -20,7 +20,7 @@ import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
 
 const schemaFile = /\.schema\.[cm]?[jt]sx?$/
-const serverFile = /\.server\.[cm]?[jt]sx?$/
+export const serverFile = /\.server\.[cm]?[jt]sx?$/
 export const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
 /** These Vite queries can expose the original module before Waypoint splits its exports. */
@@ -86,7 +86,6 @@ export interface ResolvedRouteFiles {
 export function resolveRouteFiles(
   config: ResolvedConfig,
   routes: readonly { readonly file: string }[],
-  clientIds: Set<string>,
 ): ResolvedRouteFiles {
   const byFilename = new Map<string, string>()
   const physicalPublicDir = config.publicDir && physicalPath(config.publicDir)
@@ -114,8 +113,7 @@ export function resolveRouteFiles(
     byFilename.set(file, id)
   }
 
-  // The transforms and entry generator share this set. Replace it only after validating the whole manifest.
-  clientIds.clear()
+  const clientIds = new Set<string>()
   for (const id of byFilename.values()) {
     if (!serverFile.test(id)) clientIds.add(id)
   }
@@ -159,11 +157,11 @@ function allowedForwardSources(exported: ForwardedExport['exported']) {
  * A dev request can arrive after a component gains a loader but before Vite restarts. Check the file's exports
  * before serving its source to the browser.
  */
-function isUnregisteredComponent(root: string, file: string, splitModules: ReadonlySet<string>) {
+function isUnregisteredComponent(directory: string, file: string, splitModules: ReadonlySet<string>) {
   if (splitModules.has(file)) return false
-  if (!containsPath(join(root, 'components'), file) || !isComponentSource(file)) return false
+  if (!containsPath(directory, file) || !isComponentSource(file)) return false
 
-  const segments = normalizePath(relative(root, file)).split('/')
+  const segments = normalizePath(relative(directory, file)).split('/')
   if (segments.some((segment) => isIgnoredEntry(segment))) return false
 
   return existsSync(file) && componentExports(file) !== undefined
@@ -173,7 +171,7 @@ function isUnregisteredComponent(root: string, file: string, splitModules: Reado
  * Check which modules each Vite environment can load. A client import must never expose a loader or the original
  * source of a split module.
  */
-function moduleBoundaries(splitModules: ReadonlySet<string>, components: ReadonlyMap<string, ComponentFile>): Plugin {
+function moduleBoundaries(splitModules: ReadonlySet<string>, registry: ComponentRegistry): Plugin {
   return {
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
@@ -191,11 +189,11 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
       const isRsc = environment === 'rsc'
       const isDevClientGraph = !isRsc && this.environment.mode === 'dev'
 
-      if (isDevClientGraph && isUnregisteredComponent(this.environment.config.root, file, splitModules)) {
+      if (isDevClientGraph && isUnregisteredComponent(registry.directory, file, splitModules)) {
         this.error(`Waiting for Waypoint to register managed component "${file}".`)
       }
 
-      if (!isRsc && components.has(file) && isComponentData(id)) {
+      if (!isRsc && registry.files.has(file) && isComponentData(id)) {
         this.error('Managed component data is only available on the server.')
       }
 
@@ -208,7 +206,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, components: Readonl
 
       // Vite's asset loaders can otherwise publish the original file before JS transforms run.
       if (query && splitModules.has(file) && assetQuery.test(query)) {
-        this.error(`Cannot import Waypoint ${components.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
+        this.error(`Cannot import Waypoint ${registry.files.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
       }
     },
 
@@ -315,9 +313,6 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
   }
 }
 
-export function routeModules(
-  splitModules: ReadonlySet<string>,
-  components: ReadonlyMap<string, ComponentFile> = new Map(),
-): Plugin[] {
-  return [moduleBoundaries(splitModules, components), routeExports(splitModules, components)]
+export function routeModules(splitModules: ReadonlySet<string>, registry: ComponentRegistry): Plugin[] {
+  return [moduleBoundaries(splitModules, registry), routeExports(splitModules, registry.files)]
 }

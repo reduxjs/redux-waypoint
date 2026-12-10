@@ -93,7 +93,7 @@ try {
   }
 
   await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
-  await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'routes'), { recursive: true })
+  await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'ui/routes'), { recursive: true })
   await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.ts'))
   await cp(new URL('./fixtures/packed-middleware.server.ts', import.meta.url), join(app, 'packed-middleware.server.ts'))
   await cp(new URL('./fixtures/packed-queries/', import.meta.url), join(app, 'queries'), { recursive: true })
@@ -102,7 +102,7 @@ try {
   // packages. An ESM copy checks the store's `apis` declarations as a NodeNext application sees them.
   await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.nodenext.mts'))
 
-  await cp(new URL('./fixtures/components/', import.meta.url), join(app, 'components'), { recursive: true })
+  await cp(new URL('./fixtures/components/', import.meta.url), join(app, 'ui/components'), { recursive: true })
 
   // An installed React package still declares its own boundary. The Server Component
   // combines that reference with a public Link that reads its framework-provided route location.
@@ -129,7 +129,7 @@ try {
   `,
   )
   await writeFile(
-    join(app, 'routes', 'detail.server.tsx'),
+    join(app, 'ui/routes', 'detail.server.tsx'),
     `
     import { Link } from '@reduxjs/waypoint'
     import { Widget } from 'packed-widget'
@@ -244,6 +244,11 @@ try {
   const vite = join(modules, 'vite/bin/vite.js')
 
   for (const mode of modes) {
+    if (mode === 'explicit') {
+      // Adopt the conventional modules without changing the plugin's store or middleware options.
+      await writeFile(join(app, 'store.ts'), "export { default } from './packed-store'")
+      await writeFile(join(app, 'middleware.server.ts'), "export { middleware } from './packed-middleware.server'")
+    }
     execFileSync(process.execPath, ['--input-type=module', '-e', serve, mode], {
       cwd: app,
       stdio: 'inherit',
