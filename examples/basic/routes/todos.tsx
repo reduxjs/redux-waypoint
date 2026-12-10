@@ -61,7 +61,7 @@ export default function Todos({ data, actions }: RouteProps<Module>) {
               name="title"
               aria-label="New todo"
               placeholder="What needs doing?"
-              defaultValue={result?.status === 'invalid' ? String(result.values.title ?? '') : ''}
+              defaultValue={result?.status === 'invalid' ? (result.values.title ?? '') : ''}
             />{' '}
             <button>Add</button>
             {result?.status === 'invalid' && (

@@ -75,19 +75,19 @@ export default function ContactPage({ data, actions }: RouteProps<Module>) {
             <>
               <label>
                 Name
-                <input name="name" defaultValue={String(values.name ?? '')} aria-invalid={!!problem('name')} />
+                <input name="name" defaultValue={values.name ?? ''} aria-invalid={!!problem('name')} />
               </label>
               {problem('name') && <p role="alert">{problem('name')}</p>}
 
               <label>
                 Email
-                <input name="email" defaultValue={String(values.email ?? '')} aria-invalid={!!problem('email')} />
+                <input name="email" defaultValue={values.email ?? ''} aria-invalid={!!problem('email')} />
               </label>
               {problem('email') && <p role="alert">{problem('email')}</p>}
 
               <label>
                 Phone (optional)
-                <input name="phone" defaultValue={String(values.phone ?? '')} aria-invalid={!!problem('phone')} />
+                <input name="phone" defaultValue={values.phone ?? ''} aria-invalid={!!problem('phone')} />
               </label>
               {problem('phone') && <p role="alert">{problem('phone')}</p>}
 

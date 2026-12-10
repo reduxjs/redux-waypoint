@@ -173,9 +173,15 @@ export type ActionOptions = {
  * arrives, rejects and schedules a refresh even for an action with `revalidate: false`. The handler finished and the
  * caller can't show its result. Waypoint never retries an action.
  */
-export type ActionCall<Input, Data> = (
+export type ActionCall<Input, Data, Field extends string = string> = ((
   ...args: undefined extends Input ? [input?: Input, options?: ActionOptions] : [input: Input, options?: ActionOptions]
-) => Promise<ActionResult<Data>>
+) => Promise<ActionResult<Data>>) &
+  PreservedFields<Field>
+
+declare const preservedField: unique symbol
+
+/** Type-only metadata on a route callable. The runtime looks up the actual names in the registered form target. */
+export type PreservedFields<Field extends string> = { readonly [preservedField]?: Field }
 
 /** Compare only the URL inputs the handler requires. The route module does not identify the application's store. */
 type HandlerInputs<Args> = Args extends UnboundActionInputs ? {} : Pick<Args, Extract<'params' | 'search', keyof Args>>
@@ -187,9 +193,9 @@ type CallerInput<Schema> = Schema extends StandardSchemaV1
 
 /** Check the handler against its owner here, after the module's action declarations have been inferred. */
 type RouteAction<Declared, Module> =
-  Declared extends Action<infer Schema, infer Result, infer Args>
+  Declared extends Action<infer Schema, infer Result, infer Args, infer Field>
     ? ModuleInputs<Module> extends HandlerInputs<Args>
-      ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
+      ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>, Field>
       : Invalid<"Annotate the handler with this route's ActionArgs<Module> or accept its parsed params and search.">
     : never
 

@@ -30,6 +30,7 @@ export interface Action<
   Schema extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
   Result = unknown,
   Args = ActionArgs<never>,
+  Field extends InputField<Schema> = InputField<Schema>,
 > {
   /** The declared input schema, or undefined for a handler that takes no caller input. */
   readonly input: Schema
@@ -40,7 +41,7 @@ export interface Action<
    * receives no other submitted field, so leave out anything secret, such as a password. Without this, no field comes
    * back. The schema's issues always do, so their messages must not repeat a secret value either.
    */
-  readonly preserve?: readonly InputField<Schema>[]
+  readonly preserve?: readonly Field[]
   /**
    * Whether the page refreshes after a success, so its loaders read the change. Set it to `false` when the page that
    * calls the action doesn't show what it changes, or shows the result itself, for example from the result's `data`.
@@ -127,8 +128,16 @@ export function action<Result, Args = ActionArgs<never>>(
   declaration: ArgumentlessAction<Result, Args> & CheckedResult<Result>,
 ): Action<undefined, Result, Args>
 export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs<never>>(
-  declaration: Action<Schema, Result, Args> & CheckedInput<Schema> & CheckedResult<Result>,
-): Action<Schema, Result, Args>
+  declaration: Action<Schema, Result, Args, never> & CheckedInput<Schema> & CheckedResult<Result>,
+): Action<Schema, Result, Args, never>
+export function action<
+  Schema extends StandardSchemaV1,
+  Result,
+  Args = ActionArgs<never>,
+  Field extends InputField<Schema> = InputField<Schema>,
+>(
+  declaration: Action<Schema, Result, Args, Field> & CheckedInput<Schema> & CheckedResult<Result>,
+): Action<Schema, Result, Args, Field>
 export function action(
   declaration: Omit<Action<StandardSchemaV1 | undefined, unknown, never>, 'input'> & { input?: StandardSchemaV1 },
 ): Action<StandardSchemaV1 | undefined, unknown, never> {

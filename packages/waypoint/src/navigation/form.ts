@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react'
 
 import type { FormFields } from '../actions/form-fields'
-import type { ActionIssue, ActionResult } from '../modules/module-types'
+import type { ActionIssue, ActionResult, PreservedFields } from '../modules/module-types'
 
 import { createElement, startTransition, useContext, useImperativeHandle, useRef, useState } from 'react'
 
@@ -9,6 +9,9 @@ import { preservedFields, readFormFields } from '../actions/form-fields'
 import { withNativeSubmission } from './native-submission'
 import { NavigationContext } from './navigation-context'
 import { ResettableFields } from './resettable-fields'
+
+/** Raw, pre-validation values. Even a scalar schema field can have been submitted more than once. */
+type FormValues<Field extends string> = { readonly [Name in Field]?: FormFields[string] }
 
 /**
  * The last answer a Form received.
@@ -20,9 +23,13 @@ import { ResettableFields } from './resettable-fields'
  * - `unanswered`: no answer arrived, for example after a network failure. The action may still have run, and the Form
  *   doesn't send it again.
  */
-export type FormResult<Data> =
+export type FormResult<Data, Field extends string = string> =
   | Exclude<ActionResult<Data>, { status: 'invalid' }>
-  | { readonly status: 'invalid'; readonly issues: readonly ActionIssue[]; readonly values: Partial<FormFields> }
+  | {
+      readonly status: 'invalid'
+      readonly issues: readonly ActionIssue[]
+      readonly values: FormValues<Field>
+    }
   | { readonly status: 'unanswered' }
 
 /**
@@ -41,6 +48,10 @@ export type FormTarget = {
 type RouteActionCall = (...args: never) => Promise<ActionResult<unknown>>
 
 type CallData<Call extends RouteActionCall> = Extract<Awaited<ReturnType<Call>>, { status: 'success' }>['data']
+
+type CallFields<Call> = Call extends PreservedFields<infer Field> ? Field : string
+
+type CallResult<Call extends RouteActionCall> = FormResult<CallData<Call>, CallFields<Call>>
 
 /**
  * A form sends a string for a field, so the field must accept one. It can also accept an array, for when the field
@@ -90,7 +101,7 @@ export type FormProps<Call extends RouteActionCall> = FormAttributes & {
   /** A route action from the route component's `actions` prop. */
   action: Call
   /** The form's contents, or a function that renders them from the last answer. */
-  children?: ReactNode | ((result: FormResult<CallData<Call>> | null) => ReactNode)
+  children?: ReactNode | ((result: CallResult<Call> | null) => ReactNode)
 }
 
 /** Route views register the actions they receive, so a Form can name the action in its HTML. */
@@ -114,7 +125,7 @@ function submittedFields(form: FormData) {
 }
 
 /** The last answer, the visit that submitted it, and a key that changes with each answer. */
-type Answer<Data> = { result: FormResult<Data>; visit: object | undefined; key: number }
+type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: object | undefined; key: number }
 
 /**
  * A form that submits a route action. Its HTML posts the form's fields to the page and names the action in a hidden
@@ -141,7 +152,7 @@ type Answer<Data> = { result: FormResult<Data>; visit: object | undefined; key: 
  * <Form action={actions.rename}>
  *   {(result) => (
  *     <>
- *       <input name="name" defaultValue={result?.status === 'invalid' ? String(result.values.name ?? '') : ''} />
+ *       <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
  *       <button>Rename</button>
  *       {result?.status === 'invalid' && <p>{result.issues.map((issue) => issue.message).join(' ')}</p>}
  *     </>
@@ -159,7 +170,7 @@ export function Form<Call extends RouteActionCall>({
 
   const { url, identity, preserve, submission } = target
   const controller = useContext(NavigationContext)
-  const [answer, setAnswer] = useState<Answer<CallData<Call>> | undefined>(
+  const [answer, setAnswer] = useState<Answer<Call> | undefined>(
     submission && { result: submission, visit: controller?.currentVisit(), key: 0 },
   )
   const submitting = useRef(false)
@@ -178,11 +189,13 @@ export function Form<Call extends RouteActionCall>({
     const call = action as unknown as (input: FormFields) => Promise<ActionResult<CallData<Call>>>
 
     try {
-      const result: FormResult<CallData<Call>> = await call(values).then(
+      const result: CallResult<Call> = await call(values).then(
         // The server's answer has no values. Keep only the sent fields the action preserves, as a native submission's
         // page does.
         (outcome) =>
-          outcome.status === 'invalid' ? { ...outcome, values: preservedFields(values, preserve) } : outcome,
+          outcome.status === 'invalid'
+            ? { ...outcome, values: preservedFields(values, preserve) as FormValues<CallFields<Call>> }
+            : outcome,
         () => ({ status: 'unanswered' }),
       )
 

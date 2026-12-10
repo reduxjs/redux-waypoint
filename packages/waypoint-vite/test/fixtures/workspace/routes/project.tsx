@@ -103,7 +103,7 @@ function RenameForm({ rename }: { rename: ProjectActions['rename'] }) {
       {(result) => (
         <>
           <label>
-            New name <input name="name" defaultValue={result?.status === 'invalid' ? String(result.values.name) : ''} />
+            New name <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
           </label>
           <SubmitButton label="Rename" pendingLabel="Renaming…" />
           <output id="rename-result">{describe(result, ({ name }) => `Renamed to ${name}`)}</output>
@@ -137,7 +137,7 @@ function ProgressForm({ logProgress }: { logProgress: ProjectActions['logProgres
         <>
           <label>
             Progress{' '}
-            <input name="entry" defaultValue={result?.status === 'invalid' ? String(result.values.entry) : ''} />
+            <input name="entry" defaultValue={result?.status === 'invalid' ? (result.values.entry ?? '') : ''} />
           </label>
           <SubmitButton label="Log progress" pendingLabel="Logging…" />
           <output id="progress-result">{describe(result, ({ entry }) => `Logged “${entry}”`)}</output>
