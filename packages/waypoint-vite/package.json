@@ -35,6 +35,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rsc.json && tsc -p tsconfig.ssr.json && tsc -p tsconfig.browser.json && tsc -p test/tsconfig.navigation.json"
   },
   "dependencies": {
+    "@jridgewell/trace-mapping": "catalog:",
     "magic-string": "catalog:",
     "oxc-walker": "catalog:",
     "rsc-html-stream": "catalog:"

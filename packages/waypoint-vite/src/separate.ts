@@ -15,20 +15,22 @@ const unidentifiedExportReasons: Record<ServerExport, string> = {
   loader:
     'declare the loader as a function or a static alias to one. Put conditional selection and factory calls inside a function.',
   middleware:
-    'cannot identify the middleware. Declare it locally, forward a named binding, or use a static namespace member.',
+    'cannot identify the middleware. Declare it locally, re-export it by name, or access an imported property by its literal name.',
   actions:
-    'cannot identify the actions. Declare them locally, forward a named binding, or use a static namespace member.',
+    'cannot identify the actions. Declare them locally, re-export it by name, or access an imported property by its literal name.',
   params:
-    'cannot identify the params schema. Declare it locally, forward a named binding, or use a static namespace member.',
+    'cannot identify the params schema. Declare it locally, re-export it by name, or access an imported property by its literal name.',
   search:
-    'cannot identify the search schema. Declare it locally, forward a named binding, or use a static namespace member.',
+    'cannot identify the search schema. Declare it locally, re-export it by name, or access an imported property by its literal name.',
   props:
-    'cannot identify the props schema. Declare it locally, forward a named binding, or use a static namespace member.',
+    'cannot identify the props schema. Declare it locally, re-export it by name, or access an imported property by its literal name.',
 }
 
 const leakedExportReasons: Record<ServerExport, string> = {
-  loader: 'a client export or module initializer references the server loader.',
-  middleware: 'a client export or module initializer references the route middleware.',
+  loader:
+    'a client export or module initializer references the server loader. Read its result through loaderData instead.',
+  middleware:
+    'a client export or module initializer references the route middleware. Keep it in the middleware export or a .server module.',
   actions: 'a client export or module initializer references the route actions. Call them through the actions prop.',
   params: 'a client export or initializer references the params schema. Use the parsed module inputs.',
   search: 'a client export or initializer references the search schema. Use the parsed module inputs.',
@@ -51,6 +53,7 @@ export interface RouteAnalysis {
   /** Views that RSC imports as client references. RSC uses its own callable copy of `select`. */
   referenceExports: string[]
 
+  exportPositions: ReadonlyMap<string, number>
   forwards: ForwardedExport[]
 
   /**
@@ -82,7 +85,7 @@ function reachable(roots: Iterable<Binding>) {
 
   // Iterating a Set also visits the dependencies we add as we go.
   for (const binding of reached) {
-    for (const dependency of binding.dependencies) reached.add(dependency)
+    for (const dependency of binding.dependencies.keys()) reached.add(dependency)
   }
 
   return reached
@@ -115,6 +118,7 @@ function resolveServerExport(
   binding: Binding,
   locals: Map<string, Binding>,
   unsupported: Unsupported,
+  start: number,
 ): ResolvedServerExport {
   const aliasChain = new Set<Binding>()
   const value = followAliases(binding, locals, aliasChain)
@@ -142,7 +146,7 @@ function resolveServerExport(
     return { exported, aliasChain }
   }
 
-  return unsupported(unidentifiedExportReasons[exported])
+  return unsupported(unidentifiedExportReasons[exported], start)
 }
 
 /**
@@ -150,19 +154,23 @@ function resolveServerExport(
  * a caller read any of them.
  */
 function importsReadBy(roots: Binding[], bindings: Set<Binding>, locals: Map<string, Binding>) {
-  const imports = new Set<Imported>()
-
+  const imports = new Map<Imported, number>()
   for (const binding of bindings) {
-    if (binding.imported && binding.imported.name !== '*') imports.add(binding.imported)
-    for (const read of binding.namespaceReads ?? []) imports.add(read)
+    if (binding.imported && binding.imported.name !== '*') imports.set(binding.imported, binding.start)
+  }
+  for (const binding of bindings) {
+    for (const [dependency, start] of binding.dependencies) {
+      if (dependency.imported && dependency.imported.name !== '*') imports.set(dependency.imported, start)
+    }
+    for (const [read, start] of binding.namespaceReads ?? []) imports.set(read, start)
   }
 
   for (const root of roots) {
     const imported = followAliases(root, locals)?.imported
-    if (imported?.name === '*') imports.add(imported)
+    if (imported?.name === '*') imports.set(imported, imports.get(imported) ?? root.start)
   }
 
-  return [...imports]
+  return imports
 }
 
 /**
@@ -172,22 +180,32 @@ function importsReadBy(roots: Binding[], bindings: Set<Binding>, locals: Map<str
 function serverExportReadByView(
   serverExports: ResolvedServerExport[],
   viewBindings: Set<Binding>,
-  viewImports: Imported[],
+  viewImports: ReadonlyMap<Imported, number>,
   resolvedSources: ReadonlyMap<string, string> | undefined,
 ) {
   const moduleId = (source: string) => resolvedSources?.get(source) ?? source
 
-  return serverExports.find(({ aliasChain, forward }) => {
-    const readsValue = [...aliasChain].some((binding) => viewBindings.has(binding))
-    const readsForward =
-      forward &&
-      viewImports.some(
-        (read) =>
-          (read.name === '*' || read.name === forward.name) && moduleId(read.source) === moduleId(forward.source),
-      )
+  for (const { exported, aliasChain, forward } of serverExports) {
+    const shared = [...aliasChain].find((binding) => viewBindings.has(binding))
+    if (shared) {
+      // Point to the read in the client code. A direct re-export may share the declaration itself.
+      for (const binding of viewBindings) {
+        if (aliasChain.has(binding)) continue
+        for (const [dependency, start] of binding.dependencies) {
+          if (aliasChain.has(dependency)) return { exported, start }
+        }
+      }
+      return { exported, start: shared.start }
+    }
 
-    return readsValue || readsForward
-  })
+    if (forward) {
+      for (const [read, start] of viewImports) {
+        if ((read.name === '*' || read.name === forward.name) && moduleId(read.source) === moduleId(forward.source)) {
+          return { exported, start }
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -195,17 +213,18 @@ function serverExportReadByView(
  * export needs. A local parameter or an object property can have the same name as a server import without using
  * it.
  */
-export function analyzeRoute(program: ESTree.Program, code: string, file: string): RouteAnalysis {
-  function unsupported(reason: string): never {
-    throw new Error(`Cannot separate route "${file}": ${reason}`)
-  }
-
-  const { locals, bindingsByNode, exportBindings } = collectBindings(program, unsupported)
+export function analyzeRoute(
+  program: ESTree.Program,
+  code: string,
+  file: string,
+  unsupported: Unsupported,
+): RouteAnalysis {
+  const { locals, bindingsByNode, exportBindings, exportPositions } = collectBindings(program, unsupported)
   const sideEffects = sideEffectBindings(locals, exportBindings)
 
   const serverExports = (['loader', 'middleware', 'actions', 'params', 'search', 'props'] as const).flatMap((name) => {
     const binding = exportBindings.get(name)
-    return binding ? [resolveServerExport(name, binding, locals, unsupported)] : []
+    return binding ? [resolveServerExport(name, binding, locals, unsupported, exportPositions.get(name)!)] : []
   })
   const forwards = serverExports.flatMap(({ forward }) => (forward ? [forward] : []))
 
@@ -219,7 +238,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
 
   const viewRoots = viewExports.map((name) => exportBindings.get(name)!)
   const viewBindings = reachable([...sideEffects, ...viewRoots])
-  const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : []
+  const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : new Map<Imported, number>()
 
   function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>) {
     const retainedNodes = new Set<ESTree.Node>()
@@ -236,7 +255,7 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     if (side === 'view') {
       const leaked = serverExportReadByView(serverExports, viewBindings, viewImports, resolvedSources)
 
-      if (leaked) unsupported(leakedExportReasons[leaked.exported])
+      if (leaked) unsupported(leakedExportReasons[leaked.exported], leaked.start)
 
       return emit(viewBindings, new Set(viewExports))
     }
@@ -249,7 +268,8 @@ export function analyzeRoute(program: ESTree.Program, code: string, file: string
     viewExports,
     referenceExports,
     forwards,
-    viewImports,
+    viewImports: [...viewImports.keys()],
+    exportPositions,
     project,
     hasInputSchemas: exportBindings.has('params') || exportBindings.has('search'),
     hasMiddleware: exportBindings.has('middleware'),

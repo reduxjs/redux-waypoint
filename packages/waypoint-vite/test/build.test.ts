@@ -152,7 +152,7 @@ test.each(['middleware', 'actions'])('a managed component cannot export %s', asy
     )
 
     await expect(buildClient("export { default } from '/components/Guarded.tsx'", [], app)).rejects.toThrow(
-      `Reusable component "components/Guarded.tsx" cannot export ${name}`,
+      `managed component "components/Guarded.tsx": Declare ${name}`,
     )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })
@@ -226,13 +226,13 @@ test('a component without a loader cannot export props', async () => {
     buildComponentApp({
       'components/Picker.tsx': 'export const props = {}\nexport default function Picker() { return null }',
     }),
-  ).rejects.toThrow('Reusable component "components/Picker.tsx" exports props but no loader to load with them.')
+  ).rejects.toThrow('managed component "components/Picker.tsx": A props schema requires a loader.')
 })
 
 test('a route cannot export props', async () => {
   await expect(
     buildRegisteredRoute("export { search as props } from '../index.schema'\nexport default () => null"),
-  ).rejects.toThrow(/Route ".*route\.tsx" cannot export props; only managed components receive caller props\./)
+  ).rejects.toThrow(/route module ".*route\.tsx": Only managed components receive caller props\./)
 })
 
 test.each([
@@ -285,7 +285,7 @@ test.each([
   await expect(
     buildComponentApp({ ...files, 'components/Picker.tsx': forward + pickerView }, routeFiles),
   ).rejects.toThrow(
-    /Forwarded props in ".*Picker\.tsx" must come from a \.server module, a shared \.schema module, or the props of another managed component\./,
+    /managed component ".*Picker\.tsx": Forwarded props must come from a \.server module, a shared \.schema module, or the props of another managed component\./,
   )
 })
 
