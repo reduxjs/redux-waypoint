@@ -1,4 +1,4 @@
-import type { Plugin, ResolvedConfig } from 'vite'
+import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 
 import type { ComponentFile, ComponentRegistry } from './component-files'
 import type { Unsupported } from './route-bindings'
@@ -175,6 +175,53 @@ function isUnregisteredComponent(directory: string, file: string, splitModules: 
   return existsSync(file) && componentExports(file) !== undefined
 }
 
+// Vite uses a single stub in production and may qualify its virtual ID with the built-in's name in development.
+const browserExternal = /^(?:__vite-browser-external(?:$|:)|browser-external:)/
+
+/** Vite resolves packages and aliases before substituting an empty browser module for a Node built-in. */
+function resolveClientImports(prebundling: boolean) {
+  return {
+    // See the authored specifier before aliases, including an explicit node: import.
+    order: 'pre',
+    async handler(source, importer, options: Partial<Rolldown.ResolveIdExtraOptions>) {
+      if (!source.startsWith('node:')) {
+        if (!isBuiltin(source)) return
+
+        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
+        // Excluded dependencies remain imports in the prebundle. Vite checks them in the client graph.
+        if (prebundling && resolved?.external) return resolved
+        if (resolved && !isBuiltin(resolved.id) && !browserExternal.test(resolved.id)) return resolved
+      }
+
+      this.error(
+        `Node built-in "${source}" imported in the client environment by "${importer}". Use a browser implementation or move the import to a .server module.`,
+      )
+    },
+  } satisfies Rolldown.Plugin['resolveId']
+}
+
+/** The dependency optimizer bundles browser packages separately from the application's Vite module graph. */
+function clientImports(): Plugin {
+  const prebundleGuard: Rolldown.Plugin = {
+    name: 'waypoint:client-imports',
+    resolveId: resolveClientImports(true),
+    load(id) {
+      const [file = ''] = id.split('?')
+      if (serverFile.test(file)) this.error(`Server-only module imported in the client environment: ${file}`)
+    },
+  }
+
+  return {
+    name: prebundleGuard.name,
+    resolveId: resolveClientImports(false),
+    enforce: 'pre',
+    applyToEnvironment: (environment) => environment.name === 'client',
+    configEnvironment(name) {
+      if (name === 'client') return { optimizeDeps: { rolldownOptions: { plugins: [prebundleGuard] } } }
+    },
+  }
+}
+
 /**
  * Check which modules each Vite environment can load. A client import must never expose a loader or the original
  * source of a split module.
@@ -183,12 +230,6 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
   return {
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
-
-    resolveId(source, importer) {
-      if (this.environment.name === 'client' && isBuiltin(source)) {
-        this.error(`Node built-in "${source}" imported in the client environment by "${importer}".`)
-      }
-    },
 
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
@@ -341,5 +382,5 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
 }
 
 export function routeModules(splitModules: ReadonlySet<string>, registry: ComponentRegistry): Plugin[] {
-  return [moduleBoundaries(splitModules, registry), routeExports(splitModules, registry.files)]
+  return [clientImports(), moduleBoundaries(splitModules, registry), routeExports(splitModules, registry.files)]
 }
