@@ -252,6 +252,32 @@ describe('a declared action', () => {
     expect(app.names.get('alpha')).toBe('Alpha')
   })
 
+  test.each(['returns', 'throws'])(
+    'application middleware %s a redirect before the action body is read',
+    async (mode) => {
+      const app = await projectsApp([
+        () => {
+          const redirect = new Response(null, {
+            status: 307,
+            headers: { Location: '/sign-in', 'Set-Cookie': 'session=expired' },
+          })
+          if (mode === 'throws') throw redirect
+          return redirect
+        },
+      ])
+      const request = post('/projects/alpha', app.rename, { name: 'Denied' })
+      const response = await app.handle(request)
+
+      expect(response.status).toBe(204)
+      expect(response.headers.get('X-Waypoint-Redirect')).toBe('/sign-in')
+      expect(response.headers.has('Location')).toBe(false)
+      expect(response.headers.get('Set-Cookie')).toBe('session=expired')
+      expect(request.bodyUsed).toBe(false)
+      expect(app.events).toEqual([])
+      expect(app.names.get('alpha')).toBe('Alpha')
+    },
+  )
+
   test('a Response the handler throws answers the action', async () => {
     const app = await projectsApp()
 

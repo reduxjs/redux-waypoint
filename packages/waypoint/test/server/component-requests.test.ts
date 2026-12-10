@@ -489,6 +489,49 @@ describe('a component request to the request handler', () => {
     expect(app.render).not.toHaveBeenCalled()
   })
 
+  test.each(['returns', 'throws'])(
+    'application middleware %s a visible redirect before loading a component',
+    async (mode) => {
+      const app = projectsApp({
+        applicationMiddleware: [
+          () => {
+            const redirect = Response.redirect('https://example.com/sign-in', 302)
+            if (mode === 'throws') throw redirect
+            return redirect
+          },
+        ],
+      })
+      const response = await app.handle(componentRequest('/projects/alpha'))
+
+      expect(response.status).toBe(204)
+      expect(response.headers.get('X-Waypoint-Redirect')).toBe('https://example.com/sign-in')
+      expect(response.headers.has('Location')).toBe(false)
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(app.events).toEqual(['app before', 'app after'])
+      expect(app.render).not.toHaveBeenCalled()
+      expect(app.routeLoader).not.toHaveBeenCalled()
+    },
+  )
+
+  test('a short-circuited component denial is never stored, even by a CDN', async () => {
+    const app = projectsApp({
+      applicationMiddleware: [
+        () =>
+          new Response('Forbidden', {
+            status: 403,
+            headers: { 'Cache-Control': 'public', 'CDN-Cache-Control': 'max-age=600' },
+          }),
+      ],
+    })
+    const response = await app.handle(componentRequest('/projects/alpha'))
+
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('Forbidden')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.has('CDN-Cache-Control')).toBe(false)
+    expect(app.createStore).not.toHaveBeenCalled()
+  })
+
   test('passes a middleware denial through without loading the component', async () => {
     const app = projectsApp()
 

@@ -262,6 +262,29 @@ describe('a native form submission', () => {
     expect(app.loads).toHaveBeenCalledExactlyOnceWith('GET')
   })
 
+  test.each(['returns', 'throws'])(
+    'application middleware %s a 303 to deny a native form before next()',
+    async (mode) => {
+      const app = await projectsApp([
+        () => {
+          const redirect = Response.redirect('https://example.com/sign-in', 303)
+          if (mode === 'throws') throw redirect
+          return redirect
+        },
+      ])
+      const request = submit('/projects/alpha', [named(app.rename), ['name', 'Denied']])
+      const response = await app.handle(request)
+
+      expect(response.status).toBe(303)
+      expect(response.headers.get('Location')).toBe('https://example.com/sign-in')
+      expect(response.headers.has('X-Waypoint-Redirect')).toBe(false)
+      expect(request.bodyUsed).toBe(false)
+      expect(app.events).toEqual([])
+      expect(app.loads).not.toHaveBeenCalled()
+      expect(app.names.get('alpha')).toBe('Alpha')
+    },
+  )
+
   test('a redirect from middleware is an ordinary HTTP redirect', async () => {
     const app = await projectsApp()
 

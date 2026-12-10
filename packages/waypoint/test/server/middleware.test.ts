@@ -9,7 +9,7 @@ import { createElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { defineRoutes, index, layout, route } from '../../src'
+import { action, defineRoutes, index, layout, route } from '../../src'
 import { serializeComponentInputs } from '../../src/modules/component-inputs'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { runMiddleware } from '../../src/server/middleware'
@@ -457,6 +457,31 @@ test.each(['OPTIONS', 'DELETE', 'POST', 'PUT'])('application middleware can own 
   expect(await response.text()).toBe('application payload')
   expect(routeMiddleware).not.toHaveBeenCalled()
 })
+
+test.each(['application/x-www-form-urlencoded', 'application/json'])(
+  'an unmarked %s POST keeps an application endpoint’s method-preserving redirect',
+  async (contentType) => {
+    const loader = vi.fn()
+    const handler = vi.fn()
+    const handle = createDocumentHandler(
+      defineRoutes([index('home')]),
+      { home: { actions: { save: action({ handler }) }, loader, default: () => null } },
+      createDefaultStore,
+      [() => new Response('Moved', { status: 307, headers: { Location: '/new-upload', 'Cache-Control': 'private' } })],
+    )
+    const upload = request('/', { method: 'POST', headers: { 'Content-Type': contentType }, body: 'payload' })
+    const response = await handle(upload)
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get('Location')).toBe('/new-upload')
+    expect(response.headers.has('X-Waypoint-Redirect')).toBe(false)
+    expect(response.headers.get('Cache-Control')).toBe('private')
+    expect(await response.text()).toBe('Moved')
+    expect(upload.bodyUsed).toBe(false)
+    expect(loader).not.toHaveBeenCalled()
+    expect(handler).not.toHaveBeenCalled()
+  },
+)
 
 test('a custom endpoint can answer a CORS preflight before method validation', async () => {
   const handle = createDocumentHandler([], {}, createDefaultStore, [

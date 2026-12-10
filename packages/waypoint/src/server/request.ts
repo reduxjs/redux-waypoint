@@ -17,6 +17,7 @@ import type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './m
 import type { RoutePresentation } from './module-runtime'
 import type { PageAnswer, RouteAnswer } from './route-answer'
 
+import { actionHeader } from '../actions/protocol'
 import { releaseQueries } from '../internal/query-cache'
 import { componentHeader } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
@@ -401,10 +402,15 @@ export function createRequestHandler(
   return async (incoming: Request): Promise<Response> => {
     incoming.signal.throwIfAborted()
     const report = requestReporter(incoming, reportError)
-    let component: { call: ComponentCall; endpoint: ComponentEndpoint } | undefined
-    let action: ActionCall | undefined
+
+    // Capture the fetch protocol from the incoming headers. Application middleware can answer before any validation.
+    const componentRequested = incoming.headers.has(componentHeader)
+    const actionFetch = !componentRequested && incoming.method === 'POST' && incoming.headers.has(actionHeader)
     const isHead = incoming.method === 'HEAD'
     const { pathname, search } = new URL(incoming.url)
+
+    // A native form identifies its action in the body. Keep ordinary HTTP semantics until next() reads it.
+    let nativeSubmission = false
 
     // Set once every middleware has continued and the page starts.
     let page: ReturnType<typeof startPage> | undefined
@@ -651,8 +657,10 @@ export function createRequestHandler(
         return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
       }
 
+      let component: { call: ComponentCall; endpoint: ComponentEndpoint } | undefined
+      let action: ActionCall | undefined
       let routePass = pass
-      if (incoming.headers.has(componentHeader)) {
+      if (componentRequested) {
         if (!components) return statusDocument(404)
         const call = readComponentCall(incoming, components.isLoadable)
         if (call instanceof Response) return call
@@ -662,6 +670,7 @@ export function createRequestHandler(
         const call = await readActionCall(incoming, request)
         if (call instanceof Response) return call
         action = call
+        nativeSubmission = call.answer === 'document'
 
         // Validation consumed the stream. Route middleware and the handler receive its bounded, validated body.
         routePass = {
@@ -686,21 +695,21 @@ export function createRequestHandler(
 
     // The browser's fetch can't follow a redirect either, and no cache keeps the answer, whatever middleware chose for
     // the page.
-    if (component) {
+    if (componentRequested && incoming.method === 'GET') {
       const answer = withoutStorage(withVisibleRedirect(response))
       return deliver(page?.sendsFailedBody(answer) ? replaceFailedBody(answer) : answer, false)
     }
 
     // Waypoint's fetch can't follow an action's redirect. A native form submission follows it with a GET.
-    if (action?.answer === 'data') return deliver(withVisibleRedirect(response), false)
+    if (actionFetch) return deliver(withVisibleRedirect(response), false)
 
-    let answer = action ? withSeeOther(response) : response
+    let answer = nativeSubmission ? withSeeOther(response) : response
 
     // A page whose Error view shows a loader's failure still answers 200, so middleware that checks `response.ok`
     // can't tell it from a successful page. A response that middleware answers with in place of that page after
     // next() isn't stored either. The handler can't reliably tell a replacement from the page in a new body, and an
     // uncached replacement costs less than a cached failure.
-    if (action || loaderFailed) answer = withoutStorage(answer)
+    if (nativeSubmission || loaderFailed) answer = withoutStorage(answer)
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
     // response keeps the body that middleware chose, including the 500 page that pageStep answers with when rendering
