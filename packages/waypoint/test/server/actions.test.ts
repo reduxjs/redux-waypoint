@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { RequestMiddleware } from '../../src'
+import type { ActionArgs, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentStore } from '../../src/server/module-binding'
 
@@ -64,6 +64,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   const stores: DocumentStore[] = []
   const events: string[] = []
 
+  const projectParams = z.object({ id: z.string().regex(/^[a-z]+$/) })
   const routes = defineRoutes([layout('shell', [route('projects/:id', 'project')])])
 
   const handle = createDocumentHandler(
@@ -84,15 +85,15 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         default: ({ children }) => children,
       },
       project: {
-        params: z.object({ id: z.string().regex(/^[a-z]+$/) }),
+        params: projectParams,
         actions: {
           rename: action({
             input: z.object({ name: z.string().trim().min(1) }),
-            handler(input, { params, context, store, request }) {
+            handler(input, { params, context, store, request }: ActionArgs<{ params: typeof projectParams }>) {
               events.push('rename')
               stores.push(store as DocumentStore)
 
-              const { id } = params as { id: string }
+              const { id } = params
               if (context.get(viewer) !== 'Ada') throw new Response(null, { status: 403 })
               if (request.headers.get('X-Fail')) throw new Error('database password is hunter2')
 
@@ -156,6 +157,75 @@ describe('a declared action', () => {
     // A later page request reads the change from the shared service.
     const page = await app.handle(new Request('https://example.com/projects/alpha', { headers: { 'X-Viewer': 'Ada' } }))
     expect(await page.text()).toContain('Renamed')
+  })
+
+  test('passes the owning route’s transformed params and search to its handler', async () => {
+    const routes = defineRoutes([route('projects/:id', 'project')])
+    const params = z.object({ id: z.coerce.number() })
+    const search = z.object({ tags: z.string().transform((value) => value.split(',')) })
+    type Module = { params: typeof params; search: typeof search }
+
+    const handle = createDocumentHandler(routes, {
+      project: {
+        params,
+        search,
+        actions: {
+          inspect: action({
+            input: z.string(),
+            handler(label, { params, search }: ActionArgs<Module>) {
+              return { label, id: params.id, tags: search.tags }
+            },
+          }),
+        },
+        default: () => null,
+      },
+    })
+    const result = await handle(post('/projects/42?tags=a,b', await actionOf(routes, 'project', 'inspect'), 'parsed'))
+    expect(await result.json()).toEqual({ data: { label: 'parsed', id: 42, tags: ['a', 'b'] } })
+  })
+
+  test('an argumentless handler receives undefined for a direct call or an empty form object', async () => {
+    const save = vi.fn((_input: undefined) => 'saved')
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: { actions: { save: action({ handler: save }) }, default: () => null },
+    })
+    const identity = await actionOf(routes, 'home', 'save')
+
+    for (const input of [undefined, {}]) {
+      const result = await handle(post('/', identity, input))
+      expect(result.status).toBe(200)
+      expect(await result.json()).toEqual({ data: 'saved' })
+    }
+    expect(save.mock.calls.map(([input]) => input)).toEqual([undefined, undefined])
+
+    for (const input of [null, '', 0, false, [], ['field'], { name: '' }, { ['__proto__']: 'field' }]) {
+      const result = await handle(post('/', identity, input))
+      expect(result.status).toBe(422)
+      expect(result.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
+      expect(await result.json()).toEqual({ issues: [{ message: 'This action does not accept input.' }] })
+    }
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  test('explicit schemas still distinguish an empty object from an omitted argument', async () => {
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: {
+        actions: {
+          fields: action({ input: z.strictObject({}), handler: (fields) => fields }),
+          nothing: action({ input: z.undefined(), handler() {} }),
+        },
+        default: () => null,
+      },
+    })
+    const fields = await actionOf(routes, 'home', 'fields')
+    const nothing = await actionOf(routes, 'home', 'nothing')
+
+    expect(await (await handle(post('/', fields, {}))).json()).toEqual({ data: {} })
+    expect((await handle(post('/', fields))).status).toBe(422)
+    expect((await handle(post('/', nothing, {}))).status).toBe(422)
+    expect((await handle(post('/', nothing))).status).toBe(200)
   })
 
   test('answers invalid input with the schema issues and doesn’t run the handler', async () => {

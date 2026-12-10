@@ -1,4 +1,4 @@
-import type { LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { Project } from './database.server'
 
@@ -30,7 +30,7 @@ export const middleware: RequestMiddleware<Module>[] = [
 export const actions = {
   rename: action({
     input: v.object({ name: v.string() }),
-    handler: ({ name }) => ({ name, source: 'waypoint-action-only' }),
+    handler: ({ name }, _args: ActionArgs<Module>) => ({ name, source: 'waypoint-action-only' }),
   }),
 }
 

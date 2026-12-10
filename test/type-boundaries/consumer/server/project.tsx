@@ -39,6 +39,7 @@ export const actions = {
       return { id: row.id, name, pinned: pinned ?? false, renamedBy: context.get(currentSession).name }
     },
   }),
+  refresh: action({ handler: (_input, { store }) => ({ path: store.getState().waypoint.pathname }) }),
   // A form sends text, so a Form can't submit an input that must already be a number.
   reorder: action({
     input: z.object({ position: z.number().int() }),

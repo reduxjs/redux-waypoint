@@ -26,7 +26,6 @@ export const actions = {
     },
   }),
   archive: action({
-    input: z.undefined(),
     handler() {},
   }),
   // The caller shows the note itself, so the page doesn't refresh.

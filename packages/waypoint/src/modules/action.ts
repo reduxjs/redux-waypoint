@@ -16,17 +16,25 @@ type FieldNames<Input> = unknown extends Input
       : never
 
 /** A field of the action's input that a form can send. */
-export type InputField<Schema extends StandardSchemaV1> = FieldNames<StandardSchemaV1.InferInput<Schema>>
+export type InputField<Schema extends StandardSchemaV1 | undefined> = Schema extends StandardSchemaV1
+  ? FieldNames<StandardSchemaV1.InferInput<Schema>>
+  : never
+
+type HandlerInput<Schema> = Schema extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<Schema> : undefined
 
 /**
  * A server action declared in a route module's `actions` export. `Args` is the type the handler's second parameter
  * declares, usually `ActionArgs<Module, AppStore>`.
  */
-export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Result = unknown, Args = ActionArgs> {
-  /** A Standard Schema that validates the caller's input before the handler runs. */
+export interface Action<
+  Schema extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
+  Result = unknown,
+  Args = ActionArgs<never>,
+> {
+  /** The declared input schema, or undefined for a handler that takes no caller input. */
   readonly input: Schema
   /** Perform the mutation with the validated input. Return or throw a Response to answer with it, such as a redirect. */
-  handler(input: StandardSchemaV1.InferOutput<Schema>, args: Args): Result | PromiseLike<Result>
+  handler(input: HandlerInput<Schema>, args: Args): Result | PromiseLike<Result>
   /**
    * The fields a Form shows again when a submission fails the schema, so the visitor can correct them. The page
    * receives no other submitted field, so leave out anything secret, such as a password. Without this, no field comes
@@ -77,6 +85,8 @@ type CheckedInput<Schema extends StandardSchemaV1> = [StandardSchemaV1.InferInpu
   ? unknown
   : { input: 'An action input schema must accept JSON values.' }
 
+type ArgumentlessAction<Result, Args> = Omit<Action<undefined, Result, Args>, 'input'> & { input?: never }
+
 function isFieldList(value: unknown) {
   return Array.isArray(value) && value.every((field: unknown) => typeof field === 'string')
 }
@@ -94,7 +104,8 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  * `params` and `search`, the request, the request context and the request's store. Annotate that argument with
  * `ActionArgs<Module, AppStore>` to type them. The client calls the action through the route component's `actions`
  * prop, with the schema's input type, and receives the handler's result. After a success, the page refreshes, so its
- * loaders read the change, unless the action sets `revalidate: false`.
+ * loaders read the change, unless the action sets `revalidate: false`. Omit `input` for an action called with no
+ * arguments or submitted by a form with no fields. Its handler receives undefined.
  *
  * Return or throw a native Response to answer a form submission directly. A hydrated call follows a redirect through
  * navigation and reports an HTTP error as `failed`. A successful native answer schedules a refresh and rejects the
@@ -112,14 +123,25 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  *   }),
  * }
  */
-export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs>(
+export function action<Result, Args = ActionArgs<never>>(
+  declaration: ArgumentlessAction<Result, Args> & CheckedResult<Result>,
+): Action<undefined, Result, Args>
+export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs<never>>(
   declaration: Action<Schema, Result, Args> & CheckedInput<Schema> & CheckedResult<Result>,
-): Action<Schema, Result, Args> {
-  if (!isStandardSchema(declaration?.input)) throw new TypeError('An action input must be a Standard Schema.')
-  if (typeof declaration.handler !== 'function') throw new TypeError('An action handler must be a function.')
+): Action<Schema, Result, Args>
+export function action(
+  declaration: Omit<Action<StandardSchemaV1 | undefined, unknown, never>, 'input'> & { input?: StandardSchemaV1 },
+): Action<StandardSchemaV1 | undefined, unknown, never> {
+  if (typeof declaration?.handler !== 'function') throw new TypeError('An action handler must be a function.')
+  if ('input' in declaration && !isStandardSchema(declaration.input)) {
+    throw new TypeError('An action input must be a Standard Schema.')
+  }
 
-  const preserve: readonly InputField<Schema>[] = declaration.preserve ?? []
+  const preserve = declaration.preserve ?? []
   if (!isFieldList(preserve)) throw new TypeError('An action’s preserve option must be an array of field names.')
+  if (declaration.input === undefined && preserve.length > 0) {
+    throw new TypeError('An action without input has no fields to preserve.')
+  }
 
   const revalidate = declaration.revalidate ?? true
   if (typeof revalidate !== 'boolean') throw new TypeError('An action’s revalidate option must be true or false.')
@@ -137,6 +159,6 @@ export function action<Schema extends StandardSchemaV1, Result, Args = ActionArg
 }
 
 /** The server binds actions with its own erased argument type, as it does for loaders. */
-export function isAction<Args>(value: unknown): value is Action<StandardSchemaV1, unknown, Args> {
+export function isAction<Args>(value: unknown): value is Action<StandardSchemaV1 | undefined, unknown, Args> {
   return typeof value === 'object' && value !== null && declaredActions.has(value)
 }

@@ -20,12 +20,13 @@ import {
 } from '../actions/protocol'
 import { releaseQueries } from '../internal/query-cache'
 import { isAction } from '../modules/action'
+import { isPlainRecord } from '../modules/promise-reader'
 import { discardResponse } from './load-module'
 import { copyResponse } from './middleware'
 import { waitForRequestWork } from './request-work'
 import { statusDocument } from './status-document'
 
-export type BoundAction = Action<StandardSchemaV1, unknown, ActionArgs<InputSchemas, DocumentStore>>
+export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionArgs<InputSchemas, DocumentStore>>
 
 /**
  * An action request that passed the protocol checks. The middleware chain decides whether it runs. Waypoint's fetch
@@ -238,6 +239,14 @@ function seeOther(request: Request) {
   return new Response(null, { status: 303, headers: { Location: pathname + search, ...noStore } })
 }
 
+/** Empty forms and omitted call arguments both deliver undefined to a handler without an input schema. */
+function validateInput(schema: BoundAction['input'], input: unknown) {
+  if (schema) return schema['~standard'].validate(input)
+  if (input === undefined || (isPlainRecord(input) && Object.keys(input).length === 0)) return { value: undefined }
+
+  return { issues: [{ message: 'This action does not accept input.' }] }
+}
+
 /** A successful native answer tells the hydrated caller that its handler ran, even though it has no action data. */
 function nativeActionResponse(response: Response, answer: ActionCall['answer']) {
   const copy = copyResponse(response)
@@ -257,7 +266,7 @@ export async function runAction(
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
   if (!owner || !action) return statusDocument(404)
 
-  const validation = await waitForRequestWork(Promise.resolve(action.input['~standard'].validate(call.input)), signal)
+  const validation = await waitForRequestWork(Promise.resolve(validateInput(action.input, call.input)), signal)
   if (validation.issues) {
     const issues = validation.issues.map(publicIssue)
     if (call.answer === 'document') {

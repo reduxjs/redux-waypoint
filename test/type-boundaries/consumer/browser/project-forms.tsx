@@ -9,6 +9,10 @@ type Actions = RouteProps<typeof ProjectModule>['actions']
 type Renamed = Extract<Awaited<ReturnType<Actions['rename']>>, { status: 'success' }>['data']
 type RenderRename = Extract<FormProps<Actions['rename']>['children'], (result: never) => unknown>
 
+export type RefreshCall = Expect<
+  Equal<Actions['refresh'], ActionCall<undefined | Record<string, never>, { path: string }>>
+>
+
 export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed> | null>>
 
 // Declining the refresh doesn't change how the browser calls the action or what it receives.
@@ -27,6 +31,9 @@ export function ProjectForms({ actions }: { actions: Actions }) {
             {result?.status === 'success' && <output>{result.data.renamedBy}</output>}
           </>
         )}
+      </Form>
+      <Form action={actions.refresh}>
+        <button>Refresh</button>
       </Form>
       <Form action={actions.note} className="note">
         {(result) => (
