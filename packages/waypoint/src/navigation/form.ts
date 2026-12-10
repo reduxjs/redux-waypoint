@@ -48,7 +48,7 @@ export type FormTarget = {
 }
 
 /** A route action, as a route component receives it in its `actions` prop. */
-type RouteActionCall = (...args: never) => Promise<ActionResult<unknown>>
+export type RouteActionCall = (...args: never) => Promise<ActionResult<unknown>>
 
 type CallData<Call extends RouteActionCall> = Extract<Awaited<ReturnType<Call>>, { status: 'success' }>['data']
 
@@ -100,19 +100,21 @@ type CheckedAction<Call extends RouteActionCall> =
 
 type FormAttributes = Omit<ComponentPropsWithRef<'form'>, 'action' | 'method' | 'encType' | 'target' | 'children'>
 
-export type FormProps<Call extends RouteActionCall> = FormAttributes & {
-  /** A route action from the route component's `actions` prop. */
-  action: Call
-  /**
-   * Called once with the answer to a hydrated submission, after the action settles and the Form queues its reset.
-   * The callback belongs to the submission, so it still runs if navigation unmounts the Form. Native submissions
-   * can render an answer without invoking it. The Form does not wait for asynchronous callbacks. A thrown error
-   * or rejected promise is reported to the browser independently of the submission.
-   */
-  onResult?: (result: CallResult<Call>) => void | Promise<void>
-  /** The form's contents, or a function that renders them from the last answer. */
-  children?: ReactNode | ((result: CallResult<Call> | null) => ReactNode)
-}
+/** Use the same checked props when forwarding a route action through a generic Form wrapper. */
+export type FormProps<Call extends RouteActionCall> = FormAttributes &
+  CheckedAction<Call> & {
+    /** A route action from the route component's `actions` prop. */
+    action: Call
+    /**
+     * Called once with the answer to a hydrated submission, after the action settles and the Form queues its reset.
+     * The callback belongs to the submission, so it still runs if navigation unmounts the Form. Native submissions
+     * can render an answer without invoking it. The Form does not wait for asynchronous callbacks. A thrown error
+     * or rejected promise is reported to the browser independently of the submission.
+     */
+    onResult?: (result: CallResult<Call>) => void | Promise<void>
+    /** The form's contents, or a function that renders them from the last answer. */
+    children?: ReactNode | ((result: CallResult<Call> | null) => ReactNode)
+  }
 
 /** Route views register the actions they receive, so a Form can name the action in its HTML. */
 const formTargets = new WeakMap<RouteActionCall, FormTarget>()
@@ -175,7 +177,7 @@ export function Form<Call extends RouteActionCall>({
   onResult,
   ref,
   ...formAttributes
-}: FormProps<Call> & CheckedAction<Call>): ReactElement {
+}: FormProps<Call>): ReactElement {
   const target = formTargets.get(action)
   if (!target) throw new TypeError('A Form submits an action from its route component’s actions prop.')
 
