@@ -5,12 +5,11 @@ import { defineStore } from '@reduxjs/waypoint'
 import { libraryApi, shelf } from './library-api'
 
 const createStore = defineStore({
-  reducer: { [libraryApi.reducerPath]: libraryApi.reducer },
   middleware(getDefaultMiddleware, context) {
     // Only the stores of server requests receive the request context, so only their queries can open a shelf.
     const extraArgument: LibraryExtra = { shelf: context?.get(shelf) }
 
-    return getDefaultMiddleware({ thunk: { extraArgument } }).concat(libraryApi.middleware)
+    return getDefaultMiddleware({ thunk: { extraArgument } })
   },
   apis: [libraryApi],
 })

@@ -40,7 +40,6 @@ const createStore = defineStore({
   reducer: {
     notes: notes.reducer,
     service: service.reducer,
-    [projectsApi.reducerPath]: projectsApi.reducer,
   },
   middleware(getDefaultMiddleware, context) {
     // Only server request stores receive the request context. Browser queries send no credential, and read the service
@@ -50,7 +49,7 @@ const createStore = defineStore({
       serviceOrigin: context?.get(serviceOrigin) ?? null,
     }
 
-    return getDefaultMiddleware({ thunk: { extraArgument } }).concat(projectsApi.middleware)
+    return getDefaultMiddleware({ thunk: { extraArgument } })
   },
   apis: [projectsApi],
 })

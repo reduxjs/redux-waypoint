@@ -21,9 +21,7 @@ export const { toggleUnit } = units.actions
 export const { selectUnit } = units.selectors
 
 const createStore = defineStore({
-  reducer: { units: units.reducer, [weatherApi.reducerPath]: weatherApi.reducer },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(weatherApi.middleware),
-  // Listing the API lets Waypoint deliver its cache entries from the server to the browser.
+  reducer: { units: units.reducer },
   apis: [weatherApi],
 })
 

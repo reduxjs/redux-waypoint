@@ -52,7 +52,8 @@ async function checkCompiler(directory: string) {
   assert.match(invalid, /Annotate the handler with this route's ActionArgs<Module>/)
   assert.match(invalid, /Invalid route template.*users\/:user-id.*Use whole parameter segments/)
   assert.match(invalid, /Invalid route template.*files\/\*\/edit.*final \* for a splat/)
-  assert.equal(invalid.match(/error TS\d+:/g)?.length, 8, invalid)
+  assert.match(invalid, /Property 'count'.*Await request.unwrap\(\) for data or return request.then/)
+  assert.equal(invalid.match(/error TS\d+:/g)?.length, 9, invalid)
 
   const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
 

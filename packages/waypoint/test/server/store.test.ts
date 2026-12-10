@@ -1,3 +1,5 @@
+import type { Middleware } from '@reduxjs/toolkit'
+
 import type { LoaderArgs, RequestContext } from '../../src/index'
 
 import { createApi, fakeBaseQuery, fetchBaseQuery } from '@reduxjs/toolkit/query'
@@ -256,9 +258,9 @@ test('a restored store resumes its delivery and preserves previous local edits',
   })
 })
 
-function createProjectsApi() {
+function createProjectsApi<Path extends string>(reducerPath: Path) {
   return createApi({
-    reducerPath: 'projectsApi',
+    reducerPath,
     baseQuery: fakeBaseQuery(),
     endpoints: (build) => ({
       getOpenTasks: build.query<number, string>({ queryFn: () => ({ data: 3 }) }),
@@ -266,31 +268,78 @@ function createProjectsApi() {
   })
 }
 
-const projectsApi = createProjectsApi()
+const projectsApi = createProjectsApi('projectsApi')
 
-test('each store records the RTK Query APIs it declares and runs them with its middleware', async () => {
-  const createStore = prepareStore({
-    reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
-    apis: [projectsApi],
-  })
+test('apis alone installs each API in a fresh request store', async () => {
+  const archivedApi = createProjectsApi('archivedApi')
+  const createStore = prepareStore({ apis: [projectsApi, archivedApi] })
   const route = { pathname: '/projects/alpha', pattern: '/projects/:id' }
   const store = createStore(route)
 
-  await store.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha'))
+  await store.dispatch(projectsApi.endpoints.getOpenTasks.initiate('alpha')).unwrap()
+  await store.dispatch(archivedApi.endpoints.getOpenTasks.initiate('beta')).unwrap()
 
-  expect(projectsApi.endpoints.getOpenTasks.select('alpha')(store.getState()).data).toBe(3)
-  expect(queryApisOf(store)).toEqual([projectsApi])
-  expect(queryApisOf(createStore(route))).toEqual([projectsApi])
+  const state = store.getState()
+  expect(projectsApi.endpoints.getOpenTasks.select('alpha')(state).data).toBe(3)
+  expect(archivedApi.endpoints.getOpenTasks.select('beta')(state).data).toBe(3)
+  expect(archivedApi.endpoints.getOpenTasks.select('alpha')(state).isUninitialized).toBe(true)
+  expect(queryApisOf(store)).toEqual([projectsApi, archivedApi])
+
+  const next = createStore(route)
+  expect(projectsApi.endpoints.getOpenTasks.select('alpha')(next.getState()).isUninitialized).toBe(true)
+  expect(queryApisOf(next)).toEqual([projectsApi, archivedApi])
+
+  store.dispatch(projectsApi.util.resetApiState())
+  store.dispatch(archivedApi.util.resetApiState())
 })
 
-test('rejects a declared API unless the reducer map uses its reducer at its reducer path', () => {
-  const message = 'RTK Query API "projectsApi" must use its reducer at reducer.projectsApi.'
-  const otherInstance = createProjectsApi()
+test('explicit API middleware keeps its position and missing API middleware is appended once', () => {
+  const explicit = createProjectsApi('explicit')
+  const automatic = createProjectsApi('automatic')
+  const installedExplicit = vi.spyOn(explicit, 'middleware')
+  const installedAutomatic = vi.spyOn(automatic, 'middleware')
+  const applicationMiddleware = vi.fn<Middleware>(() => (next) => (action) => next(action))
 
-  expect(() => prepareStore({ reducer: { projectsApi: otherInstance.reducer }, apis: [projectsApi] })).toThrow(message)
-  // @ts-expect-error Untyped configuration can declare an API that the reducer map doesn't include.
-  expect(() => prepareStore({ reducer: { visits: visits.reducer }, apis: [projectsApi] })).toThrow(message)
+  const createStore = prepareStore({
+    reducer: { explicit: explicit.reducer },
+    middleware: (defaults) => defaults().concat(explicit.middleware, applicationMiddleware),
+    apis: [automatic, explicit],
+  })
+  createStore({ pathname: '/', pattern: '/' })
+
+  expect(installedExplicit).toHaveBeenCalledOnce()
+  expect(installedAutomatic).toHaveBeenCalledOnce()
+  expect(installedExplicit).toHaveBeenCalledBefore(applicationMiddleware)
+  expect(applicationMiddleware).toHaveBeenCalledBefore(installedAutomatic)
+})
+
+test('rejects an explicit reducer that belongs to another API at the declared path', () => {
+  const other = createProjectsApi('projectsApi')
+  expect(() => prepareStore({ reducer: { projectsApi: other.reducer }, apis: [projectsApi] })).toThrow(
+    /projectsApi.*reducer/i,
+  )
+})
+
+test('rejects an explicit alias that would install the same cache twice', () => {
+  expect(() => prepareStore({ reducer: { archived: projectsApi.reducer }, apis: [projectsApi] })).toThrow(
+    /archived.*projectsApi|projectsApi.*archived/,
+  )
+})
+
+test('rejects duplicate APIs and distinct APIs competing for the same reducer path', () => {
+  const other = createProjectsApi('projectsApi')
+  expect(() => prepareStore({ apis: [projectsApi, projectsApi] })).toThrow(/multiple.*projectsApi/i)
+  expect(() => prepareStore({ apis: [projectsApi, other] })).toThrow(/multiple.*projectsApi/i)
+})
+
+test('rejects registrations that claim different paths for the same API reducer', () => {
+  const alias = { ...projectsApi, reducerPath: 'archiveApi' }
+  expect(() => prepareStore({ apis: [projectsApi, alias] })).toThrow(/projectsApi.*archiveApi.*same reducer/i)
+})
+
+test('rejects an API whose reducer would replace Waypoint route state', () => {
+  const reserved = createProjectsApi('waypoint')
+  expect(() => prepareStore({ apis: [reserved] })).toThrow(/waypoint.*reserved/i)
 })
 
 test('the first store rejects an RTK Query API that apis does not declare', () => {
@@ -379,10 +428,9 @@ test('a context value reaches thunks and RTK Query base queries as the extra arg
   })
 
   const createStore = prepareStore({
-    reducer: { [membersApi.reducerPath]: membersApi.reducer },
     middleware: (getDefaultMiddleware, context) => {
       const extraArgument: ServiceExtra = { serviceToken: context?.get(serviceToken) ?? null }
-      return getDefaultMiddleware({ thunk: { extraArgument } }).concat(membersApi.middleware)
+      return getDefaultMiddleware({ thunk: { extraArgument } })
     },
     apis: [membersApi],
   })

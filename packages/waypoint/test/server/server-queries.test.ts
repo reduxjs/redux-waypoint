@@ -8,7 +8,7 @@ import { createElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { action, createContextKey, defineRoutes, route } from '../../src'
+import { action, createContextKey, defineRoutes, response, route } from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
 import { createRequestContext } from '../../src/request-context'
@@ -209,6 +209,50 @@ describe('a query with a server-only implementation', () => {
     expect(JSON.stringify(states)).toContain('Book alpha')
     expect(JSON.stringify(states) + html).not.toContain('hunter2')
   })
+
+  test.each(['query', 'mutation'] as const)(
+    'rejects a dispatched %s handle before the page selects or renders it',
+    async (kind) => {
+      const library = createLibrary()
+      const select = vi.fn(() => ({ title: 'Ignores the handle' }))
+      const handle = createDocumentHandler(
+        routes,
+        {
+          book: {
+            loader({ store }) {
+              const request =
+                kind === 'query'
+                  ? store.dispatch(booksApi.endpoints.getBook.initiate('alpha'))
+                  : store.dispatch(booksApi.endpoints.borrowBook.initiate('alpha'))
+              const record = { work: request, sibling: Promise.reject(new Error('Another field failed')) }
+
+              return kind === 'query' ? response(record) : record
+            },
+            select,
+            default: () => null,
+          },
+        },
+        createStore,
+        library.middleware,
+      )
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      try {
+        const page = await handle(readBook('alpha', 'Ada'))
+        expect(page.status).toBe(500)
+        expect(select).not.toHaveBeenCalled()
+        expect(report).toHaveBeenCalledWith(
+          expect.stringContaining('book'),
+          expect.objectContaining({
+            message: expect.stringMatching(/field "work".*RTK Query initiate\(\) handle.*Await request.unwrap\(\)/),
+          }),
+        )
+        expect(await page.text()).not.toContain('initiate()')
+      } finally {
+        report.mockRestore()
+      }
+    },
+  )
 
   test('uses each request’s own implementation when requests overlap', async () => {
     const library = createLibrary()

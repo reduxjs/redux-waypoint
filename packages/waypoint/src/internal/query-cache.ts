@@ -12,6 +12,7 @@ import { isRejected } from '@reduxjs/toolkit'
 export interface QueryApi<ReducerPath extends string = string> {
   readonly reducerPath: ReducerPath
   readonly reducer: Reducer
+  readonly middleware: Middleware
   readonly endpoints: {
     readonly [endpointName: string]: {
       initiate(arg: unknown, options: object): unknown
@@ -68,12 +69,39 @@ export function queryApisOf(store: Store): readonly QueryApi[] {
   return declaredApis.get(store) ?? []
 }
 
-export function assertQueryApisInstalled(reducer: ReducersMapObject | undefined, apis: readonly QueryApi[]) {
-  for (const api of apis) {
-    if (reducer?.[api.reducerPath] !== api.reducer) {
-      throw new Error(`RTK Query API "${api.reducerPath}" must use its reducer at reducer.${api.reducerPath}.`)
+/** Assemble the reducer map once, before any request store is created. */
+export function installQueryReducers(reducers: ReducersMapObject | undefined, apis: readonly QueryApi[]) {
+  const apiReducers = new Map<string, Reducer>()
+  const reducerPaths = new Map<Reducer, string>()
+
+  for (const { reducerPath, reducer } of apis) {
+    if (reducerPath === 'waypoint') throw new Error('The "waypoint" reducer key is reserved.')
+    if (apiReducers.has(reducerPath)) {
+      throw new Error(
+        `Multiple RTK Query API registrations use reducerPath "${reducerPath}". Register each API once with a unique reducerPath.`,
+      )
+    }
+    const existingPath = reducerPaths.get(reducer)
+    if (existingPath !== undefined) {
+      throw new Error(`RTK Query API registrations at "${existingPath}" and "${reducerPath}" share the same reducer.`)
+    }
+
+    apiReducers.set(reducerPath, reducer)
+    reducerPaths.set(reducer, reducerPath)
+  }
+
+  for (const [key, reducer] of Object.entries(reducers ?? {})) {
+    if (apiReducers.has(key) && apiReducers.get(key) !== reducer) {
+      throw new Error(`RTK Query API "${key}" must use its reducer at reducer.${key}.`)
+    }
+
+    const path = reducerPaths.get(reducer)
+    if (path !== undefined && key !== path) {
+      throw new Error(`RTK Query API "${path}" uses reducer.${path}. Remove its duplicate reducer at reducer.${key}.`)
     }
   }
+
+  return { ...reducers, ...Object.fromEntries(apiReducers) }
 }
 
 /** Without its API object, Waypoint has no supported way to deliver an API slice's cache entries. */

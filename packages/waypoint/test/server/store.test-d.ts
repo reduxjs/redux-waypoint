@@ -1,5 +1,5 @@
-import type { SerializedError } from '@reduxjs/toolkit'
-import type { LoaderArgs, RequestContext } from '@reduxjs/waypoint'
+import type { SerializedError, ThunkMiddleware, Tuple, UnknownAction } from '@reduxjs/toolkit'
+import type { LoaderArgs, RequestContext, RouteState } from '@reduxjs/waypoint'
 
 import { createApi as createCoreApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { createApi as createReactApi } from '@reduxjs/toolkit/query/react'
@@ -126,11 +126,10 @@ test('an endpoint that runs a server-only implementation from the extra argument
   })
 
   const createStore = defineStore({
-    reducer: { [booksApi.reducerPath]: booksApi.reducer },
     middleware: (getDefaultMiddleware, context) => {
       const extraArgument: ShelfExtra = { shelf: context?.get(shelf) }
 
-      return getDefaultMiddleware({ thunk: { extraArgument } }).concat(booksApi.middleware)
+      return getDefaultMiddleware({ thunk: { extraArgument } })
     },
     apis: [booksApi],
   })
@@ -141,7 +140,10 @@ test('an endpoint that runs a server-only implementation from the extra argument
   })
   expectTypeOf<Awaited<ReturnType<typeof loader>>['book']>().toEqualTypeOf<Book>()
 
-  const state = createStore({ pathname: '/', pattern: '/' }).getState()
+  const store = createStore({ pathname: '/', pattern: '/' })
+  const state = store.getState()
+  expectTypeOf(store.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<ShelfExtra>()
+  expectTypeOf<keyof typeof state>().toEqualTypeOf<'booksApi' | 'waypoint'>()
   expectTypeOf(booksApi.endpoints.getBook.select('alpha')(state).data).toEqualTypeOf<Book | undefined>()
 
   const useBook = () => booksApi.endpoints.getBook.useQueryState('alpha')
@@ -176,12 +178,8 @@ test('apis accepts core, React, and injected RTK Query APIs at their reducer pat
   })
 
   const createStore = defineStore({
-    reducer: {
-      visits: visits.reducer,
-      [coreApi.reducerPath]: coreApi.reducer,
-      [reactApi.reducerPath]: reactApi.reducer,
-    },
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(coreApi.middleware, reactApi.middleware),
+    reducer: { visits: visits.reducer },
+    middleware: (defaults) => defaults().concat(readVisits, reactApi.middleware),
     apis: [injectedApi, reactApi],
   })
   const store = createStore({ pathname: '/', pattern: '/' })
@@ -189,18 +187,45 @@ test('apis accepts core, React, and injected RTK Query APIs at their reducer pat
   const title = store.dispatch(reactApi.endpoints.getTitle.initiate({ id: 1 }))
   expectTypeOf(title.unwrap()).toEqualTypeOf<Promise<string>>()
 
-  const owner = injectedApi.endpoints.getOwner.select('alpha')(store.getState())
+  const state = store.getState()
+  const owner = injectedApi.endpoints.getOwner.select('alpha')(state)
   expectTypeOf(owner.data).toEqualTypeOf<{ name: string } | undefined>()
-  expectTypeOf(store.getState().visits).toEqualTypeOf<number>()
+  expectTypeOf<keyof typeof state>().toEqualTypeOf<'visits' | 'waypoint' | 'coreApi' | 'reactApi'>()
+  expectTypeOf(state.coreApi).toEqualTypeOf<ReturnType<typeof injectedApi.reducer>>()
+  expectTypeOf(state.reactApi).toEqualTypeOf<ReturnType<typeof reactApi.reducer>>()
+  expectTypeOf(state.visits).toEqualTypeOf<number>()
+  expectTypeOf(store.dispatch('readVisits')).toEqualTypeOf<number>()
 })
 
-test('apis accepts only RTK Query APIs whose reducer path is a reducer key', () => {
+test('existing explicit store type arguments describe the reducer map and middleware tuple', () => {
+  const reducer = { visits: visits.reducer, coreApi: coreApi.reducer }
+  type State = { visits: number; coreApi: ReturnType<typeof coreApi.reducer>; waypoint: RouteState }
+  type Middlewares = Tuple<[ThunkMiddleware<State, UnknownAction>, typeof readVisits, typeof coreApi.middleware]>
+
+  const configured = defineStore<typeof reducer, Middlewares>({
+    reducer,
+    apis: [coreApi],
+    middleware: (defaults) => defaults().concat(readVisits, coreApi.middleware),
+  })
+  const store = configured({ pathname: '/', pattern: '/' })
+  expectTypeOf(store.dispatch('readVisits')).toEqualTypeOf<number>()
+  expectTypeOf(store.dispatch(coreApi.endpoints.getOpenTasks.initiate('alpha')).unwrap()).toEqualTypeOf<
+    Promise<number>
+  >()
+
+  const defaults = defineStore<typeof reducer>({ reducer, apis: [coreApi], middleware: (getDefault) => getDefault() })
+  expectTypeOf(defaults({ pathname: '/', pattern: '/' }).getState().visits).toEqualTypeOf<number>()
+})
+
+test('explicit API reducers must be compatible with the API at that path', () => {
   defineStore({
-    reducer: { visits: visits.reducer },
-    // @ts-expect-error The reducer map has no coreApi key.
+    // @ts-expect-error The visits counter cannot hold the API's cached state.
+    reducer: { coreApi: visits.reducer },
     apis: [coreApi],
   })
+})
 
+test('apis accepts only RTK Query APIs', () => {
   defineStore({
     reducer: { visits: visits.reducer },
     // @ts-expect-error A slice has a matching reducer path, but it is not an RTK Query API.

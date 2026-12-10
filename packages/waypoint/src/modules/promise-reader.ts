@@ -150,13 +150,20 @@ export function isPlainRecord(value: unknown): value is PlainRecord {
  * Read every own field once, including symbol keys. Observe all top-level thenables even if a getter fails or
  * the selector skips a field. The module handles promises nested inside those fields.
  */
-export function observeRecord(value: unknown, reader: PromiseReader, producer?: string): ObservedRecord | undefined {
+export function observeRecord(
+  value: unknown,
+  reader: PromiseReader,
+  producer?: string,
+  onDeferredField?: (key: PropertyKey, value: unknown) => void,
+): ObservedRecord | undefined {
   if (!isPlainRecord(value)) return
 
   const fields = Reflect.ownKeys(value).map((key): RecordField => {
     try {
       const field = value[key]
-      return [key, reader.track(field) ?? field]
+      const dependency = reader.track(field)
+      if (dependency) onDeferredField?.(key, field)
+      return [key, dependency ?? field]
     } catch (error) {
       return [key, TrackedPromise.rejected(error)]
     }
