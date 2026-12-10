@@ -1,8 +1,10 @@
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import type { DiagnosticReason } from '../helpers/diagnostic'
 
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
+import { response } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
 type Layout = typeof import('../fixtures/module-types/layout')
@@ -219,4 +221,46 @@ test('a malformed input schema names the export, while an omitted or undefined s
   expectTypeOf<LoaderArgs<{ params: undefined; search: undefined }>['params' | 'search']>().toEqualTypeOf<
     LoaderArgs<{}>['params' | 'search']
   >()
+})
+
+test('loader fields accept query data and ordinary promises, but a dispatched initiate handle has server controls', () => {
+  const api = createApi({
+    baseQuery: fakeBaseQuery(),
+    endpoints: (build) => ({
+      count: build.query<number, void>({ queryFn: () => ({ data: 1 }) }),
+      change: build.mutation<number, void>({ queryFn: () => ({ data: 2 }) }),
+      pages: build.infiniteQuery<number, void, number>({
+        infiniteQueryOptions: { initialPageParam: 0, getNextPageParam: () => undefined },
+        queryFn: () => ({ data: 3 }),
+      }),
+    }),
+  })
+  type Handle<Thunk extends (...args: never[]) => (...args: never[]) => unknown> = ReturnType<ReturnType<Thunk>>
+  type Query = Handle<typeof api.endpoints.count.initiate>
+  type Mutation = Handle<typeof api.endpoints.change.initiate>
+  type Infinite = Handle<typeof api.endpoints.pages.initiate>
+  type Reason =
+    'An RTK Query initiate() handle cannot be a loader field. Await request.unwrap() for data or return request.then(() => {}) to defer work.'
+
+  type Route = { loader: () => Promise<{ count: Query | null } | { empty: true }>; select: () => { ignored: true } }
+  expectTypeOf<DiagnosticReason<SelectArgs<Route>['loaderData']>>().toEqualTypeOf<Reason>()
+  expectTypeOf<DiagnosticReason<RouteProps<Route>['data']>>().toEqualTypeOf<Reason>()
+
+  function wrapped(request: Query | undefined) {
+    return request ? response({ count: request }) : response({ missing: true }, { status: 404 })
+  }
+  expectTypeOf<DiagnosticReason<RouteProps<{ loader: typeof wrapped }>['data']>>().toEqualTypeOf<Reason>()
+
+  type Component = { loader: () => { mutation?: Mutation } }
+  expectTypeOf<DiagnosticReason<ComponentProps<Component, {}>['data']>>().toEqualTypeOf<Reason>()
+  expectTypeOf<DiagnosticReason<RouteProps<{ loader: () => { pages: Infinite } }>['data']>>().toEqualTypeOf<Reason>()
+
+  async function resolved(request: Query) {
+    return { count: request.unwrap(), loaded: request.then(() => {}), settled: await request.unwrap() }
+  }
+  expectTypeOf<RouteProps<{ loader: typeof resolved }>['data']>().toEqualTypeOf<{
+    count: number
+    loaded: void
+    settled: number
+  }>()
 })

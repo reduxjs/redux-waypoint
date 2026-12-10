@@ -79,9 +79,8 @@ type StoreOptions<Reducers, Apis extends readonly QueryApi[], Middlewares> = {
    *
    * A server request's store saves an error that a query or mutation throws as Waypoint's message, as for a loader's
    * error, so a loader that awaits the query gets that message too. RTK Query logs the original error, and the app's
-   * middleware sees it in the rejected action. A mutation's `initiate()` result still has the original error, which a
-   * loader or action that returns the result would send to the browser. Catch what a server implementation throws in
-   * its endpoint, and return the failures that the browser should see.
+   * middleware sees it in the rejected action. An awaited mutation result can still contain the original error.
+   * Catch what a server implementation throws in its endpoint before returning that result from a loader or action.
    */
   apis?: Apis
 }

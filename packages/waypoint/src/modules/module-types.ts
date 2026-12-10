@@ -5,6 +5,7 @@ import type { MiddlewareContext, RequestContext } from '../request-context'
 import type { DefaultStore } from '../store'
 import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
+import type { QueryHandle, queryHandleIssue } from './query-handle'
 import type { ResponseRecord, SomeResponseRecord } from './response'
 
 declare const invalid: unique symbol
@@ -324,17 +325,24 @@ type LoaderRecord<Result, Owner extends LoaderOwner> = Owner extends 'component'
       ? AnsweredRecord<Result>
       : WithUnionKeys<AnsweredRecord<Result>>
 
+/** Check each declared field in every return branch. A field with an unknown or unresolved type has no known handle controls. */
+type HandleFields<Fields> = Fields extends object
+  ? { [Key in keyof Fields]-?: unknown extends Fields[Key] ? never : Extract<Fields[Key], QueryHandle> }[keyof Fields]
+  : never
+
+type CheckedLoaderFields<Fields> = [HandleFields<ModuleRecord<Fields>>] extends [never]
+  ? ModuleRecord<
+      Fields,
+      Invalid<'Return a plain record from every loader branch. Only route loaders can answer with Response or response().'>
+    >
+  : Invalid<typeof queryHandleIssue>
+
 /**
  * Infer the raw fields from the loader alone so a selector can refer to its own module without circular
  * inference. With no loader, the record is empty. A route that always answers with a Response never supplies data.
  */
 type LoaderFields<Module, Owner extends LoaderOwner> = Module extends { loader: (...args: never[]) => infer Result }
-  ? {
-      loaderData: ModuleRecord<
-        LoaderRecord<Awaited<Result>, Owner>,
-        Invalid<'Return a plain record from every loader branch. Only route loaders can answer with Response or response().'>
-      >
-    }
+  ? { loaderData: CheckedLoaderFields<LoaderRecord<Awaited<Result>, Owner>> }
   : 'loader' extends keyof Module
     ? { loaderData: Invalid<'Export loader as a function that returns a record or omit the export.'> }
     : { loaderData: Record<never, never> }

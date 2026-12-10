@@ -1,6 +1,7 @@
 import type { ActionArgs, ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import { action, Link, useNavigate } from '@reduxjs/waypoint'
+import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
+import { action, defineStore, Link, useNavigate } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 type Module = typeof import('./invalid-modules')
@@ -54,3 +55,15 @@ export function InvalidDestinations() {
     </Link>
   )
 }
+
+const api = createApi({
+  baseQuery: fakeBaseQuery(),
+  endpoints: (build) => ({ count: build.query<number, void>({ queryFn: () => ({ data: 1 }) }) }),
+})
+const createCountStore = defineStore({ apis: [api] })
+
+function countLoader({ store }: LoaderArgs<{}, ReturnType<typeof createCountStore>>) {
+  return { count: store.dispatch(api.endpoints.count.initiate()) }
+}
+declare const counts: RouteProps<{ loader: typeof countLoader }>
+void counts.data.count

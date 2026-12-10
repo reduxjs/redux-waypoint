@@ -1,6 +1,7 @@
 import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
 
 import { observeRecord } from '../modules/promise-reader'
+import { hasQueryHandleControls, queryHandleIssue } from '../modules/query-handle'
 import { readResponseRecord } from '../modules/response'
 import { renderedBodyHeaders } from './response-headers'
 
@@ -77,8 +78,16 @@ function discardResult(result: unknown, reader: PromiseReader) {
 
 /** Track each deferred field once and handle its rejection, even when the page never renders. */
 function observeLoaderRecord(file: string, value: unknown, reader: PromiseReader, producer: string) {
-  const record = observeRecord(value, reader, producer)
+  // Check the original thenables while observing them, so getters run once and sibling rejections are still handled.
+  let handleField: PropertyKey | undefined
+  const record = observeRecord(value, reader, producer, (key, field) => {
+    if (hasQueryHandleControls(field)) handleField ??= key
+  })
   if (!record) throw new TypeError(`Loader for "${file}" must return a plain record.`)
+
+  if (handleField !== undefined) {
+    throw new TypeError(`Loader for "${file}", field "${String(handleField)}": ${queryHandleIssue}`)
+  }
 
   return record
 }
