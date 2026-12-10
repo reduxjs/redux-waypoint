@@ -1,11 +1,13 @@
-import type { ComponentProps } from '@reduxjs/waypoint'
+import type { ComponentProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { Equal, Expect } from '../assert'
 
 import { Component, lazy, memo } from 'react'
+import { z } from 'zod'
 
 import ProjectCard from './project-card'
 import ProjectPanel from './project-panel'
+import SchemaCard from './schema-card'
 
 type Implementation = Parameters<typeof ProjectCard>[0]
 
@@ -89,3 +91,38 @@ void (<LazyCard projectId="42" />)
 void (<MemoCard />)
 // @ts-expect-error A lazy managed component still rejects injected data through a spread.
 void (<LazyCard {...{ projectId: '42', data: { heading: 'forged', count: 1 } }} />)
+
+type SchemaCardModule = typeof import('./schema-card')
+type SchemaCardProps = Parameters<typeof SchemaCard>[0]
+export type InferredSelection = Expect<
+  Equal<SchemaCardProps['data'], { heading: string; compact: boolean; note: string | undefined }>
+>
+export type ComponentLookup = Expect<Equal<Extract<'routeData', keyof SelectArgs<SchemaCardModule>>, never>>
+export type CallerError = Expect<Equal<Parameters<SchemaCardModule['Pending']>[0]['error'], string | undefined>>
+export type FailureError = Expect<
+  Equal<Parameters<SchemaCardModule['Error']>[0]['error'], { readonly message: string }>
+>
+
+void (<SchemaCard title="Overview">Details</SchemaCard>)
+// @ts-expect-error The required title is inferred from the schema.
+void (<SchemaCard />)
+// @ts-expect-error Optional schema inputs retain their types.
+void (<SchemaCard title="Overview" error={3} />)
+// @ts-expect-error The loose schema declares only title and error as caller fields.
+void (<SchemaCard title="Overview" detail="Unknown" />)
+// @ts-expect-error Caller props do not include the server's data.
+void (<SchemaCard {...{ title: 'Overview', data: {} }} />)
+
+const empty = z.strictObject({})
+declare function EmptyCard(props: ComponentProps<{ props: typeof empty }>): null
+void (<EmptyCard />)
+// @ts-expect-error An empty schema declares no named caller field.
+void (<EmptyCard title="Overview" />)
+
+const counts = z.record(z.string(), z.number())
+declare function Counts(props: ComponentProps<{ props: typeof counts }>): null
+void (<Counts completed={3} remaining={2} />)
+// @ts-expect-error Each dictionary entry must be a number.
+void (<Counts completed="three" />)
+// @ts-expect-error Framework fields stay reserved even for a dictionary.
+void (<Counts data={3} />)

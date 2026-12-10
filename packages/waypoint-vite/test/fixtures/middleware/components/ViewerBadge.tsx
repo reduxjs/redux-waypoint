@@ -15,7 +15,7 @@ export function loader({ request, context }: LoaderArgs<Module>) {
 }
 
 // The component suspends until the project service answers.
-export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>) {
+export function select(_state: unknown, { loaderData, read }: SelectArgs<Module, {}>) {
   return { badge: read(loaderData.badge) }
 }
 

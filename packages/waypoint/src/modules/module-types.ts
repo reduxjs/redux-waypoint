@@ -43,20 +43,32 @@ type ModuleInputs<Module> = {
 export type InputSchemas = { params: StandardSchemaV1; search: StandardSchemaV1 }
 export type ParsedInputs = ModuleInputs<InputSchemas>
 
-/** Validated inputs are available before a module starts loading. */
-export type PendingProps<Module = unknown> = ModuleInputs<Module>
+/** A route receives only URL inputs. A component also receives its caller fields, spread directly onto the fallback. */
+type FallbackInputs<Inputs> = [Inputs] extends [never] ? {} : Inputs
+
+/** Error receives the framework failure even when the caller supplied a field named error. Preserve each union branch. */
+type ErrorInputs<Inputs> = Inputs extends unknown
+  ? 'error' extends keyof Inputs
+    ? Omit<Inputs, 'error'>
+    : Inputs
+  : never
+
+/** Props available while a route or component is pending. A component without a schema names its caller inputs explicitly. */
+export type PendingProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
+  FallbackInputs<CallerInputs<Module, Inputs>>
 
 /** An inherited Error receives the inputs of the module that exports it. */
-export type ErrorProps<Module = unknown> = ModuleInputs<Module> & {
-  /**
-   * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
-   * in development and production. The view never receives the thrown error or its message, so a failure can't put
-   * server details on the page. The server logs a failed loader's error.
-   */
-  error: { readonly message: string }
-  /** Run the current page's loaders again when the failed dependency has a known server producer. */
-  retry?: () => void
-}
+export type ErrorProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
+  FallbackInputs<ErrorInputs<CallerInputs<Module, Inputs>>> & {
+    /**
+     * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
+     * in development and production. The view never receives the thrown error or its message, so a failure can't put
+     * server details on the page. The server logs a failed loader's error.
+     */
+    error: { readonly message: string }
+    /** Run the current page's loaders again when the failed dependency has a known server producer. */
+    retry?: () => void
+  }
 
 /** Component loaders and selectors receive the caller's JSX props. Route modules have no caller props. */
 type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
@@ -86,8 +98,9 @@ type ServerArgs<Context> = {
  * value streams to the browser when it settles, and only a complete document (see `documentRendering`) waits for it. A
  * HEAD request runs the route loaders too, and answers with the status and headers they choose without rendering.
  *
- * A managed component's loader also receives its caller's `props`. While a page renders, the loader shares the page's
- * store and runs after every route loader's top-level result has settled. Like a deferred field, its result delays
+ * A managed component's loader receives its caller's `props`, inferred from the props schema or declared with the
+ * third type argument when there is no schema. While a page renders, the loader shares the page's store and runs
+ * after every route loader's top-level result has settled. Like a deferred field, its result delays
  * only a complete document. The browser can also load a component that exports a `props` schema, for props the page
  * didn't render. That request goes to the page's URL and runs the application and route middleware, then only this
  * loader, with a new store of its own that no route loader has seeded. Only the RTK Query results it settles reach the
@@ -101,7 +114,9 @@ type ServerArgs<Context> = {
  * runs and starts no RTK Query requests. Waypoint can't stop the schema itself, so it may still finish its work. Once a
  * loader has started, its RTK Query requests run until the response ends, as a route loader's do.
  */
-export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
+export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<
+  CallerInputs<Module, Inputs>
+> &
   ModuleInputs<Module> &
   ServerArgs<RequestContext> & { store: AppStore }
 
@@ -361,7 +376,7 @@ export type RoutePattern<Module> = [Module] extends [never]
  * selector runs, so `params`, `search` and `loaderData` are ready at once. Read a deferred field with `read` to wait
  * for it too. If the field rejects, this route fails, and a retry runs the route that produced it again. A managed
  * component's selector can't read routes, because the same component can render under any route of the page. A
- * component names its caller inputs, `{}` when it takes none, so its selector has no `routeData`.
+ * component is identified by its props schema or explicit caller inputs, including `{}` when it takes none.
  */
 type RouteLookup<Inputs> = [Inputs] extends [never]
   ? {
@@ -375,7 +390,9 @@ type RouteLookup<Inputs> = [Inputs] extends [never]
  * current Redux state. Keep promise identities stable across calls. loaderData retains
  * the loader's raw fields.
  */
-export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Inputs> &
+export type SelectArgs<Module, Inputs extends object = never> = SelectorContext<Module, CallerInputs<Module, Inputs>>
+
+type SelectorContext<Module, Inputs> = CallerArgs<Inputs> &
   ModuleInputs<Module> &
   LoaderFields<Module, [Inputs] extends [never] ? 'route' : 'component'> &
   RouteLookup<Inputs> & {
@@ -425,84 +442,138 @@ type ReservedProp = InjectedProp | 'retry'
  */
 export type RouteData<Module> = Pick<RouteProps<Module>, InjectedProp>
 
+/** A literal field name survives key remapping even alongside an index signature. */
+type DeclaredKey<Key> = string extends Key ? never : number extends Key ? never : symbol extends Key ? never : Key
+type NamedFields<Fields> = { [Key in keyof Fields as DeclaredKey<Key>]: Fields[Key] }
+
+/** TypeScript can include number in keyof a string dictionary. Both spellings accept the same JSON object keys. */
+type RecordKeys<Fields> = string extends keyof Fields ? Exclude<keyof Fields, number> : keyof Fields
+
 /**
- * Schema libraries type an optional field as `T | undefined`, which `exactOptionalPropertyTypes` tells apart from a
- * declared `field?: T`, and they infer mutable arrays where inputs may declare readonly ones. Props arrive as
- * JSON, without undefined fields and in arrays of their own, so compare both sides with optional fields that accept
- * `undefined` and with mutable arrays.
+ * Compare each object branch with its keys alongside its field types. Ordinary assignability can overlook an extra
+ * optional field, and an index signature can hide a named field. A schema could strip or default that field.
+ * JSON omits undefined properties and carries array values regardless of the annotation’s readonly modifier.
  */
 type ComparableProps<Value> = Value extends readonly unknown[]
   ? { -readonly [Index in keyof Value]: ComparableProps<Value[Index]> }
   : Value extends object
-    ? { [Key in keyof Value]: ComparableProps<Value[Key]> | ({} extends Pick<Value, Key> ? undefined : never) }
+    ? {
+        keys: RecordKeys<Value>
+        namedKeys: keyof NamedFields<Value>
+        fields: {
+          [Key in keyof Value]: ComparableProps<Value[Key]> | ({} extends Pick<Value, Key> ? undefined : never)
+        }
+      }
     : Value
 
-/**
- * Accepting each other ignores an optional key that only one side has, and schemas such as zod's and valibot's
- * `object` remove keys they don't declare. Require the same keys in every nested record and array item.
- */
-type SameKeys<Declared, Schema> = [Declared, Schema] extends [
-  readonly (infer DeclaredItem)[],
-  readonly (infer SchemaItem)[],
-]
-  ? SameKeys<DeclaredItem, SchemaItem>
-  : [Declared, Schema] extends [object, object]
-    ? [Exclude<keyof Declared, keyof Schema> | Exclude<keyof Schema, keyof Declared>] extends [never]
-      ? false extends {
-          [Key in keyof Declared]-?: SameKeys<NonNullable<Declared[Key]>, NonNullable<Schema[Key & keyof Schema]>>
-        }[keyof Declared]
-        ? false
-        : true
-      : false
-    : true
-
-/**
- * Whether the declared inputs and a schema's type accept each other with the same keys, compared as the JSON the
- * component receives.
- */
 type SameProps<Declared, Schema> = [ComparableProps<Declared>] extends [ComparableProps<Schema>]
   ? [ComparableProps<Schema>] extends [ComparableProps<Declared>]
-    ? SameKeys<Declared, Schema>
+    ? true
     : false
   : false
 
+/** A string index of never describes an empty object. An index of unknown describes arbitrary extra fields. */
+type IsUntypedIndex<Value> = [Value] extends [never] ? true : unknown extends Value ? true : false
+
 /**
- * A `props` schema only decides whether the caller's props may load. It may reject props but not change them, so both
- * its input and its output must accept exactly the declared inputs. Types can't show a schema that changes a value
- * without changing its type, such as one that trims a string or coerces to the same type, so Waypoint also rejects
- * those props when it validates them.
+ * In each schema branch, expose the named fields of loose and empty object schemas. A concrete index value
+ * describes a typed dictionary, so keep the index signature as well as any named fields.
+ */
+type SchemaFields<Fields> = Fields extends object
+  ? string extends keyof Fields
+    ? IsUntypedIndex<Fields[string]> extends true
+      ? NamedFields<Fields>
+      : Fields
+    : Fields
+  : Fields
+
+/**
+ * A props schema may reject caller fields but cannot change the values that identify a component. Types cannot
+ * detect a transformation such as trimming a string to another string, so the runtime also compares the values.
  */
 type PropsSchemaIssue<Module, Inputs> = Module extends { props: infer Schema }
-  ? Schema extends StandardSchemaV1
-    ? SameProps<Inputs, StandardSchemaV1.InferInput<Schema>> extends true
-      ? SameProps<Inputs, StandardSchemaV1.InferOutput<Schema>> extends true
+  ? [Schema] extends [StandardSchemaV1]
+    ? SameProps<Inputs, SchemaFields<StandardSchemaV1.InferInput<Schema>>> extends true
+      ? SameProps<Inputs, SchemaFields<StandardSchemaV1.InferOutput<Schema>>> extends true
         ? never
         : 'Make the props schema output match the caller inputs. Apply defaults and transformations in the loader or view.'
       : 'Make the props schema input match the caller inputs, including optional and nested fields.'
     : 'Export props as a Standard Schema that validates the caller inputs.'
   : never
 
-type ComponentInputIssue<Module, Inputs> =
-  Extract<keyof Inputs, ReservedProp | 'children'> extends never
-    ? [Inputs] extends [ComponentInputRecord<Inputs>]
-      ? PropsSchemaIssue<Module, Inputs>
-      : 'Declare caller inputs as a JSON object. Use JSON values for its fields and array items.'
-    : 'children' extends keyof Inputs
-      ? 'Declare children beside ComponentProps, outside the caller inputs.'
-      : `Remove "${Extract<keyof Inputs, ReservedProp>}" from the caller inputs. Waypoint supplies this prop.`
+/** A reserved name in any one member makes the union invalid as component inputs. */
+type ReservedInputNames<Inputs> = Inputs extends object
+  ? Extract<keyof NamedFields<Inputs>, ReservedProp | 'children'>
+  : never
+
+/** An explicit input annotation can hide an optional schema field. Check both sides of the schema independently. */
+type ReservedSchemaNames<Module> = Module extends { props: infer Schema extends StandardSchemaV1 }
+  ? ReservedInputNames<StandardSchemaV1.InferInput<Schema>> | ReservedInputNames<StandardSchemaV1.InferOutput<Schema>>
+  : never
+
+type JsonInputIssue = 'Declare caller inputs as a JSON object. Use JSON values for its fields and array items.'
+
+type ComponentInputIssue<
+  Module,
+  Inputs,
+  Reserved extends string = ReservedInputNames<Inputs> | ReservedSchemaNames<Module>,
+> = [Reserved] extends [never]
+  ? [Inputs] extends [object & ComponentInputRecord<Inputs>]
+    ? PropsSchemaIssue<Module, Inputs>
+    : JsonInputIssue
+  : 'children' extends Reserved
+    ? 'Declare children beside ComponentProps, outside the caller inputs.'
+    : `Remove "${Reserved}" from the caller inputs. Waypoint supplies this prop.`
+
+/** Read just the schema export here. Inspecting the view would refer back to the loader or selector being typed. */
+type CallerInputs<Module, Inputs> = [Inputs] extends [never]
+  ? Module extends { props: infer Schema }
+    ? [Schema] extends [StandardSchemaV1]
+      ? ObjectFields<SchemaFields<StandardSchemaV1.InferInput<Schema>>>
+      : Invalid<'Export props as a Standard Schema that validates the caller inputs.'>
+    : never
+  : Inputs
+
+/** Only a missing schema uses never to select the route context. A schema accepting no values is an invalid input record. */
+type ObjectFields<Fields> = [Fields] extends [never]
+  ? Invalid<JsonInputIssue>
+  : ModuleRecord<Fields, Invalid<JsonInputIssue>>
+
+/**
+ * Without a schema, a selector annotated with the route form of SelectArgs can look valid in isolation. The view
+ * knows this is a component, so check the selector's declared context without depending on its inferred result.
+ */
+type ComponentSelectorIssue<Module> = Module extends { select: (...args: infer Args) => unknown }
+  ? unknown extends Args[1]
+    ? never
+    : [Extract<Args[1], { routeData: CallableFunction }>] extends [never]
+      ? never
+      : 'A managed component selector cannot read routeData. Annotate it with SelectArgs<Module, Inputs>.'
+  : never
+
+type ComponentIssue<Module, Inputs> = ComponentInputIssue<Module, Inputs> | ComponentSelectorIssue<Module>
 
 /**
  * Inside the component, the props include both caller inputs and Waypoint data. In JSX, callers supply only the
- * declared inputs. Invalid input types, reserved prop names and a `props` schema whose input or output differs from
- * the declared inputs report the failed check. At runtime, Waypoint omits undefined object fields, requires finite
- * numbers, and normalizes `-0` to `0`.
+ * caller inputs, inferred from the module's props schema. A schema-free component supplies its caller input type as
+ * the second argument. Invalid input types, reserved prop names and schema mismatches report the failed check. At
+ * runtime, Waypoint omits undefined object fields, requires finite numbers, and normalizes `-0` to `0`.
  *
  * `children` isn't an input. A component that renders the content its caller passes declares it beside these props,
  * as in `ComponentProps<Module, Inputs> & { children: ReactNode }`, and the content reaches only the view.
  */
-export type ComponentProps<Module, Inputs extends object> = [ComponentInputIssue<Module, Inputs>] extends [never]
-  ? Inputs & Pick<ModuleProps<Module, 'component'>, InjectedProp> & { readonly [callerInputs]: Inputs }
-  : Invalid<ComponentInputIssue<Module, Inputs>>
+export type ComponentProps<Module, Inputs extends object = never> = ComponentViewProps<
+  Module,
+  CallerInputs<Module, Inputs>
+>
+
+type ComponentViewProps<Module, Inputs> = [Inputs] extends [never]
+  ? Invalid<'Declare caller inputs with ComponentProps<Module, Inputs> for a component without a props schema.'>
+  : [Inputs] extends [Invalid<string>]
+    ? Inputs
+    : [ComponentIssue<Module, Inputs>] extends [never]
+      ? Inputs & Pick<ModuleProps<Module, 'component'>, InjectedProp> & { readonly [callerInputs]: Inputs }
+      : Invalid<ComponentIssue<Module, Inputs>>
 
 /**
  * The children a managed component's callers pass, when its view declares them. Waypoint renders them with their
