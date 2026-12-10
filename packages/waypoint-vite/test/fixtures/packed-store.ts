@@ -23,6 +23,13 @@ export const summaryApi = createApi({
     getSummary: build.query<Summary, void>({
       queryFn: () => ({ data: { source: 'document' in globalThis ? 'browser' : 'server' } }),
     }),
+  }),
+})
+
+export const archiveApi = createApi({
+  reducerPath: 'archiveApi',
+  baseQuery: fakeBaseQuery<SummaryError>(),
+  endpoints: (build) => ({
     getArchived: build.query<string, void>({
       async queryFn(_arg, { extra, endpoint }) {
         const { archive } = extra as SummaryExtra
@@ -37,23 +44,30 @@ export const summaryApi = createApi({
 export const { useGetSummaryQuery } = summaryApi
 
 const createStore = defineStore({
-  reducer: { [summaryApi.reducerPath]: summaryApi.reducer },
+  apis: [summaryApi, archiveApi],
   middleware: (getDefaultMiddleware, context) => {
     const extraArgument: SummaryExtra = { archive: context?.get(summaryArchive) }
 
-    return getDefaultMiddleware({ thunk: { extraArgument } }).concat(summaryApi.middleware)
+    return getDefaultMiddleware({ thunk: { extraArgument } })
   },
-  apis: [summaryApi],
 })
-
-// @ts-expect-error Each API in `apis` needs a reducer under its reducer path.
-void (() => defineStore({ apis: [summaryApi] }))
-
-// @ts-expect-error The browser selects a server-only entry by the endpoint's own argument type.
-void (() => summaryApi.endpoints.getArchived.select('today'))
 
 export default createStore
 
 export type AppStore = ReturnType<typeof createStore>
 
 export type AppState = ReturnType<AppStore['getState']>
+
+// Compile the same store against the packed browser and NodeNext declarations.
+export function checkStore(store: AppStore) {
+  const archive: SummaryArchive | undefined = store.dispatch((_dispatch, _getState, extra) => extra.archive)
+
+  // @ts-expect-error The thunk extra argument only provides the archive.
+  store.dispatch((_dispatch, _getState, extra) => extra.token)
+  // @ts-expect-error Only registered API slices and waypoint are in this store.
+  void store.getState().missingApi
+  // @ts-expect-error The browser selects a server-only entry by the endpoint's own argument type.
+  archiveApi.endpoints.getArchived.select('today')
+
+  return archive
+}

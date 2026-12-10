@@ -18,7 +18,7 @@ import { applyMiddleware, combineReducers, configureStore } from '@reduxjs/toolk
 import { withDocumentHydration } from './internal/hydration'
 import {
   assertQueryApisDeclared,
-  assertQueryApisInstalled,
+  installQueryReducers,
   maskThrownQueryErrors,
   registerQueryApis,
 } from './internal/query-cache'
@@ -39,15 +39,26 @@ export type DocumentState = {
 export type DocumentStore = Store<DocumentState>
 
 type AppReducers = ReducersMapObject & { waypoint?: never }
-type RequestState<Reducers> = StateFromReducersMapObject<Reducers> & { waypoint: RouteState }
+
+/** Installing an API adds one state slice, keyed by its literal reducerPath. */
+type ApiReducers<Apis extends readonly QueryApi[]> = {
+  [Api in Apis[number] as Api['reducerPath']]: Api['reducer']
+}
+
+type RequestState<Reducers, Apis extends readonly QueryApi[]> = StateFromReducersMapObject<Reducers> &
+  StateFromReducersMapObject<Omit<ApiReducers<Apis>, keyof Reducers>> & { waypoint: RouteState }
 type MiddlewareTuple<State> = Tuple<ReadonlyArray<Middleware<{}, State>>>
-type DefaultMiddleware<State> = Tuple<[ThunkMiddleware<State, UnknownAction>]>
+
+/** With no middleware callback RTK installs its default thunk, typed against the full state. */
+type InstalledMiddleware<State, Configured> =
+  | Configured
+  | ([Configured] extends [never] ? Tuple<[ThunkMiddleware<State, UnknownAction>]> : never)
 
 // RTK declares GetDefaultMiddleware without exporting it.
 type GetDefaultMiddleware<State> = Parameters<NonNullable<ConfigureStoreOptions<State>['middleware']>>[0]
 
-type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = {
-  reducer?: Reducers
+type StoreOptions<Reducers, Apis extends readonly QueryApi[], Middlewares> = {
+  reducer?: Reducers & Partial<ApiReducers<NoInfer<Apis>>>
   /**
    * RTK's middleware callback. A server request store also receives the request context. SSR and browser stores
    * receive undefined. To give RTK Query a server-only value that middleware set, such as a credential or a database
@@ -58,29 +69,32 @@ type StoreOptions<Reducers, Middlewares extends MiddlewareTuple<RequestState<Red
    * state or query arguments: Waypoint sends both to the browser.
    */
   middleware?: (
-    getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers>>,
+    getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers, Apis>>,
     context: RequestContext | undefined,
-  ) => Middlewares
+  ) => InstalledMiddleware<RequestState<Reducers, Apis>, Middlewares>
   /**
-   * RTK Query APIs whose reducer and middleware this store includes, so Waypoint can deliver their cache entries. A
-   * server request's store saves an error that a query or mutation throws as Waypoint's message, as for a loader's
+   * Install each API's reducer at its reducerPath and append its middleware after the configured middleware. To set
+   * an API's middleware order explicitly, include it in the middleware callback. Waypoint delivers the registered
+   * APIs' cache entries to the browser.
+   *
+   * A server request's store saves an error that a query or mutation throws as Waypoint's message, as for a loader's
    * error, so a loader that awaits the query gets that message too. RTK Query logs the original error, and the app's
    * middleware sees it in the rejected action. A mutation's `initiate()` result still has the original error, which a
    * loader or action that returns the result would send to the browser. Catch what a server implementation throws in
    * its endpoint, and return the failures that the browser should see.
    */
-  apis?: readonly QueryApi<NoInfer<Extract<keyof Reducers, string>>>[]
+  apis?: Apis
 }
 
 /**
  * Create a store for this request. SSR and hydration can supply the document snapshot as its initial state. The
  * server passes the request context to the middleware callback.
  */
-type RequestStoreFactory<Reducers, Middlewares extends MiddlewareTuple<RequestState<Reducers>>> = (
+type RequestStoreFactory<State, Middlewares extends MiddlewareTuple<State>> = (
   route: RouteState,
-  snapshot?: RequestState<Reducers>,
+  snapshot?: State,
   context?: RequestContext,
-) => ReturnType<typeof configureStore<RequestState<Reducers>, UnknownAction, Middlewares>>
+) => ReturnType<typeof configureStore<State, UnknownAction, InstalledMiddleware<State, Middlewares>>>
 
 // Redux infers state by unwrapping a concrete reducer map. This map is still generic,
 // so retain the state-to-reducer relationship it already checked at the call site.
@@ -95,13 +109,20 @@ const combineRequestReducers = combineReducers as <State extends Record<string, 
  */
 export function prepareStore<
   Reducers extends AppReducers = {},
-  Middlewares extends MiddlewareTuple<RequestState<Reducers>> = DefaultMiddleware<RequestState<Reducers>>,
->(storeOptions: StoreOptions<Reducers, Middlewares> = {}): RequestStoreFactory<Reducers, Middlewares> {
-  const { reducer, middleware, apis = [] } = storeOptions
+  Middlewares extends MiddlewareTuple<RequestState<Reducers, Apis>> = never,
+  // Existing callers can specify just Reducers and Middlewares when their reducers already include the APIs.
+  const Apis extends readonly QueryApi[] = readonly QueryApi<Extract<keyof Reducers, string>>[],
+>(
+  storeOptions: StoreOptions<Reducers, Apis, Middlewares> = {},
+): RequestStoreFactory<RequestState<Reducers, Apis>, Middlewares> {
+  type State = RequestState<Reducers, Apis>
+  type Installed = InstalledMiddleware<State, Middlewares>
+  const { reducer, middleware } = storeOptions
+  const apis = [...(storeOptions.apis ?? [])]
 
   if (reducer && Object.hasOwn(reducer, 'waypoint')) throw new Error('The "waypoint" reducer key is reserved.')
 
-  assertQueryApisInstalled(reducer, apis)
+  const appReducers = installQueryReducers(reducer, apis)
 
   // Only a store's state shows which reducers belong to RTK Query APIs. Every store uses this reducer map, so
   // checking the first store is enough.
@@ -113,14 +134,24 @@ export function prepareStore<
     const isSameDocument = savedRoute?.pathname === pathname && savedRoute.pattern === pattern
     const initialRoute = isSameDocument ? savedRoute : { pathname, pattern }
 
-    const reducers = { ...reducer, waypoint: (state = initialRoute) => state }
+    const reducers = { ...appReducers, waypoint: (state = initialRoute) => state }
 
     // TypeScript can't infer the state type from this generic spread. The reducer map uses the same slice keys
     // as `StateFromReducersMapObject`.
-    const reducerMap = reducers as ReducersMapObject<RequestState<Reducers>>
+    const reducerMap = reducers as ReducersMapObject<State>
 
-    const store = configureStore<RequestState<Reducers>, UnknownAction, Middlewares>({
-      ...(middleware && { middleware: (getDefaultMiddleware) => middleware(getDefaultMiddleware, context) }),
+    const store = configureStore<State, UnknownAction, Installed>({
+      middleware(getDefaultMiddleware) {
+        const configured: MiddlewareTuple<State> = middleware
+          ? middleware(getDefaultMiddleware, context)
+          : getDefaultMiddleware()
+        const missing = apis.map((api) => api.middleware).filter((entry) => !configured.includes(entry))
+
+        // RTK Query middleware adds no dispatch overload. The application's tuple determines dispatch, including
+        // any thunk extra argument. concat keeps a tuple supplied by the application reusable across requests.
+        const installed: MiddlewareTuple<State> = configured.concat(missing)
+        return installed as Installed
+      },
       // A server request's store sends what it has to the browser. Inside the app's middleware, this enhancer sees
       // every action that reaches the reducer, including those that thunks dispatch, and leaves the store's type alone.
       ...(context && {

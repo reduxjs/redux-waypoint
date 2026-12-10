@@ -7,12 +7,11 @@ import { defineStore } from '@reduxjs/waypoint'
 import { catalog, productsApi } from './products-api'
 
 const createStore = defineStore({
-  reducer: { [productsApi.reducerPath]: productsApi.reducer },
   middleware(getDefaultMiddleware, context) {
     // Only the stores of server requests receive the request context, so only their queries can read the catalog.
     const extraArgument: ProductsExtra = { catalog: context?.get(catalog) }
 
-    return getDefaultMiddleware({ thunk: { extraArgument } }).concat(productsApi.middleware)
+    return getDefaultMiddleware({ thunk: { extraArgument } })
   },
   apis: [productsApi],
 })

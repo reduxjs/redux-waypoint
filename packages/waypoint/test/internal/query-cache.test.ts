@@ -92,8 +92,7 @@ function createProjectService(refetch: RefetchConfig = {}, environment: 'server'
   }
 
   const store = prepareStore({
-    reducer: { [api.reducerPath]: api.reducer },
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware, recordRejections),
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(recordRejections),
     apis: [api],
   })(route, undefined, environment === 'server' ? createRequestContext().loaders : undefined)
 
