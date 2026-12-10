@@ -11,8 +11,10 @@ export type Imported = { source: string; name: string }
  * same value use the same binding.
  */
 export type Binding = {
-  /** Other top-level names this declaration uses, including references inside function bodies. */
-  dependencies: Set<Binding>
+  start: number
+
+  /** Other top-level names this declaration uses and the source offsets of their references. */
+  dependencies: Map<Binding, number>
 
   /**
    * The original name in an assignment like `const value = other`, `const value = other.key`, or
@@ -31,12 +33,12 @@ export type Binding = {
 
   imported?: Imported
 
-  /** Which namespace members this declaration uses. `*` means it could use any export. */
-  namespaceReads?: Set<Imported>
+  /** References to namespace members and their source offsets. `*` means it could use any export. */
+  namespaceReads?: Map<Imported, number>
 }
 
-/** Report why this particular route can't be split. */
-export type Unsupported = (reason: string) => never
+/** Report the source position that prevents a route module or managed component from being split. */
+export type Unsupported = (reason: string, start: number) => never
 
 /** Look up a route's bindings by local name, declaration node, or export name. */
 export type RouteBindings = {
@@ -49,6 +51,7 @@ export type RouteBindings = {
   bindingsByNode: Map<ESTree.Node, Binding>
 
   exportBindings: Map<string, Binding>
+  exportPositions: Map<string, number>
 }
 
 type Identifier = Extract<ESTree.Node, { type: 'Identifier' }>
@@ -207,11 +210,14 @@ function collectReads(
       if (isFunction(node)) enclosingFunctions.push(node)
 
       if (enclosingFunctions.length === 0 && isMutation(node)) {
-        unsupported('a top-level mutation could affect another export. Move it into a function or an imported module.')
+        unsupported(
+          'a top-level mutation could affect another export. Move it into a function or an imported module.',
+          node.start,
+        )
       }
 
       if (isDirectEval(node)) {
-        unsupported('direct eval can read bindings that the route split cannot identify.')
+        unsupported('direct eval can read variables by name. Replace it with explicit references.', node.start)
       }
 
       if (!reader || node.type !== 'Identifier' || !isReferenceIdentifier(node, parent)) return
@@ -219,7 +225,10 @@ function collectReads(
       const declaration = scope.getDeclaration(node.name)
 
       if (isParameterReadOfBodyVar(node, declaration, enclosingFunctions)) {
-        unsupported(`parameter initializer "${node.name}" conflicts with a function-body var of the same name.`)
+        unsupported(
+          `parameter initializer "${node.name}" conflicts with a function-body var of the same name. Rename the variable inside the function.`,
+          node.start,
+        )
       }
 
       // ScopeTracker uses the empty string for module scope.
@@ -249,19 +258,26 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
   const locals = new Map<string, Binding>()
   const bindingsByNode = new Map<ESTree.Node, Binding>()
   const exportTargets = new Map<string, ExportTarget>()
+  const exportPositions = new Map<string, number>()
   const importedBindings = new Map<string, Binding & { imported: Imported }>()
 
+  function recordExport(name: string, target: ExportTarget, start: number) {
+    exportTargets.set(name, target)
+    exportPositions.set(name, start)
+  }
+
   /** Each top-level name must identify a single binding. */
-  function declareLocal(name: string, binding: Binding) {
-    if (locals.has(name)) unsupported(`multiple top-level declarations of "${name}".`)
+  function declareLocal(name: string, binding: Binding, start: number) {
+    if (locals.has(name))
+      unsupported(`multiple top-level declarations of "${name}". Give each one a distinct name.`, start)
     locals.set(name, binding)
   }
 
   /** Associate a declaration node with its binding. An anonymous default export has no local name. */
   function declareNode(node: ESTree.Node, name?: string) {
-    const binding: Binding = { dependencies: new Set() }
+    const binding: Binding = { start: node.start, dependencies: new Map() }
 
-    if (name) declareLocal(name, binding)
+    if (name) declareLocal(name, binding, node.start)
     bindingsByNode.set(node, binding)
 
     return binding
@@ -271,27 +287,30 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
    * Reuse the same binding when several imports or re-exports refer to one export. We can then compare their
    * `imported` objects by identity.
    */
-  function importedBinding(source: string, name: string) {
+  function importedBinding(source: string, name: string, start: number) {
     const key = JSON.stringify([source, name])
     let binding = importedBindings.get(key)
 
     if (!binding) {
-      binding = { dependencies: new Set(), imported: { source, name } }
+      binding = { start, dependencies: new Map(), imported: { source, name } }
       importedBindings.set(key, binding)
     }
 
     return binding
   }
 
-  function localBinding(name: string) {
-    return locals.get(name) ?? unsupported(`unknown local export "${name}".`)
+  function localBinding(name: string, start: number) {
+    return (
+      locals.get(name) ??
+      unsupported(`unknown local export "${name}". Declare or import it before exporting it.`, start)
+    )
   }
 
   function collectImport(statement: ESTree.ImportDeclaration) {
     for (const specifier of statement.specifiers) {
-      const binding = importedBinding(statement.source.value, importedName(specifier))
+      const binding = importedBinding(statement.source.value, importedName(specifier), specifier.start)
 
-      declareLocal(specifier.local.name, binding)
+      declareLocal(specifier.local.name, binding, specifier.local.start)
       bindingsByNode.set(specifier, binding)
     }
   }
@@ -299,21 +318,24 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
   function collectExportList(statement: ESTree.ExportNamedDeclaration) {
     for (const specifier of statement.specifiers) {
       const local = exportName(specifier.local)
-      const target = statement.source ? importedBinding(statement.source.value, local) : local
+      const target = statement.source ? importedBinding(statement.source.value, local, specifier.start) : local
 
-      exportTargets.set(exportName(specifier.exported), target)
+      recordExport(exportName(specifier.exported), target, specifier.exported.start)
     }
   }
 
   /** Record each variable separately, even when a single declaration defines several names. */
   function collectVariables(declaration: ESTree.VariableDeclaration, isExported: boolean) {
     if (!['var', 'let', 'const'].includes(declaration.kind)) {
-      unsupported('top-level using declarations have a module-wide lifetime.')
+      unsupported(
+        'top-level using declarations have a module-wide lifetime. Move resource management into the function that uses it.',
+        declaration.start,
+      )
     }
 
     for (const declarator of declaration.declarations) {
       if (declarator.id.type !== 'Identifier') {
-        unsupported('use a simple name for each top-level variable instead of destructuring.')
+        unsupported('use a simple name for each top-level variable instead of destructuring.', declarator.id.start)
       }
 
       const binding = declareNode(declarator, declarator.id.name)
@@ -333,7 +355,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
         }
       }
 
-      if (isExported) exportTargets.set(declarator.id.name, binding)
+      if (isExported) recordExport(declarator.id.name, binding, declarator.id.start)
     }
   }
 
@@ -352,28 +374,29 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
 
       binding.callable = declaration.type === 'FunctionDeclaration'
 
-      if (isDefault) exportTargets.set('default', binding)
-      else if (isNamed && name) exportTargets.set(name, binding)
+      if (isDefault) recordExport('default', binding, declaration.start)
+      else if (isNamed && name) recordExport(name, binding, declaration.start)
     } else if (isDefault) {
       // An anonymous default expression still needs a binding so we can keep or remove it.
       const binding = declareNode(declaration)
 
       if (declaration.type === 'Identifier') binding.alias = declaration.name
 
-      exportTargets.set('default', binding)
+      recordExport('default', binding, declaration.start)
     } else if (declaration.type === 'VariableDeclaration') {
       collectVariables(declaration, isNamed)
     } else if (!isInertStatement(statement)) {
       unsupported(
-        `top-level ${statement.type} cannot be assigned to a route export. Move the work into a function or an imported module.`,
+        'this statement runs at module scope. Move the work into a function or an imported module so it runs on the intended side.',
+        statement.start,
       )
     }
   }
 
   /** Record the dependency and, for a namespace import, which exports this reference could use. */
   function recordRead(reader: Binding, reference: Identifier, parent: ESTree.Node | null) {
-    const binding = localBinding(reference.name)
-    reader.dependencies.add(binding)
+    const binding = localBinding(reference.name, reference.start)
+    reader.dependencies.set(binding, reference.start)
 
     // For `const alias = namespace`, wait until something uses `alias` to see which members it reads. Passing
     // the whole namespace to another function makes every export accessible.
@@ -382,9 +405,12 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     const namespace = followAliases(binding, locals)?.imported
     if (namespace?.name !== '*') return
 
-    reader.namespaceReads ??= new Set()
+    reader.namespaceReads ??= new Map()
     for (const member of namespaceMembers(reference, parent)) {
-      reader.namespaceReads.add(importedBinding(namespace.source, member ?? '*').imported)
+      reader.namespaceReads.set(
+        importedBinding(namespace.source, member ?? '*', reference.start).imported,
+        reference.start,
+      )
     }
   }
 
@@ -392,7 +418,7 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
     if (statement.type === 'ImportDeclaration') {
       collectImport(statement)
     } else if (statement.type === 'ExportAllDeclaration') {
-      unsupported('use explicit named re-exports in place of export *.')
+      unsupported('use explicit named re-exports in place of export *.', statement.start)
     } else if (statement.type === 'ExportNamedDeclaration' && !statement.declaration) {
       collectExportList(statement)
     } else {
@@ -404,8 +430,8 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
 
   const exportBindings = new Map<string, Binding>()
   for (const [name, target] of exportTargets) {
-    exportBindings.set(name, typeof target === 'string' ? localBinding(target) : target)
+    exportBindings.set(name, typeof target === 'string' ? localBinding(target, exportPositions.get(name)!) : target)
   }
 
-  return { locals, bindingsByNode, exportBindings }
+  return { locals, bindingsByNode, exportBindings, exportPositions }
 }

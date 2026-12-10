@@ -186,6 +186,9 @@ catalogs:
     '@arethetypeswrong/cli':
       specifier: 0.18.5
       version: 0.18.5
+    '@jridgewell/trace-mapping':
+      specifier: ^0.3.31
+      version: 0.3.31
     '@reduxjs/toolkit':
       specifier: 2.16.0
       version: 2.16.0
@@ -797,6 +800,9 @@ importers:
 
   packages/waypoint-vite:
     dependencies:
+      '@jridgewell/trace-mapping':
+        specifier: 'catalog:'
+        version: 0.3.31
       magic-string:
         specifier: 'catalog:'
         version: 1.4.5

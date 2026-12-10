@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
+import { moduleDiagnostic } from './diagnostics'
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
 export type ComponentFile = {
@@ -36,8 +37,19 @@ export function isComponentSource(file: string) {
 
 /** Inspect the runtime exports to tell whether Waypoint should manage this component and whether it has a loader. */
 export function componentExports(file: string) {
-  const parsed = parseSync(file, readFileSync(file, 'utf8'))
-  if (parsed.errors.length) throw new Error(`Cannot inspect component "${file}": ${parsed.errors[0]!.message}`)
+  const code = readFileSync(file, 'utf8')
+  const parsed = parseSync(file, code)
+
+  const error = parsed.errors[0]
+  if (error) {
+    const message = `Cannot inspect managed component candidate "${file}": ${error.message}`
+    const diagnostic = moduleDiagnostic(message, file, code, error.labels[0]?.start ?? 0)
+
+    throw Object.assign(
+      new Error(`${message}\n${file}:${diagnostic.loc.line}:${diagnostic.loc.column + 1}\n${diagnostic.frame}`),
+      { loc: diagnostic.loc, frame: diagnostic.frame },
+    )
+  }
 
   const exportNames = new Set(
     parsed.module.staticExports

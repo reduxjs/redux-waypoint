@@ -1,6 +1,7 @@
-import type { Plugin, ResolvedConfig } from 'vite'
+import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 
 import type { ComponentFile, ComponentRegistry } from './component-files'
+import type { Unsupported } from './route-bindings'
 import type { ForwardedExport, RouteAnalysis } from './separate'
 
 import { existsSync, realpathSync } from 'node:fs'
@@ -9,6 +10,7 @@ import { basename, relative, resolve } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
 import { componentExports, isComponentSource } from './component-files'
+import { moduleDiagnostic } from './diagnostics'
 import {
   clientViewSpecifier,
   componentDataSpecifier,
@@ -20,7 +22,9 @@ import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
 
 const schemaFile = /\.schema\.[cm]?[jt]sx?$/
+
 export const serverFile = /\.server\.[cm]?[jt]sx?$/
+
 export const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
 /** These Vite queries can expose the original module before Waypoint splits its exports. */
@@ -64,12 +68,21 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
 }
 
 /** Vite invokes this transform after lowering TypeScript and JSX. The binding analysis only needs the JavaScript AST. */
-export function parseRoute(code: string, file: string) {
+export function parseRoute(
+  code: string,
+  file: string,
+  unsupported: Unsupported = (reason, start) => {
+    const diagnostic = moduleDiagnostic(`Cannot separate route module "${file}": ${reason}`, file, code, start)
+
+    throw Object.assign(new Error(diagnostic.message), diagnostic)
+  },
+) {
   const parsed = parseSync(file, code, { lang: 'js', sourceType: 'module', preserveParens: false })
 
-  if (parsed.errors.length) throw new Error(`Cannot separate route "${file}": ${parsed.errors[0]!.message}`)
+  const error = parsed.errors[0]
+  if (error) unsupported(error.message, error.labels[0]?.start ?? 0)
 
-  return analyzeRoute(parsed.program, code, file)
+  return analyzeRoute(parsed.program, code, file, unsupported)
 }
 
 export interface ResolvedRouteFiles {
@@ -167,6 +180,57 @@ function isUnregisteredComponent(directory: string, file: string, splitModules: 
   return existsSync(file) && componentExports(file) !== undefined
 }
 
+// Vite uses a single stub in production and may qualify its virtual ID with the built-in's name in development.
+const browserExternal = /^(?:__vite-browser-external(?:$|:)|browser-external:)/
+
+/** Vite resolves packages and aliases before substituting an empty browser module for a Node built-in. */
+function resolveClientImports(prebundling: boolean) {
+  return {
+    // See the authored specifier before aliases, including an explicit node: import.
+    order: 'pre',
+
+    async handler(source, importer, options: Partial<Rolldown.ResolveIdExtraOptions>) {
+      if (!source.startsWith('node:')) {
+        if (!isBuiltin(source)) return
+
+        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
+
+        // Excluded dependencies remain imports in the prebundle. Vite checks them in the client graph.
+        if (prebundling && resolved?.external) return resolved
+        if (resolved && !isBuiltin(resolved.id) && !browserExternal.test(resolved.id)) return resolved
+      }
+
+      this.error(
+        `Node built-in "${source}" imported in the client environment by "${importer}". Use a browser implementation or move the import to a .server module.`,
+      )
+    },
+  } satisfies Rolldown.Plugin['resolveId']
+}
+
+/** The dependency optimizer bundles browser packages separately from the application's Vite module graph. */
+function clientImports(): Plugin {
+  const prebundleGuard: Rolldown.Plugin = {
+    name: 'waypoint:client-imports',
+    resolveId: resolveClientImports(true),
+
+    load(id) {
+      const [file = ''] = id.split('?')
+      if (serverFile.test(file)) this.error(`Server-only module imported in the client environment: ${file}`)
+    },
+  }
+
+  return {
+    name: prebundleGuard.name,
+    resolveId: resolveClientImports(false),
+    enforce: 'pre',
+    applyToEnvironment: (environment) => environment.name === 'client',
+
+    configEnvironment(name) {
+      if (name === 'client') return { optimizeDeps: { rolldownOptions: { plugins: [prebundleGuard] } } }
+    },
+  }
+}
+
 /**
  * Check which modules each Vite environment can load. A client import must never expose a loader or the original
  * source of a split module.
@@ -175,12 +239,6 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
   return {
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
-
-    resolveId(source, importer) {
-      if (this.environment.name === 'client' && isBuiltin(source)) {
-        this.error(`Node built-in "${source}" imported in the client environment by "${importer}".`)
-      }
-    },
 
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
@@ -229,7 +287,35 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
       const [file = ''] = id.split('?')
       if (!splitModules.has(file)) return
 
-      const analysis = parseRoute(code, file)
+      const component = components.get(file)
+      const owner = component ? `managed component "${component.file}"` : `route module "${file}"`
+
+      const unsupported: Unsupported = (reason, start) => {
+        const { generated, loc, frame, message } = moduleDiagnostic(
+          `Cannot separate ${owner}: ${reason}`,
+          file,
+          code,
+          start,
+          { ...this.getCombinedSourcemap(), version: 3 },
+        )
+
+        // Vite traces the location in dev, but both environments otherwise build the frame from the lowered JS.
+        return this.error({
+          message,
+          id: file,
+
+          // Bundlers may display the virtual view ID. Include an editor location for the underlying source.
+          frame: id === loc.file ? frame : `${loc.file}:${loc.line}:${loc.column + 1}\n${frame}`,
+          loc: this.environment.mode === 'dev' ? { file, ...generated } : loc,
+        })
+      }
+
+      const analysis = parseRoute(code, file, unsupported)
+
+      function invalidExport(name: string, reason: string): never {
+        return unsupported(reason, analysis.exportPositions.get(name)!)
+      }
+
       const isView = isClientView(id, splitModules)
       const isRsc = this.environment.name === 'rsc'
 
@@ -251,8 +337,10 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         if (target && canForward(forward, target, splitModules)) continue
 
         const required = allowedForwardSources(forward.exported)
-        this.error(
-          `Forwarded ${forward.exported} in "${file}" must come from ${required}. Received "${forward.source}".`,
+
+        invalidExport(
+          forward.exported,
+          `Forwarded ${forward.exported} must come from ${required}. Received "${forward.source}".`,
         )
       }
 
@@ -265,31 +353,27 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         return view
       }
 
-      const component = components.get(file)
       if (component) {
         if (analysis.hasInputSchemas) {
-          this.error(
-            `Reusable component "${component.file}" receives the current URL inputs; declare schemas on a route.`,
+          invalidExport(
+            analysis.exportPositions.has('params') ? 'params' : 'search',
+            'Managed components receive the current URL inputs. Declare params and search schemas on a route.',
           )
         }
 
         // Component loaders start during rendering, after the response status is sent.
         if (analysis.hasMiddleware) {
-          this.error(
-            `Reusable component "${component.file}" cannot export middleware; declare it on the route that renders the component.`,
-          )
+          invalidExport('middleware', 'Declare middleware on the route that renders this component.')
         }
 
         // An action belongs to a route node, which the browser names when it calls the action.
         if (analysis.hasActions) {
-          this.error(
-            `Reusable component "${component.file}" cannot export actions; declare them on the route that renders the component.`,
-          )
+          invalidExport('actions', 'Declare actions on the route that renders this component.')
         }
 
         // The schema decides which props may start the loader, so without a loader it has nothing to admit.
         if (analysis.hasProps && !analysis.hasLoader) {
-          this.error(`Reusable component "${component.file}" exports props but no loader to load with them.`)
+          invalidExport('props', 'A props schema requires a loader. Export a loader or remove the schema.')
         }
 
         if (isComponentData(id)) return analysis.project('data')
@@ -299,7 +383,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
 
       // Only a managed component has caller props for a schema to check.
       if (analysis.hasProps) {
-        this.error(`Route "${file}" cannot export props; only managed components receive caller props.`)
+        invalidExport('props', 'Only managed components receive caller props. Remove the props export from this route.')
       }
 
       // SSR and browser imports get the route's view exports.
@@ -314,5 +398,5 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
 }
 
 export function routeModules(splitModules: ReadonlySet<string>, registry: ComponentRegistry): Plugin[] {
-  return [moduleBoundaries(splitModules, registry), routeExports(splitModules, registry.files)]
+  return [clientImports(), moduleBoundaries(splitModules, registry), routeExports(splitModules, registry.files)]
 }

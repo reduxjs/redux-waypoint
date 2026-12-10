@@ -262,7 +262,7 @@ test('a computed namespace forward requires a statically known schema export', (
   `,
       'project.tsx',
     ),
-  ).toThrow(/search schema.*static namespace member/)
+  ).toThrow(/search schema.*re-export it by name/)
 })
 
 test('a computed namespace forward requires a statically known props export', () => {
@@ -271,7 +271,7 @@ test('a computed namespace forward requires a statically known props export', ()
       "import * as schemas from './summary.schema'; export const props = schemas[pickName()]; export default () => null",
       'components/ProjectSummary.tsx',
     ),
-  ).toThrow(/cannot identify the props schema.*static namespace member/)
+  ).toThrow(/cannot identify the props schema.*re-export it by name/)
 })
 
 test('route middleware and its server imports stay with the data exports', () => {
@@ -360,5 +360,5 @@ test('a computed namespace forward requires a statically known middleware export
       "import * as session from './session.server'; export const middleware = session[pickName()]; export default () => null",
       'project.tsx',
     ),
-  ).toThrow(/cannot identify the middleware.*static namespace member/)
+  ).toThrow(/cannot identify the middleware.*re-export it by name/)
 })
