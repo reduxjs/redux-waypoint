@@ -1,6 +1,7 @@
 import type { DestinationShell, FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
+import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
@@ -80,6 +81,37 @@ export async function fetchDestination(
 }
 
 /**
+ * Follow Waypoint's visible redirects within this visit. An opaque HTTP redirect needs a document request
+ * from the last known address so the browser can apply the rest of the chain, including its fragments.
+ */
+async function fetchPage(url: URL, headers: Record<string, string>, signal: AbortSignal, revalidate: boolean) {
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetch(url, { headers, redirect: 'manual', signal, mode: 'same-origin', cache: 'no-store' })
+    if (response.type === 'opaqueredirect' || response.redirected) {
+      throw new DocumentRequired('The browser must follow the HTTP redirect.', url)
+    }
+
+    const location = response.headers.get(redirectHeader)
+    if (response.status !== 204 || location === null) return { response, finalUrl: url }
+
+    // Refreshes keep their current URL. For navigations, use Fetch's limit of 20 redirects.
+    if (revalidate || redirects === 20) throw new DocumentRequired('The page must follow the redirect.', url)
+
+    const target = new URL(location, url)
+
+    // URL.hash is empty for both an absent fragment and an explicit "#". Only the former inherits.
+    if (!target.href.includes('#') && url.href.includes('#')) target.hash = url.hash || '#'
+
+    if (!/^https?:$/.test(target.protocol) || target.username || target.password) {
+      throw new DocumentRequired('The browser must handle the redirect.', url)
+    }
+    if (target.origin !== url.origin) throw new DocumentRequired('The redirect leaves the application.', target)
+
+    url = target
+  }
+}
+
+/**
  * Decode the destination shell first. Deferred content and slice updates still belong to this request. A refresh
  * names the loadable components the page shows, so the server renders them before the refresh commits.
  */
@@ -93,19 +125,7 @@ async function readDestination(
   if (revalidate) headers[revalidateHeader] = '1'
   if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
 
-  const response = await fetch(url, {
-    headers,
-    // A refresh can't commit another address. A reload lets the document request follow the redirect.
-    redirect: revalidate ? 'manual' : 'follow',
-    signal,
-    mode: 'same-origin',
-    cache: 'no-store',
-  })
-
-  const finalUrl = response.redirected ? new URL(response.url) : url
-  // Fetch omits the fragment from response.url. Carry the visitor's anchor through a same-origin redirect.
-  if (response.redirected && !finalUrl.hash) finalUrl.hash = url.hash
-
+  const { response, finalUrl } = await fetchPage(url, headers, signal, revalidate)
   const mediaType = response.headers.get('Content-Type')?.split(';')[0]
 
   // A route can render its page with the status it chooses, such as a 404, so any Flight body is a destination. A
@@ -113,8 +133,8 @@ async function readDestination(
   // render in the page, so both need a document request, which runs the loaders again. Anything else is unexpected. A
   // navigation that fails that way also loads its URL as a document, but a refresh doesn't.
   if (mediaType !== flightType || !response.body) {
-    if (response.type === 'opaqueredirect' || (response.status >= 400 && response.status < 500)) {
-      throw new DocumentRequired('Only a document request can present this response.')
+    if (response.status >= 400 && response.status < 500) {
+      throw new DocumentRequired('Only a document request can present this response.', finalUrl)
     }
 
     throw new Error('Expected a Waypoint navigation response.')

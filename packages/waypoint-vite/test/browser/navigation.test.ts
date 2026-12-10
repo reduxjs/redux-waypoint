@@ -15,6 +15,7 @@ async function withNavigationFixture(run: (page: Page, origin: string, hold: Hol
   const routes = defineRoutes([
     layout(file, [route('one/:id', file), route('two/:id', file)]),
     route('filtered', './index.tsx'),
+    route('redirect', file),
   ])
 
   await withProjectService(async (service, hold) => {
@@ -331,10 +332,6 @@ test(
     await withNavigationFixture(async (page, origin, hold) => {
       for (const id of ['shared', 'new']) hold(id, 'update').succeed()
 
-      await page.route('**/redirect', (request) =>
-        request.fulfill({ status: 302, headers: { Location: '/two/new?redirected' } }),
-      )
-
       const external = 'https://external.example/final'
       await page.route('**/external-redirect', (request) =>
         request.fulfill({ status: 302, headers: { Location: external } }),
@@ -359,6 +356,121 @@ test(
     })
   },
 )
+
+test(
+  'Flight and opaque HTTP redirects distinguish missing, explicit and empty fragments',
+  { timeout: 60_000 },
+  async () => {
+    await withNavigationFixture(async (page, origin, hold) => {
+      for (const id of ['shared', 'new']) hold(id, 'update').succeed()
+
+      const documents: string[] = []
+      page.on('request', (request) => {
+        if (request.isNavigationRequest()) documents.push(request.url())
+      })
+
+      for (const transport of ['Flight', 'HTTP']) {
+        if (transport === 'HTTP') {
+          // Simulate a redirect issued upstream of Waypoint. Both fetch and document requests receive a real 302.
+          await page.route('**/redirect*', (intercept) => {
+            const fragment = new URL(intercept.request().url()).searchParams.get('fragment')
+            const location = '/two/new?redirected' + (fragment === null ? '' : '#' + fragment)
+            return intercept.fulfill({ status: 302, headers: { Location: location } })
+          })
+        }
+
+        await page.goto(origin + '/one/shared')
+        for (const [control, expected] of [
+          ['Redirect to marker', '#marker'],
+          ['Override marker', '#loaded'],
+          ['Clear marker', '#'],
+          ['Introduce marker', '#marker'],
+        ] as const) {
+          await page.getByRole('button', { name: 'Edit note' }).click()
+          const before = documents.length
+          const role = control === 'Redirect to marker' ? 'button' : 'link'
+          await page.getByRole(role, { name: control, exact: true }).click()
+
+          // Compare the serialized URL because URL.hash cannot distinguish "#" from an absent fragment.
+          await page.waitForURL((url) => url.href === origin + '/two/new?redirected' + expected)
+          await page.locator('#loaded').filter({ hasText: '/two/new' }).waitFor()
+          if (transport === 'Flight') {
+            assert.equal(documents.length, before)
+            assert.equal(await page.locator('#note').textContent(), 'my note')
+            assert.equal(await page.evaluate('document.activeElement.id'), expected === '#marker' ? 'marker' : 'loaded')
+          } else {
+            assert.ok(documents.length > before)
+          }
+
+          await page.getByRole('link', { name: 'One', exact: true }).click()
+          await page.waitForURL(origin + '/one/shared')
+        }
+      }
+    })
+  },
+)
+
+test('an opaque hop resumes in the browser at the last known redirect URL', { timeout: 60_000 }, async () => {
+  await withNavigationFixture(async (page, origin, hold) => {
+    for (const id of ['shared', 'new']) hold(id, 'update').succeed()
+
+    await page.goto(origin + '/one/shared')
+    await page.getByRole('button', { name: 'Layout count 0' }).click()
+
+    const documents: string[] = []
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) documents.push(request.url())
+    })
+    await page.route('**/two/new?redirected', (intercept) =>
+      intercept.fulfill({ status: 307, headers: { Location: '/one/new' } }),
+    )
+
+    await page.getByRole('link', { name: 'Override marker' }).click()
+    await page.waitForURL(origin + '/one/new#loaded')
+    await page.locator('#loaded').filter({ hasText: '/one/new' }).waitFor()
+
+    assert.equal(documents[0], origin + '/two/new?redirected')
+  })
+})
+
+test('superseding a visit cancels its redirect chain before a document fallback', { timeout: 60_000 }, async () => {
+  await withNavigationFixture(async (page, origin, hold) => {
+    for (const id of ['shared', 'new']) hold(id, 'update').succeed()
+
+    await page.goto(origin + '/one/shared')
+    await page.getByRole('button', { name: 'Edit note' }).click()
+
+    const documents: string[] = []
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) documents.push(request.url())
+    })
+
+    const started = deferred<void>()
+    const release = deferred<void>()
+    await page.route('**/two/new?redirected', async (intercept) => {
+      started.resolve()
+      await release.promise
+      await intercept.fulfill({ status: 302, headers: { Location: '/one/shared#marker' } })
+    })
+
+    await page.getByRole('link', { name: 'Override marker' }).click()
+    await started.promise
+
+    const aborted = page.waitForEvent('requestfailed', (request) => request.url() === origin + '/two/new?redirected')
+    try {
+      await page.getByRole('link', { name: 'New', exact: true }).click()
+      await page.waitForURL(origin + '/two/new')
+    } finally {
+      release.resolve()
+    }
+
+    await aborted
+    assert.equal(page.url(), origin + '/two/new')
+    assert.equal(await page.locator('#note').textContent(), 'my note')
+    assert.equal(await page.evaluate('document.activeElement.id'), 'loaded')
+    assert.deepEqual(documents, [])
+  })
+})
 
 test(
   'a redirected or denied refresh reloads the page, and a failed refresh keeps it',
@@ -584,19 +696,6 @@ for (const mode of ['navigation', 'popstate']) {
         await link('Jump to marker').click()
         assert.ok(await markerInView())
         assert.equal(flights.length, count)
-      })
-
-      await t.test('the requested fragment follows a same-origin Flight redirect', async () => {
-        await page.route(
-          '**/redirect',
-          (intercept) => intercept.fulfill({ status: 302, headers: { Location: '/one/shared' } }),
-          { times: 1 },
-        )
-        await button('Redirect to marker').click()
-        await path('/one/shared#marker')
-
-        assert.equal(await focus(), 'marker')
-        assert.ok(await markerInView())
       })
 
       await t.test('a missing fragment reached with useNavigate still commits a usable page', async () => {

@@ -325,7 +325,8 @@ export function createNavigationController(
     if (moved) return
 
     if (visit.action !== 'revalidate') {
-      loadFallbackDocument(visit.url, visit.action !== 'push')
+      const url = error instanceof DocumentRequired ? (error.url ?? visit.url) : visit.url
+      loadFallbackDocument(url, visit.action !== 'push')
     } else if (error instanceof DocumentRequired) {
       // The refresh URL keeps the hash, so replacing the location with it would only scroll to the fragment.
       reloadDocument()
@@ -468,6 +469,7 @@ export function createNavigationController(
 
       const visit = beginVisit(target.url, 'traverse', target)
       let prepared: Destination | undefined
+      let loadError: unknown
 
       const abort = () => {
         if (intercepted === target) intercepted = undefined
@@ -486,7 +488,8 @@ export function createNavigationController(
             visit.request.signal.throwIfAborted()
           } catch (error) {
             if (visit.request.signal.aborted) throw error
-            // Let the browser enter the requested entry first, then load its document.
+            // Let the browser enter the requested entry first, then handle the failed load.
+            loadError = error
           }
           intercepted = target
         },
@@ -495,7 +498,7 @@ export function createNavigationController(
           intercepted = undefined
           event.signal.removeEventListener('abort', abort)
           if (prepared) commitDestination(visit, prepared)
-          else recoverFailedLoad(visit)
+          else recoverFailedLoad(visit, undefined, loadError)
         },
       })
     }

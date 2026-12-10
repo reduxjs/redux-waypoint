@@ -21,8 +21,15 @@ export const flightType = 'text/x-component'
 /** A navigation that refreshes the page it shows sends this header with the value `1`. */
 export const revalidateHeader = 'X-Waypoint-Revalidate'
 
-/** The server answered with a redirect or a client error, which only a document request can present. */
-export class DocumentRequired extends Error {}
+/** Hand this URL to the browser when Flight cannot present its response or follow its redirect. */
+export class DocumentRequired extends Error {
+  constructor(
+    message?: string,
+    readonly url?: URL,
+  ) {
+    super(message)
+  }
+}
 
 /**
  * The first server state of a document, which initializes the browser store. `state` has no RTK Query API slices.

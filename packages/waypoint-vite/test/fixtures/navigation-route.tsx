@@ -12,6 +12,13 @@ const icon = <link rel="icon" href="data:," />
 
 export function loader({ request, params, store }: LoaderArgs<Module, AppStore>) {
   const url = new URL(request.url)
+  if (url.pathname === '/redirect') {
+    const fragment = url.searchParams.get('fragment')
+    const location = 'two/new?redirected' + (fragment === null ? '' : '#' + fragment)
+
+    return new Response(null, { status: 302, headers: { Location: location } })
+  }
+
   if (url.searchParams.has('write')) store.dispatch({ type: 'revised' })
 
   async function detail() {
@@ -111,6 +118,9 @@ export default function Route({ data, loaderData, children }: RouteProps<Module>
         <button onClick={() => navigate('?tab=first', { scroll: true })}>Start at top</button>
         <Link to="/two/new#marker">Destination marker</Link>
         <button onClick={() => navigate('/redirect#marker')}>Redirect to marker</button>
+        <Link to="/redirect?fragment=loaded#marker">Override marker</Link>
+        <Link to="/redirect?fragment=#marker">Clear marker</Link>
+        <Link to="/redirect?fragment=marker">Introduce marker</Link>
         <Link to="/two/late?anchor#late%20marker">Streamed marker</Link>
         <button onClick={() => navigate('/two/late?anchor#absent')}>Absent marker</button>
       </nav>

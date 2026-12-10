@@ -149,8 +149,10 @@ test.each(['document', 'navigation'] as const)('a loader’s thrown Response ans
 test.each(['document', 'navigation', 'revalidation'] as const)('a loader redirects a %s request', async (kind) => {
   const answer = await requestReport('moved', kind)
 
-  expect(answer.status).toBe(302)
-  expect(answer.headers.get('Location')).toBe('https://example.com/reports/q3')
+  expect(answer.status).toBe(kind === 'navigation' ? 204 : 302)
+  expect(answer.headers.get(kind === 'navigation' ? 'X-Waypoint-Redirect' : 'Location')).toBe(
+    'https://example.com/reports/q3',
+  )
   expect(answer.headers.getSetCookie()).toHaveLength(2)
 })
 

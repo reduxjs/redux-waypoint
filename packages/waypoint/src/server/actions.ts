@@ -350,8 +350,8 @@ export function withSeeOther(response: Response): Response {
 }
 
 /**
- * The browser's fetch doesn't follow an action's redirect, so it couldn't read where the redirect goes. Answer with
- * the location in a header instead, and keep the other headers, such as cookies.
+ * A manual browser fetch can't read a redirect's Location. Return it verbatim in Waypoint's response header
+ * and keep the other headers, including cookies.
  */
 export function withVisibleRedirect(response: Response): Response {
   const location = response.headers.get('Location')
@@ -360,7 +360,7 @@ export function withVisibleRedirect(response: Response): Response {
   void response.body?.cancel().catch(() => {})
 
   const headers = new Headers(response.headers)
-  // A redirect may follow a change to the session or other server state, so it always refreshes the page.
+  // A redirect carries its own result, even if middleware set action result headers.
   for (const name of ['Location', 'Content-Type', 'Content-Length', actionResultHeader, actionRevalidateHeader])
     headers.delete(name)
   headers.set(redirectHeader, location)
