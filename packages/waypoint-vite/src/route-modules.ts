@@ -22,7 +22,9 @@ import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
 
 const schemaFile = /\.schema\.[cm]?[jt]sx?$/
+
 export const serverFile = /\.server\.[cm]?[jt]sx?$/
+
 export const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
 /** These Vite queries can expose the original module before Waypoint splits its exports. */
@@ -71,12 +73,15 @@ export function parseRoute(
   file: string,
   unsupported: Unsupported = (reason, start) => {
     const diagnostic = moduleDiagnostic(`Cannot separate route module "${file}": ${reason}`, file, code, start)
+
     throw Object.assign(new Error(diagnostic.message), diagnostic)
   },
 ) {
   const parsed = parseSync(file, code, { lang: 'js', sourceType: 'module', preserveParens: false })
+
   const error = parsed.errors[0]
   if (error) unsupported(error.message, error.labels[0]?.start ?? 0)
+
   return analyzeRoute(parsed.program, code, file, unsupported)
 }
 
@@ -183,11 +188,13 @@ function resolveClientImports(prebundling: boolean) {
   return {
     // See the authored specifier before aliases, including an explicit node: import.
     order: 'pre',
+
     async handler(source, importer, options: Partial<Rolldown.ResolveIdExtraOptions>) {
       if (!source.startsWith('node:')) {
         if (!isBuiltin(source)) return
 
         const resolved = await this.resolve(source, importer, { ...options, skipSelf: true })
+
         // Excluded dependencies remain imports in the prebundle. Vite checks them in the client graph.
         if (prebundling && resolved?.external) return resolved
         if (resolved && !isBuiltin(resolved.id) && !browserExternal.test(resolved.id)) return resolved
@@ -205,6 +212,7 @@ function clientImports(): Plugin {
   const prebundleGuard: Rolldown.Plugin = {
     name: 'waypoint:client-imports',
     resolveId: resolveClientImports(true),
+
     load(id) {
       const [file = ''] = id.split('?')
       if (serverFile.test(file)) this.error(`Server-only module imported in the client environment: ${file}`)
@@ -216,6 +224,7 @@ function clientImports(): Plugin {
     resolveId: resolveClientImports(false),
     enforce: 'pre',
     applyToEnvironment: (environment) => environment.name === 'client',
+
     configEnvironment(name) {
       if (name === 'client') return { optimizeDeps: { rolldownOptions: { plugins: [prebundleGuard] } } }
     },
@@ -280,6 +289,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
 
       const component = components.get(file)
       const owner = component ? `managed component "${component.file}"` : `route module "${file}"`
+
       const unsupported: Unsupported = (reason, start) => {
         const { generated, loc, frame, message } = moduleDiagnostic(
           `Cannot separate ${owner}: ${reason}`,
@@ -288,19 +298,24 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
           start,
           { ...this.getCombinedSourcemap(), version: 3 },
         )
+
         // Vite traces the location in dev, but both environments otherwise build the frame from the lowered JS.
         return this.error({
           message,
           id: file,
+
           // Bundlers may display the virtual view ID. Include an editor location for the underlying source.
           frame: id === loc.file ? frame : `${loc.file}:${loc.line}:${loc.column + 1}\n${frame}`,
           loc: this.environment.mode === 'dev' ? { file, ...generated } : loc,
         })
       }
+
       const analysis = parseRoute(code, file, unsupported)
+
       function invalidExport(name: string, reason: string): never {
         return unsupported(reason, analysis.exportPositions.get(name)!)
       }
+
       const isView = isClientView(id, splitModules)
       const isRsc = this.environment.name === 'rsc'
 
@@ -322,6 +337,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         if (target && canForward(forward, target, splitModules)) continue
 
         const required = allowedForwardSources(forward.exported)
+
         invalidExport(
           forward.exported,
           `Forwarded ${forward.exported} must come from ${required}. Received "${forward.source}".`,
