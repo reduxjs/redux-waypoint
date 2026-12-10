@@ -1,6 +1,6 @@
 import type { ActionArgs, ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import { action } from '@reduxjs/waypoint'
+import { action, Link, useNavigate } from '@reduxjs/waypoint'
 import { z } from 'zod'
 
 type Module = typeof import('./invalid-modules')
@@ -45,3 +45,12 @@ export const actions = {
 }
 declare const calls: RouteProps<Module>['actions']
 void calls.wrong('example')
+
+export function InvalidDestinations() {
+  const navigate = useNavigate()
+  return (
+    <Link to="/users/:user-id" onClick={() => navigate('/files/*/edit')}>
+      Invalid
+    </Link>
+  )
+}

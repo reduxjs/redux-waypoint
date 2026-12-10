@@ -17,15 +17,20 @@ type Before<Text extends string, Delimiter extends string> = Text extends `${inf
 
 type Pathname<To extends string> = Before<Before<To, '#'>, '?'>
 
-/**
- * Only an absolute app path like `/projects/:id` declares params. Relative paths and URLs starting with `//`
- * don't.
- */
+/** Match the segment-start markers that select interpolation in destinationHref. A protocol-relative URL is external. */
+type TemplatePath = `/${':' | '*'}${string}` | `/${string}/${':' | '*'}${string}`
 type RouteParams<Path extends string> = Path extends `//${string}`
-  ? never
-  : Path extends `/${string}`
+  ? undefined
+  : Path extends TemplatePath
     ? Params<Path>
-    : never
+    : undefined
+
+/** Keep concrete URLs intact. Check each literal template in a union with the routing package's pattern grammar. */
+export type Destination<To extends string> = To extends unknown
+  ? [RouteParams<Pathname<To>>] extends [never]
+    ? `Invalid route template "${Pathname<To>}". Use whole parameter segments like :userId and a whole final * for a splat.`
+    : To
+  : never
 
 type Search = Readonly<Record<string, string | number | boolean>>
 type Options = { search?: Search; replace?: boolean }
@@ -34,16 +39,16 @@ type Options = { search?: Search; replace?: boolean }
 export type DestinationOptions<To extends string> = Options &
   (string extends To
     ? { params?: Record<string, string> }
-    : [RouteParams<Pathname<To>>] extends [Record<string, never>]
+    : [RouteParams<Pathname<To>>] extends [undefined]
       ? { params?: never }
-      : { params: RouteParams<Pathname<To>> })
+      : { params: Exclude<RouteParams<Pathname<To>>, undefined> })
 
 /**
  * Navigate relative to the route that called the hook. Options are required when the destination has path
  * parameters.
  */
 export type Navigate = <const To extends string>(
-  to: To,
+  to: Destination<To>,
   ...options: {} extends DestinationOptions<NoInfer<To>>
     ? [options?: DestinationOptions<NoInfer<To>>]
     : [options: DestinationOptions<NoInfer<To>>]

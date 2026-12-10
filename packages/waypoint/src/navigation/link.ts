@@ -1,6 +1,6 @@
 import type { ComponentPropsWithRef, MouseEvent, ReactElement } from 'react'
 
-import type { DestinationOptions } from './destination'
+import type { Destination, DestinationOptions } from './destination'
 
 import { createElement, useContext } from 'react'
 
@@ -9,7 +9,7 @@ import { NavigationContext } from './navigation-context'
 import { RouteLocationContext } from './route-location-context'
 
 type AnchorProps = Omit<ComponentPropsWithRef<'a'>, 'href'>
-type LinkProps<To extends string> = AnchorProps & { to: To } & DestinationOptions<NoInfer<To>>
+type LinkProps<To extends string> = AnchorProps & { to: Destination<To> } & DestinationOptions<NoInfer<To>>
 
 /** A real anchor with route-relative resolution and optional typed parameters for absolute path templates. */
 export function Link<const To extends string>({
