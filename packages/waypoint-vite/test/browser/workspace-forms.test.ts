@@ -32,9 +32,22 @@ async function holdAction(page: Page, name: string, answer = (route: Route) => r
   return { arrived: arrived.promise, release: () => release.resolve() }
 }
 
+/** Record callbacks across in-place navigation, including after the submitting form unmounts. */
+function recordResults(page: Page) {
+  return page.addInitScript(`
+    window.formResults = []
+    window.observeFormResult = result => { window.formResults.push(result) }
+  `)
+}
+
+function results(page: Page) {
+  return page.evaluate('window.formResults')
+}
+
 /** Open a project and wait until the app hydrates, so its forms submit through Waypoint. */
 async function openProject(workspace: Workspace, id: string) {
   const record = await openPage(workspace, { expectedErrors })
+  await recordResults(record.page)
   await record.page.goto(`/projects/${id}`)
   await hydrated(record.page)
 
@@ -102,6 +115,7 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       renaming.release()
       await refresh.rendered
       assert.equal(await button(page, 'Renaming…').isVisible(), true)
+      assert.deepEqual(await results(page), [])
       assert.equal(await text(page, '#rename-result'), '')
       assert.equal(await text(page, '#project-name'), 'Project pending')
 
@@ -146,6 +160,15 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         await page.keyboard.type('Orion')
         await page.keyboard.press('Enter')
         await waitForText(page, '#rename-result', 'Renamed to Orion')
+        assert.deepEqual(await results(page), [
+          {
+            status: 'invalid',
+            issues: [{ message: 'Use at most 40 characters.', path: ['name'] }],
+            values: { name: tooLong },
+          },
+          { status: 'success', data: { name: 'Apollo' } },
+          { status: 'success', data: { name: 'Orion' } },
+        ])
         assert.equal(await focusedField(page), 'name')
         assert.equal(record.actions, 3)
         assert.equal(record.submissions, 0)
@@ -240,6 +263,11 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       await refresh.rendered
       refresh.release()
       await button(page, 'Refresh page').waitFor()
+      await page.waitForFunction('window.formResults.length === 2')
+      assert.deepEqual(await results(page), [
+        { status: 'redirect', location: new URL('/archived', origin).href },
+        { status: 'success', data: { name: 'Apollo' } },
+      ])
       assert.equal(await page.evaluate('document.activeElement.textContent'), 'Reload pinned')
     })
 
@@ -316,6 +344,39 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       },
     )
 
+    await t.test('callback work and errors do not keep a Form pending or replace its answer', async () => {
+      const record = await openPage(workspace, { expectedErrors: [/status of 403/] })
+      const { page } = record
+      await recordResults(page)
+      await page.goto('/projects/callback')
+      await hydrated(page)
+      await page.evaluate(`
+        window.observeFormResult = async result => {
+          window.formResults.push(result)
+          if (result.status === 'success') await new Promise(resolve => { window.finishCallback = resolve })
+          else throw new Error('Callback failed')
+        }
+      `)
+
+      await rename(page, 'Apollo')
+      await waitForText(page, '#rename-result', 'Renamed to Apollo')
+      assert.equal(await page.getByLabel('New name').inputValue(), '')
+
+      const denied = await holdAction(page, 'rename', (route) => route.fulfill({ status: 403 }))
+      denied.release()
+      const error = page.waitForEvent('pageerror')
+      await rename(page, 'Orion')
+      await waitForText(page, '#rename-result', 'Failed with status 403.')
+      assert.equal((await error).message, 'Callback failed')
+      await page.evaluate('window.finishCallback()')
+      assert.deepEqual(await results(page), [
+        { status: 'success', data: { name: 'Apollo' } },
+        { status: 'failed', code: 403 },
+      ])
+      assert.equal(record.actions, 2)
+      assert.equal(record.refreshes, 1)
+    })
+
     await t.test('a lost answer is unanswered, and the Form neither retries nor refreshes', async () => {
       const record = await openProject(workspace, 'lost')
       const { page } = record
@@ -329,6 +390,7 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       await rename(page, 'Apollo')
 
       await waitForText(page, '#rename-result', 'No answer arrived.')
+      assert.deepEqual(await results(page), [{ status: 'unanswered' }])
       assert.equal(await text(page, '#project-name'), 'Project lost')
       assert.equal(record.actions, 1)
       assert.equal(record.refreshes, 0)
@@ -508,6 +570,31 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         `POST ${origin}/projects/native`,
         `GET ${origin}/projects/native`,
       ])
+      assert.deepEqual(record.errors, [])
+    })
+
+    await t.test('hydrating a native invalid answer renders its values without calling onResult', async () => {
+      const record = await openPage(workspace, { expectedErrors })
+      const { page } = record
+      await recordResults(page)
+      const scripts = deferred<void>()
+      await page.route('**/assets/*.js', async (route) => {
+        await scripts.promise
+        await route.continue()
+      })
+      await page.goto('/projects/native-invalid', { waitUntil: 'commit' })
+      const name = page.getByLabel('New name')
+      await name.fill('   ')
+      const answered = page.waitForResponse((response) => response.request().method() === 'POST')
+      await name.press('Enter')
+      assert.equal((await answered).status(), 422)
+      scripts.resolve()
+      await hydrated(page)
+      await waitForText(page, '#rename-result', 'Enter a name.')
+      assert.equal(await name.inputValue(), '   ')
+      assert.deepEqual(await results(page), [])
+      assert.equal(record.submissions, 1)
+      assert.equal(record.actions, 0)
       assert.deepEqual(record.errors, [])
     })
 

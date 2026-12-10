@@ -10,13 +10,18 @@ type Renamed = Extract<Awaited<ReturnType<Actions['rename']>>, { status: 'succes
 type RenderRename = Extract<FormProps<Actions['rename']>['children'], (result: never) => unknown>
 
 export type RefreshCall = Expect<
-  Equal<Actions['refresh'], ActionCall<undefined | Record<string, never>, { path: string }>>
+  Equal<Actions['refresh'], ActionCall<undefined | Record<string, never>, { path: string }, never>>
 >
 
-export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed> | null>>
+type RenameCallback = NonNullable<FormProps<Actions['rename']>['onResult']>
+export type RenameCallbackResult = Expect<Equal<Parameters<RenameCallback>[0], FormResult<Renamed, 'name'>>>
+
+export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed, 'name'> | null>>
 
 // Declining the refresh doesn't change how the browser calls the action or what it receives.
-export type NoteCall = Expect<Equal<Actions['note'], ActionCall<{ text: string }, { text: string; savedAt: number }>>>
+export type NoteCall = Expect<
+  Equal<Actions['note'], ActionCall<{ text: string }, { text: string; savedAt: number }, never>>
+>
 
 /** A Form renders its contents from the last answer. An invalid answer has the sent fields that the action preserves. */
 export function ProjectForms({ actions }: { actions: Actions }) {
@@ -25,7 +30,7 @@ export function ProjectForms({ actions }: { actions: Actions }) {
       <Form action={actions.rename} className="rename">
         {(result) => (
           <>
-            <input name="name" defaultValue={result?.status === 'invalid' ? String(result.values.name ?? '') : ''} />
+            <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
             <input type="checkbox" name="pinned" value="true" />
             <button>Rename</button>
             {result?.status === 'success' && <output>{result.data.renamedBy}</output>}

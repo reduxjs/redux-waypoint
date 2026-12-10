@@ -1,4 +1,4 @@
-import type { ActionArgs, ActionCall, ActionResult, RouteProps } from '@reduxjs/waypoint'
+import type { ActionArgs, ActionCall, ActionResult, FormProps, RouteProps } from '@reduxjs/waypoint'
 
 import { action } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
@@ -24,8 +24,8 @@ test('the browser sends the schema input and receives the handler’s result', (
   expectTypeOf<ReturnType<Actions['rename']>>().toEqualTypeOf<
     Promise<ActionResult<{ id: number; name: string; pinned: boolean }>>
   >()
-  expectTypeOf<Actions['download']>().toEqualTypeOf<ActionCall<undefined, never>>()
-  expectTypeOf<Actions['save']>().toEqualTypeOf<ActionCall<boolean, { saved: boolean }>>()
+  expectTypeOf<Actions['download']>().toEqualTypeOf<ActionCall<undefined, never, never>>()
+  expectTypeOf<Actions['save']>().toEqualTypeOf<ActionCall<boolean, { saved: boolean }, never>>()
   expectTypeOf<ReturnType<Actions['archive']>>().toEqualTypeOf<Promise<ActionResult<void>>>()
 })
 
@@ -132,7 +132,7 @@ test('preserving fields doesn’t change how the browser calls the action', () =
 })
 
 test('declining the refresh after a success doesn’t change how the browser calls the action', () => {
-  expectTypeOf<Actions['note']>().toEqualTypeOf<ActionCall<{ text: string }, { text: string }>>()
+  expectTypeOf<Actions['note']>().toEqualTypeOf<ActionCall<{ text: string }, { text: string }, never>>()
 
   // @ts-expect-error The option is a boolean, not a policy name.
   action({ input: z.object({ note: z.string() }), revalidate: 'none', handler() {} })
@@ -185,8 +185,8 @@ test('the owner must supply the URL inputs an action handler accepts', () => {
     }),
   }
   type Calls = RouteProps<Owner>['actions']
-  expectTypeOf<Calls['local']>().toEqualTypeOf<ActionCall<string, { text: string; id: number; page: number }>>()
-  expectTypeOf<Calls['reusable']>().toEqualTypeOf<ActionCall<string, string>>()
+  expectTypeOf<Calls['local']>().toEqualTypeOf<ActionCall<string, { text: string; id: number; page: number }, never>>()
+  expectTypeOf<Calls['reusable']>().toEqualTypeOf<ActionCall<string, string, never>>()
 
   function call(bound: Calls) {
     // @ts-expect-error The owner's parsed search does not have the required id.
@@ -220,4 +220,19 @@ test('an argumentless action receives undefined and retains route and result inf
   action({ preserve: ['name'], handler() {} })
   // @ts-expect-error Omitting a schema does not make a Date valid action data.
   action({ handler: () => new Date() })
+})
+
+test('only the literal preserved names reach the form, even when the schema transforms the submitted fields', () => {
+  const input = z.object({
+    count: z.coerce.number(),
+    labels: z.union([z.string(), z.array(z.string())]).optional(),
+    secret: z.string(),
+  })
+  const save = action({ input, preserve: ['count', 'labels'], handler() {} })
+  const actions = { save }
+  type Call = RouteProps<{ actions: typeof actions }>['actions']['save']
+  type Render = Extract<FormProps<Call>['children'], (result: never) => unknown>
+  type Values = Extract<Parameters<Render>[0], { status: 'invalid' }>['values']
+  expectTypeOf<keyof Values>().toEqualTypeOf<'count' | 'labels'>()
+  expectTypeOf<Values['count']>().toEqualTypeOf<string | readonly string[] | undefined>()
 })

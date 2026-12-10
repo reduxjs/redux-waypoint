@@ -30,6 +30,7 @@ function compile(directory: string, args: string[], expectedError?: RegExp) {
 async function checkCompiler(directory: string) {
   compile(directory, ['-p', 'browser'], /error TS6305:/)
   compile(directory, ['-b'])
+  compile(directory, ['-p', 'browser/tsconfig.react-form.json'])
 
   compile(directory, [
     '-p',

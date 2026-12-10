@@ -3,8 +3,7 @@ import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs 
 import type { Activity as ActivityItem } from '../feed.server'
 import type { AppStore } from '../store'
 
-import { action } from '@reduxjs/waypoint'
-import { useState } from 'react'
+import { action, Form } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 import { useDispatch } from 'react-redux'
 import { z } from 'zod'
@@ -44,6 +43,7 @@ export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>
 export const actions = {
   post: action({
     input: z.object({ text: z.string().trim().min(1, 'Write an update.').max(200, 'Use at most 200 characters.') }),
+    preserve: ['text'],
     // The feed below loads through RTK Query, so the page invalidates its cache instead of reloading the route.
     revalidate: false,
     handler({ text }, { params }: ActionArgs<Module>) {
@@ -72,32 +72,38 @@ function FeedPage({ items }: { items: ActivityItem[] }) {
 
 export default function Activity({ params, actions }: RouteProps<Module>) {
   const dispatch = useDispatch()
-  const [error, setError] = useState<string | null>(null)
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useGetActivityInfiniteQuery(params.projectId)
-
-  async function post(form: FormData) {
-    // The call rejects when no answer arrives, as after a network failure. The update may still have posted, so the
-    // page doesn't send it again.
-    const result = await actions.post({ text: String(form.get('text') ?? '') }).catch(() => undefined)
-
-    if (!result) {
-      setError("The server didn't answer. Your update may still have posted.")
-    } else if (result.status === 'success') {
-      setError(null)
-      // Every loaded page of this project's feed is now out of date. RTK Query fetches them again.
-      dispatch(feedApi.util.invalidateTags([{ type: 'Activity', id: params.projectId }]))
-    } else {
-      setError(result.status === 'invalid' ? result.issues.map((issue) => issue.message).join(' ') : 'Posting failed.')
-    }
-  }
 
   return (
     <>
       <h2>Activity for {params.projectId}</h2>
-      <form action={post}>
-        <input name="text" aria-label="Update" placeholder="What did you work on?" /> <PostButton />
-        {error && <p role="alert">{error}</p>}
-      </form>
+      <Form
+        action={actions.post}
+        onResult={(result) => {
+          if (result.status === 'success') {
+            dispatch(feedApi.util.invalidateTags([{ type: 'Activity', id: params.projectId }]))
+          }
+        }}
+      >
+        {(result) => (
+          <>
+            <input
+              name="text"
+              aria-label="Update"
+              placeholder="What did you work on?"
+              defaultValue={result?.status === 'invalid' ? result.values.text : ''}
+            />{' '}
+            <PostButton />
+            {result?.status === 'invalid' && (
+              <p role="alert">{result.issues.map((issue) => issue.message).join(' ')}</p>
+            )}
+            {result?.status === 'failed' && <p role="alert">Posting failed.</p>}
+            {result?.status === 'unanswered' && (
+              <p role="alert">The server didn't answer. Your update may still have posted.</p>
+            )}
+          </>
+        )}
+      </Form>
       <ol>
         {data?.pages.map((page, index) => (
           <FeedPage key={index} items={page.items} />

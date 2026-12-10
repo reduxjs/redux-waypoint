@@ -97,13 +97,18 @@ function describe<Data>(result: FormResult<Data> | null, succeeded: (data: Data)
 
 type ProjectActions = RouteProps<Module>['actions']
 
+// Browser tests can observe the submitting Form's callback after the route unmounts.
+declare global {
+  var observeFormResult: ((result: FormResult<unknown>) => void | Promise<void>) | undefined
+}
+
 function RenameForm({ rename }: { rename: ProjectActions['rename'] }) {
   return (
-    <Form action={rename}>
+    <Form action={rename} onResult={(result) => globalThis.observeFormResult?.(result)}>
       {(result) => (
         <>
           <label>
-            New name <input name="name" defaultValue={result?.status === 'invalid' ? String(result.values.name) : ''} />
+            New name <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
           </label>
           <SubmitButton label="Rename" pendingLabel="Renaming…" />
           <output id="rename-result">{describe(result, ({ name }) => `Renamed to ${name}`)}</output>
@@ -137,7 +142,7 @@ function ProgressForm({ logProgress }: { logProgress: ProjectActions['logProgres
         <>
           <label>
             Progress{' '}
-            <input name="entry" defaultValue={result?.status === 'invalid' ? String(result.values.entry) : ''} />
+            <input name="entry" defaultValue={result?.status === 'invalid' ? (result.values.entry ?? '') : ''} />
           </label>
           <SubmitButton label="Log progress" pendingLabel="Logging…" />
           <output id="progress-result">{describe(result, ({ entry }) => `Logged “${entry}”`)}</output>
@@ -162,7 +167,7 @@ export default function Project({ data, actions, children }: RouteProps<Module>)
       <RenameForm rename={actions.rename} />
       <StatusForm setStatus={actions.setStatus} />
       <ProgressForm logProgress={actions.logProgress} />
-      <Form action={actions.archive}>
+      <Form action={actions.archive} onResult={(result) => globalThis.observeFormResult?.(result)}>
         <button>Archive</button>
       </Form>
       {children}
