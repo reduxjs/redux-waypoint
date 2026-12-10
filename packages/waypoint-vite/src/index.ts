@@ -18,7 +18,8 @@ export type WaypointOptions = {
   /**
    * Optional .server module exporting application middleware. It runs for every method before Waypoint reads the
    * body, validates its protocol or matches routes. An endpoint that answers directly owns its authorization and
-   * cross-origin policy. Call next() with the body unread to continue into Waypoint.
+   * cross-origin policy. Call next() with the body unread to continue into Waypoint. Optionally export
+   * `reportError: RequestErrorReporter` to receive server failures with the request, phase and available file name.
    */
   middleware?: string
 } & (

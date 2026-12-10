@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { RequestContext, RequestMiddleware } from '../../src'
+import type { RequestContext, RequestErrorReporter, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentModules, DocumentStore, ModuleTable } from '../../src/server/module-binding'
 import type { PresentationScope } from '../../src/server/module-runtime'
@@ -53,6 +53,7 @@ export function createDocumentHandler<
   createStore: StoreFactory<AppStore>,
   applicationMiddleware?: readonly RequestMiddleware[],
   scope?: PresentationScope,
+  reportError?: RequestErrorReporter,
 ): DocumentHandler
 export function createDocumentHandler(
   routes: readonly RouteNode[],
@@ -60,6 +61,7 @@ export function createDocumentHandler(
   createStore: StoreFactory<DocumentStore> = createDefaultStore,
   applicationMiddleware: readonly RequestMiddleware[] = [],
   scope: PresentationScope = 'region',
+  reportError?: RequestErrorReporter,
 ): DocumentHandler {
   const render: RenderDocument = async (document, lifetime) => {
     const { routes, store, waitForChange } = document
@@ -76,5 +78,14 @@ export function createDocumentHandler(
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   }
 
-  return createRequestHandler(routes, modules, createStore, render, applicationMiddleware)
+  return createRequestHandler(
+    routes,
+    modules,
+    createStore,
+    render,
+    applicationMiddleware,
+    undefined,
+    undefined,
+    reportError,
+  )
 }

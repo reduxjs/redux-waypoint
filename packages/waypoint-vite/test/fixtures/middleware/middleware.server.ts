@@ -1,4 +1,4 @@
-import type { RequestMiddleware } from '@reduxjs/waypoint'
+import type { RequestErrorReporter, RequestMiddleware } from '@reduxjs/waypoint'
 
 import { serviceToken, viewer } from './keys'
 
@@ -17,3 +17,8 @@ const lookUpSession: RequestMiddleware = async ({ request, context }) => {
 }
 
 export const middleware: RequestMiddleware[] = [lookUpSession]
+
+/** The integration fixture records which request produced a server failure. */
+export const reportError: RequestErrorReporter = (error, { request, phase, file }) => {
+  console.warn('server-error-fixture', error, request.url, phase, file)
+}

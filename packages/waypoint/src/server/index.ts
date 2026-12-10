@@ -1,3 +1,4 @@
+export type { ReportFailure } from './error-reporting'
 export type { RouteNode } from '../routing/route-tree'
 export type { ComponentDataModule } from './component-loaders'
 export type { ComponentCall } from './component-requests'

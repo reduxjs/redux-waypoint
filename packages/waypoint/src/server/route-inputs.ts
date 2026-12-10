@@ -84,6 +84,7 @@ export function resolveRouteInputs(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
   raw: { params: RawParams; search: RawSearch },
+  reportFailure: (error: unknown, file: string) => void,
 ): Map<string, ParsedInputs> | Promise<Map<string, ParsedInputs>> {
   const inputsByFile = new Map<string, ParsedInputs>()
   const schemasToValidate: FileSchemas[] = []
@@ -100,12 +101,17 @@ export function resolveRouteInputs(
   if (!schemasToValidate.length) return inputsByFile
 
   const validations = schemasToValidate.map(async ({ file, params, search }) => {
-    const [parsedParams, parsedSearch] = await Promise.all([
-      validateInput(params, raw.params),
-      validateInput(search, raw.search),
-    ])
+    try {
+      const [parsedParams, parsedSearch] = await Promise.all([
+        validateInput(params, raw.params),
+        validateInput(search, raw.search),
+      ])
 
-    inputsByFile.set(file, { params: parsedParams.value, search: parsedSearch.value })
+      inputsByFile.set(file, { params: parsedParams.value, search: parsedSearch.value })
+    } catch (error) {
+      if (!(error instanceof InvalidRouteInput)) reportFailure(error, file)
+      throw error
+    }
   })
 
   return Promise.all(validations).then(() => inputsByFile)

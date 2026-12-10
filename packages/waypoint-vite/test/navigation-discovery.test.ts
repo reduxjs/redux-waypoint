@@ -18,7 +18,7 @@ function settledYet(promise: Promise<unknown>) {
 
 test('an SSR entry that fails before reading releases its copy of Flight', async () => {
   const failure = new Error('SSR entry failed')
-  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const report = vi.fn()
   const cancel = vi.fn()
   const first = new Uint8Array([42])
   const flight = new ReadableStream<Uint8Array>({
@@ -28,31 +28,27 @@ test('an SSR entry that fails before reading releases its copy of Flight', async
     cancel,
   })
 
-  try {
-    const frames = new ComponentFrameWriter(() => null)
-    const shell = deferred<void>()
-    const browser = discoverNavigationComponents(
-      flight,
-      createStore(route),
-      new AbortController().signal,
-      () => Promise.reject(failure),
-      { finishShell: () => shell.resolve(), frames },
-    )
-    const reader = browser.getReader()
+  const frames = new ComponentFrameWriter(() => null)
+  const shell = deferred<void>()
+  const browser = discoverNavigationComponents(
+    flight,
+    createStore(route),
+    new AbortController().signal,
+    () => Promise.reject(failure),
+    { finishShell: () => shell.resolve(), frames, reportError: report },
+  )
+  const reader = browser.getReader()
 
-    // A missing frame can now use its local error view. The browser still receives the destination and stops waiting
-    // for its shell.
-    expect(await frames.stream.getReader().read()).toMatchObject({ done: true })
-    await shell.promise
-    expect(await reader.read()).toEqual({ done: false, value: first })
-    expect(report).toHaveBeenCalledWith(failure)
-    expect(cancel).not.toHaveBeenCalled()
+  // A missing frame can now use its local error view. The browser still receives the destination and stops waiting
+  // for its shell.
+  expect(await frames.stream.getReader().read()).toMatchObject({ done: true })
+  await shell.promise
+  expect(await reader.read()).toEqual({ done: false, value: first })
+  expect(report).toHaveBeenCalledWith(failure)
+  expect(cancel).not.toHaveBeenCalled()
 
-    await reader.cancel()
-    expect(cancel).toHaveBeenCalledOnce()
-  } finally {
-    report.mockRestore()
-  }
+  await reader.cancel()
+  expect(cancel).toHaveBeenCalledOnce()
 })
 
 test('SSR can finish even when the navigation has more Flight data to send', async () => {
@@ -75,7 +71,7 @@ test('SSR can finish even when the navigation has more Flight data to send', asy
       onAllReady()
       return new ReadableStream({ start: (controller) => controller.close() })
     },
-    { finishShell() {}, frames },
+    { finishShell() {}, frames, reportError: vi.fn() },
   )
 
   await released.promise
@@ -105,7 +101,7 @@ test.each([true, false])('route-only refresh waits for SSR and reports successfu
       options.onAllReady()
       return new ReadableStream({ start: (controller) => controller.close() })
     },
-    { finishShell() {}, finishRefresh: ready.resolve },
+    { finishShell() {}, finishRefresh: ready.resolve, reportError: vi.fn() },
   )
 
   // Flight is available to decode while React is still waiting for a selected dependency.
@@ -134,7 +130,7 @@ test.each([
       rendering = signal
       return html.readable
     },
-    { finishShell, frames },
+    { finishShell, frames, reportError: vi.fn() },
   )
 
   // React resolves the HTML stream before it writes the shell, which waits for the document's content.

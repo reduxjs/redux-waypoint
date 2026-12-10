@@ -10,6 +10,7 @@ export type {
   ErrorProps,
   LoaderArgs,
   PendingProps,
+  RequestErrorReporter,
   RequestMiddleware,
   RequestMiddlewareArgs,
   RouteData,

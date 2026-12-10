@@ -3,6 +3,7 @@ import type { DocumentStore, RenderHtml } from './model'
 
 /** What the browser waits for SSR to finish. */
 type DiscoveryResults = {
+  reportError(error: unknown): void
   /** Runs once, when React has rendered the destination's shell or discovery ends without it. */
   finishShell(componentFrames: readonly string[]): void
   /** The frames of the components SSR reaches. Discovery closes them once React has rendered every view. */
@@ -24,7 +25,7 @@ export function discoverNavigationComponents(
   store: DocumentStore,
   requestSignal: AbortSignal,
   renderHtml: RenderHtml,
-  { finishShell, frames, finishRefresh }: DiscoveryResults,
+  { finishShell, frames, finishRefresh, reportError }: DiscoveryResults,
 ) {
   const [browser, discovery] = flight.tee()
   const finished = new AbortController()
@@ -65,7 +66,7 @@ export function discoverNavigationComponents(
 
   function report(error: unknown) {
     reportPresentationFailure()
-    if (!signal.aborted) console.error(error)
+    if (!signal.aborted) reportError(error)
   }
 
   async function render() {

@@ -228,6 +228,34 @@ type MiddlewareInputs<Module> = [Module] extends [never]
   ? {}
   : { params: InputOf<Module, 'params', RawParams>; search: InputOf<Module, 'search', RawSearch> }
 
+/** Server operation that observed the failure. File names use the route or component manifest's spelling. */
+export type FailureContext = {
+  phase:
+    | 'middleware'
+    | 'request'
+    | 'inputs'
+    | 'loader'
+    | 'selection'
+    | 'action'
+    | 'component'
+    | 'render'
+    | 'discovery'
+    | 'component-state'
+    | 'response'
+  file?: string
+  action?: string
+}
+
+/**
+ * Export `reportError` from the application middleware module to receive the original server error and incoming
+ * request. Waypoint does not await the reporter. If it throws or rejects, the original error and the reporter
+ * failure go to console.error.
+ */
+export type RequestErrorReporter = (
+  error: unknown,
+  context: FailureContext & { request: HostInstance<'Request'> },
+) => void | Promise<void>
+
 /** Arguments for `RequestMiddleware`. Omit `Module` for application middleware. */
 export type RequestMiddlewareArgs<Module = never> = MiddlewareInputs<Module> & ServerArgs<MiddlewareContext>
 

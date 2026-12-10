@@ -34,7 +34,7 @@ function generateStoreImport(root: string, file: string | undefined) {
 
 /** Import the app's request middleware, or run none when the app didn't configure a module. */
 function generateMiddlewareImport(root: string, file: string | undefined) {
-  if (file === undefined) return 'const middleware = []'
+  if (file === undefined) return 'const middleware = [], reportError = undefined'
 
   if (typeof file !== 'string' || !file.trim()) {
     throw new Error('Expected a middleware module filename in the Waypoint configuration.')
@@ -52,6 +52,7 @@ function generateMiddlewareImport(root: string, file: string | undefined) {
   return [
     `import * as application from ${JSON.stringify(normalizePath(resolve(root, file)))}`,
     'const middleware = application.middleware',
+    "const reportError = Reflect.get(application, 'reportError')",
     `if (!Array.isArray(middleware)) throw new TypeError(${JSON.stringify(message)})`,
   ].join('\n')
 }
@@ -107,7 +108,7 @@ function rscEntry(
     `const views = new Map([${viewEntries.join(', ')}])`,
     `const render = async (...args) => (await import.meta.viteRsc.loadModule('ssr', 'index')).renderDocument(...args)`,
     `const components = new Map([${componentEntries.join(', ')}])`,
-    'export default createFlightHandler(routes, modules, views, createStore, render, components, middleware)',
+    'export default createFlightHandler(routes, modules, views, createStore, render, components, middleware, reportError)',
   ].join('\n')
 }
 
