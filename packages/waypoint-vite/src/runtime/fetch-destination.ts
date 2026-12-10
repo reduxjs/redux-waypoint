@@ -94,6 +94,11 @@ async function fetchPage(url: URL, headers: Record<string, string>, signal: Abor
     const location = response.headers.get(redirectHeader)
     if (response.status !== 204 || location === null) return { response, finalUrl: url }
 
+    // Restart at the redirecting URL so the browser applies its policy before contacting the target.
+    if (response.headers.has('Referrer-Policy')) {
+      throw new DocumentRequired('The browser must apply the redirect referrer policy.', url)
+    }
+
     // Refreshes keep their current URL. For navigations, use Fetch's limit of 20 redirects.
     if (revalidate || redirects === 20) throw new DocumentRequired('The page must follow the redirect.', url)
 

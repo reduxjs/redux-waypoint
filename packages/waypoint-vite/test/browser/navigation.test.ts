@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core'
+import type { Page, Request } from 'playwright-core'
 
 import type { HoldRead } from '../../../../test/project-service.ts'
 
@@ -16,6 +16,7 @@ async function withNavigationFixture(run: (page: Page, origin: string, hold: Hol
     layout(file, [route('one/:id', file), route('two/:id', file)]),
     route('filtered', './index.tsx'),
     route('redirect', file),
+    route('referrer', file),
   ])
 
   await withProjectService(async (service, hold) => {
@@ -409,6 +410,43 @@ test(
     })
   },
 )
+
+test('redirect referrer policies apply to the first request to each destination', { timeout: 60_000 }, async (t) => {
+  await withNavigationFixture(async (page, origin, hold) => {
+    hold('shared', 'update').succeed()
+
+    for (const site of ['same-origin', 'external']) {
+      await t.test(site, async () => {
+        await page.goto(origin + '/one/shared?reading=private')
+        await page.getByRole('button', { name: 'Edit note' }).click()
+
+        const target = new URL('/referrer', origin)
+        if (site === 'external') target.hostname = 'localhost'
+
+        // A Flight fetch to the target would already disclose the referrer, even if a document load followed.
+        const arrivals: Request[] = []
+        const record = (request: Request) => {
+          if (request.url() === target.href) arrivals.push(request)
+        }
+
+        page.on('request', record)
+        try {
+          await page.getByRole('link', { name: `Private ${site} redirect` }).click()
+          await page.waitForURL(target.href + '#marker')
+
+          assert.equal(arrivals.length, 1)
+          const arrival = arrivals[0]!
+          assert.equal(await arrival.headerValue('referer'), null)
+          assert.equal(arrival.isNavigationRequest(), true)
+          assert.equal(arrival.redirectedFrom()?.url(), origin + '/redirect?private=' + site)
+          assert.equal(await page.locator('body').innerText(), 'No referrer')
+        } finally {
+          page.off('request', record)
+        }
+      })
+    }
+  })
+})
 
 test('an opaque hop resumes in the browser at the last known redirect URL', { timeout: 60_000 }, async () => {
   await withNavigationFixture(async (page, origin, hold) => {

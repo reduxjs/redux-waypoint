@@ -12,6 +12,17 @@ const icon = <link rel="icon" href="data:," />
 
 export function loader({ request, params, store }: LoaderArgs<Module, AppStore>) {
   const url = new URL(request.url)
+  if (url.pathname === '/referrer') {
+    return new Response(request.headers.get('Referer') ?? 'No referrer', { headers: { 'Content-Type': 'text/plain' } })
+  }
+
+  if (url.pathname === '/redirect' && url.searchParams.has('private')) {
+    const target = new URL('/referrer', url)
+    if (url.searchParams.get('private') === 'external') target.hostname = 'localhost'
+
+    return new Response(null, { status: 302, headers: { Location: target.href, 'Referrer-Policy': 'no-referrer' } })
+  }
+
   if (url.pathname === '/redirect') {
     const fragment = url.searchParams.get('fragment')
     const location = 'two/new?redirected' + (fragment === null ? '' : '#' + fragment)
@@ -126,6 +137,8 @@ export default function Route({ data, loaderData, children }: RouteProps<Module>
       </nav>
       <Link to="/redirect">Redirect</Link>
       <Link to="/external-redirect">External redirect</Link>
+      <Link to="/redirect?private=same-origin#marker">Private same-origin redirect</Link>
+      <Link to="/redirect?private=external#marker">Private external redirect</Link>
       <div onClick={() => setCount((value) => value + 100)}>
         <Link
           to="/two/:id"
