@@ -164,7 +164,7 @@ test('a browser-loadable component keeps its props schema and its validator out 
   )
 
   expect(main.exports.sort()).toEqual(['default', 'select'])
-  expect(loaded.filter((id) => id.endsWith('/summary.schema.ts') || id.includes('/valibot/'))).toEqual([])
+  expect(loaded.filter((id) => id.endsWith('/summary.schema.tsx') || id.includes('/valibot/'))).toEqual([])
   for (const chunk of chunks) expect(chunk.code).not.toContain('waypoint-props-only')
 })
 

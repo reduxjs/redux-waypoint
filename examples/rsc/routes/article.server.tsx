@@ -1,11 +1,13 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { Link, response } from '@reduxjs/waypoint'
+import { Suspense } from 'react'
 import { z } from 'zod'
 
 import { findArticle, paragraphs } from '../articles.server'
 import { Byline } from '../components/Byline.server'
 import { MoreToRead } from '../components/MoreToRead.server'
+import ReadToggle from '../components/ReadToggle'
 import Shelf from '../components/Shelf'
 
 type Module = typeof import('./article.server')
@@ -19,15 +21,8 @@ export function loader({ params }: LoaderArgs<Module>) {
   return { article }
 }
 
-/**
- * A Server Component. Splitting the text into paragraphs happens here, and the byline formats the date and counts the
- * words, all on the server. The browser receives the finished paragraphs, and none of this module's code. The client
- * route below it arrives through `children`.
- *
- * The shelf at the end is a managed component, filled with the output of an async Server Component. Until that output
- * arrives, the shelf shows its Pending view, and the rest of the article doesn't wait for it.
- */
-export default function Article({ data, children }: RouteProps<Module>) {
+/** The article renders on the server. The toggle and shelf hydrate inside it. */
+export default function Article({ data }: RouteProps<Module>) {
   const { article } = data
 
   if (!article) {
@@ -47,9 +42,11 @@ export default function Article({ data, children }: RouteProps<Module>) {
         // The paragraphs never change order, so a position identifies each one.
         <p key={index}>{paragraph}</p>
       ))}
-      {children}
+      <ReadToggle key={article.slug} />
       <Shelf title="More to read">
-        <MoreToRead slug={article.slug} />
+        <Suspense fallback={<p className="meta">Finding more to read…</p>}>
+          <MoreToRead slug={article.slug} />
+        </Suspense>
       </Shelf>
     </article>
   )

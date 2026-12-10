@@ -7,6 +7,6 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 export const routes = defineRoutes([
   layout('./routes/reader.tsx', [
     index('./routes/articles.server.tsx'),
-    route('articles/:slug', './routes/article.server.tsx', [index('./routes/read-toggle.tsx')]),
+    route('articles/:slug', './routes/article.server.tsx'),
   ]),
 ])

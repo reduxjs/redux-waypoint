@@ -1,3 +1,4 @@
+import type { AddressInfo } from 'node:net'
 import type { Browser } from 'playwright-core'
 
 import type { HoldRead } from '../../../../test/project-service.ts'
@@ -12,14 +13,17 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { createBuilder } from 'vite'
+import { createBuilder, createServer } from 'vite'
 
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 
+const root = fileURLToPath(new URL('../fixtures/server-components/', import.meta.url))
+
 const routes = defineRoutes([
   layout('./routes/shell.tsx', [
     index('./routes/projects.server.tsx'),
+    route('schedule', './routes/schedule.server.jsx'),
     route('projects/:id', './routes/project.server.tsx'),
     route('panels/:id', './routes/panels.server.tsx'),
     route('notes', './routes/notes.tsx', [index('./routes/pinned.server.tsx')]),
@@ -32,7 +36,7 @@ async function withServerComponentApp(run: (origin: string, browser: Browser, ho
 
   try {
     const builder = await createBuilder({
-      root: fileURLToPath(new URL('../fixtures/server-components/', import.meta.url)),
+      root,
       configFile: false,
       logLevel: 'error',
       plugins: [waypoint({ routes })],
@@ -87,11 +91,77 @@ async function openPage(browser: Browser, url: string) {
   return { page, errors, documents, close: () => context.close() }
 }
 
+/** The two interactive leaves receive rich Flight props and inherit context from a client layout on either side of hydration. */
+async function checkSchedule(origin: string, browser: Browser) {
+  const url = origin + '/schedule'
+  const { page, errors, documents, close } = await openPage(browser, url)
+
+  try {
+    await page.locator('main[data-hydrated="true"]').waitFor({ timeout: 60_000 })
+    const agenda = page.getByRole('button', { name: 'Agenda for 2027-02-01' })
+    const heading = page.getByRole('heading', { name: 'AT Project atlas' })
+    const confirm = page.getByRole('button', { name: 'Confirm Atlas for Ada' })
+    await heading.waitFor()
+    await agenda.click()
+    await heading.waitFor({ state: 'detached' })
+    await agenda.click()
+    await heading.waitFor()
+    await confirm.click()
+    await page.getByRole('button', { name: 'Confirmed Atlas for Ada' }).waitFor()
+
+    // Re-enter on a Flight navigation. The managed panel inside the ordinary client leaf stays interactive.
+    await page.getByRole('link', { name: 'Notes' }).click()
+    await page.getByRole('button', { name: 'Pinned' }).waitFor()
+    await page.getByRole('link', { name: 'Schedule' }).click()
+    await heading.waitFor()
+    await confirm.waitFor()
+    await page.getByRole('button', { name: 'Project', exact: true }).click()
+    await heading.waitFor({ state: 'detached' })
+    assert.deepEqual(documents, [url])
+    assert.deepEqual(errors, [])
+  } finally {
+    await close()
+  }
+}
+
+test(
+  'the development server hydrates ordinary JSX and TSX leaves rendered by a server route',
+  { timeout: 120_000 },
+  async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), 'waypoint-leaf-cache-'))
+    const server = await createServer({
+      root,
+      cacheDir,
+      configFile: false,
+      logLevel: 'error',
+      plugins: [waypoint({ routes })],
+      server: { host: '127.0.0.1', port: 0 },
+    })
+    try {
+      await server.listen()
+      const browser = await chromium.launch({ channel: 'chrome' })
+      try {
+        const { port } = server.httpServer!.address() as AddressInfo
+        await checkSchedule(`http://127.0.0.1:${port}`, browser)
+      } finally {
+        await browser.close()
+      }
+    } finally {
+      await server.close()
+      await rm(cacheDir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  },
+)
+
 test(
   'reusable Server Components compose with client components in a document, a navigation and a refresh',
   { timeout: 120_000 },
   async (t) => {
     await withServerComponentApp(async (origin, browser, hold) => {
+      await t.test('ordinary JSX and TSX leaves hydrate with their Flight props and server-rendered children', () =>
+        checkSchedule(origin, browser),
+      )
+
       await t.test('a managed component hydrates around the Server Component output it receives', async () => {
         hold('atlas', 'activity').succeed()
         hold('atlas', 'detail').succeed()

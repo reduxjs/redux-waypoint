@@ -25,6 +25,7 @@ const hold = upstream.hold
 const routes = defineRoutes([
   layout('./routes/shell.tsx', [
     index('./routes/projects.server.tsx'),
+    route('schedule', './routes/schedule.server.jsx'),
     route('projects/:id', './routes/project.server.tsx'),
     route('panels/:id', './routes/panels.server.tsx'),
     route('summary/:id', './routes/summary.server.tsx'),
@@ -33,10 +34,20 @@ const routes = defineRoutes([
   ]),
 ])
 
-/** Each of these client routes reaches server-only code through a plain module. */
+/** These routes expose a client import of server code, including a client leaf rendered by an explicit server route. */
 const leaks = [
-  { reaches: 'a Server Component', route: './routes/leaky-component.tsx', module: /components\/Initials\.server\.tsx/ },
-  { reaches: 'a server helper', route: './routes/leaky-helper.tsx', module: /projects\.server\.ts/ },
+  {
+    reaches: 'a Server Component',
+    route: './routes/leaky-component.server.tsx',
+    clientFile: '/labels.tsx',
+    module: /components\/Initials\.server\.tsx/,
+  },
+  {
+    reaches: 'a server helper',
+    route: './routes/leaky-helper.tsx',
+    clientFile: '/routes/leaky-helper.tsx',
+    module: /projects\.server\.ts/,
+  },
 ]
 
 let origin: string
@@ -105,6 +116,25 @@ describe('a reusable Server Component', () => {
 
       expect(code).not.toContain('server-component-only')
       expect(code).not.toContain('server-helper-only')
+    }
+  })
+
+  test('renders ordinary JSX and TSX client leaves with Flight props and server children', async () => {
+    const response = await request('/schedule')
+    expect(response.status).toBe(200)
+    const html = markup(await response.text())
+    expect(html).toContain('Schedule for 2027-02-01')
+    expect(html).toContain('Agenda for 2027-02-01')
+    expect(html).toContain('Confirm Atlas for Ada')
+    expect(html).toContain('id="project-heading"')
+
+    const rsc = await builtCode('rsc')
+    expect(rsc).not.toContain('Agenda for ')
+    expect(rsc).not.toContain('assignment-toggle')
+    for (const environment of ['ssr', 'client'] as const) {
+      const code = await builtCode(environment)
+      expect(code).toContain('Agenda for ')
+      expect(code).toContain('assignment-toggle')
     }
   })
 
@@ -246,7 +276,7 @@ describe('server-only modules', () => {
       expect(heading).toHaveProperty('ProjectHeading')
 
       for (const leak of leaks) {
-        const file = leak.route.slice(1)
+        const file = leak.clientFile
 
         await expect(ssr.runner.import(file)).rejects.toThrow(/Server-only module imported in the ssr environment/)
         await expect(ssr.runner.import(file)).rejects.toThrow(leak.module)
@@ -299,7 +329,7 @@ describe('server-only modules', () => {
     }
   })
 
-  test.each(leaks)('a build fails when a client route reaches $reaches through a plain module', async (leak) => {
+  test.each(leaks)('a build fails when client code imports $reaches', async (leak) => {
     const output = await mkdtemp(join(artifacts, 'server-components-leak-'))
 
     try {

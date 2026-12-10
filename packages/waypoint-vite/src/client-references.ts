@@ -1,8 +1,10 @@
-import type { Plugin } from 'vite'
+import type { Plugin, ResolvedConfig } from 'vite'
 
 import MagicString from 'magic-string'
+import { isAbsolute } from 'node:path'
 
 import { isClientView, runtimeModulePath } from './module-ids'
+import { containsPath } from './route-paths'
 
 /** Resolve these client components relative to the runtime module that imports them. */
 const runtimeBoundaries = ['./presentation', './selection-boundary', './component-view']
@@ -21,10 +23,27 @@ const navigationBoundaries = [
   'route-data',
 ]
 
+const runtimeDirectory = runtimeModulePath('')
+
+/** Apply the app's JSX convention only to source modules. Split facades and the framework own their boundaries. */
+function isApplicationJsx(id: string, config: ResolvedConfig, splitModules: ReadonlySet<string>) {
+  if (!/\.[jt]sx$/.test(id) || !isAbsolute(id) || /[?#\0]/.test(id)) return false
+  // Routes can forward a params, search, or props schema from a shared .schema companion, including JSX files.
+  if (/\.(?:server|schema)\.[jt]sx$/.test(id) || splitModules.has(id)) return false
+
+  return (
+    containsPath(config.root, id) &&
+    !containsPath(runtimeDirectory, id) &&
+    !id.includes('/node_modules/') &&
+    !(config.publicDir && containsPath(config.publicDir, id)) &&
+    !config.assetsInclude(id)
+  )
+}
+
 /**
  * plugin-rsc 0.5 registers module and asset manifest entries when its RSC transform
  * sees a client directive. Its runtime registerClientReference alone cannot do that.
- * Mark the existing modules after export separation so upstream owns their reference
+ * Mark client-capable application JSX and existing boundaries after export separation so upstream owns their reference
  * IDs and the SSR and browser graphs still import the same context providers.
  */
 export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
@@ -65,7 +84,13 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
     },
 
     transform(code, id) {
-      if (!boundaries.has(id) && !isClientView(id, splitModules)) return
+      if (
+        !boundaries.has(id) &&
+        !isClientView(id, splitModules) &&
+        !isApplicationJsx(id, this.environment.config, splitModules)
+      ) {
+        return
+      }
 
       const output = new MagicString(code).prepend("'use client';\n")
       return { code: output.toString(), map: output.generateMap({ hires: true, source: id }) }

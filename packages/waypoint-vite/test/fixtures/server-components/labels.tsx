@@ -1,6 +1,6 @@
 import { Initials } from './components/Initials.server'
 
-/** A plain module that reaches a Server Component. Client code can't import it. */
-export function label(id: string) {
+/** This client leaf incorrectly imports its server-rendered content. */
+export function Label({ id }: { id: string }) {
   return <Initials name={id} />
 }
