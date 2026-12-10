@@ -47,7 +47,9 @@ async function checkCompiler(directory: string) {
   assert.match(invalid, /Property 'id'.*Return a plain record from every loader branch/)
   assert.match(invalid, /Property 'id'.*Export params as a Standard Schema/)
   assert.match(invalid, /missing.*Declare caller inputs as a JSON object/)
-  assert.equal(invalid.match(/error TS\d+:/g)?.length, 4, invalid)
+  assert.match(invalid, /Annotate the handler's second argument with ActionArgs<Module> to read params/)
+  assert.match(invalid, /Annotate the handler with this route's ActionArgs<Module>/)
+  assert.equal(invalid.match(/error TS\d+:/g)?.length, 6, invalid)
 
   const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
 

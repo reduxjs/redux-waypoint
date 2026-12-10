@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { RequestMiddleware } from '../../src'
+import type { ActionArgs, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentModules, ModuleTable } from '../../src/server/module-binding'
 import type { RenderDocument } from '../../src/server/request'
@@ -103,6 +103,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   const events: string[] = []
   const loads = vi.fn()
 
+  const projectParams = z.object({ id: z.string() })
   const routes = defineRoutes([layout('shell', [route('projects/:id', 'project')])])
 
   const handle = createFormHandler(
@@ -123,7 +124,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         default: ({ children }: { children: ReactNode }) => children,
       },
       project: {
-        params: z.object({ id: z.string() }),
+        params: projectParams,
         middleware: [
           ({ params, context }) => {
             if ((params as { id: string }).id === 'secret' && context.get(viewer) !== 'Grace') {
@@ -135,11 +136,11 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
           rename: action({
             input: z.object({ name: z.string().trim().min(1, 'Enter a name.'), password: z.string().optional() }),
             preserve: ['name'],
-            handler({ name }, { params, context }) {
+            handler({ name }, { params, context }: ActionArgs<{ params: typeof projectParams }>) {
               events.push('rename')
               if (context.get(viewer) !== 'Ada') throw new Response('Members only', { status: 403 })
 
-              names.set((params as { id: string }).id, name)
+              names.set(params.id, name)
               return { name }
             },
           }),

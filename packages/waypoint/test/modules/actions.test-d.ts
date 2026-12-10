@@ -137,3 +137,62 @@ test('declining the refresh after a success doesn’t change how the browser cal
   // @ts-expect-error The option is a boolean, not a policy name.
   action({ input: z.object({ note: z.string() }), revalidate: 'none', handler() {} })
 })
+
+test('an unannotated handler can use request services before it knows its owning route', () => {
+  action({
+    input: z.undefined(),
+    handler(_, { params, search, request, store, context }) {
+      expectTypeOf(request).toEqualTypeOf<Request>()
+      expectTypeOf(context).toEqualTypeOf<ActionArgs['context']>()
+      expectTypeOf(store).toEqualTypeOf<ActionArgs['store']>()
+      // @ts-expect-error The route may have parsed id as something other than a string.
+      void params.id
+      // @ts-expect-error Only the owning route determines the parsed search type.
+      void search.tags
+    },
+  })
+})
+
+test('the owner must supply the URL inputs an action handler accepts', () => {
+  const params = z.object({ id: z.coerce.number() })
+  const search = z.object({ page: z.coerce.number() })
+  type Owner = { params: typeof params; search: typeof search; actions: typeof actions }
+  type Wrong = { params: typeof params; search: typeof params }
+  const actions = {
+    local: action({
+      input: z.string(),
+      handler(text, { params, search }: ActionArgs<Owner>) {
+        return { text, id: params.id, page: search.page }
+      },
+    }),
+    reusable: action({
+      input: z.string(),
+      handler(text, _args: { params: { id: string | number } }) {
+        return text
+      },
+    }),
+    wrongSearch: action({
+      input: z.string(),
+      handler(text, _args: ActionArgs<Wrong>) {
+        return text
+      },
+    }),
+    wrongParams: action({
+      input: z.string(),
+      handler(text, _args: { params: { id: string } }) {
+        return text
+      },
+    }),
+  }
+  type Calls = RouteProps<Owner>['actions']
+  expectTypeOf<Calls['local']>().toEqualTypeOf<ActionCall<string, { text: string; id: number; page: number }>>()
+  expectTypeOf<Calls['reusable']>().toEqualTypeOf<ActionCall<string, string>>()
+
+  function call(bound: Calls) {
+    // @ts-expect-error The owner's parsed search does not have the required id.
+    void bound.wrongSearch('test')
+    // @ts-expect-error The owner's parsed id is a number.
+    void bound.wrongParams('test')
+  }
+  expectTypeOf(call).toBeFunction()
+})

@@ -22,7 +22,11 @@ export type InputField<Schema extends StandardSchemaV1> = FieldNames<StandardSch
  * A server action declared in a route module's `actions` export. `Args` is the type the handler's second parameter
  * declares, usually `ActionArgs<Module, AppStore>`.
  */
-export interface Action<Schema extends StandardSchemaV1 = StandardSchemaV1, Result = unknown, Args = ActionArgs> {
+export interface Action<
+  Schema extends StandardSchemaV1 = StandardSchemaV1,
+  Result = unknown,
+  Args = ActionArgs<never>,
+> {
   /** A Standard Schema that validates the caller's input before the handler runs. */
   readonly input: Schema
   /** Perform the mutation with the validated input. Return or throw a Response to answer with it, such as a redirect. */
@@ -112,7 +116,7 @@ function isStandardSchema(value: unknown): value is StandardSchemaV1 {
  *   }),
  * }
  */
-export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs>(
+export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs<never>>(
   declaration: Action<Schema, Result, Args> & CheckedInput<Schema> & CheckedResult<Result>,
 ): Action<Schema, Result, Args> {
   if (!isStandardSchema(declaration?.input)) throw new TypeError('An action input must be a Standard Schema.')

@@ -104,6 +104,13 @@ export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = 
   ModuleInputs<Module> &
   ServerArgs<RequestContext> & { store: AppStore }
 
+/** An action declared on its own has no route from which to infer parsed URL inputs. */
+type UnboundActionInputs = {
+  [
+    Key in 'params' | 'search'
+  ]: Invalid<`Annotate the handler's second argument with ActionArgs<Module> to read ${Key}.`>
+}
+
 /**
  * The second argument of an action handler: the route's parsed inputs, the request, the request context and a store
  * created for this request. The store's state isn't sent to the browser. After a successful action, unless it declares
@@ -112,7 +119,9 @@ export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = 
  * `request.signal` aborts when the client disconnects, but the handler keeps running. Pass the signal only to work
  * that is safe to stop partway through.
  */
-export type ActionArgs<Module = unknown, AppStore = DefaultStore> = ModuleInputs<Module> &
+export type ActionArgs<Module = unknown, AppStore = DefaultStore> = ([Module] extends [never]
+  ? UnboundActionInputs
+  : ModuleInputs<Module>) &
   ServerArgs<RequestContext> & { store: AppStore }
 
 /**
@@ -168,15 +177,20 @@ export type ActionCall<Input, Data> = (
   ...args: undefined extends Input ? [input?: Input, options?: ActionOptions] : [input: Input, options?: ActionOptions]
 ) => Promise<ActionResult<Data>>
 
-/** The browser sends the schema's input type, and the handler receives its output type. */
-type RouteAction<Declared> =
-  Declared extends Action<infer Schema, infer Result, never>
-    ? ActionCall<StandardSchemaV1.InferInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
+/** Compare only the URL inputs the handler requires. The route module does not identify the application's store. */
+type HandlerInputs<Args> = Args extends UnboundActionInputs ? {} : Pick<Args, Extract<'params' | 'search', keyof Args>>
+
+/** Check the handler against its owner here, after the module's action declarations have been inferred. */
+type RouteAction<Declared, Module> =
+  Declared extends Action<infer Schema, infer Result, infer Args>
+    ? ModuleInputs<Module> extends HandlerInputs<Args>
+      ? ActionCall<StandardSchemaV1.InferInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
+      : Invalid<"Annotate the handler with this route's ActionArgs<Module> or accept its parsed params and search.">
     : never
 
 /** A module that exports `actions` receives a callable for each one. */
 type ActionProps<Module> = Module extends { actions: infer Actions }
-  ? { actions: { readonly [Name in keyof Actions]: RouteAction<Actions[Name]> } }
+  ? { actions: { readonly [Name in keyof Actions]: RouteAction<Actions[Name], Module> } }
   : {}
 
 /**
