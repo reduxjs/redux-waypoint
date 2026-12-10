@@ -51,3 +51,10 @@ describe('an action’s revalidate option', () => {
     expect(() => action(declaration as never)).toThrow('An action’s revalidate option must be true or false.')
   })
 })
+
+test('an action without input rejects preserved field names and malformed explicit schemas', () => {
+  expect(() => action({ preserve: ['name'], handler() {} } as never)).toThrow(/no fields to preserve/)
+  for (const input of [null, undefined, {}, false]) {
+    expect(() => action({ input, handler() {} } as never)).toThrow(/must be a Standard Schema/)
+  }
+})

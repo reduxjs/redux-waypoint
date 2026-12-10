@@ -52,7 +52,6 @@ export const actions = {
   }),
   /** Archiving answers with a redirect to the archive. */
   archive: action({
-    input: v.object({}),
     handler(_input, { request }: ActionArgs<Module, AppStore>) {
       return Response.redirect(new URL('/archived', request.url), 303)
     },

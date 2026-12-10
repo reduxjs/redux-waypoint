@@ -180,11 +180,16 @@ export type ActionCall<Input, Data> = (
 /** Compare only the URL inputs the handler requires. The route module does not identify the application's store. */
 type HandlerInputs<Args> = Args extends UnboundActionInputs ? {} : Pick<Args, Extract<'params' | 'search', keyof Args>>
 
+/** Direct calls can omit input. A form with no fields supplies the empty record. */
+type CallerInput<Schema> = Schema extends StandardSchemaV1
+  ? StandardSchemaV1.InferInput<Schema>
+  : undefined | Record<string, never>
+
 /** Check the handler against its owner here, after the module's action declarations have been inferred. */
 type RouteAction<Declared, Module> =
   Declared extends Action<infer Schema, infer Result, infer Args>
     ? ModuleInputs<Module> extends HandlerInputs<Args>
-      ? ActionCall<StandardSchemaV1.InferInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
+      ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>>
       : Invalid<"Annotate the handler with this route's ActionArgs<Module> or accept its parsed params and search.">
     : never
 

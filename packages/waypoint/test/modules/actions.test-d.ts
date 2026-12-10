@@ -196,3 +196,28 @@ test('the owner must supply the URL inputs an action handler accepts', () => {
   }
   expectTypeOf(call).toBeFunction()
 })
+
+test('an argumentless action receives undefined and retains route and result inference', () => {
+  type Module = { params: Renamable['params']; actions: { visit: typeof visit } }
+  const visit = action({
+    handler(input, { params }: ActionArgs<Module>) {
+      expectTypeOf(input).toEqualTypeOf<undefined>()
+      return { id: params.id }
+    },
+  })
+  type Visit = RouteProps<Module>['actions']['visit']
+
+  function check(call: Visit) {
+    expectTypeOf(call()).toEqualTypeOf<Promise<ActionResult<{ id: number }>>>()
+    void call(undefined, { signal: new AbortController().signal })
+    // @ts-expect-error An argumentless action accepts no fields.
+    void call({ id: '42' })
+    // @ts-expect-error null is an explicit payload.
+    void call(null)
+  }
+  expectTypeOf(check).toBeFunction()
+  // @ts-expect-error An argumentless action has no field names to preserve.
+  action({ preserve: ['name'], handler() {} })
+  // @ts-expect-error Omitting a schema does not make a Date valid action data.
+  action({ handler: () => new Date() })
+})

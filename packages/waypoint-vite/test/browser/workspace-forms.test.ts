@@ -511,7 +511,7 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       assert.deepEqual(record.errors, [])
     })
 
-    await t.test('a Form with no fields of its own submits with or without JavaScript', async () => {
+    await t.test('an argumentless action accepts an empty form with or without JavaScript', async () => {
       // Without JavaScript, the browser posts the hidden field that names the action, and the archive answers.
       const native = await openPage(workspace, { javaScriptEnabled: false, expectedErrors })
       await native.page.goto('/projects/archive-native')
@@ -535,6 +535,32 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       await record.page.getByRole('heading', { name: 'Archived projects' }).waitFor()
       assert.equal(record.submissions, 0)
       assert.deepEqual(record.errors, [])
+    })
+
+    await t.test('a named submit button is unexpected input to an argumentless action', async () => {
+      for (const javaScriptEnabled of [false, true]) {
+        const record = await openPage(workspace, { javaScriptEnabled, expectedErrors })
+        const { page } = record
+        const url = `${origin}/projects/archive-extra`
+        await page.goto(url)
+        if (javaScriptEnabled) await hydrated(page)
+
+        // A successful archive redirects. Even a field whose value is empty must keep this submission from running.
+        const archive = button(page, 'Archive')
+        await archive.evaluate((element) => {
+          Object.assign(element, { name: 'unexpected', value: '' })
+        })
+        const answered = page.waitForResponse((response) => response.request().method() === 'POST')
+        await archive.click()
+        const response = await answered
+        assert.equal(response.status(), 422)
+        if (javaScriptEnabled) {
+          assert.deepEqual(await response.json(), { issues: [{ message: 'This action does not accept input.' }] })
+        }
+        assert.equal(page.url(), url)
+        assert.equal(record.refreshes, 0)
+        assert.deepEqual(record.errors, [])
+      }
     })
 
     await t.test('a complete document hydrates, calls an action through Waypoint and navigates in place', async () => {

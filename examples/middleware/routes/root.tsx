@@ -1,7 +1,6 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { action, Form, Link, response } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { currentUser, sessionCookie, signedInCookie } from '../session'
 
@@ -28,8 +27,6 @@ export function loader({ context }: LoaderArgs<Module>) {
 
 export const actions = {
   signOut: action({
-    // The sign-out form sends no fields.
-    input: z.object({}),
     handler() {
       // Clear the demo cookie and go home. Waypoint keeps the Set-Cookie header on the redirect.
       throw new Response(null, {

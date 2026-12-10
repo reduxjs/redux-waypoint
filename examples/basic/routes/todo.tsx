@@ -19,8 +19,6 @@ export function loader({ params }: LoaderArgs<Module>) {
 
 export const actions = {
   remove: action({
-    // This action takes no input, so the browser calls it as `actions.remove()`.
-    input: z.undefined(),
     handler(_input, { params, request }: ActionArgs<Module>) {
       removeTodo(params.id)
 

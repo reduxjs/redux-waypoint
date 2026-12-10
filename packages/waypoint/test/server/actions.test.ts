@@ -184,6 +184,50 @@ describe('a declared action', () => {
     expect(await result.json()).toEqual({ data: { label: 'parsed', id: 42, tags: ['a', 'b'] } })
   })
 
+  test('an argumentless handler receives undefined for a direct call or an empty form object', async () => {
+    const save = vi.fn((_input: undefined) => 'saved')
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: { actions: { save: action({ handler: save }) }, default: () => null },
+    })
+    const identity = await actionOf(routes, 'home', 'save')
+
+    for (const input of [undefined, {}]) {
+      const result = await handle(post('/', identity, input))
+      expect(result.status).toBe(200)
+      expect(await result.json()).toEqual({ data: 'saved' })
+    }
+    expect(save.mock.calls.map(([input]) => input)).toEqual([undefined, undefined])
+
+    for (const input of [null, '', 0, false, [], ['field'], { name: '' }, { ['__proto__']: 'field' }]) {
+      const result = await handle(post('/', identity, input))
+      expect(result.status).toBe(422)
+      expect(result.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
+      expect(await result.json()).toEqual({ issues: [{ message: 'This action does not accept input.' }] })
+    }
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  test('explicit schemas still distinguish an empty object from an omitted argument', async () => {
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: {
+        actions: {
+          fields: action({ input: z.strictObject({}), handler: (fields) => fields }),
+          nothing: action({ input: z.undefined(), handler() {} }),
+        },
+        default: () => null,
+      },
+    })
+    const fields = await actionOf(routes, 'home', 'fields')
+    const nothing = await actionOf(routes, 'home', 'nothing')
+
+    expect(await (await handle(post('/', fields, {}))).json()).toEqual({ data: {} })
+    expect((await handle(post('/', fields))).status).toBe(422)
+    expect((await handle(post('/', nothing, {}))).status).toBe(422)
+    expect((await handle(post('/', nothing))).status).toBe(200)
+  })
+
   test('answers invalid input with the schema issues and doesn’t run the handler', async () => {
     const app = await projectsApp()
 
