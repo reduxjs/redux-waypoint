@@ -49,7 +49,9 @@ async function checkCompiler(directory: string) {
   assert.match(invalid, /missing.*Declare caller inputs as a JSON object/)
   assert.match(invalid, /Annotate the handler's second argument with ActionArgs<Module> to read params/)
   assert.match(invalid, /Annotate the handler with this route's ActionArgs<Module>/)
-  assert.equal(invalid.match(/error TS\d+:/g)?.length, 6, invalid)
+  assert.match(invalid, /Invalid route template.*users\/:user-id.*Use whole parameter segments/)
+  assert.match(invalid, /Invalid route template.*files\/\*\/edit.*final \* for a splat/)
+  assert.equal(invalid.match(/error TS\d+:/g)?.length, 8, invalid)
 
   const browser = compile(directory, ['-p', 'browser', '--listFilesOnly'])
 
