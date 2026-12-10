@@ -8,6 +8,6 @@
     "emitDeclarationOnly": true,
     "outDir": "./node_modules/.cache/node-types"
   },
-  "include": ["vite.config.ts", "routes.ts", "*.server.ts"],
+  "include": ["vite.config.ts", "*.server.ts"],
   "exclude": []
 }

@@ -133,8 +133,9 @@ try {
     `
     import { Link } from '@reduxjs/waypoint'
     import { Widget } from 'packed-widget'
+    import { readTitle } from './title.server'
     export default function Detail() {
-      return <Link to="."><Widget /></Link>
+      return <section aria-label={readTitle()}><Link to="."><Widget /></Link></section>
     }
   `,
   )
@@ -212,8 +213,8 @@ try {
       const response = await fetch('http://127.0.0.1:' + port + '/', { signal: AbortSignal.timeout(15000) })
       assert.equal(response.status, 200)
       const detail = await fetch('http://127.0.0.1:' + port + '/detail', { signal: AbortSignal.timeout(15000) })
-      assert.equal(detail.status, mode === 'explicit' ? 200 : 404)
-      if (mode === 'explicit') assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
+      assert.equal(detail.status, 200)
+      assert.ok((await detail.text()).includes('<section aria-label="Packed application"><a href="/detail"><strong>Installed widget</strong></a></section>'))
       const summary = await fetch('http://127.0.0.1:' + port + '/summary', { signal: AbortSignal.timeout(15000) })
       assert.equal(summary.status, mode === 'explicit' ? 200 : 404)
       if (mode === 'explicit') assert.match(await summary.text(), /Selected from server, hook from server, archived packed-query-implementation-only/)
@@ -280,8 +281,8 @@ try {
     assert.ok(html.includes('<strong>Badge 42</strong>'))
     const detail = await handle(new Request('https://example.test/detail'))
     const explicit = process.argv[1] === 'explicit'
-    assert.equal(detail.status, explicit ? 200 : 404)
-    if (explicit) assert.ok((await detail.text()).includes('<a href="/detail"><strong>Installed widget</strong></a>'))
+    assert.equal(detail.status, 200)
+    assert.ok((await detail.text()).includes('<section aria-label="Packed application"><a href="/detail"><strong>Installed widget</strong></a></section>'))
     const summary = await handle(new Request('https://example.test/summary'))
     assert.equal(summary.status, explicit ? 200 : 404)
     if (explicit) assert.match(await summary.text(), /Selected from server, hook from server, archived packed-query-implementation-only/)

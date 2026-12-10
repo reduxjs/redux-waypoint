@@ -15,6 +15,6 @@
     "noEmit": true
   },
   "include": ["components", "routes", "*.ts"],
-  "exclude": ["vite.config.ts", "routes.ts", "*.server.ts"],
+  "exclude": ["vite.config.ts", "*.server.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

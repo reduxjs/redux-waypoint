@@ -31,18 +31,19 @@ test('discovery produces the explicit manifest, including indexes below layoutle
     'index.tsx',
     'about.tsx',
     'Zoo.tsx',
-    'projects/layout.tsx',
+    'projects/layout.server.tsx',
     'projects/index.tsx',
-    'projects/[projectId]/index.tsx',
+    'projects/[projectId]/index.server.jsx',
     'projects/[projectId]/edit.tsx',
     'projects/[projectId]/history/first.tsx',
     'projects/[projectId]/edit.schema.tsx',
     'projects/[projectId]/edit.server.ts',
     'projects/editor.client.tsx',
+    'projects/badge.client.server.tsx',
     'projects/activity.server.tsx',
     'assets/logo.svg',
     '.scratch/broken.tsx',
-    '[unused]/info.server.tsx',
+    '[unused]/info.server.js',
   ]
 
   const expected = defineRoutes([
@@ -50,9 +51,10 @@ test('discovery produces the explicit manifest, including indexes below layoutle
       index('./pages/index.tsx'),
       route('Zoo', './pages/Zoo.tsx'),
       route('about', './pages/about.tsx'),
-      route('projects', './pages/projects/layout.tsx', [
+      route('projects', './pages/projects/layout.server.tsx', [
         index('./pages/projects/index.tsx'),
-        route(':projectId', './pages/projects/[projectId]/index.tsx'),
+        route('activity', './pages/projects/activity.server.tsx'),
+        route(':projectId', './pages/projects/[projectId]/index.server.jsx'),
         route(':projectId/edit', './pages/projects/[projectId]/edit.tsx'),
         route(':projectId/history/first', './pages/projects/[projectId]/history/first.tsx'),
       ]),
@@ -68,7 +70,7 @@ test('discovery produces the explicit manifest, including indexes below layoutle
     const match = createRouteMatcher(manifest)('/projects/a%2Fb/edit')
     expect(match?.chain.map(({ file }) => file)).toEqual([
       './pages/layout.tsx',
-      './pages/projects/layout.tsx',
+      './pages/projects/layout.server.tsx',
       './pages/projects/[projectId]/edit.tsx',
     ])
     expect(match?.params.projectId).toBe('a/b')
@@ -115,6 +117,10 @@ test('a reserved file and an ordinary directory of the same name have distinct U
 test.each([
   [['index.tsx', 'index.jsx'], /Duplicate index.*index\.jsx.*index\.tsx/],
   [['pages/layout.tsx', 'pages/layout.jsx'], /Duplicate layout.*layout\.jsx.*layout\.tsx/],
+  [['about.tsx', 'about.server.tsx'], /Duplicate about.*about\.server\.tsx.*about\.tsx/],
+  [['layout.server.jsx', 'layout.tsx'], /Duplicate layout.*layout\.server\.jsx.*layout\.tsx/],
+  [['index.server.tsx', 'index.server.jsx'], /Duplicate index.*index\.server\.jsx.*index\.server\.tsx/],
+  [['about.server.tsx', 'about/index.tsx'], /Ambiguous routes.*about\.server\.tsx.*about\/index\.tsx/],
   [['about.tsx', 'about/index.tsx'], /Ambiguous routes.*about\.tsx.*about\/index\.tsx/],
   [['about.tsx', 'about/layout.tsx'], /Ambiguous routes.*about\.tsx.*about\/layout\.tsx/],
   [['[id]/view.tsx', '[name]/view.tsx'], /Ambiguous routes.*:id\/view.*\[id\]\/view.*:name\/view.*\[name\]\/view/],

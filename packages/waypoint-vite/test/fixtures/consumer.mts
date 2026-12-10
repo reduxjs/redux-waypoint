@@ -4,8 +4,8 @@ import type { ConfigEnv, PluginOption } from 'vite'
 import { defineRoutes, index, route } from '@reduxjs/waypoint'
 import { waypoint } from '@reduxjs/waypoint-vite'
 
-// Explicit configuration can register the Server Component that discovery treats as a companion. It also adds an RTK
-// Query route from outside the routes directory, so discovered mode keeps covering an app with the default store.
+// Explicit configuration adds an RTK Query route from outside the routes directory. Both modes serve the
+// Server Component and ordinary client route. Discovered mode uses the default store.
 const routes = defineRoutes([
   index('./routes/index.tsx'),
   route('detail', './routes/detail.server.tsx'),

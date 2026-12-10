@@ -4,13 +4,13 @@ import { Link, response } from '@reduxjs/waypoint'
 import { Suspense } from 'react'
 import { z } from 'zod'
 
-import { findArticle, paragraphs } from '../articles.server'
-import { Byline } from '../components/Byline.server'
-import { MoreToRead } from '../components/MoreToRead.server'
-import ReadToggle from '../components/ReadToggle'
-import Shelf from '../components/Shelf'
+import { findArticle, paragraphs } from '../../../articles.server'
+import { Byline } from '../../../components/Byline.server'
+import { MoreToRead } from '../../../components/MoreToRead.server'
+import ReadToggle from '../../../components/ReadToggle'
+import Shelf from '../../../components/Shelf'
 
-type Module = typeof import('./article.server')
+type Module = typeof import('./index.server')
 
 export const params = z.object({ slug: z.string() })
 

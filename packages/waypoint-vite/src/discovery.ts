@@ -17,9 +17,12 @@ interface RouteDirectory {
   directories: RouteDirectory[]
 }
 
-/** Only visible JSX and TSX route files count. Companion files belong to their route. */
-export function isRouteFile(name: string) {
-  return /\.[jt]sx$/.test(name) && !name.startsWith('.') && !/\.(?:server|client|schema)\./.test(name)
+/** The route's name without its JSX extension or optional server suffix. Companion files have no route name. */
+export function routeModuleName(filename: string) {
+  const name = filename.replace(/(?:\.server)?\.[jt]sx$/, '')
+  if (name === filename || filename.startsWith('.') || /\.(?:server|client|schema)(?:\.|$)/.test(name)) return
+
+  return name
 }
 
 /** Reject names that would turn a literal filename into a different route pattern. */
@@ -57,8 +60,10 @@ function readDirectory(root: string, path: string): RouteDirectory {
       const hasRoutes = subdirectory.modules.size > 0 || subdirectory.directories.length > 0
 
       if (hasRoutes) directories.push(subdirectory)
-    } else if (entry.isFile() && isRouteFile(entry.name)) {
-      const name = entry.name.replace(/\.[jt]sx$/, '')
+    } else if (entry.isFile()) {
+      const name = routeModuleName(entry.name)
+      if (name === undefined) continue
+
       const file = './' + relative(root, entryPath).split(sep).join('/')
       const previous = modules.get(name)
 
