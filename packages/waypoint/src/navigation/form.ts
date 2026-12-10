@@ -10,6 +10,9 @@ import { withNativeSubmission } from './native-submission'
 import { NavigationContext } from './navigation-context'
 import { ResettableFields } from './resettable-fields'
 
+// Only hydrated submissions report callback errors. Core also compiles without browser globals.
+declare function reportError(error: unknown): void
+
 /** Raw, pre-validation values. Even a scalar schema field can have been submitted more than once. */
 type FormValues<Field extends string> = { readonly [Name in Field]?: FormFields[string] }
 
@@ -100,6 +103,13 @@ type FormAttributes = Omit<ComponentPropsWithRef<'form'>, 'action' | 'method' | 
 export type FormProps<Call extends RouteActionCall> = FormAttributes & {
   /** A route action from the route component's `actions` prop. */
   action: Call
+  /**
+   * Called once with the answer to a hydrated submission, after the action settles and the Form queues its reset.
+   * The callback belongs to the submission, so it still runs if navigation unmounts the Form. Native submissions
+   * can render an answer without invoking it. The Form does not wait for asynchronous callbacks. A thrown error
+   * or rejected promise is reported to the browser independently of the submission.
+   */
+  onResult?: (result: CallResult<Call>) => void | Promise<void>
   /** The form's contents, or a function that renders them from the last answer. */
   children?: ReactNode | ((result: CallResult<Call> | null) => ReactNode)
 }
@@ -162,6 +172,7 @@ type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: o
 export function Form<Call extends RouteActionCall>({
   action,
   children,
+  onResult,
   ref,
   ...formAttributes
 }: FormProps<Call> & CheckedAction<Call>): ReactElement {
@@ -201,6 +212,11 @@ export function Form<Call extends RouteActionCall>({
 
       // Render the answer with React's reset of the form, in the action's transition.
       startTransition(() => setAnswer((previous) => ({ result, visit, key: (previous?.key ?? 0) + 1 })))
+      if (onResult) {
+        void Promise.resolve()
+          .then(() => onResult(result))
+          .catch(reportError)
+      }
     } finally {
       submitting.current = false
     }

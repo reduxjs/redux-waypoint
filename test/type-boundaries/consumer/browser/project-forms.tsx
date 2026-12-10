@@ -13,6 +13,9 @@ export type RefreshCall = Expect<
   Equal<Actions['refresh'], ActionCall<undefined | Record<string, never>, { path: string }, never>>
 >
 
+type RenameCallback = NonNullable<FormProps<Actions['rename']>['onResult']>
+export type RenameCallbackResult = Expect<Equal<Parameters<RenameCallback>[0], FormResult<Renamed, 'name'>>>
+
 export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed, 'name'> | null>>
 
 // Declining the refresh doesn't change how the browser calls the action or what it receives.

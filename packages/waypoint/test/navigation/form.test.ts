@@ -2,7 +2,7 @@ import type { ActionResult } from '../../src'
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { Form } from '../../src'
 import { registerFormTarget } from '../../src/navigation/form'
@@ -38,6 +38,7 @@ test('a Form’s HTML posts URL-encoded fields to the page and names the action 
 })
 
 test('a Form renders its contents from the answer to the native submission that rendered the page', () => {
+  const onResult = vi.fn()
   const action = routeAction({
     status: 'invalid',
     issues: [{ message: 'Enter a name.', path: ['name'] }],
@@ -47,6 +48,7 @@ test('a Form renders its contents from the answer to the native submission that 
   const html = renderToStaticMarkup(
     createElement(Form, {
       action,
+      onResult,
       children: (result) =>
         result?.status === 'invalid'
           ? [
@@ -57,6 +59,7 @@ test('a Form renders its contents from the answer to the native submission that 
     }),
   )
 
+  expect(onResult).not.toHaveBeenCalled()
   expect(html).toContain('<input name="name" value="  "/><p>Enter a name.</p>')
 })
 
