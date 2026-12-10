@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from 'vite'
 
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
@@ -12,6 +12,12 @@ export type ComponentFile = {
   loader: boolean
   /** A `props` schema lets the browser load the component with a request of its own. */
   props: boolean
+}
+
+/** Resolved directory used by the source guard, and the modules discovered for the current Vite config. */
+export type ComponentRegistry = {
+  directory: string
+  files: Map<string, ComponentFile>
 }
 
 /**
@@ -47,15 +53,15 @@ export function componentExports(file: string) {
 }
 
 /**
- * Find managed modules under the app's `components/` directory by their exports. Ordinary JSX files keep their
+ * Find managed modules under the configured directory by their exports. Ordinary JSX files keep their
  * normal build behavior.
  */
-export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlySet<string>) {
-  const directory = join(config.root, 'components')
+export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlySet<string>, directory: string) {
   const files = new Map<string, ComponentFile>()
-  if (!existsSync(directory)) return files
-
-  validateModuleDirectory(config.root, directory, config.publicDir, 'components directory')
+  validateModuleDirectory(config.root, directory, config.publicDir, 'componentsDir')
+  const stats = statSync(directory, { throwIfNoEntry: false })
+  if (!stats) return files
+  if (!stats.isDirectory()) throw new Error(`Expected componentsDir "${directory}" to be a directory.`)
 
   /** Visit siblings in filename order so the generated bindings are reproducible. */
   function visit(path: string) {

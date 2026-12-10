@@ -1,7 +1,7 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
 import type { PluginOption } from 'vite'
 
-import type { ComponentFile } from './component-files'
+import type { ComponentRegistry } from './component-files'
 
 import rsc from '@vitejs/plugin-rsc'
 import { normalizePath } from 'vite'
@@ -13,11 +13,18 @@ import { isComponentData } from './module-ids'
 import { routeModules } from './route-modules'
 
 export type WaypointOptions = {
-  /** Optional shared module whose default export is a defineStore() factory. */
-  store?: string
   /**
-   * Optional .server module exporting application middleware. It runs for every method before Waypoint reads the
-   * body, validates its protocol or matches routes. An endpoint that answers directly owns its authorization and
+   * Name the shared module whose default export is a defineStore() factory. When omitted, use store.ts or
+   * store.js at the Vite root. If neither exists, use Waypoint's default store. Derive application store types
+   * from the same factory used here.
+   */
+  store?: string
+  /** Discover managed components in this Vite-root-relative directory (default: components/). */
+  componentsDir?: string
+  /**
+   * Name the .server module exporting application middleware. When omitted, use middleware.server.ts or
+   * middleware.server.js at the Vite root if present. Middleware runs for every method before Waypoint reads
+   * the body, validates its protocol or matches routes. An endpoint that answers directly owns its authorization and
    * cross-origin policy. Call next() with the body unread to continue into Waypoint. Optionally export
    * `reportError: RequestErrorReporter` to receive server failures with the request, phase and available file name.
    */
@@ -45,7 +52,7 @@ export function waypoint(options: WaypointOptions = {}): PluginOption[] {
   // The build plugins share these resolved IDs so they agree on which files need separate view and data exports.
   // Refresh them whenever Vite resolves the config.
   const splitModules = new Set<string>()
-  const components = new Map<string, ComponentFile>()
+  const components: ComponentRegistry = { directory: '', files: new Map() }
 
   return [
     applicationEntries(options, splitModules, components),
