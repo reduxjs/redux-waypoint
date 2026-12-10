@@ -211,23 +211,23 @@ function withoutStorage(response: Response) {
  * Middleware uses the response's request, whose signal aborts when the delivered body ends or the caller disconnects.
  * Middleware can still be producing its response after the page ends, for example by proxying a fetch.
  */
-function startRequest(incoming: Request, body?: string) {
+function startRequest(incoming: Request) {
   const responseWork = new AbortController()
   const signal = AbortSignal.any([incoming.signal, responseWork.signal])
 
-  // A hosting adapter may wrap the incoming Request. Clone a bodyless GET before attaching the response signal. Waypoint
-  // has already read an action's body, so its copy gets the same text.
-  const request =
-    body === undefined
-      ? withSignal(incoming.clone(), signal)
-      : new Request(incoming.url, {
-          method: incoming.method,
-          headers: incoming.headers,
-          body,
-          signal,
-          referrer: incoming.referrer,
-          referrerPolicy: incoming.referrerPolicy,
-        })
+  // A hosting adapter may wrap the request. For a bodyless request its clone gives us a native Request.
+  // Share an upload's stream directly: cloning it would tee it and buffer an unused branch.
+  const request = incoming.body
+    ? new Request(incoming.url, {
+        method: incoming.method,
+        headers: incoming.headers,
+        body: incoming.body,
+        duplex: 'half',
+        signal,
+        referrer: incoming.referrer,
+        referrerPolicy: incoming.referrerPolicy,
+      })
+    : withSignal(incoming.clone(), signal)
 
   /** Keep the response's work running until its body ends. HEAD gets the status and headers without a body. */
   function deliver(response: Response, isHead: boolean) {
@@ -375,38 +375,12 @@ export function createRequestHandler(
   const actionOwners = nameActionOwners(routes, bindings)
 
   return async (incoming: Request): Promise<Response> => {
-    if (!allowed.includes(incoming.method)) {
-      return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
-    }
-
-    // Hashing is asynchronous, so a request may wait for the names that pages and actions use for action owners.
-    const owners = acceptsActions ? await actionOwners : new Map<number, string>()
-
     incoming.signal.throwIfAborted()
-
-    // A component request passes its own protocol checks. Without an endpoint, no component can load this way.
     let component: { call: ComponentCall; endpoint: ComponentEndpoint } | undefined
-    if (incoming.headers.has(componentHeader)) {
-      if (!components) return statusDocument(404)
-
-      const call = readComponentCall(incoming, components.isLoadable)
-      if (call instanceof Response) return call
-
-      component = { call, endpoint: components }
-    }
-
-    // Only a POST can run an action, and only after the request passes the protocol checks.
     let action: ActionCall | undefined
-    if (incoming.method === 'POST' && !component) {
-      const call = await readActionCall(incoming)
-      if (call instanceof Response) return call
-
-      action = call
-    }
-
     const isHead = incoming.method === 'HEAD'
     const { pathname, search } = new URL(incoming.url)
-    const { request, deliver } = startRequest(incoming, action?.body)
+    const { request, deliver } = startRequest(incoming)
 
     // Waits race the incoming signal. The response's signal also aborts when an answer that didn't wait for the page
     // ends, but that isn't a cancellation.
@@ -465,7 +439,7 @@ export function createRequestHandler(
 
       return runAction(call, {
         chain: route.match.chain,
-        owners,
+        owners: await actionOwners,
         bindings,
         inputsByFile: route.inputs,
         args: { request: pass.request, context: pass.context.loaders },
@@ -601,7 +575,7 @@ export function createRequestHandler(
         loaderArgs,
         preparation.reader,
         selectionSignal,
-        owners,
+        await actionOwners,
         browserFiles,
       )
       const document: MatchedDocument = {
@@ -641,13 +615,33 @@ export function createRequestHandler(
 
     const pass = startPass(request, 'streaming')
     const response = await runPass(pass, async (args) => {
+      if (!allowed.includes(request.method)) {
+        return new Response(null, { status: 405, headers: { Allow: allowed.join(', ') } })
+      }
+
+      let routePass = pass
+      if (incoming.headers.has(componentHeader)) {
+        if (!components) return statusDocument(404)
+        const call = readComponentCall(incoming, components.isLoadable)
+        if (call instanceof Response) return call
+        component = { call, endpoint: components }
+      } else if (request.method === 'POST') {
+        // Validate the incoming protocol headers even if middleware changed its own request headers.
+        const call = await readActionCall(incoming, request)
+        if (call instanceof Response) return call
+        action = call
+
+        // Validation consumed the stream. Route middleware and the handler receive its bounded, validated body.
+        routePass = { ...pass, request: new Request(request, { body: call.body, referrer: request.referrer, referrerPolicy: request.referrerPolicy }) }
+      }
+
       const route = await matchRoute()
       if (route instanceof Response) return route
 
-      return runRouteMiddleware(route, args, () => {
+      return runRouteMiddleware(route, { ...args, request: routePass.request }, () => {
         if (component) return componentStep(component, pass, route)
 
-        return action ? actionStep(action, pass, route) : pageStep(pass, route)
+        return action ? actionStep(action, routePass, route) : pageStep(pass, route)
       })
     })
 

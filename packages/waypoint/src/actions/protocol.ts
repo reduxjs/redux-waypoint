@@ -16,7 +16,7 @@ export const actionRevalidateHeader = 'X-Waypoint-Action-Revalidate'
 /** The input failed the action's schema. The body has the issues. */
 export const invalidStatus = 422
 
-/** Waypoint reads an action's whole body before middleware runs, so it caps the body's size. */
+/** Waypoint reads an action's whole body before route middleware runs, so it caps the body's size. */
 export const maxBodyBytes = 1024 * 1024
 
 function mediaType(contentType: string | null) {

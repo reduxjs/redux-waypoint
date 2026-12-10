@@ -415,7 +415,7 @@ test.each([
   expect(routeMiddleware).not.toHaveBeenCalled()
 })
 
-test('unsupported methods answer 405 without running middleware', async () => {
+test('unsupported methods answer 405 after application middleware and before route middleware', async () => {
   const appMiddleware = vi.fn()
   const routeMiddleware = vi.fn()
   const handle = createDocumentHandler(
@@ -428,8 +428,65 @@ test('unsupported methods answer 405 without running middleware', async () => {
   const response = await handle(request('/', { method: 'POST' }))
 
   expect(response.status).toBe(405)
-  expect(appMiddleware).not.toHaveBeenCalled()
+  expect(appMiddleware).toHaveBeenCalledOnce()
   expect(routeMiddleware).not.toHaveBeenCalled()
+})
+
+test.each(['OPTIONS', 'DELETE', 'POST', 'PUT'])('application middleware can own a %s endpoint', async (method) => {
+  const routeMiddleware = vi.fn()
+  const handle = createDocumentHandler(
+    defineRoutes([index('home')]),
+    { home: { middleware: [routeMiddleware], default: () => null } },
+    createDefaultStore,
+    [
+      async ({ request }) => {
+        expect(request.bodyUsed).toBe(false)
+        return new Response(await request.text(), { status: 202, headers: { 'X-Endpoint': 'upload' } })
+      },
+    ],
+  )
+  const response = await handle(
+    request('/', {
+      method,
+      headers: { 'X-Waypoint-Component': 'malformed', Origin: 'https://other.test' },
+      body: 'application payload',
+    }),
+  )
+  expect(response.status).toBe(202)
+  expect(response.headers.get('X-Endpoint')).toBe('upload')
+  expect(await response.text()).toBe('application payload')
+  expect(routeMiddleware).not.toHaveBeenCalled()
+})
+
+test('a custom endpoint can answer a CORS preflight before method validation', async () => {
+  const handle = createDocumentHandler([], {}, createDefaultStore, [
+    ({ request }) => {
+      if (request.method === 'OPTIONS' && request.headers.get('Origin') === 'https://client.test') {
+        return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Methods': 'PUT' } })
+      }
+    },
+  ])
+  const response = await handle(
+    request('/upload', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://client.test', 'Access-Control-Request-Method': 'PUT' },
+    }),
+  )
+  expect(response.status).toBe(204)
+  expect(response.headers.get('Access-Control-Allow-Methods')).toBe('PUT')
+})
+
+test('a short circuit leaves an upload stream unread', async () => {
+  const pull = vi.fn()
+  const handle = createDocumentHandler([], {}, createDefaultStore, [() => new Response(null, { status: 401 })])
+  const upload = request('/upload', {
+    method: 'POST',
+    duplex: 'half',
+    body: new ReadableStream({ pull }, { highWaterMark: 0 }),
+  })
+  expect((await handle(upload)).status).toBe(401)
+  expect(upload.bodyUsed).toBe(false)
+  expect(pull).not.toHaveBeenCalled()
 })
 
 test('a disconnect while middleware waits rejects the request, and nothing after it runs', async () => {

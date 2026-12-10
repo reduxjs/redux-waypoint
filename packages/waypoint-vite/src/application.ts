@@ -183,6 +183,13 @@ export function applicationEntries(
       })
 
       return {
+        // Let the app handle preflights in development. Vite still applies its default origin policy.
+        // An explicit Vite CORS configuration retains control of preflight handling.
+        ...(command === 'serve' &&
+          options.middleware &&
+          config.server?.cors === undefined && {
+            server: { cors: { preflightContinue: true } },
+          }),
         // A deployed document must use React's production encoder and JSX runtime even
         // when started without NODE_ENV. Other server environment variables stay live.
         ...(command === 'build' && {

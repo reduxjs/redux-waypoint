@@ -146,8 +146,8 @@ function isSameOriginSubmission(request: Request) {
 }
 
 /** Read the body as text, or return undefined once it's larger than an action may send. */
-async function readLimitedBody(request: Request) {
-  if (Number(request.headers.get('Content-Length')) > maxBodyBytes) return undefined
+async function readLimitedBody(request: Request, headers: Headers) {
+  if (Number(headers.get('Content-Length')) > maxBodyBytes) return undefined
   if (!request.body) return ''
 
   const reader = request.body.getReader()
@@ -155,28 +155,38 @@ async function readLimitedBody(request: Request) {
   let size = 0
   let text = ''
 
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength
-    if (size > maxBodyBytes) {
-      void reader.cancel().catch(() => {})
-      return undefined
+  const cancel = () => {
+    void reader.cancel(request.signal.reason).catch(() => {})
+  }
+  request.signal.addEventListener('abort', cancel, { once: true })
+  try {
+    request.signal.throwIfAborted()
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      size += chunk.value.byteLength
+      if (size > maxBodyBytes) {
+        void reader.cancel().catch(() => {})
+        return undefined
+      }
+
+      text += decoder.decode(chunk.value, { stream: true })
     }
 
-    text += decoder.decode(chunk.value, { stream: true })
+    return text + decoder.decode()
+  } finally {
+    request.signal.removeEventListener('abort', cancel)
+    reader.releaseLock()
   }
-
-  return text + decoder.decode()
 }
 
 /**
- * Check an action request before any middleware runs, and return the error page if it fails. Waypoint's fetch names
+ * Check an action request before route middleware runs, and return the error page if it fails. Waypoint's fetch names
  * the action in its header and sends JSON. A cross-site form can't set that header or content type, and a cross-site
  * fetch that sets them needs a CORS preflight that Waypoint never approves. A native form has neither, so it sends
  * URL-encoded fields that name the action, and must come from this site.
  */
-export async function readActionCall(incoming: Request): Promise<ActionCall | Response> {
+export async function readActionCall(incoming: Request, bodyRequest = incoming): Promise<ActionCall | Response> {
   const contentType = incoming.headers.get('Content-Type')
-  if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming)
+  if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming, bodyRequest)
 
   if (!isSameOriginCall(incoming)) return statusDocument(403)
   if (!isJsonType(contentType)) return statusDocument(415)
@@ -184,7 +194,8 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
   const identity = readActionIdentity(incoming.headers.get(actionHeader))
   if (!identity) return statusDocument(400)
 
-  const body = await waitForRequestWork(readLimitedBody(incoming), incoming.signal)
+  if (bodyRequest.bodyUsed || bodyRequest.body?.locked) return statusDocument(400)
+  const body = await waitForRequestWork(readLimitedBody(bodyRequest, incoming.headers), bodyRequest.signal)
   if (body === undefined) return statusDocument(413)
 
   try {
@@ -195,10 +206,11 @@ export async function readActionCall(incoming: Request): Promise<ActionCall | Re
 }
 
 /** Read a native form submission. One field names the action, and the others become the action's input. */
-async function readFormSubmission(incoming: Request): Promise<ActionCall | Response> {
+async function readFormSubmission(incoming: Request, bodyRequest: Request): Promise<ActionCall | Response> {
   if (!isSameOriginSubmission(incoming)) return statusDocument(403)
 
-  const body = await waitForRequestWork(readLimitedBody(incoming), incoming.signal)
+  if (bodyRequest.bodyUsed || bodyRequest.body?.locked) return statusDocument(400)
+  const body = await waitForRequestWork(readLimitedBody(bodyRequest, incoming.headers), bodyRequest.signal)
   if (body === undefined) return statusDocument(413)
 
   const fields = new URLSearchParams(body)

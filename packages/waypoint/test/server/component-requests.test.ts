@@ -558,23 +558,23 @@ describe('a component request to the request handler', () => {
     { name: 'a cross-site request', options: { headers: { 'Sec-Fetch-Site': 'cross-site' } }, status: 403 },
     { name: 'a component without a props schema', options: { file: notesWithoutProps }, status: 404 },
     { name: 'malformed props', options: { props: '{"role":' }, status: 400 },
-  ])('answers $name before any middleware runs', async ({ options, status }) => {
+  ])('answers $name before route middleware runs', async ({ options, status }) => {
     const app = projectsApp()
 
     const response = await app.handle(asViewer('/projects/alpha', 'Ada', options))
 
     expect(response.status).toBe(status)
-    expect(app.events).toEqual([])
+    expect(app.events).toEqual(['app before', 'app after'])
     expect(app.render).not.toHaveBeenCalled()
   })
 
-  test('answers 404 before any middleware runs when the application has no component endpoint', async () => {
+  test('answers 404 before route middleware runs when the application has no component endpoint', async () => {
     const app = projectsApp({ endpoint: false })
 
     const response = await app.handle(asViewer('/projects/alpha', 'Ada', { props: '{"role":"owner"}' }))
 
     expect(response.status).toBe(404)
-    expect(app.events).toEqual([])
+    expect(app.events).toEqual(['app before', 'app after'])
     expect(app.renderPage).not.toHaveBeenCalled()
   })
 

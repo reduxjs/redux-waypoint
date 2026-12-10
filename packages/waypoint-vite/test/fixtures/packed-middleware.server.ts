@@ -12,4 +12,17 @@ const markResponse: RequestMiddleware = async (_args, next) => {
   response.headers.set('X-Packed-Middleware', 'app')
 }
 
-export const middleware: RequestMiddleware[] = [openArchive, markResponse]
+const echoUpload: RequestMiddleware = async ({ request }) => {
+  if (new URL(request.url).pathname !== '/upload') return
+  if (request.method === 'OPTIONS' && request.headers.get('Origin') === 'https://client.example') {
+    return new Response(null, {
+      status: 204,
+      headers: { 'Access-Control-Allow-Origin': 'https://client.example', 'Access-Control-Allow-Methods': 'PUT' },
+    })
+  }
+  if (request.method === 'PUT') {
+    return new Response(await request.text(), { status: 201 })
+  }
+}
+
+export const middleware: RequestMiddleware[] = [echoUpload, openArchive, markResponse]

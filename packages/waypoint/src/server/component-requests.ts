@@ -40,7 +40,7 @@ function readCaller(encoded: unknown) {
 }
 
 /**
- * Check a component request before any middleware runs, and return the error page if it fails. Like an action call,
+ * Check a component request before route middleware runs, and return the error page if it fails. Like an action call,
  * the request names the component in a header that another site can't send without a CORS preflight. Only a GET loads
  * a component, so middleware sees the same method as for the page.
  */

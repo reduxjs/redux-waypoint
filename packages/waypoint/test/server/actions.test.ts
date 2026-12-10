@@ -602,13 +602,13 @@ describe('action requests', () => {
     expect(handler).toHaveBeenCalledOnce()
   })
 
-  test('rejects a body larger than 1 MiB before middleware runs', async () => {
+  test('rejects a body larger than 1 MiB before route middleware runs', async () => {
     guard.mockClear()
 
     const response = await handle(post('/', await save, 'x'.repeat(1024 * 1024)))
 
     expect(response.status).toBe(413)
-    expect(guard).not.toHaveBeenCalled()
+    expect(guard).toHaveBeenCalledOnce()
   })
 
   test.each([
@@ -617,13 +617,37 @@ describe('action requests', () => {
     ['from an opaque origin', 403, { Origin: 'null', 'Sec-Fetch-Site': '' }],
     ['with a form content type', 415, { 'Content-Type': 'application/x-www-form-urlencoded' }],
     ['with a malformed identity', 400, { 'X-Waypoint-Action': 'save' }],
-  ])('rejects a request %s before middleware runs', async (_case, status, headers) => {
+  ])('rejects a request %s before route middleware runs', async (_case, status, headers) => {
     guard.mockClear()
     const response = await handle(post('/', await save, {}, headers))
 
     expect(response.status).toBe(status)
-    expect(guard).not.toHaveBeenCalled()
+    expect(guard).toHaveBeenCalledOnce()
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  test('application middleware can inspect a clone and leave the validated body available to the action', async () => {
+    const read = vi.fn()
+    const saveAction = action({
+      input: z.object({ saved: z.boolean() }),
+      async handler(input, { request }) {
+        return { input, body: await request.text() }
+      },
+    })
+    const app = createDocumentHandler(
+      routes,
+      { home: { actions: { save: saveAction }, default: () => null } },
+      createDefaultStore,
+      [
+        async ({ request }) => {
+          read(await request.clone().json())
+        },
+      ],
+    )
+    const body = { saved: true }
+    const answer = await app(post('/', await save, body))
+    expect(read).toHaveBeenCalledWith(body)
+    expect(await answer.json()).toEqual({ data: { input: body, body: JSON.stringify(body) } })
   })
 
   test('rejects a body that isn’t JSON', async () => {

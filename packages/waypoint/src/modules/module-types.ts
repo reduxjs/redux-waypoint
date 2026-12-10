@@ -253,6 +253,9 @@ type MiddlewareFunction<Inputs> = (
  * middleware can run twice for one submission: work it does for each request, such as counting it or rotating a
  * cookie, must allow for that, and it must not keep a lock across `next()` that the second run would wait for.
  *
+ * Application middleware can handle any HTTP method. An endpoint that answers directly owns its authorization
+ * and cross-origin policy. When continuing into Waypoint, leave the body unread or read a clone.
+ *
  * Middleware can ask for a complete document instead of a streamed one by setting `documentRendering` in the context.
  * The page for an invalid native form submission starts as complete.
  *

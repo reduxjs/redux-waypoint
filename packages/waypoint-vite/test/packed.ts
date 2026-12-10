@@ -186,6 +186,19 @@ try {
   // the application middleware, which marks each response after the route middleware answers.
   const checkGuarded = `
     async function checkGuarded(send, explicit) {
+      const upload = await send('/upload', { method: 'PUT', body: 'packed upload' })
+      assert.equal(upload.status, explicit ? 201 : 405)
+      if (explicit) {
+        assert.equal(await upload.text(), 'packed upload')
+        const preflight = await send('/upload', { method: 'OPTIONS', headers: {
+          Origin: 'https://client.example', 'Access-Control-Request-Method': 'PUT',
+        } })
+        assert.equal(preflight.status, 204)
+        assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://client.example')
+        assert.equal(preflight.headers.get('access-control-allow-methods'), 'PUT')
+      }
+
+
       for (const method of ['GET', 'HEAD']) {
         const denied = await send('/guarded', { method })
         assert.equal(denied.status, 401)
