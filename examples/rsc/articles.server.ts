@@ -29,11 +29,11 @@ they can sit inside the server's output.`,
     body: `A client component renders on the server for the first HTML and then hydrates in the browser, where it can
 hold state and handle events.
 
-In Waypoint, an ordinary route file is a client component. A route file ending in .server.tsx is a Server Component.
-Neither needs a directive at the top of the file.
+In Waypoint, ordinary .tsx and .jsx components can use state and event handlers. A component in a .server.tsx or
+.server.jsx file renders on the server. The filename tells the build where the component runs.
 
-A layout can be a client component that wraps Server Components, and a Server Component route can render a client
-child route through its children.`,
+The article page renders the read checkbox directly. Its component keeps track of whether you've checked it while
+you're reading this article.`,
   },
   {
     slug: 'composing-server-components',
@@ -46,8 +46,8 @@ file ends in .server.tsx, the list of articles renders it too, and its date form
 An async Server Component waits for its data where it renders. The articles below come from a slower query, so the
 shelf around them shows a placeholder until they arrive, and the rest of the article doesn't wait.
 
-The shelf is a managed component, so it folds away in the browser. The Server Component passes it the list of
-articles as its children, already rendered.`,
+The server passes the recommendations to the shelf as children. The shelf's button can hide and show those
+children in the browser.`,
   },
 ]
 

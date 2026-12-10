@@ -10,7 +10,7 @@ import { normalizePath } from 'vite'
 
 import { generateEntries } from './application-entries'
 import { discoverComponents } from './component-files'
-import { discoverRoutes, isRouteFile } from './discovery'
+import { discoverRoutes, routeModuleName } from './discovery'
 import { resolveRouteFiles } from './route-modules'
 import { containsPath, isBeneath, isIgnoredEntry } from './route-paths'
 
@@ -103,7 +103,7 @@ function watchRoutes(server: ViteDevServer, directory: string, routes: RouteMani
     const segments = relative(directory, path).split(sep)
     if (segments.some((segment) => isIgnoredEntry(segment))) return false
 
-    return event === 'unlinkDir' || isRouteFile(basename(path))
+    return event === 'unlinkDir' || routeModuleName(basename(path)) !== undefined
   }
 
   server.watcher.on('all', (event, path) => {

@@ -164,7 +164,7 @@ test('a browser-loadable component keeps its props schema and its validator out 
   )
 
   expect(main.exports.sort()).toEqual(['default', 'select'])
-  expect(loaded.filter((id) => id.endsWith('/summary.schema.ts') || id.includes('/valibot/'))).toEqual([])
+  expect(loaded.filter((id) => id.endsWith('/summary.schema.tsx') || id.includes('/valibot/'))).toEqual([])
   for (const chunk of chunks) expect(chunk.code).not.toContain('waypoint-props-only')
 })
 
@@ -767,7 +767,7 @@ test('development rediscovers routes at the configured root after edits, additio
     await mkdir(detail)
 
     const page = join(detail, 'index.tsx')
-    const companion = join(detail, 'title.server.tsx')
+    const companion = join(detail, 'title.server.ts')
     await writeFile(companion, "import os from 'node:os'; export const title = os.platform() && 'Server title'")
     await writeFile(
       page,
@@ -797,12 +797,12 @@ test('development rediscovers routes at the configured root after edits, additio
 
     // Keep watching after an invalid addition so correcting its name repairs the running app.
     const report = vi.spyOn(server.config.logger, 'error')
-    const duplicate = join(detail, 'index.jsx')
+    const duplicate = join(detail, 'index.server.jsx')
     await writeFile(duplicate, 'export default function Other() { return <h1>Other</h1> }')
 
     await expect.poll(() => report.mock.calls.flat().join(' '), { timeout: 10_000 }).toContain('Duplicate index')
 
-    await rename(duplicate, join(detail, 'other.jsx'))
+    await rename(duplicate, join(detail, 'other.server.jsx'))
     await document('/example/other').toEqual({ status: 200, heading: 'Other' })
 
     const renamed = join(detail, 'edit.tsx')

@@ -31,7 +31,12 @@ export type WaypointOptions = {
     }
   | {
       routes?: never
-      /** Discover modules in this Vite-root-relative directory. Defaults to routes/. */
+      /**
+       * Discover routes in this Vite-root-relative directory (default: routes/). Both name.tsx and name.server.tsx
+       * declare the same path, as do their .jsx equivalents. Choose one file per route. Colocate non-JSX helpers
+       * in .ts or .js files (use .server.ts or .server.js for server code). Keep reusable JSX outside this
+       * directory or in a dot-prefixed directory, which discovery skips.
+       */
       routesDir?: string
     }
 )

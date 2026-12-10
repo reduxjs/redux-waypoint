@@ -8,6 +8,6 @@ export function loader() {
 }
 
 /** A Server Component. It renders on the server, and the browser receives only the list it rendered. */
-export default function Articles({ data }: RouteProps<typeof import('./articles.server')>) {
+export default function Articles({ data }: RouteProps<typeof import('./index.server')>) {
   return <ArticleList articles={data.articles} />
 }
