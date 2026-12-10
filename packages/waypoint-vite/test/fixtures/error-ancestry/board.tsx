@@ -12,7 +12,7 @@ export function Pending() {
   return <p id="board-pending">Loading the board</p>
 }
 
-/** It has a Pending view but no Error view, so the section’s Error shows its failure. */
+/** It has a Pending view but no ErrorBoundary, so the section’s ErrorBoundary shows its failure. */
 export default function Board({ data }: RouteProps<Module>) {
   return <p id="board">{data.openTasks} open cards</p>
 }

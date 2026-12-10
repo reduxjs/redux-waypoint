@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../waypoint/src'
 import { createRouteMatcher } from '../../waypoint/src/routing/match-routes'
+import { componentExports } from '../src/component-files'
 import { discoverRoutes } from '../src/discovery'
 
 let root: string
@@ -24,6 +25,17 @@ async function write(directory: string, names: string[]) {
     await writeFile(path, '')
   }
 }
+
+test('only ErrorBoundary registers a component that exports no other managed feature', async () => {
+  const file = join(root, 'Card.tsx')
+  const view = 'export default function Card() { return null }'
+
+  await writeFile(file, view + '\nexport function ErrorBoundary() { return null }')
+  expect(componentExports(file)).toEqual({ loader: false, props: false })
+
+  await writeFile(file, view + '\nexport function Error() { return null }')
+  expect(componentExports(file)).toBeUndefined()
+})
 
 test('discovery produces the explicit manifest, including indexes below layoutless directories', async () => {
   const names = [

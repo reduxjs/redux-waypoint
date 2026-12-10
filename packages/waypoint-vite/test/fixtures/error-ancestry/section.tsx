@@ -15,7 +15,7 @@ export function loader({ params, request }: LoaderArgs<Module>) {
  * This pathless layout shares the team’s pattern, so only the routes above the layout name the team alone. The view
  * reads them in place of the layout and in place of a child that fails.
  */
-export function Error() {
+export function ErrorBoundary() {
   const team = useRouteData<Team>('/teams/:team')
 
   return <p id="section-error">The section of {team.data.name} is unavailable</p>

@@ -13,7 +13,7 @@ export type PageOptions = { status?: { status: number; statusText: string }; hea
 
 /**
  * How a route loader's top-level result settled: a record that renders with the status and headers the route chose, a
- * native Response that answers in place of the page, or a failure for the route's Error view.
+ * native Response that answers in place of the page, or a failure for the route's ErrorBoundary.
  */
 export type RouteOutcome =
   | ({ kind: 'page'; record: ObservedRecord } & PageOptions)
@@ -148,7 +148,7 @@ function readPageOptions(file: string, init: object): PageOptions {
 
 /**
  * Start a route's loader. It can wrap its record with `response()` to choose the page's status and headers, or return
- * or throw a native Response that answers in place of the page. Its other failures go to the route's Error view.
+ * or throw a native Response that answers in place of the page. Its other failures go to the route's ErrorBoundary.
  */
 export function startRouteLoader<Args>(
   file: string,

@@ -44,7 +44,7 @@ export function Pending() {
   return title('pending')
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return title('unavailable')
 }
 

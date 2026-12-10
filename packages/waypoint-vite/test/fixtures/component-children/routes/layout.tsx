@@ -20,8 +20,8 @@ export function loader({ store }: LoaderArgs<Module, AppStore>) {
   return { nested: { revision } }
 }
 
-/** A child route with no Error view of its own fails here. */
-export function Error() {
+/** A child route with no ErrorBoundary of its own fails here. */
+export function ErrorBoundary() {
   return <p id="layout-error">The notes failed</p>
 }
 

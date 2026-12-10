@@ -9,7 +9,7 @@ import { discardResponse, startRouteLoader } from './load-module'
 import { copyResponse } from './middleware'
 import { hasNoStore, isCachePolicy, setNoStore, varyOn } from './response-headers'
 
-/** A route loader's outcome when the page renders: its record, or the failure that its Error view shows. */
+/** A route loader's outcome when the page renders: its record, or the failure that its ErrorBoundary shows. */
 export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
 
 /**
@@ -20,7 +20,7 @@ export type PageAnswer = PageOptions & {
   kind: 'page'
   /** A route's loader failed, so no cache may keep the page, whatever headers middleware sets on it. */
   failed: boolean
-  /** A route's loader failed where no Error view can show the failure, so a document or HEAD answers 500. */
+  /** A route's loader failed where no ErrorBoundary can show the failure, so a document or HEAD answers 500. */
   unshownFailure: boolean
   /** Each matched file's settled outcome, for its views and selectors. */
   outcomes: ReadonlyMap<string, RenderedOutcome>
@@ -32,7 +32,7 @@ export type PageAnswer = PageOptions & {
  */
 export type RouteAnswer = { kind: 'response'; response: Response } | PageAnswer
 
-/** A matched file whose loader has started, and whether an Error view can show its failure. */
+/** A matched file whose loader has started, and whether an ErrorBoundary can show its failure. */
 type StartedRoute = { file: string; outcome: RouteOutcome | Promise<RouteOutcome>; hasErrorView: boolean }
 
 /**
@@ -129,7 +129,7 @@ async function answerRoutes(
  * and headers can't change once the response starts, so `answer` waits for every loader's top-level result. Work a
  * loader awaits decides the response, and the deferred fields of its record don't.
  *
- * A route's first occurrence in the chain decides whether an Error view can show its loader's failure. Waypoint logs
+ * A route's first occurrence in the chain decides whether an ErrorBoundary can show its loader's failure. Waypoint logs
  * each failure that decides the answer once, whether or not the page renders. Call `discard` if the page stops waiting
  * for `answer`.
  */
@@ -146,7 +146,7 @@ export function prepareRouteAnswer(
 
   for (const { file } of chain) {
     const module = bindings.get(file)!
-    hasErrorView ||= module.Error !== undefined
+    hasErrorView ||= module.ErrorBoundary !== undefined
     if (routes.some((route) => route.file === file)) continue
 
     const outcome = startRouteLoader(file, module.loader, { ...loaderArgs, ...inputsByFile.get(file)! }, reader)

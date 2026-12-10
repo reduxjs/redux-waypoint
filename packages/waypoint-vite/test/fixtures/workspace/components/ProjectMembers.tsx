@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
@@ -22,12 +22,12 @@ export function loader({ props, context, store }: LoaderArgs<Module, AppStore, I
   // The browser chooses the props, so check the user here. The route's middleware only checked the route's own project.
   const user = context.get(currentUser)
   if (!user?.projects.includes(props.projectId)) {
-    throw new globalThis.Error(`Only members of ${props.projectId} can see its members.`)
+    throw new Error(`Only members of ${props.projectId} can see its members.`)
   }
 
   const request = store.dispatch(projectsApi.endpoints.getProjectMembers.initiate(props.projectId))
 
-  // Unwrapping rejects the field when the query fails, so this component shows its Error with a retry.
+  // Unwrapping rejects the field when the query fails, so this component shows its ErrorBoundary with a retry.
   return { membersLoaded: request.unwrap().then(() => {}) }
 }
 
@@ -42,7 +42,7 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading members of {projectId}…</p>
 }
 
-export function Error({ projectId, retry }: Inputs & ErrorProps) {
+export function ErrorBoundary({ projectId, retry }: Inputs & ErrorBoundaryProps) {
   return (
     <p role="alert">
       Members of {projectId} are unavailable.

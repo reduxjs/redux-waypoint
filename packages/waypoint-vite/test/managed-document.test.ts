@@ -335,7 +335,7 @@ test('a navigation shell names the update frames and client modules sent before 
 })
 
 test.each(['document', 'navigation'] as const)(
-  'in a %s, a route Error view waits for the dispatch its deferred field made before failing',
+  'in a %s, a route ErrorBoundary waits for the dispatch its deferred field made before failing',
   async (delivery) => {
     const flight = await revisionFlight(delivery, 'failed')
 
@@ -358,7 +358,7 @@ test('Flight preserves top-level raw record keys and null-prototype dictionaries
   expect(html).toContain('<p>Null prototype true, own captured, empty true</p>')
 })
 
-test('HEAD and GET answer a loader failure that no Error view can show with a safe 500', async () => {
+test('HEAD and GET answer a loader failure that no ErrorBoundary can show with a safe 500', async () => {
   const url = 'http://localhost/quiet/failure'
   const head = await handle(new Request(url, { method: 'HEAD' }))
 
@@ -551,7 +551,7 @@ test('a component request whose loader fails answers with a retryable failure an
   const response = await requestSummary('{"projectId":"private"}')
   const flight = await response.text()
 
-  // The failure renders the component's Error view, so the request itself succeeds.
+  // The failure renders the component's ErrorBoundary, so the request itself succeeds.
   expect(response.status).toBe(200)
   expect(response.headers.get('Content-Type')).toBe('text/x-component')
   expect(flight).toContain('"retryable":true,"failed":true')

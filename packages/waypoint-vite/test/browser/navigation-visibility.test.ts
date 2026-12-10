@@ -383,7 +383,7 @@ test('a navigation keeps a page on screen until its destination can show', { tim
         assert.equal(await layoutCount.isVisible(), true)
       })
 
-      await t.test('a destination whose data fails shows its Error in place, and its retry recovers', async () => {
+      await t.test('a failed destination shows its ErrorBoundary in place and recovers on retry', async () => {
         const read = hold('failing', 'detail')
         await link('Failing').click()
         await page.getByText('Failing pending').waitFor()

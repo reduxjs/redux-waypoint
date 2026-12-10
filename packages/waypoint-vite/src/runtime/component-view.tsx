@@ -1,4 +1,4 @@
-import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
@@ -36,7 +36,7 @@ export type ComponentViews = {
   default: ComponentType<ViewFields>
   select?: BrowserSelector
   Pending?: ComponentType<PendingProps<InputSchemas>>
-  Error?: ComponentType<ErrorProps<InputSchemas>>
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps<InputSchemas>>
 }
 
 type Scope = { inputs: FlightInputs; document: boolean }
@@ -52,11 +52,11 @@ export const ComponentProvider = ComponentScope.Provider
 
 const emptyRecord: FlightRecord = { entries: [], nullPrototype: false }
 
-export function DefaultComponentError({ error }: Pick<ErrorProps, 'error'>) {
+export function DefaultComponentError({ error }: Pick<ErrorBoundaryProps, 'error'>) {
   return <p role="alert">{error.message}</p>
 }
 
-/** Show the module's Error view in place of a component response that failed to arrive or to render. */
+/** Show the module's ErrorBoundary in place of a component response that failed to arrive or to render. */
 class RequestBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false }
 
@@ -104,12 +104,12 @@ function Loaded({ entry }: { entry: ComponentEntry }) {
  * even when two occurrences get their data from the same navigation frame or browser request.
  */
 export function bindComponent(file: string, view: ComponentViews, loading: ComponentLoading) {
-  const ErrorView = view.Error ?? DefaultComponentError
+  const ErrorView = view.ErrorBoundary ?? DefaultComponentError
   const hasLoader = loading !== 'none'
 
   /**
-   * Load the component with a request of its own. A failed request shows the Error view, and its retry, like a retry
-   * of an Error view inside the response, asks again for this component alone.
+   * Load the component with a request of its own. A failed request shows the ErrorBoundary, and its retry, like a retry
+   * of an ErrorBoundary inside the response, asks again for this component alone.
    */
   function Requested({ caller, scope, components }: { caller: string; scope: Scope; components: ComponentLoads }) {
     const inputs = useRouteInputs(scope.inputs)
@@ -147,7 +147,7 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
     const waitForFrame = hydrating || (!scope.document && hasLoader)
     const serverContent = context.readComponent?.(frameKey, waitForFrame)
 
-    // The server rendered this content as part of the page, so its Error views retry by refreshing the page, even
+    // The server rendered this content as part of the page, so its error boundaries retry by refreshing the page, even
     // inside a component that the browser loaded.
     if (serverContent !== undefined) {
       return <ComponentRetry.Provider value={undefined}>{serverContent}</ComponentRetry.Provider>
@@ -171,7 +171,7 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
           caller={caller}
           component={view.default}
           select={view.select}
-          Error={ErrorView}
+          ErrorBoundary={ErrorView}
           data={emptyRecord}
           loaderData={emptyRecord}
           inputs={scope.inputs}

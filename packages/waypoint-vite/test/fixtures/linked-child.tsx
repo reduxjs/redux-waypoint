@@ -13,7 +13,7 @@ export function Pending() {
   return <p id="child-pending">Loading child</p>
 }
 
-/** It has a Pending view but no Error view, so its owner's Error shows any failure. */
+/** It has a Pending view but no ErrorBoundary, so its owner's ErrorBoundary shows any failure. */
 export default function Child({ data }: RouteProps<Module>) {
   return <p id="child">{data.detail}</p>
 }

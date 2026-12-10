@@ -1,4 +1,4 @@
-import type { ErrorProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { State } from './store'
 
@@ -26,7 +26,7 @@ export function Pending() {
   return <p id="notes-pending">Notes pending</p>
 }
 
-export function Error({ error, retry }: ErrorProps) {
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
     <section>
       <p id="notes-error">Notes error: {error.message}</p>

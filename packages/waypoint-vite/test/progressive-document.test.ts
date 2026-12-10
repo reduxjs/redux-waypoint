@@ -37,7 +37,7 @@ beforeAll(async () => {
   await mkdir(artifacts, { recursive: true })
   directory = await mkdtemp(join(artifacts, 'progressive-'))
 
-  // Only the shell and the card have Error views. Every route except quiet, folded and stamps has a Pending view.
+  // Only the shell and the card have error boundaries. Every route except quiet, folded and stamps has a Pending view.
   const routes = defineRoutes([
     layout('./shell.tsx', [
       route('board', './board.tsx', [
@@ -147,7 +147,7 @@ describe('a streamed document', () => {
     expect(html).toContain('<p id="quiet">Quiet</p>')
   })
 
-  test('shows the inherited Error in place of a parent that waits for its child', async () => {
+  test('shows the inherited ErrorBoundary in place of a parent that waits for its child', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const quiet = hold('/quiet')
 
@@ -165,7 +165,7 @@ describe('a streamed document', () => {
     expect(rest).not.toContain('Private upstream failure')
   })
 
-  test('shows the inherited Error where a child would be when it fails after its parent appeared', async () => {
+  test('shows the inherited ErrorBoundary where a child would be when it fails after its parent appeared', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const cards = hold('/cards')
 
@@ -176,14 +176,14 @@ describe('a streamed document', () => {
     cards.fail()
     const rest = await read()
 
-    // The board has already been sent, so the shell's Error shows where the cards would be.
+    // The board has already been sent, so the shell's ErrorBoundary shows where the cards would be.
     expect(response.status).toBe(200)
     expect(markup(first)).toContain('<h2>Board</h2>')
     expect(markup(rest)).toContain('<p id="shell-error">Shell unavailable</p>')
     expect(first + rest).not.toContain('Private upstream failure')
   })
 
-  test('shows a route’s own Error in its place and keeps the routes around it', async () => {
+  test('shows a route’s own ErrorBoundary in its place and keeps the routes around it', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const card = hold('/card')
 
@@ -261,7 +261,7 @@ describe('a complete document', () => {
     expect(html).not.toContain('pending')
   })
 
-  test('shows the inherited Error in place of the route that owns it', async () => {
+  test('shows the inherited ErrorBoundary in place of the route that owns it', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const cards = hold('/cards')
 
@@ -272,7 +272,7 @@ describe('a complete document', () => {
     const response = await responding
     const html = markup(await response.text())
 
-    // Nothing was sent before the failure, so the shell's Error replaces the shell.
+    // Nothing was sent before the failure, so the shell's ErrorBoundary replaces the shell.
     expect(response.status).toBe(200)
     expect(html).toContain('<p id="shell-error">Shell unavailable</p>')
     expect(html).not.toMatch(/<h1>|<h2>/)

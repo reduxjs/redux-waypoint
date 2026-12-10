@@ -210,7 +210,7 @@ describe('a route’s selector reading the routes above it', () => {
     const failingProject = {
       ...project,
       loader: (): Promise<{ name: string }> => Promise.reject(failure),
-      Error: () => null,
+      ErrorBoundary: () => null,
     }
 
     const memberList = {
@@ -236,7 +236,7 @@ describe('a route’s selector reading the routes above it', () => {
     await page.close()
   })
 
-  test('a document shows only the ancestor’s Error view when its loader fails under a route that reads it', async () => {
+  test('a document shows only the ancestor’s ErrorBoundary when its loader fails under a route that reads it', async () => {
     const errors = captureErrorLog()
 
     const handle = createDocumentHandler(defineRoutes([route('projects/:id', 'project', [index('overview')])]), {
@@ -245,7 +245,7 @@ describe('a route’s selector reading the routes above it', () => {
           throw new Error('The project database is unavailable')
         },
 
-        Error: () => createElement('p', null, 'Project unavailable'),
+        ErrorBoundary: () => createElement('p', null, 'Project unavailable'),
         default: ({ children }) => createElement('main', null, children),
       },
 
@@ -254,7 +254,7 @@ describe('a route’s selector reading the routes above it', () => {
           name: routeData<{ loader: () => Promise<{ name: string }> }>('/projects/:id').loaderData.name,
         }),
 
-        Error: () => createElement('p', null, 'Overview unavailable'),
+        ErrorBoundary: () => createElement('p', null, 'Overview unavailable'),
         default: ({ data }) => createElement('h1', null, data.name),
       },
     })

@@ -46,7 +46,7 @@ export type ParsedInputs = ModuleInputs<InputSchemas>
 /** A route receives only URL inputs. A component also receives its caller fields, spread directly onto the fallback. */
 type FallbackInputs<Inputs> = [Inputs] extends [never] ? {} : Inputs
 
-/** Error receives the framework failure even when the caller supplied a field named error. Preserve each union branch. */
+/** In each union branch, ErrorBoundary receives the framework failure in place of a caller field named error. */
 type ErrorInputs<Inputs> = Inputs extends unknown
   ? 'error' extends keyof Inputs
     ? Omit<Inputs, 'error'>
@@ -57,8 +57,8 @@ type ErrorInputs<Inputs> = Inputs extends unknown
 export type PendingProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
   FallbackInputs<CallerInputs<Module, Inputs>>
 
-/** An inherited Error receives the inputs of the module that exports it. */
-export type ErrorProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
+/** An inherited ErrorBoundary receives the inputs of the module that exports it. */
+export type ErrorBoundaryProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
   FallbackInputs<ErrorInputs<CallerInputs<Module, Inputs>>> & {
     /**
      * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
@@ -106,8 +106,8 @@ type ServerArgs<Context> = {
  * loader, with a new store of its own that no route loader has seeded. Only the RTK Query results it settles reach the
  * browser. The browser chooses the URL and the props, so the loader must authorize its props, `params` and `search`
  * against what middleware put in `context`. The `props` schema must accept props as they are. Props that it accepts
- * only by coercing, transforming, removing or defaulting a field fail with the component's Error, without a retry, and
- * the loader doesn't run. Apply a default in the loader or the view instead.
+ * only by coercing, transforming, removing or defaulting a field fail with the component's ErrorBoundary, without a
+ * retry, and the loader doesn't run. Apply a default in the loader or the view instead.
  *
  * A component loader starts only while its response is still choosing what to show. When a component has an
  * asynchronous `props` schema and the response ends or finishes rendering before the schema decides, the loader never

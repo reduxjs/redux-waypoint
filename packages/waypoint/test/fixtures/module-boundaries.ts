@@ -36,7 +36,7 @@ function ModuleView({ route, children, store, waitForChange, scope }: RouteViewP
   return createElement(Provider, { store, serverState: result.state, children: view })
 }
 
-/** Give each managed presentation the nearest Error owner and the module's optional native Suspense fallback. */
+/** Give each managed presentation the nearest boundary owner and the module's optional native Suspense fallback. */
 export function renderRouteModules(
   routes: readonly RoutePresentation[],
   store: DocumentStore,

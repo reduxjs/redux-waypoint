@@ -23,7 +23,7 @@ const abandoned = new Promise<never>(() => {})
 
 /**
  * A view's fence fails with its response. React reads one promise per position, which rejects when the update stream
- * fails, so the component's error boundary shows its Error view in place of a view that would wait forever.
+ * fails, so the component's error boundary shows its ErrorBoundary in place of a view that would wait forever.
  */
 function fenceUpdates(received: ReceivedUpdates, failed: Promise<never>): LoadedComponent['updates'] {
   const waits = new Map<number, Promise<void>>()

@@ -70,12 +70,11 @@ export function componentRequest(
     if (!module) throw new Error(`Unknown managed component "${file}".`)
 
     const { data, view } = module
-    const ErrorView = view.Error ?? DefaultComponentError
+    const ErrorView = view.ErrorBoundary ?? DefaultComponentError
     let selection: ReturnType<typeof loadComponent> | undefined
 
     /**
-     * Retry a pending selection with the same loader work. Once it settles, render the component or its Error
-     * view.
+     * Retry a pending selection with the same loader work. Once it settles, render the component or its ErrorBoundary.
      */
     function Content(): ReactNode {
       if (selectionSignal.aborted) return null
@@ -112,7 +111,7 @@ export function componentRequest(
           caller={caller}
           component={view.default}
           select={view.select}
-          Error={ErrorView}
+          ErrorBoundary={ErrorView}
           data={encodeRecord(outcome.fields.data)}
           loaderData={encodeRecord(outcome.record.raw, () => originalFields(outcome.record))}
           inputs={inputs}

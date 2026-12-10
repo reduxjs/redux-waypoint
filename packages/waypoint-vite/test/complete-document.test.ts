@@ -117,7 +117,7 @@ describe('a complete document', () => {
     expect(html).toContain('self.__FLIGHT_DATA')
   })
 
-  test('shows a route’s Error view in place of a failed loader', async () => {
+  test('shows a route’s ErrorBoundary in place of a failed loader', async () => {
     const title = hold('/title')
 
     const responding = handle(new Request(`${origin}/page?complete`))
@@ -133,7 +133,7 @@ describe('a complete document', () => {
     expect(html).not.toMatch(outOfPlace)
   })
 
-  test('shows a managed component’s Error view in place of its failed loader', async () => {
+  test('shows a managed component’s ErrorBoundary in place of its failed loader', async () => {
     const stamp = hold('/stamp')
 
     const responding = handle(new Request(`${origin}/page?complete`))
@@ -150,7 +150,7 @@ describe('a complete document', () => {
     expect(html).not.toContain('Private upstream failure')
   })
 
-  test('answers with a 500 page when no Error view presents a loader’s failure', async () => {
+  test('answers with a 500 page when no ErrorBoundary presents a loader’s failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const title = hold('/title')
 

@@ -7,7 +7,7 @@ export type {
   ActionOptions,
   ActionResult,
   ComponentProps,
-  ErrorProps,
+  ErrorBoundaryProps,
   LoaderArgs,
   PendingProps,
   RequestErrorReporter,

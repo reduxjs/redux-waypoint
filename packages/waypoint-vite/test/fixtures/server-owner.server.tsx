@@ -12,7 +12,7 @@ export function loader({ params, request }: LoaderArgs<Module>) {
 }
 
 /** Its relative links start at this route wherever the view shows, including in place of a failed child. */
-export function Error() {
+export function ErrorBoundary() {
   return (
     <section id="owner-error">
       <p>Owner unavailable</p>

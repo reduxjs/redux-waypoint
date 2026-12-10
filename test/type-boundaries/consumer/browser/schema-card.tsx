@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorProps, LoaderArgs, PendingProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, PendingProps, SelectArgs } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import type { AppStore } from '../server/store'
@@ -23,7 +23,7 @@ export function Pending({ title, error }: PendingProps<Module>) {
   return <p title={error}>{title}</p>
 }
 
-export function Error({ title, error, retry }: ErrorProps<Module>) {
+export function ErrorBoundary({ title, error, retry }: ErrorBoundaryProps<Module>) {
   return (
     <button onClick={retry}>
       {title}: {error.message}

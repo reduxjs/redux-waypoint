@@ -2,7 +2,7 @@ import type { Store } from '@reduxjs/toolkit'
 import type { ComponentType } from 'react'
 
 import type {
-  ErrorProps,
+  ErrorBoundaryProps,
   InputSchemas,
   LoaderArgs,
   PendingProps,
@@ -32,7 +32,7 @@ type ModuleExports<AppStore extends Store<unknown>, Result, Selector, Schemas = 
   select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<Schemas & LocalLoader<Result>>) => unknown
   default: ComponentType<RouteProps<Schemas & LocalLoader<Result> & LocalSelector<Selector>>>
   Pending?: ComponentType<PendingProps<Schemas>>
-  Error?: ComponentType<ErrorProps<Schemas>>
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps<Schemas>>
 }
 
 /** Use this file's named schema if it implements Standard Schema. */

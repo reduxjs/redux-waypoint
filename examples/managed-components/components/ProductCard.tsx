@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorProps, PendingProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorBoundaryProps, PendingProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppLoaderArgs, AppState } from '../store'
 
@@ -21,7 +21,7 @@ export const props = z.strictObject({ productId: z.string() })
 export function loader({ props, store }: AppLoaderArgs<Module>) {
   const lookup = store.dispatch(productsApi.endpoints.getProduct.initiate(props.productId))
 
-  // Unwrapping rejects when the product doesn't exist, so the card shows its Error view.
+  // Unwrapping rejects when the product doesn't exist, so the card shows its ErrorBoundary.
   return { loaded: lookup.unwrap().then(() => {}) }
 }
 
@@ -41,7 +41,7 @@ export function Pending({ productId }: PendingProps<Module>) {
   )
 }
 
-export function Error({ productId }: ErrorProps<Module>) {
+export function ErrorBoundary({ productId }: ErrorBoundaryProps<Module>) {
   return (
     <p className="card" role="alert">
       There's no product named {productId}.
@@ -51,7 +51,7 @@ export function Error({ productId }: ErrorProps<Module>) {
 
 export default function ProductCard({ data }: ComponentProps<Module>) {
   const { product } = data
-  // The lookup succeeded, so the cache has the product. Without it, the card would have shown its Error view.
+  // The lookup succeeded, so the cache has the product. Without it, the card would have shown its ErrorBoundary.
   if (!product) return null
 
   return (

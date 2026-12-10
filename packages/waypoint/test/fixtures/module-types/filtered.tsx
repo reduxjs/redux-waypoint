@@ -1,4 +1,4 @@
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import { z } from 'zod'
 
@@ -19,7 +19,7 @@ export function Pending({ params }: PendingProps<Module>) {
   return params.id.toFixed()
 }
 
-export function Error({ search, error }: ErrorProps<Module>) {
+export function ErrorBoundary({ search, error }: ErrorBoundaryProps<Module>) {
   return search.tags.join(',') + error.message
 }
 

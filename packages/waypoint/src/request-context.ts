@@ -38,8 +38,8 @@ export type DocumentRendering = 'streaming' | 'complete'
  * refreshes, actions and HEAD requests ignore it.
  *
  * A complete document sends nothing until its content is ready, and `next()` resolves only then. A loader field that
- * never settles keeps the request waiting until the client disconnects. A failure that no `Error` export presents
- * answers with a 500 page, wherever it happens in the page. React still moves a Suspense boundary out of place when its
+ * never settles keeps the request waiting until the client disconnects. A failure outside an `ErrorBoundary` answers
+ * with a 500 page, wherever it happens in the page. React still moves a Suspense boundary out of place when its
  * content has an eagerly loaded image inside a `<ViewTransition>`, so that content needs JavaScript.
  *
  * @example

@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
@@ -10,7 +10,7 @@ type Inputs = { projectId: string }
 export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
   const request = store.dispatch(projectsApi.endpoints.getProjectSummary.initiate(props.projectId))
 
-  // Unwrapping rejects the field when the query fails, so this component shows its Error with a retry.
+  // Unwrapping rejects the field when the query fails, so this component shows its ErrorBoundary with a retry.
   return { tasksLoaded: request.unwrap().then(() => {}) }
 }
 
@@ -25,7 +25,7 @@ export function Pending() {
   return <p id="open-tasks-pending">Loading open tasks</p>
 }
 
-export function Error({ retry }: ErrorProps) {
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   return (
     <p role="alert" id="open-tasks-error">
       Open tasks unavailable

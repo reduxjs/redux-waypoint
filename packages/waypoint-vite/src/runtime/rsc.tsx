@@ -212,7 +212,7 @@ async function navigationResponse(
 
 /**
  * Stream HTML with the Flight data the browser needs for hydration. Keep the slots available while React chooses
- * what to render. If a failure has no Error boundary and the HTML shell hasn't started, the handler can still
+ * what to render. If a failure has no error boundary and the HTML shell hasn't started, the handler can still
  * return a 500.
  */
 async function documentResponse(

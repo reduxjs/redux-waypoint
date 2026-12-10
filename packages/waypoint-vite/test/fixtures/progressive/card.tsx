@@ -12,7 +12,7 @@ export function Pending() {
   return <p id="card-pending">Loading card</p>
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p id="card-error">Card unavailable</p>
 }
 

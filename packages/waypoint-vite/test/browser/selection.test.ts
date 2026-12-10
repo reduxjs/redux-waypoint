@@ -84,7 +84,7 @@ test(
         await page.waitForLoadState('load')
 
         // The server discarded its unused slots. A native suspension and a managed selection
-        // can still show Pending, and the nearest Error can recover when the user chooses other data.
+        // can still show Pending, and the nearest ErrorBoundary can recover when the user chooses other data.
         await button('native').click()
         await text('Page pending').waitFor()
 
@@ -285,7 +285,7 @@ test('a managed component owns its default error presentation and recovers after
   })
 })
 
-test('a late refresh rejection reaches its Error and can retry the loader', { timeout: 60_000 }, async () => {
+test('a late refresh rejection reaches its ErrorBoundary and can retry the loader', { timeout: 60_000 }, async () => {
   const routes = defineRoutes([layout('./selection-layout.tsx', [route('selection', './selection-page.tsx')])])
 
   await withProjectService(async (service, hold) => {

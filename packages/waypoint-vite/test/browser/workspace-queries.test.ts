@@ -127,7 +127,7 @@ test(
         await showing(page, '#open-tasks', '4 open tasks').waitFor()
         await showing(page, '#summary-hook', 'Query hook: 4 open tasks').waitFor()
 
-        // OpenTasks unwrapped the failure, so it keeps its Error until it retries.
+        // OpenTasks unwrapped the failure, so it keeps its ErrorBoundary until it retries.
         assert.equal(await page.locator('#summary-failed').count(), 0)
         await page.locator('#open-tasks-error').filter({ visible: true }).waitFor()
         assert.equal(failing.requests - failing.browserRequests, 2)
@@ -135,7 +135,7 @@ test(
         assert.deepEqual(errors, [])
       })
 
-      await t.test('a managed component’s Error retry refreshes the page with one shared summary request', async () => {
+      await t.test('a managed ErrorBoundary retries the page with one shared summary request', async () => {
         hold('alpha', 'summary').succeed()
 
         const { page, errors } = await openPage(workspace, { expectedErrors })

@@ -1,7 +1,7 @@
 import type {
   ComponentProps,
   ContextKey,
-  ErrorProps,
+  ErrorBoundaryProps,
   LoaderArgs,
   MiddlewareContext,
   PendingProps,
@@ -123,7 +123,7 @@ test('browser-visible props never receive the request context', () => {
   expectTypeOf<SelectArgs<Guarded>>().not.toHaveProperty('context')
   expectTypeOf<RouteProps<Guarded>>().not.toHaveProperty('context')
   expectTypeOf<PendingProps<Guarded>>().not.toHaveProperty('context')
-  expectTypeOf<ErrorProps<Guarded>>().not.toHaveProperty('context')
+  expectTypeOf<ErrorBoundaryProps<Guarded>>().not.toHaveProperty('context')
   expectTypeOf<ComponentProps<Guarded, { id: number }>>().not.toHaveProperty('context')
 })
 

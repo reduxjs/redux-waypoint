@@ -1,4 +1,4 @@
-import type { ErrorProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./failing')
 
@@ -7,7 +7,7 @@ export function loader({ request }: LoaderArgs<Module>) {
     const response = await fetch(new URL('/projects/failing/detail', process.env.PROJECT_SERVICE_ORIGIN), {
       signal: request.signal,
     })
-    if (!response.ok) throw new globalThis.Error('Private upstream failure')
+    if (!response.ok) throw new Error('Private upstream failure')
 
     return response.text()
   }
@@ -23,7 +23,7 @@ export function Pending() {
   return <p>Failing pending</p>
 }
 
-export function Error({ error, retry }: ErrorProps) {
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
     <section>
       <p>Failing error: {error.message}</p>

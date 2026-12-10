@@ -37,14 +37,14 @@ export const middleware: RequestMiddleware<Module>[] = [publishReport, relayAnnu
 export async function loader({ params, request }: LoaderArgs<Module>) {
   if (params.id === 'moved') return Response.redirect(new URL('/reports/q3', request.url), 302)
   if (params.id === 'gone') throw new Response('This report was deleted.', { status: 410 })
-  if (params.id === 'broken') throw new globalThis.Error('The report service is unavailable.')
+  if (params.id === 'broken') throw new Error('The report service is unavailable.')
   const title = titles.get(params.id)
   if (!title) return response({ report: null }, { status: 404 })
 
   return response({ report: { id: params.id, title } }, { status: 202 })
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p>This report can’t be shown right now.</p>
 }
 

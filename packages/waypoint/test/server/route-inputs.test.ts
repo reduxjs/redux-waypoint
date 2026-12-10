@@ -133,7 +133,7 @@ test('a reused module validates once and inherited failures render with the owni
   const handle = createDocumentHandler(defineRoutes([layout('outer', [route(':id', 'outer', [index('bad')])])]), {
     outer: {
       ...group,
-      Error({ params, search }) {
+      ErrorBoundary({ params, search }) {
         return createElement('p', null, params.id.toFixed(search.limit))
       },
       default: ({ children }) => children,
@@ -154,7 +154,7 @@ test('a reused module validates once and inherited failures render with the owni
   expect(parse).toHaveBeenCalledOnce()
 })
 
-test('an inherited Error view uses the location of the route occurrence that declared it', async () => {
+test('an inherited ErrorBoundary uses the location of the route occurrence that declared it', async () => {
   let bases: unknown
   const render: RenderDocument = async (document, lifetime) => {
     lifetime.finishSelections()
@@ -162,10 +162,10 @@ test('an inherited Error view uses the location of the route occurrence that dec
     return new Response(null)
   }
 
-  // The same file declares the Error view at two levels, so each occurrence owns the routes below it.
+  // The same file declares the ErrorBoundary at two levels, so each occurrence owns the routes below it.
   const routes = defineRoutes([route('a/:x', 'group', [route('b/:y', 'group', [route('c', 'page')])])])
   const modules = {
-    group: { Error: () => null, default: ({ children }: { children: ReactNode }) => children },
+    group: { ErrorBoundary: () => null, default: ({ children }: { children: ReactNode }) => children },
     page: { default: () => null },
   }
   await createRequestHandler(routes, modules, createDefaultStore, render)(request('/a/1/b/2/c'))

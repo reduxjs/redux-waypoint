@@ -23,7 +23,7 @@ const SelectionOwner = createContext<ReportFailure | undefined>(undefined)
 /** Server failures can use any enclosing boundary, including one rendered by a Server Component. */
 const NavigationOwner = createContext<ReportFailure | undefined>(undefined)
 
-/** Claim an Error presentation only for a selection that actually committed a failure. */
+/** Claim an ErrorBoundary presentation only for a selection that actually committed a failure. */
 export function SelectionFailure({ selection }: { selection: RouteSelection }) {
   useContext(DiscoveryFailure)?.()
   const report = useContext(SelectionOwner)
@@ -36,7 +36,7 @@ export function SelectionFailure({ selection }: { selection: RouteSelection }) {
 }
 
 /**
- * A streamed server failure replaces its enclosing Error region only if the client
+ * A streamed server failure replaces its enclosing error region only if the client
  * layout renders this child. The server supplied the owner's safe fallback.
  */
 export function NavigationFailure({ fallback }: { fallback: ReactNode }) {

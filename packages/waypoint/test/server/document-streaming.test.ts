@@ -19,7 +19,7 @@ test('streams ready parent HTML and local Pending before rendering a resolved ch
     page: {
       loader,
       Pending: ({ params }) => createElement('p', null, `Loading ${params.id}`),
-      Error: () => createElement('p', null, 'Unavailable'),
+      ErrorBoundary: () => createElement('p', null, 'Unavailable'),
 
       default: ({ data, loaderData, children }) => {
         expect(loaderData).toBe(raw)
@@ -84,7 +84,7 @@ test('aborting a request ends its stream with late loader field rejections still
       loader: () => ({ content: field.promise }),
       default: ({ data }) => createElement('p', null, data.content),
       Pending: () => createElement('p', null, 'Waiting'),
-      Error: () => null,
+      ErrorBoundary: () => null,
     },
   })
 
@@ -150,7 +150,7 @@ test('a render exception in the document shell produces a safe root failure', as
         throw new Error('private render failure')
       },
 
-      Error: () => createElement('p', null, 'Loader failed'),
+      ErrorBoundary: () => createElement('p', null, 'Loader failed'),
     },
   })
   const response = await handle(new Request('https://example.com/'))
@@ -168,7 +168,7 @@ test('an unexpected render exception after the shell terminates delivery safely'
     page: {
       loader: () => ({ title: field.promise }),
       Pending: () => createElement('p', null, 'Waiting'),
-      Error: () => createElement('p', null, 'Loader failed'),
+      ErrorBoundary: () => createElement('p', null, 'Loader failed'),
       default() {
         throw new Error('private component exception')
       },
@@ -230,11 +230,11 @@ test.each(['complete', 'abort'] as const)(
         parent: {
           loader: () => ({ title: parentTitle.promise }),
           Pending: () => createElement('p', null, 'Waiting for parent'),
-          Error: () => null,
+          ErrorBoundary: () => null,
           default: ({ data }) => createElement('h1', null, data.title),
         },
 
-        child: { select: childSelect, Error: () => null, default: childView },
+        child: { select: childSelect, ErrorBoundary: () => null, default: childView },
       },
       () => store,
     )

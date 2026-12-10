@@ -10,7 +10,7 @@ export function loader({ params, request, store }: LoaderArgs<Module, AppStore>)
   const revised = fetch(new URL('/revise', request.url), { signal: request.signal }).then(() => {
     store.dispatch({ type: 'revised' })
 
-    if (params.mode === 'failed') throw new globalThis.Error('private revision failure')
+    if (params.mode === 'failed') throw new Error('private revision failure')
   })
 
   return { revised }
@@ -20,7 +20,7 @@ export function Pending() {
   return <p>Waiting for the server revision</p>
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p>Revision unavailable</p>
 }
 

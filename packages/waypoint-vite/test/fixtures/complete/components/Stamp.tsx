@@ -12,7 +12,7 @@ export function Pending() {
   return <p id="stamp-pending">Stamping</p>
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p id="stamp-error">Stamp unavailable</p>
 }
 

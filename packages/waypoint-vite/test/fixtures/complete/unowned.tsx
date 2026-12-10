@@ -4,7 +4,7 @@ import { readUpstream } from './upstream'
 
 type Module = typeof import('./unowned')
 
-/** No route in this page's chain exports an Error view. */
+/** No route in this page's chain exports an ErrorBoundary. */
 export function loader({ request }: LoaderArgs<Module>) {
   return { title: readUpstream(request, '/title') }
 }

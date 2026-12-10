@@ -1,4 +1,4 @@
-import type { ErrorProps, RouteProps } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, RouteProps } from '@reduxjs/waypoint'
 
 import type { State } from './presentation-store'
 
@@ -43,7 +43,7 @@ export function Pending() {
   )
 }
 
-export function Error({ error, retry }: ErrorProps) {
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
     <section>
       <p>Layout error: {error.message}</p>

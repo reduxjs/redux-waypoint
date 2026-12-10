@@ -43,14 +43,14 @@ test('loaders read the values that application and route middleware set', async 
   expect(await response.text()).toContain('<p>Ada is an owner</p>')
 })
 
-test('reading a key that no middleware set fails the loader, and its Error view shows a masked message', async () => {
+test('reading a key that no middleware set fails the loader, and its ErrorBoundary shows a masked message', async () => {
   const report = vi.spyOn(console, 'error').mockImplementation(() => {})
 
   try {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
         loader: ({ context }) => ({ name: context.get(viewer).name }),
-        Error: ({ error }) => createElement('p', null, error.message),
+        ErrorBoundary: ({ error }) => createElement('p', null, error.message),
         default: ({ data }) => createElement('p', null, String(data.name)),
       },
     })
