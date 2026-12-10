@@ -345,7 +345,7 @@ test('a child reads the data its enclosing project shows', { timeout: 180_000 },
       assert.deepEqual(errors, [])
     })
 
-    await t.test('a child’s Error shows a project field’s failure, and its retry reruns the project', async () => {
+    await t.test('a child’s ErrorBoundary retries the project that supplied its failed field', async () => {
       hold('failure', 'update').succeed()
       const detail = hold('failure', 'detail')
 

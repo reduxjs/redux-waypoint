@@ -17,30 +17,30 @@ import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/
 import { ModuleSelection } from './module-selection'
 
 /**
- * Render the Error component with the inputs and location of the route that declared it. It can show in a
+ * Render the ErrorBoundary component with the inputs and location of the route that declared it. It can show in a
  * descendant's place, and its relative links still start at the declaring route.
  */
 type ErrorBoundary = {
-  component: NonNullable<BoundModule['Error']>
+  component: NonNullable<BoundModule['ErrorBoundary']>
   file: string
   inputs: ParsedInputs
   location: RouteLocation
-  /** How many routes enclose the occurrence that declares the Error view. The view reads only those routes. */
+  /** How many routes enclose the occurrence that declares the ErrorBoundary. The view reads only those routes. */
   depth: number
 }
 type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
 
 /**
- * Which routes of its Error region a ready Error owner waits for before it presents its own view, so that it can show
+ * Which routes of its error region a ready boundary owner waits for before it presents its own view, so that it can show
  * their failures in its place.
  *
  * - `region`: every route in the region. A complete document sends nothing early, and only the server can place an
- *   Error view for a browser without JavaScript.
+ *   ErrorBoundary for a browser without JavaScript.
  * - `boundary`: the routes React reveals together with the owner, because neither the route nor one between them
  *   exports Pending. Waiting for them doesn't delay the page. A route behind a Pending appears later, and its failure
- *   shows the owner's Error where that route would be, even if the failure was known when the owner appeared. React
- *   moves content that arrives after the owner's HTML into place with a script, so without JavaScript the Pending view
- *   can stay. A page whose content must all show without JavaScript asks for a complete document.
+ *   shows the owner's ErrorBoundary where that route would be, even if the failure was known when the owner appeared.
+ *   React moves late content into place with a script, so without JavaScript the Pending view can stay.
+ *   A page whose content must all show without JavaScript asks for a complete document.
  * - `module`: none. A navigation's browser can replace the owner's view when a layout renders the failed route.
  */
 export type PresentationScope = 'region' | 'boundary' | 'module'
@@ -88,8 +88,8 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
 }
 
 /**
- * The route whose Error view shows the failures of its members: itself and descendants without their own Error. The
- * root owner has no Error view, so the document handler answers its members' failures.
+ * The route whose ErrorBoundary shows the failures of its members: itself and descendants without their own
+ * ErrorBoundary. The root owner has no boundary, so the document handler answers its members' failures.
  */
 class ErrorOwner {
   readonly members: RoutePresentation[] = []
@@ -127,7 +127,7 @@ export class RoutePresentation {
     readonly module: BoundModule,
     readonly inputs: ParsedInputs,
     readonly owner: ErrorOwner,
-    /** Whether React reveals this route with its Error owner's view: neither it nor a route between them has Pending. */
+    /** Whether React reveals this route with its boundary owner's view: neither it nor a route between them has Pending. */
     readonly revealedWithOwner: boolean,
     private readonly selection: Pick<ModuleSelection<DocumentState>, 'current'>,
   ) {}
@@ -138,15 +138,15 @@ export class RoutePresentation {
   }
 
   /**
-   * Save the result when this node is ready to render. While this node is pending, a failure anywhere in its Error
-   * region shows in its place, even if its own selection never settles. A ready Error owner first waits for the members
-   * in `scope`, so it can show their failures instead of its view.
+   * Save the result when this node is ready to render. While this node is pending, a failure anywhere in its
+   * error region shows in its place, even if its own selection never settles. A ready boundary owner first waits
+   * for the members in `scope`, so it can show their failures instead of its view.
    */
   present(scope: PresentationScope): SettledSelection<DocumentState> | { status: 'pending' } {
     if (this.presented) return this.presented
 
     let result = this.selection.current()
-    const waitFor = result.status === 'pending' ? 'region' : this.module.Error ? scope : 'module'
+    const waitFor = result.status === 'pending' ? 'region' : this.module.ErrorBoundary ? scope : 'module'
     const region = this.owner.readiness(waitFor)
 
     if (region.status === 'pending') return { status: 'pending' }
@@ -229,7 +229,7 @@ function createRouteLookup(
         params,
         search,
         get loaderData() {
-          // The route's own Error view presents its loader's failure. The selector below it waits until the page ends.
+          // The route's ErrorBoundary presents its loader's failure. The selector below waits until the page ends.
           if (outcome.kind === 'failed') throw failedAbove
           return outcome.record.raw
         },
@@ -257,7 +257,7 @@ function createRouteLookup(
 /**
  * Present each matched route from its loader's settled outcome. Every loader's top-level result is known, including
  * every dispatch it made, so each selector sees the same store. A record whose selection reads no pending deferred
- * field renders at once, and a failed loader shows its Error view without a Pending view first.
+ * field renders at once, and a failed loader shows its ErrorBoundary without a Pending view first.
  *
  * `browserFiles` names the route files whose views and selectors also run in the browser.
  */
@@ -338,10 +338,10 @@ export function presentRouteModules(
     const { key, location } = locateRoute(node, parent, urlSegments, args.params)
     parent = location
 
-    // The nearest ancestor with an Error export handles failures, starting with the node itself. A Pending export
-    // after the owner starts a boundary that React can reveal later than the owner's view.
-    if (module.Error) {
-      owner = new ErrorOwner({ component: module.Error, file: node.file, inputs, location, depth })
+    // The nearest ancestor with an ErrorBoundary export handles failures, starting with the node itself. A Pending
+    // export after the owner starts a boundary that React can reveal later than the owner's view.
+    if (module.ErrorBoundary) {
+      owner = new ErrorOwner({ component: module.ErrorBoundary, file: node.file, inputs, location, depth })
       revealedWithOwner = true
     } else if (module.Pending) {
       revealedWithOwner = false
@@ -364,11 +364,11 @@ export function presentRouteModules(
     return presentation
   })
 
-  // Establish Error ownership before a selection can report a failure, including
+  // Establish boundary ownership before a selection can report a failure, including
   // failures in descendants that React never reaches.
   for (const selection of selections.values()) selection.current()
 
-  // A failed loader that no Error view can show answers the document with a 500 before its shell is sent.
+  // A failed loader that no ErrorBoundary can show answers the document with a 500 before its shell is sent.
   if (root.readiness('region').status === 'failed') reportRootFailure(null)
 
   return { routes, waitForChange: changes.wait, rootFailure }

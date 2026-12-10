@@ -100,7 +100,7 @@ export type InferredSelection = Expect<
 export type ComponentLookup = Expect<Equal<Extract<'routeData', keyof SelectArgs<SchemaCardModule>>, never>>
 export type CallerError = Expect<Equal<Parameters<SchemaCardModule['Pending']>[0]['error'], string | undefined>>
 export type FailureError = Expect<
-  Equal<Parameters<SchemaCardModule['Error']>[0]['error'], { readonly message: string }>
+  Equal<Parameters<SchemaCardModule['ErrorBoundary']>[0]['error'], { readonly message: string }>
 >
 
 void (<SchemaCard title="Overview">Details</SchemaCard>)

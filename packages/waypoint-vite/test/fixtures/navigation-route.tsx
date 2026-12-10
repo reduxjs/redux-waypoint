@@ -18,7 +18,7 @@ export function loader({ request, params, store }: LoaderArgs<Module, AppStore>)
     const response = await fetch(new URL('/projects/' + params.id + '/update', process.env.PROJECT_SERVICE_ORIGIN), {
       signal: request.signal,
     })
-    if (!response.ok) throw new globalThis.Error('Detail unavailable')
+    if (!response.ok) throw new Error('Detail unavailable')
 
     return response.text()
   }
@@ -42,7 +42,7 @@ export function Pending() {
     </>
   )
 }
-export function Error() {
+export function ErrorBoundary() {
   return (
     <section>
       {icon}

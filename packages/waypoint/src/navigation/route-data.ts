@@ -77,8 +77,8 @@ export function RouteDataProvider({
 }
 
 /**
- * Give content the routes above the route occurrence at `depth` in the matched chain. An inherited Error view can show
- * in a descendant's place, and it still reads the routes above the occurrence that declares it.
+ * Give content the routes above the route occurrence at `depth` in the matched chain. An inherited ErrorBoundary can
+ * show in a descendant's place, and it still reads the routes above the occurrence that declares it.
  */
 export function RouteAncestry({ depth, children }: { depth: number; children: ReactNode }) {
   const enclosing = useContext(EnclosingRoutes)

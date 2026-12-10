@@ -16,7 +16,7 @@ test('a synchronously available module renders without its pending presentation'
     page: {
       loader: () => ({ title: 'Ready' }),
       Pending: pending,
-      Error: () => null,
+      ErrorBoundary: () => null,
       default: ({ data }) => createElement('h1', null, data.title),
     },
   })
@@ -28,7 +28,7 @@ test('a synchronously available module renders without its pending presentation'
   expect(html).not.toContain('Pending page')
 })
 
-test('a child with its own Error can still suspend to a parent Pending', async () => {
+test('a child with its own ErrorBoundary can still suspend to a parent Pending', async () => {
   const title = deferred<string>()
 
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
@@ -39,7 +39,7 @@ test('a child with its own Error can still suspend to a parent Pending', async (
 
     home: {
       loader: () => ({ title: title.promise }),
-      Error: () => createElement('p', null, 'Home unavailable'),
+      ErrorBoundary: () => createElement('p', null, 'Home unavailable'),
       default: ({ data }) => createElement('h1', null, data.title),
     },
   })
@@ -62,7 +62,7 @@ test('streams a safe local error after a late field failure', async () => {
       loader: () => ({ label: work.promise }),
       Pending: () => createElement('p', null, 'Loading child'),
 
-      Error: ({ error, params }) => {
+      ErrorBoundary: ({ error, params }) => {
         expect(Object.keys(error)).toEqual(['message'])
 
         return createElement('p', null, `Unavailable ${params.id}: ${error.message}`)
@@ -96,7 +96,7 @@ test('a late top-level loader failure shows a safe local error in the first HTML
       loader: () => work.promise.then((label) => ({ label })),
       Pending: pending,
 
-      Error: ({ error, params }) => {
+      ErrorBoundary: ({ error, params }) => {
         expect(Object.keys(error)).toEqual(['message'])
 
         return createElement('p', null, `Unavailable ${params.id}: ${error.message}`)
@@ -124,20 +124,20 @@ test('a late top-level loader failure shows a safe local error in the first HTML
   expect(report).toHaveBeenCalledExactlyOnceWith('Module "child" failed.', failure)
 })
 
-test('a child without presentations uses the nearest enclosing Pending and Error', async () => {
+test('a child without presentations uses the nearest enclosing Pending and ErrorBoundary', async () => {
   const field = deferred<string>()
 
   const handle = createDocumentHandler(defineRoutes([layout('outer', [layout('inner', [index('page')])])]), {
     outer: {
       default: ({ children }) => createElement('main', null, createElement('h1', null, 'Outer shell'), children),
       Pending: () => createElement('p', null, 'Outer pending'),
-      Error: () => createElement('p', null, 'Outer error'),
+      ErrorBoundary: () => createElement('p', null, 'Outer error'),
     },
 
     inner: {
       default: ({ children }) => createElement('section', null, createElement('h2', null, 'Inner layout'), children),
       Pending: () => createElement('p', null, 'Inner pending'),
-      Error: () => createElement('p', null, 'Inner error'),
+      ErrorBoundary: () => createElement('p', null, 'Inner error'),
     },
 
     page: { loader: () => ({ title: field.promise }), default: ({ data }) => createElement('p', null, data.title) },
@@ -207,7 +207,7 @@ test('observes a child field rejection even when its parent error presentation o
     shell: {
       loader: () => Promise.reject(new Error('parent failed')),
       default: ({ children }) => children,
-      Error: () => createElement('p', null, 'Layout unavailable'),
+      ErrorBoundary: () => createElement('p', null, 'Layout unavailable'),
     },
 
     page: { loader: () => ({ content: child.promise }), default: renderChild },
@@ -246,12 +246,12 @@ test('a late unowned failure wakes an enclosing module still waiting for its own
 })
 
 test.each(['throw', 'read', 'return'] as const)(
-  'handles a selector %s failure with the nearest safe Error presentation',
+  'handles a selector %s failure with the nearest safe ErrorBoundary presentation',
   async (mode) => {
     const reason = new Error('private selection details')
     const handle = createDocumentHandler(defineRoutes([layout('outer', [index('home')])]), {
       outer: {
-        Error: () => createElement('p', null, 'Outer failure'),
+        ErrorBoundary: () => createElement('p', null, 'Outer failure'),
         default: ({ children }) => createElement('main', null, children),
       },
 
@@ -262,7 +262,7 @@ test.each(['throw', 'read', 'return'] as const)(
           return { label: mode === 'read' ? read(loaderData.title) : loaderData.title }
         },
 
-        Error: ({ error }) => createElement('p', null, `Local failure: ${error.message}`),
+        ErrorBoundary: ({ error }) => createElement('p', null, `Local failure: ${error.message}`),
         default: () => createElement('h1', null, 'Selected content'),
       },
     })

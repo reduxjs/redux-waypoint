@@ -1,4 +1,4 @@
-import type { ErrorProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./identity-vault-selector')
 type Vault = typeof import('./identity-vault.server')
@@ -8,7 +8,7 @@ export function select(_state: unknown, { routeData }: SelectArgs<Module>) {
   return { vault: routeData<Vault>('/teams/:team/vault/:vault').params.vault }
 }
 
-export function Error({ error }: ErrorProps) {
+export function ErrorBoundary({ error }: ErrorBoundaryProps) {
   return <p id="vault-selector-error">Vault selector error: {error.message}</p>
 }
 

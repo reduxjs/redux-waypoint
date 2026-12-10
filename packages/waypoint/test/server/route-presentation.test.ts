@@ -33,7 +33,7 @@ test('a reused module shares its loader while each matched node presents the cur
       middle: {
         loader: () => ({ title: reveal.promise }),
         Pending: () => createElement('p', null, 'Waiting for middle layout'),
-        Error: () => null,
+        ErrorBoundary: () => null,
         default: ({ children }) => children,
       },
     },
@@ -50,7 +50,7 @@ test('a reused module shares its loader while each matched node presents the cur
   expect(loader).toHaveBeenCalledOnce()
 })
 
-test('overlapping streams keep the loader store through Pending, Error and default rendering', async () => {
+test('overlapping streams keep the loader store through Pending, ErrorBoundary and default rendering', async () => {
   const first = deferred<string>()
   const second = deferred<string>()
   const stores = new Map<string, unknown>()
@@ -75,7 +75,7 @@ test('overlapping streams keep the loader store through Pending, Error and defau
       },
 
       Pending: () => createElement('p', null, `Pending ${useRequestPath()}`),
-      Error: () => createElement('p', null, `Failed ${useRequestPath()}`),
+      ErrorBoundary: () => createElement('p', null, `Failed ${useRequestPath()}`),
       default: ({ data }) => createElement('p', null, `${data.label} ${useRequestPath()}`),
     },
   })
@@ -109,7 +109,7 @@ test.each(['read', 'return'] as const)(
         },
 
         Pending: () => createElement('p', null, 'Preparing selection'),
-        Error: () => createElement('p', null, 'Selection failed'),
+        ErrorBoundary: () => createElement('p', null, 'Selection failed'),
         default({ data, loaderData }) {
           expect(loaderData).toBe(raw)
           expect(loaderData.title).toBe(title.promise)
@@ -146,7 +146,7 @@ test('reselects current Redux state while suspended and ignores a superseded dep
           return { label: state.visits ? `Visits: ${state.visits}` : read(oldTitle.promise) }
         },
         Pending: () => createElement('p', null, 'Waiting for title'),
-        Error: () => createElement('p', null, 'Title failed'),
+        ErrorBoundary: () => createElement('p', null, 'Title failed'),
         default: ({ data }) => createElement('h1', null, data.label),
       },
     },
@@ -273,7 +273,7 @@ test('an initially ready child can suspend at its own Pending before its first r
       page: {
         select: (state: ReturnType<typeof store.getState>) => ({ title: state.visits ? updated.promise : 'Original' }),
         Pending: () => createElement('p', null, 'Preparing updated title'),
-        Error: () => null,
+        ErrorBoundary: () => null,
         default: ({ data }) => createElement('h2', null, data.title),
       },
     },
@@ -295,7 +295,7 @@ test('an initially ready child can suspend at its own Pending before its first r
   expect(await read()).toContain('<h2>Updated title</h2>')
 })
 
-test('a newly rejected child selection reaches its inherited Error before the owner reveals', async () => {
+test('a newly rejected child selection reaches its inherited ErrorBoundary before the owner reveals', async () => {
   const parent = deferred<string>()
   const failure = deferred<string>()
   const store = createVisitsStore()
@@ -306,7 +306,7 @@ test('a newly rejected child selection reaches its inherited Error before the ow
       shell: {
         loader: () => ({ title: parent.promise }),
         Pending: () => createElement('p', null, 'Preparing shell'),
-        Error: () => createElement('p', null, 'Shell unavailable'),
+        ErrorBoundary: () => createElement('p', null, 'Shell unavailable'),
         default: ({ children }) => createElement('main', null, createElement('h1', null, 'Shell ready'), children),
       },
 
@@ -342,7 +342,7 @@ test('a newly rejected child selection reaches its inherited Error before the ow
   expect(later).not.toContain('private title failure')
 })
 
-test('a child first reached behind native Suspense uses its inherited Error inside the streamed layout', async () => {
+test('a child first reached behind native Suspense uses its inherited ErrorBoundary inside the streamed layout', async () => {
   const reveal = deferred<string>()
   const store = createVisitsStore()
 
@@ -363,7 +363,7 @@ test('a child first reached behind native Suspense uses its inherited Error insi
             createElement('h1', null, 'Projects'),
             createElement(Suspense, { fallback: 'Waiting for section' }, createElement(DelayedChildren, { children })),
           ),
-        Error: () => createElement('p', null, 'Section unavailable'),
+        ErrorBoundary: () => createElement('p', null, 'Section unavailable'),
       },
 
       page: {

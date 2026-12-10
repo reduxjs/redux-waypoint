@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorBoundaryProps, LoaderArgs } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
@@ -16,7 +16,7 @@ export function loader(_args: LoaderArgs<Module, AppStore, Inputs>) {
   return {}
 }
 
-export function Error({ error }: Pick<ErrorProps, 'error'>) {
+export function ErrorBoundary({ error }: Pick<ErrorBoundaryProps, 'error'>) {
   return <p role="alert">Stamp error: {error.message}</p>
 }
 

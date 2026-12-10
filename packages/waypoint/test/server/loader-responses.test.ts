@@ -491,7 +491,7 @@ describe('a native Response from a loader', () => {
     expect(report).not.toHaveBeenCalled()
   })
 
-  test('still answers for a deeper route when a route above it failed without an Error view', async () => {
+  test('still answers for a deeper route when a route above it failed without an ErrorBoundary', async () => {
     const failure = new Error('The session store is unavailable')
     const handle = createDocumentHandler(defineRoutes([layout('shell', [route('sign-in', 'signIn')])]), {
       shell: {
@@ -583,11 +583,11 @@ test('a thrown response() fails the loader, because only a native Response answe
   )
 })
 
-test('a failed loader adds nothing, and an Error view can still show it', async () => {
+test('a failed loader adds nothing, and an ErrorBoundary can still show it', async () => {
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
     shell: {
       loader: () => response({}, { status: 202, headers: { 'Set-Cookie': 'shell=1' } }),
-      Error: () => createElement('p', null, 'Home failed'),
+      ErrorBoundary: () => createElement('p', null, 'Home failed'),
       default: shell.default,
     },
     home: {
@@ -605,10 +605,10 @@ test('a failed loader adds nothing, and an Error view can still show it', async 
   expect(await page.text()).toContain('Home failed')
 })
 
-describe('a loader failure that an Error view shows', () => {
+describe('a loader failure that an ErrorBoundary shows', () => {
   /**
    * The layout chooses a cache policy for browsers and CDNs, renews the session and sets a security header. Each
-   * route's loader fails at one URL, and each route has an Error view that shows its failure.
+   * route's loader fails at one URL, and each route has an ErrorBoundary that shows its failure.
    */
   function reportsApp() {
     return createDocumentHandler(defineRoutes([layout('shell', [route('reports/:id', 'report')])]), {
@@ -631,7 +631,7 @@ describe('a loader failure that an Error view shows', () => {
             },
           )
         },
-        Error: () => createElement('p', null, 'Reports are unavailable.'),
+        ErrorBoundary: () => createElement('p', null, 'Reports are unavailable.'),
         default: shell.default,
       },
       report: {
@@ -648,7 +648,7 @@ describe('a loader failure that an Error view shows', () => {
             },
           )
         },
-        Error: () => createElement('p', null, 'This report is unavailable.'),
+        ErrorBoundary: () => createElement('p', null, 'This report is unavailable.'),
         default: ({ data }) => createElement('h1', null, `Report ${data.id}`),
       },
     })
@@ -680,7 +680,7 @@ describe('a loader failure that an Error view shows', () => {
     expect(await page.text()).toContain('<body><p>Reports are unavailable.</p></body>')
   })
 
-  test('the page shows the failure in the route’s Error view', async () => {
+  test('the page shows the failure in the route’s ErrorBoundary', async () => {
     const page = await reportsApp()(get('/reports/broken'))
 
     expect(await page.text()).toContain('<main><p>This report is unavailable.</p></main>')
@@ -771,7 +771,7 @@ describe('HEAD', () => {
     expect(head.headers.get('Location')).toBe('https://example.com/sign-in')
   })
 
-  test('answers 500 when a loader fails and no Error view can show it, as GET does', async () => {
+  test('answers 500 when a loader fails and no ErrorBoundary can show it, as GET does', async () => {
     const handle = createDocumentHandler(defineRoutes([index('home')]), {
       home: {
         loader() {

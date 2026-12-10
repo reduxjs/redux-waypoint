@@ -18,7 +18,7 @@ import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 
 /**
- * The section and the area are pathless layouts with Error views, so each shares the pattern of the route above it.
+ * The section and the area are pathless layouts with error boundaries, so each shares the pattern of the route above it.
  * The area occurs twice, below the team and again below the project.
  */
 const routes = defineRoutes([
@@ -92,9 +92,9 @@ async function textOf(page: Page, selector: string) {
   return (await page.locator(selector).textContent())?.trim() ?? ''
 }
 
-test('an inherited Error view reads the routes above the layout that declares it', { timeout: 180_000 }, async (t) => {
+test('an inherited ErrorBoundary reads routes above its declaring layout', { timeout: 180_000 }, async (t) => {
   await withTeamApp(async (origin, browser, hold) => {
-    await t.test('a pathless layout’s Error view reads its parent in place of the layout', async () => {
+    await t.test('a pathless layout’s ErrorBoundary reads its parent in place of the layout', async () => {
       const errors: string[] = []
 
       hold('section-red', 'summary').fail()
@@ -106,7 +106,7 @@ test('an inherited Error view reads the routes above the layout that declares it
       assert.equal(await page.locator('#section').count(), 0)
       assert.equal(await textOf(page, '#section-error'), 'The section of Team red is unavailable')
 
-      // A navigation renders the Error view in the browser.
+      // A navigation renders the ErrorBoundary in the browser.
       hold('section-blue', 'summary').fail()
 
       const navigation = await openPage(browser, origin, errors)
@@ -121,10 +121,10 @@ test('an inherited Error view reads the routes above the layout that declares it
       assert.deepEqual(errors, [])
     })
 
-    await t.test('the layout’s Error view reads its parent in a failed child’s place', async () => {
+    await t.test('the layout’s ErrorBoundary reads its parent in a failed child’s place', async () => {
       const errors: string[] = []
 
-      // The child fails after the document streamed the section, so the Error view shows in the child’s place.
+      // The child fails after the document streamed the section, so the ErrorBoundary shows in the child’s place.
       const late = hold('board-green', 'summary')
 
       const page = await openPage(browser, origin, errors)
@@ -138,7 +138,7 @@ test('an inherited Error view reads the routes above the layout that declares it
       assert.equal(await page.locator('#board-pending').count(), 0)
       assert.equal(await textOf(page, '#section-error'), 'The section of Team green is unavailable')
 
-      // During a navigation, the Error view replaces the section.
+      // During a navigation, the ErrorBoundary replaces the section.
       hold('board-teal', 'summary').fail()
 
       const navigation = await openPage(browser, origin, errors)
@@ -153,10 +153,10 @@ test('an inherited Error view reads the routes above the layout that declares it
       assert.deepEqual(errors, [])
     })
 
-    await t.test('a reused layout’s Error view reads the routes above the occurrence that declares it', async () => {
+    await t.test('a reused layout’s ErrorBoundary reads routes above its declaring occurrence', async () => {
       const errors: string[] = []
 
-      // The tasks fail after the document streamed the inner area, so its Error view shows in their place. The
+      // The tasks fail after the document streamed the inner area, so its ErrorBoundary shows in their place. The
       // project is above that area, and the outer area shares the team’s pattern.
       const tasks = hold('tasks-apollo', 'summary')
 
@@ -171,7 +171,7 @@ test('an inherited Error view reads the routes above the layout that declares it
       assert.equal(await textOf(page, '.area-project'), 'Project: reads Project apollo')
       assert.match(await textOf(page, '.area-team'), /The pattern "\/teams\/:team" names more than one/)
 
-      // During a navigation, the Error view replaces the inner area.
+      // During a navigation, the ErrorBoundary replaces the inner area.
       const navigation = await openPage(browser, origin, errors)
       await navigation.goto('/teams/red')
       await hydrated(navigation)
@@ -182,7 +182,7 @@ test('an inherited Error view reads the routes above the layout that declares it
       assert.equal(await textOf(navigation, '.area-project'), 'Project: reads Project apollo')
       assert.match(await textOf(navigation, '.area-team'), /The pattern "\/teams\/:team" names more than one/)
 
-      // The project fails, so the outer area shows its Error view in the project’s place. It reads the team, and the
+      // The project fails, so the outer area shows its ErrorBoundary in the project’s place. It reads the team, and the
       // project isn’t above it.
       const project = hold('project-zephyr', 'summary')
 

@@ -20,7 +20,7 @@ export function Pending() {
   return <p id="page-pending">Loading page</p>
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p id="page-error">Page unavailable</p>
 }
 

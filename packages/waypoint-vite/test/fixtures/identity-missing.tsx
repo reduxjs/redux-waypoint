@@ -1,4 +1,4 @@
-import type { ErrorProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./identity-missing')
 type Team = typeof import('./identity-team')
@@ -8,7 +8,7 @@ export function select(_state: unknown, { routeData }: SelectArgs<Module>) {
   return { name: routeData<Team>('/teams/:team/elsewhere').params.team }
 }
 
-export function Error({ error }: ErrorProps) {
+export function ErrorBoundary({ error }: ErrorBoundaryProps) {
   return <p id="missing-error">Missing error: {error.message}</p>
 }
 

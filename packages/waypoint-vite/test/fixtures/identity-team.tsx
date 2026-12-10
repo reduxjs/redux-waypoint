@@ -1,4 +1,4 @@
-import type { ErrorProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { State } from './presentation-store'
 
@@ -19,7 +19,7 @@ export function select(state: State, { loaderData }: SelectArgs<Module>) {
   return { name: loaderData.name, title: state.title }
 }
 
-export function Error({ error }: ErrorProps) {
+export function ErrorBoundary({ error }: ErrorBoundaryProps) {
   return <p id="team-error">Team error: {error.message}</p>
 }
 

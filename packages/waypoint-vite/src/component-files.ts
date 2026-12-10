@@ -19,7 +19,7 @@ export type ComponentFile = {
  * have middleware or actions, but managing a file that exports them reports the mistake instead of shipping the file
  * whole.
  */
-const managedExports = ['loader', 'props', 'middleware', 'actions', 'select', 'Pending', 'Error']
+const managedExports = ['loader', 'props', 'middleware', 'actions', 'select', 'Pending', 'ErrorBoundary']
 
 /** Look for JSX or TSX components and skip their client, server, and schema companion files. */
 export function isComponentSource(file: string) {

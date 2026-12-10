@@ -63,7 +63,7 @@ export function renderRouteChain(
 ) {
   const encodeRecord = createFlightRecordEncoder()
 
-  // An Error owner in a streamed document waits only for the routes React reveals with it. A complete document has
+  // A boundary owner in a streamed document waits only for the routes React reveals with it. A complete document has
   // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
   const presentationScope = !slots ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
 
@@ -73,7 +73,7 @@ export function renderRouteChain(
   }
 
   /**
-   * Use the nearest route Error view, or a generic 500 heading if the route has no error boundary. The view can show
+   * Use the nearest route ErrorBoundary, or a generic 500 heading if the route has no error boundary. The view can show
    * in a descendant's place, so it gets the location of the route that declared it for its relative links, and reads
    * only the routes above that route.
    */
@@ -123,8 +123,8 @@ export function renderRouteChain(
       const fallback = renderFailure(id, route, outcome.producer !== undefined, through)
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
-      // shouldn't replace the layout. A document has already sent the owner's view, so the owner's Error shows here.
-      if (!slots && !route.module.Error) return <NavigationFailure fallback={fallback} />
+      // shouldn't replace the layout. A document has already sent the owner's view, so its ErrorBoundary shows here.
+      if (!slots && !route.module.ErrorBoundary) return <NavigationFailure fallback={fallback} />
 
       return fallback
     }
@@ -139,7 +139,7 @@ export function renderRouteChain(
           slot="view"
           snapshot={documentSnapshot()}
           through={through}
-          ownsErrors={!!route.module.Error}
+          ownsErrors={!!route.module.ErrorBoundary}
           route={{ kind, pattern, file: route.file }}
         >
           {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
@@ -157,7 +157,7 @@ export function renderRouteChain(
         select={clientView.select}
         route={{ kind, pattern }}
         file={route.file}
-        Error={route.module.Error}
+        ErrorBoundary={route.module.ErrorBoundary}
         data={encodeRecord(outcome.fields.data)}
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
         inputs={encodeRouteInputs(route.inputs, encodeRecord)}

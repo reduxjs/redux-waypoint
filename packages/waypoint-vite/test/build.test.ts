@@ -89,7 +89,7 @@ test('client builds keep route views and selectors without loading the server de
   `)
 
   expect([...main.exports].sort()).toEqual([
-    'Error',
+    'ErrorBoundary',
     'Forwarded',
     'Index',
     'Pending',
@@ -577,7 +577,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     }
 
     expect(forwarded.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
-    for (const view of [route.default, route.Pending, route.Error]) {
+    for (const view of [route.default, route.Pending, route.ErrorBoundary]) {
       expect(view).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
     }
     expect(index.default).toHaveProperty('$$typeof', Symbol.for('react.client.reference'))
@@ -594,7 +594,7 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const actions = { rename: () => Promise.reject(new Error('Rendering never calls an action.')) }
     expect(ssrProject.default({ ...inputs, data, loaderData, actions, children: null })).toBe('Project 42')
     expect(ssrProject.Pending()).toBe('Project pending')
-    expect(ssrProject.Error()).toBe('Project unavailable')
+    expect(ssrProject.ErrorBoundary()).toBe('Project unavailable')
     expect(ssrProject.select(store.getState(), context)).toEqual(data)
 
     const ssrIndex = await ssr.runner.import<Omit<Index, 'loader'>>('/index.tsx')

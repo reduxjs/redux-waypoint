@@ -12,8 +12,8 @@ export function Pending() {
   return <p id="shell-pending">Loading shell</p>
 }
 
-/** No other route but the card has an Error view, so this one shows their failures. */
-export function Error() {
+/** No other route but the card has an ErrorBoundary, so this one shows their failures. */
+export function ErrorBoundary() {
   return <p id="shell-error">Shell unavailable</p>
 }
 

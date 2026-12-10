@@ -1,4 +1,4 @@
-import type { ErrorProps, PendingProps } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
 import type { RouteEntry } from '@reduxjs/waypoint/internal/navigation'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
@@ -39,7 +39,7 @@ import { DiscoveryFailure, ProvideFailureOwners, SelectionErrorBoundary, useFail
 const DocumentContext = createContext<DocumentContextValue | undefined>(undefined)
 
 /**
- * The retry for content that the browser loaded with a request of its own. Its Error views load the component again,
+ * The retry for content that the browser loaded with a request of its own. Its error boundaries load the component again,
  * where other content refreshes the page.
  */
 export const ComponentRetry = createContext<(() => void) | undefined>(undefined)
@@ -255,7 +255,7 @@ type ModuleViewProps = {
   file: string
   select?: BrowserSelector | undefined
   component: ComponentType<ViewFields>
-  Error?: ComponentType<ErrorProps<InputSchemas>> | undefined
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps<InputSchemas>> | undefined
   data: FlightRecord
   loaderData: FlightRecord
   inputs: FlightInputs
@@ -273,7 +273,7 @@ export function ModuleView({
   file,
   select,
   component,
-  Error: ErrorView,
+  ErrorBoundary: ErrorView,
   data,
   loaderData,
   inputs: encodedInputs,
@@ -379,11 +379,11 @@ type BoundaryViewProps = {
   snapshot: DocumentState | undefined
   through: number
 } & (
-  | { failed: true; retryable?: boolean; component: ComponentType<ErrorProps<InputSchemas>> }
+  | { failed: true; retryable?: boolean; component: ComponentType<ErrorBoundaryProps<InputSchemas>> }
   | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
 )
 
-/** Render Pending or Error with the module's inputs. Neither view needs resolved loader data. */
+/** Render Pending or ErrorBoundary with the module's inputs. Neither view needs resolved loader data. */
 export function BoundaryView(props: BoundaryViewProps) {
   const retry = useRetry()
   const reportFailure = useContext(DiscoveryFailure)

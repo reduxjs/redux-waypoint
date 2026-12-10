@@ -1152,7 +1152,7 @@ describe('middleware that chooses a cache policy after next()', () => {
     ],
   ]
 
-  /** A page whose loader fails, with an Error view that shows the failure, so the page still answers 200. */
+  /** A page whose loader fails, with an ErrorBoundary that shows the failure, so the page still answers 200. */
   function failingPage(applicationMiddleware: RequestMiddleware[], routeMiddleware: RequestMiddleware[] = []) {
     const handle = createDocumentHandler(
       defineRoutes([index('page')]),
@@ -1160,7 +1160,7 @@ describe('middleware that chooses a cache policy after next()', () => {
         page: {
           middleware: routeMiddleware,
           loader: failLoading,
-          Error: () => createElement('p', null, 'The page is unavailable.'),
+          ErrorBoundary: () => createElement('p', null, 'The page is unavailable.'),
           default: () => null,
         },
       },

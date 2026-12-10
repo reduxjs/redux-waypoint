@@ -522,7 +522,7 @@ test('a retry after the content fails to decode ends the update stream that is s
   answer(0, new Response(flightStream(unexpected), { headers: { 'Content-Type': 'text/x-component' } }))
   await expect(failed.loaded).rejects.toThrow('Unexpected Waypoint component.')
 
-  // A frame is already on its way when the Error view retries.
+  // A frame is already on its way when the ErrorBoundary retries.
   updates.send(membersFrame({ alpha: ['Ada'] }))
   components.retry(file, alpha, failed)
   components.load(file, alpha)

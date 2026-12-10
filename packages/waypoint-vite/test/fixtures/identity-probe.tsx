@@ -1,4 +1,4 @@
-import type { ErrorProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { State } from './presentation-store'
 
@@ -47,7 +47,7 @@ function Targets() {
   )
 }
 
-export function Error({ error }: ErrorProps) {
+export function ErrorBoundary({ error }: ErrorBoundaryProps) {
   return (
     <section>
       <p id="probe-error">Probe error: {error.message}</p>

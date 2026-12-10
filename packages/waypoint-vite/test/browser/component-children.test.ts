@@ -107,7 +107,7 @@ test('children passed to a loadable managed component stay their caller’s cont
         return opened
       }
 
-      await t.test(`their Error view retries their page when the ${loader} loaded the component`, async () => {
+      await t.test(`their ErrorBoundary retries their page when the ${loader} loaded the component`, async () => {
         const { page, close } = await openTabs('/')
 
         await page.getByRole('button', { name: 'Break the note' }).click()
@@ -124,7 +124,7 @@ test('children passed to a loadable managed component stay their caller’s cont
       await t.test(`their failure goes past the component when the ${loader} loaded it`, async () => {
         const { page, close } = await openTabs('/draft')
 
-        // The draft has no Error view, so the layout's replaces the layout, tabs included.
+        // The draft has no ErrorBoundary, so the layout's replaces the layout, tabs included.
         await page.getByRole('button', { name: 'Break the note' }).click()
         await page.locator('#layout-error').waitFor()
 

@@ -193,7 +193,7 @@ describe('UnknownAncestry', () => {
     expect(isUnknownRouteAncestry(error)).toBe(true)
   })
 
-  test('an Error view’s ancestry inside it stays unknown', () => {
+  test('an ErrorBoundary’s ancestry inside it stays unknown', () => {
     const error = thrownWhileRendering(below(projectPage(), unknown(ancestry(1, createElement(UserName)))))
 
     expect(isUnknownRouteAncestry(error)).toBe(true)

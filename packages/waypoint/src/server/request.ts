@@ -42,7 +42,7 @@ export interface MatchedDocument {
   /** Aborts when the renderer finishes selecting views, or when the page response ends or middleware discards it. */
   selectionSignal: AbortSignal
   /**
-   * Settles when a failure that no Error view can show is known, so a document that hasn't sent its HTML shell can
+   * Settles when a failure that no ErrorBoundary can show is known, so a document that hasn't sent its HTML shell can
    * still answer 500.
    */
   rootFailure: Promise<null>
@@ -424,7 +424,7 @@ export function createRequestHandler(
     // ends, but that isn't a cancellation.
     const { signal } = incoming
 
-    // Set when a route loader failed for the page, whether an Error view shows the failure or the page answers 500.
+    // Set when a route loader failed for the page, whether an ErrorBoundary shows the failure or the page answers 500.
     let loaderFailed = false
 
     /** Run the application middleware for one pass, around matching the route and running its middleware. */
@@ -705,7 +705,7 @@ export function createRequestHandler(
 
     let answer = nativeSubmission ? withSeeOther(response) : response
 
-    // A page whose Error view shows a loader's failure still answers 200, so middleware that checks `response.ok`
+    // A page whose ErrorBoundary shows a loader's failure still answers 200, so middleware that checks `response.ok`
     // can't tell it from a successful page. A response that middleware answers with in place of that page after
     // next() isn't stored either. The handler can't reliably tell a replacement from the page in a new body, and an
     // uncached replacement costs less than a cached failure.

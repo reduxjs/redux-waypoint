@@ -34,7 +34,7 @@ export function Pending() {
   return <p>Waiting for layout data</p>
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p>Child unavailable</p>
 }
 

@@ -1,4 +1,11 @@
-import type { ComponentProps, ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type {
+  ComponentProps,
+  ErrorBoundaryProps,
+  LoaderArgs,
+  PendingProps,
+  RouteProps,
+  SelectArgs,
+} from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import type { DiagnosticReason } from '../helpers/diagnostic'
@@ -128,7 +135,9 @@ test('a self-referencing module retains the supplied application store and loade
 
 test('pending and error presentations expose only their available route context', () => {
   expectTypeOf<PendingProps>().toEqualTypeOf<Pick<LoaderArgs<{}>, 'params' | 'search'>>()
-  expectTypeOf<ErrorProps>().toEqualTypeOf<PendingProps & { error: { readonly message: string }; retry?: () => void }>()
+  expectTypeOf<ErrorBoundaryProps>().toEqualTypeOf<
+    PendingProps & { error: { readonly message: string }; retry?: () => void }
+  >()
 })
 
 test('a self-referencing selector reads raw loader fields and defines the projected data', () => {
@@ -192,7 +201,7 @@ test('local schema outputs reach every authoring helper in the shipped declarati
   expectTypeOf<SelectArgs<Module>>().toExtend<Inputs>()
   expectTypeOf<RouteProps<Module>>().toExtend<Inputs>()
   expectTypeOf<PendingProps<Module>>().toEqualTypeOf<Inputs>()
-  expectTypeOf<ErrorProps<Module>>().toExtend<Inputs>()
+  expectTypeOf<ErrorBoundaryProps<Module>>().toExtend<Inputs>()
   expectTypeOf<RouteProps<Module>['loaderData']>().toEqualTypeOf<{ id: number; count: number }>()
   expectTypeOf<RouteProps<Module>['data']>().toEqualTypeOf<{ label: string }>()
   expectTypeOf<LoaderArgs<{}>['search']>().toEqualTypeOf<

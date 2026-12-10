@@ -6,7 +6,7 @@ export async function loader({ request }: LoaderArgs<Module>) {
   const response = await fetch(new URL('/projects/managed/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   })
-  if (!response.ok) throw new globalThis.Error('Project detail unavailable')
+  if (!response.ok) throw new Error('Project detail unavailable')
 
   return { detail: await response.text() }
 }
@@ -15,7 +15,7 @@ export function Pending() {
   return <p>Loading managed detail</p>
 }
 
-export function Error() {
+export function ErrorBoundary() {
   return <p>Managed detail unavailable</p>
 }
 

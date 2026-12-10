@@ -27,7 +27,7 @@ test.each(['middleware', 'inputs', 'loader', 'selection'] as const)(
         search: z.object({}).transform(() => (phase === 'inputs' ? fail() : {})),
         loader: () => ({ title: phase === 'loader' ? fail() : 'Home' }),
         select: () => ({ title: phase === 'selection' ? fail() : 'Home' }),
-        Error: () => 'Unavailable',
+        ErrorBoundary: () => 'Unavailable',
         default: () => 'Home',
       },
     }

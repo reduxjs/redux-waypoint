@@ -40,7 +40,7 @@ async function openPage(declarations: readonly RouteDeclaration[], modules: Modu
     return routes.filter((presentation) => presentation.file === file)
   }
 
-  /** The Error boundary that shows the failures of the outermost occurrence of `file`. */
+  /** The error boundary that shows the failures of the outermost occurrence of `file`. */
   function boundaryOf(file: string) {
     const [presentation] = occurrences(file)
     if (!presentation) throw new Error(`Expected "${file}" to match "${path}"`)
@@ -68,10 +68,10 @@ async function openPage(declarations: readonly RouteDeclaration[], modules: Modu
 
 const shell = { default: () => null }
 
-/** A project route without its own Error view. */
+/** A project route without its own ErrorBoundary. */
 const plainProject = { loader: () => ({ name: 'Ada' }), default: () => null }
 
-const project = { ...plainProject, Error: () => createElement('p', null, 'Project unavailable') }
+const project = { ...plainProject, ErrorBoundary: () => createElement('p', null, 'Project unavailable') }
 
 const members = {
   loader: (): { count: number } => {
@@ -81,7 +81,7 @@ const members = {
   default: () => null,
 }
 
-describe('an Error owner records the depth of the route occurrence that declares it', () => {
+describe('a boundary owner records the depth of the route occurrence that declares it', () => {
   test('when the owner’s own loader fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
@@ -104,7 +104,7 @@ describe('an Error owner records the depth of the route occurrence that declares
     await page.close()
   })
 
-  test('when a descendant without an Error view fails, the owner keeps its own depth', async () => {
+  test('when a descendant without an ErrorBoundary fails, the owner keeps its own depth', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const page = await openPage(
@@ -120,7 +120,7 @@ describe('an Error owner records the depth of the route occurrence that declares
     await page.close()
   })
 
-  test('routes without an Error view above them have the root owner, which has no boundary', async () => {
+  test('routes without an ErrorBoundary above them have the root owner, which has no boundary', async () => {
     const page = await openPage(
       [layout('shell', [route('projects/:id', 'project', [route('members', 'members')])])],
       { shell, project, members: { default: () => null } },
@@ -136,7 +136,7 @@ describe('an Error owner records the depth of the route occurrence that declares
   test('a file reused at two levels owns each level’s failures at the depth of that occurrence', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const frame = { Error: () => createElement('p', null, 'Frame unavailable'), default: () => null }
+    const frame = { ErrorBoundary: () => createElement('p', null, 'Frame unavailable'), default: () => null }
     const page = await openPage(
       [layout('frame', [route('projects/:id', 'project', [layout('frame', [route('members', 'members')])])])],
       { frame, project: plainProject, members },
@@ -148,7 +148,7 @@ describe('an Error owner records the depth of the route occurrence that declares
     expect(inner?.owner.boundary).toMatchObject({ file: 'frame', depth: 2 })
     expect(page.boundaryOf('project')).toBe(outer?.owner.boundary)
 
-    // The members route fails inside the inner occurrence, so its Error view reads the routes above that occurrence.
+    // The members route fails inside the inner occurrence, so its ErrorBoundary reads the routes above that occurrence.
     expect((await page.settled('members')).status).toBe('failed')
     expect(page.boundaryOf('members')).toBe(inner?.owner.boundary)
 

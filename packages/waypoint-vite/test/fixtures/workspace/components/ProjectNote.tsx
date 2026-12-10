@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
@@ -35,7 +35,7 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading note for {projectId}…</p>
 }
 
-export function Error({ projectId, error, retry }: Inputs & ErrorProps) {
+export function ErrorBoundary({ projectId, error, retry }: Inputs & ErrorBoundaryProps) {
   return (
     <p role="alert">
       Note for {projectId} is unavailable. {error.message}

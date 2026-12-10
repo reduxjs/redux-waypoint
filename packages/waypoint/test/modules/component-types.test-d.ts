@@ -1,6 +1,6 @@
 import type {
   ComponentProps,
-  ErrorProps,
+  ErrorBoundaryProps,
   LoaderArgs,
   PendingProps,
   RequestContext,
@@ -179,16 +179,16 @@ test('the props schema supplies inputs to the loader, selector, view and fallbac
   expectTypeOf<SelectArgs<Card>>().not.toHaveProperty('routeData')
   expectTypeOf<ComponentProps<Card>['error']>().toEqualTypeOf<string>()
 
-  // Only the Error view replaces the caller's error field with Waypoint's failure.
+  // Only the ErrorBoundary replaces the caller's error field with Waypoint's failure.
   expectTypeOf<PendingProps<Card>['error']>().toEqualTypeOf<string>()
-  expectTypeOf<ErrorProps<Card>['projectId']>().toEqualTypeOf<string>()
-  expectTypeOf<ErrorProps<Card>['error']>().toEqualTypeOf<{ readonly message: string }>()
-  expectTypeOf<ErrorProps<Card>['retry']>().toEqualTypeOf<(() => void) | undefined>()
+  expectTypeOf<ErrorBoundaryProps<Card>['projectId']>().toEqualTypeOf<string>()
+  expectTypeOf<ErrorBoundaryProps<Card>['error']>().toEqualTypeOf<{ readonly message: string }>()
+  expectTypeOf<ErrorBoundaryProps<Card>['retry']>().toEqualTypeOf<(() => void) | undefined>()
 })
 
-test('an Error view can still narrow its caller fields after receiving the framework error', () => {
+test('an ErrorBoundary can still narrow its caller fields after receiving the framework error', () => {
   type Inputs = { kind: 'project'; id: number; error: string } | { kind: 'team'; slug: string }
-  type Fallback = ErrorProps<{ props: StandardSchemaV1<Inputs> }>
+  type Fallback = ErrorBoundaryProps<{ props: StandardSchemaV1<Inputs> }>
   expectTypeOf<Extract<Fallback, { kind: 'project' }>['id']>().toEqualTypeOf<number>()
   expectTypeOf<Extract<Fallback, { kind: 'team' }>['slug']>().toEqualTypeOf<string>()
   expectTypeOf<Fallback['error']>().toEqualTypeOf<{ readonly message: string }>()

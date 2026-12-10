@@ -117,7 +117,7 @@ test('an unowned child failure ends a navigation whose outer selection is pendin
 
 for (const pending of [true, false]) {
   const title = pending
-    ? 'a navigation shows an enclosing Error while its own selection is pending'
+    ? 'a navigation shows an enclosing ErrorBoundary while its own selection is pending'
     : 'a ready navigation layout can omit a child whose loader failed'
 
   test(title, { timeout: 30_000 }, async () => {

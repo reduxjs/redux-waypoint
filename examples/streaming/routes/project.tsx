@@ -1,4 +1,4 @@
-import type { ErrorProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { ActivityEntry } from '../projects.server'
 
@@ -44,7 +44,7 @@ export function Pending({ params }: PendingProps<Module>) {
  * Shown when the loader or the summary fails. The details of a server error stay on the server, so this view says what
  * failed in its own words. `retry` runs the loader again.
  */
-export function Error({ params, retry }: ErrorProps<Module>) {
+export function ErrorBoundary({ params, retry }: ErrorBoundaryProps<Module>) {
   return (
     <section role="alert">
       <p>The {params.id} project couldn't be loaded.</p>

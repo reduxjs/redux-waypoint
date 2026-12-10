@@ -12,7 +12,7 @@ export function Pending() {
   return <p id="project-pending">Loading the project</p>
 }
 
-/** It sits between two occurrences of the area and has no Error view, so the outer area shows its failure. */
+/** It sits between two occurrences of the area and has no ErrorBoundary, so the outer area shows its failure. */
 export default function Project({ data, children }: RouteProps<Module>) {
   return (
     <article id="project">

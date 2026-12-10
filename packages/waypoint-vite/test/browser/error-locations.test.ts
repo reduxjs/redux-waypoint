@@ -7,7 +7,9 @@ import { test } from 'node:test'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withBrowserFixture } from './fixture.ts'
 
-/** Each owner declares an Error view with a relative link. Its child has its own Pending view but no Error view. */
+/**
+ * Each owner declares an ErrorBoundary with a relative link. Its child has its own Pending view but no ErrorBoundary.
+ */
 const routes = defineRoutes([
   layout('./navigation-menu.tsx', [
     route('client/:id', './client-owner.tsx', [
@@ -45,8 +47,8 @@ function helpLink(page: Page) {
 }
 
 /**
- * Follow the Error view to the owner's help page in the browser: through `navigate()` in the client view, or the link
- * in the server view. Hydration keeps the server's href, so only following it shows where the browser resolves it.
+ * Follow the ErrorBoundary to the owner's help page in the browser: through `navigate()` in the client view, or the
+ * link in the server view. Hydration keeps the server's href, so only following it shows where the browser resolves it.
  */
 async function followHelp(page: Page, owner: 'client' | 'server') {
   const view = page.locator('#owner-error')
@@ -63,7 +65,7 @@ for (const owner of ['client', 'server'] as const) {
   const help = `/${owner}/a/help`
 
   test(
-    `a ${owner} Error view’s relative links start at its own route wherever it shows`,
+    `a ${owner} ErrorBoundary’s relative links start at its own route wherever it shows`,
     { timeout: 90_000 },
     async () => {
       await withProjectService(async (service, hold) => {
@@ -99,7 +101,7 @@ for (const owner of ['client', 'server'] as const) {
           lateWithoutScript.fail()
           await noScript.waitForLoadState()
 
-          // React streams the Error view as a hidden copy that only its script moves into place.
+          // React streams the ErrorBoundary as a hidden copy that only its script moves into place.
           assert.equal(await noScript.locator('#owner').isVisible(), true)
           assert.equal(await noScript.locator('#child-pending').isVisible(), true)
           assert.equal(await noScript.locator('#owner-error').isVisible(), false)
@@ -118,7 +120,7 @@ for (const owner of ['client', 'server'] as const) {
           await followHelp(page, owner)
           assert.equal(page.url(), origin + help)
 
-          // During a navigation, the Error view replaces the owner.
+          // During a navigation, the ErrorBoundary replaces the owner.
           const navigation = await openPage(browser, origin, errors)
           hold('a-child', 'detail').fail()
           await navigation.goto(`/${owner}/a`)

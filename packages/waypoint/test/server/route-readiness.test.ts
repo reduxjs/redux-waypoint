@@ -13,7 +13,7 @@ import { deferred, readDocument } from '../helpers/async'
 type Level = { pending: boolean; title: Promise<string> }
 
 /**
- * A shell, a middle layout and a page. The shell owns the Error region of the routes below it, and its data is ready
+ * A shell, a middle layout and a page. The shell owns the error region of the routes below it, and its data is ready
  * unless the test passes its title. The middle and page load the titles the test passes, and each exports Pending only
  * when the test asks for it. The middle is ready, without Pending, unless the test passes one.
  */
@@ -29,7 +29,7 @@ function shellApp(
     shell: {
       loader: () => ({ title: shellTitle }),
       Pending: () => createElement('p', null, 'Loading shell'),
-      Error: () => createElement('p', null, 'Shell unavailable'),
+      ErrorBoundary: () => createElement('p', null, 'Shell unavailable'),
       default: ({ data, children }: { data: { title: string }; children: ReactNode }) =>
         createElement('main', null, createElement('h1', null, data.title), children),
     },
@@ -49,7 +49,7 @@ function shellApp(
   return createDocumentHandler(routes, modules, createDefaultStore, [], scope)
 }
 
-test('a streamed document shows a ready Error owner while a child behind its own Pending loads', async () => {
+test('a streamed document shows a ready boundary owner while a child behind its own Pending loads', async () => {
   const title = deferred<string>()
   const read = readDocument(
     await shellApp('boundary', { page: { pending: true, title: title.promise } })(new Request('https://example.com/')),
@@ -62,7 +62,7 @@ test('a streamed document shows a ready Error owner while a child behind its own
   expect(await read()).toContain('<h2>Page ready</h2>')
 })
 
-test('in the region scope that complete documents use, an Error owner waits for its whole region', async () => {
+test('in the region scope that complete documents use, a boundary owner waits for its whole region', async () => {
   const title = deferred<string>()
   const read = readDocument(
     await shellApp('region', { page: { pending: true, title: title.promise } })(new Request('https://example.com/')),
@@ -76,7 +76,7 @@ test('in the region scope that complete documents use, an Error owner waits for 
   expect(later).toContain('<h2>Page ready</h2>')
 })
 
-test('an Error owner still waits for a child that React reveals with it, and shows its failure in its place', async () => {
+test('a boundary owner still waits for a child that React reveals with it, and shows its failure in its place', async () => {
   const title = deferred<string>()
   const read = readDocument(
     await shellApp('boundary', { page: { pending: false, title: title.promise } })(new Request('https://example.com/')),
@@ -91,7 +91,7 @@ test('an Error owner still waits for a child that React reveals with it, and sho
   expect(later).not.toContain('private page failure')
 })
 
-test('a failure behind its own Pending after the owner appeared shows the owner’s Error where the child would be', async () => {
+test('a failure behind its own Pending after the owner appeared shows the owner’s ErrorBoundary where the child would be', async () => {
   const title = deferred<string>()
   const read = readDocument(
     await shellApp('boundary', { page: { pending: true, title: title.promise } })(new Request('https://example.com/')),
@@ -123,7 +123,7 @@ test('an intermediate route’s Pending lets the owner appear before the routes 
   expect(later).toContain('<h2>Page ready</h2>')
 })
 
-test('a pending Error owner shows a failure behind a Pending at once, without waiting for its own data', async () => {
+test('a pending boundary owner shows a failure behind a Pending at once, without waiting for its own data', async () => {
   const shell = deferred<string>()
   const title = deferred<string>()
   const read = readDocument(

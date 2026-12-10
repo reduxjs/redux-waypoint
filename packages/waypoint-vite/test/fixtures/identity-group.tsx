@@ -1,8 +1,8 @@
-import type { ErrorProps, RouteProps } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, RouteProps } from '@reduxjs/waypoint'
 
 type Module = typeof import('./identity-group')
 
-export function Error({ error }: ErrorProps) {
+export function ErrorBoundary({ error }: ErrorBoundaryProps) {
   return <p id="group-error">Group error: {error.message}</p>
 }
 

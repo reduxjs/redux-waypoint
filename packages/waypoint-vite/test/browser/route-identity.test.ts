@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { withBrowserFixture } from './fixture.ts'
 
 /**
- * The team and the group own Error views. The vault renders only on the server. The pathless layout shares the
+ * The team and the group own error boundaries. The vault renders only on the server. The pathless layout shares the
  * group’s pattern, and the shared file occurs twice with the outer pattern and once more below the middle route.
  */
 const routes = defineRoutes([
@@ -152,19 +152,19 @@ test('components and selectors find the routes above them by pattern', { timeout
       assert.deepEqual(errors, [])
     })
 
-    await t.test('a selector that names a missing or ambiguous route shows the nearest Error view', async () => {
+    await t.test('a selector that names a missing or ambiguous route shows the nearest ErrorBoundary', async () => {
       const errors: string[] = []
 
       for (const javaScriptEnabled of [false, true]) {
         const page = await openPage(browser, origin, errors, javaScriptEnabled)
 
-        // No route above has the pattern. The route owns its Error view.
+        // No route above has the pattern. The route owns its ErrorBoundary.
         await page.goto('/teams/red/missing')
         if (javaScriptEnabled) await hydrated(page)
         assert.equal(await textOf(page, '#missing-error'), 'Missing error: Unable to load this route.')
         assert.equal(await textOf(page, '#team h1'), 'Team red')
 
-        // The group and its pathless layout both have the pattern. The group owns the nearest Error view.
+        // The group and its pathless layout both have the pattern. The group owns the nearest ErrorBoundary.
         await page.goto('/groups/g/selector')
         if (javaScriptEnabled) await hydrated(page)
         assert.equal(await textOf(page, '#group-error'), 'Group error: Unable to load this route.')

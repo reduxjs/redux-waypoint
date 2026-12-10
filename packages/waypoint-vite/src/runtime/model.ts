@@ -1,4 +1,4 @@
-import type { ErrorProps, RequestContext } from '@reduxjs/waypoint'
+import type { ErrorBoundaryProps, RequestContext } from '@reduxjs/waypoint'
 import type { DocumentState, DocumentStore, QueryChanges, StateChanges } from '@reduxjs/waypoint/internal/hydration'
 import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
@@ -211,6 +211,6 @@ export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightReco
 }
 
 /** Show a generic route or component error. Details from the server stay out of the rendered message. */
-export function publicModuleError(forComponent = false): ErrorProps['error'] {
+export function publicModuleError(forComponent = false): ErrorBoundaryProps['error'] {
   return { message: forComponent ? 'Unable to load this component.' : 'Unable to load this route.' }
 }

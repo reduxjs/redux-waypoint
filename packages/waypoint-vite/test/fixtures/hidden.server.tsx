@@ -11,13 +11,13 @@ export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>
 }
 
 export function Pending(): never {
-  throw new globalThis.Error('An unreachable Server Component pending view ran')
+  throw new Error('An unreachable Server Component pending view ran')
 }
 
-export function Error(): never {
-  throw new globalThis.Error('An unreachable Server Component error view ran')
+export function ErrorBoundary(): never {
+  throw new Error('An unreachable Server Component error view ran')
 }
 
 export default function Hidden(): never {
-  throw new globalThis.Error('An unreachable Server Component ran')
+  throw new Error('An unreachable Server Component ran')
 }
