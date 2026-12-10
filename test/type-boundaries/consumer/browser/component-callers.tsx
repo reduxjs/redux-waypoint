@@ -21,11 +21,25 @@ export const panel = (
 
 type Module = typeof import('./project-card')
 
-export type FunctionInput = Expect<Equal<ComponentProps<Module, { callback?: () => void }>, never>>
-export type DateInput = Expect<Equal<ComponentProps<Module, { events: readonly (Date | string)[] }>, never>>
-export type UndefinedElement = Expect<Equal<ComponentProps<Module, { ids: (number | undefined)[] }>, never>>
-export type RequiredUndefined = Expect<Equal<ComponentProps<Module, { label: string | undefined }>, never>>
-export type ChildrenInput = Expect<Equal<ComponentProps<Module, { children: string }>, never>>
+type Reason<Problem> = Problem[keyof Problem]
+type JsonInputReason = 'Declare caller inputs as a JSON object. Use JSON values for its fields and array items.'
+
+export type FunctionInput = Expect<Equal<Reason<ComponentProps<Module, { callback?: () => void }>>, JsonInputReason>>
+export type DateInput = Expect<
+  Equal<Reason<ComponentProps<Module, { events: readonly (Date | string)[] }>>, JsonInputReason>
+>
+export type UndefinedElement = Expect<
+  Equal<Reason<ComponentProps<Module, { ids: (number | undefined)[] }>>, JsonInputReason>
+>
+export type RequiredUndefined = Expect<
+  Equal<Reason<ComponentProps<Module, { label: string | undefined }>>, JsonInputReason>
+>
+export type ChildrenInput = Expect<
+  Equal<
+    Reason<ComponentProps<Module, { children: string }>>,
+    'Declare children beside ComponentProps, outside the caller inputs.'
+  >
+>
 
 // @ts-expect-error The module requires a project ID.
 void (<ProjectCard />)
@@ -44,3 +58,11 @@ void (<ProjectCard projectId="42">Unused</ProjectCard>)
 
 // @ts-expect-error The panel's children don't replace its inputs.
 void (<ProjectPanel>Activity</ProjectPanel>)
+
+declare function InvalidCard(props: ComponentProps<{}, { since: Date }>): null
+// @ts-expect-error Supplying the declared field cannot make a non-JSON input valid.
+void (<InvalidCard since={new Date()} />)
+
+declare const DefaultedCard: typeof InvalidCard & { defaultProps: Record<symbol, unknown> }
+// @ts-expect-error JSX defaults cannot make the private diagnostic key optional.
+void (<DefaultedCard />)

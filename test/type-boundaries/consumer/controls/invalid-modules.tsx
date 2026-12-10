@@ -1,0 +1,24 @@
+import type { ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+
+type Module = typeof import('./invalid-modules')
+
+export function loader() {
+  return { title: 'Projects' }
+}
+
+export async function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
+  return { title: loaderData.title }
+}
+
+export default function Project({ data }: RouteProps<Module>) {
+  return <h1>{data.title}</h1>
+}
+
+declare const mixed: RouteProps<{ loader: () => { id: string } | null; select: () => { id: string } }>
+void mixed.data.id
+
+declare const malformed: LoaderArgs<{ params: { id: string } }>
+void malformed.params.id
+
+declare function Card(props: ComponentProps<{}, { date: Date }>): null
+void (<Card />)
