@@ -2,6 +2,8 @@ import type { ComponentProps } from '@reduxjs/waypoint'
 
 import type { Equal, Expect } from '../assert'
 
+import { Component, lazy, memo } from 'react'
+
 import ProjectCard from './project-card'
 import ProjectPanel from './project-panel'
 
@@ -66,3 +68,24 @@ void (<InvalidCard since={new Date()} />)
 declare const DefaultedCard: typeof InvalidCard & { defaultProps: Record<symbol, unknown> }
 // @ts-expect-error JSX defaults cannot make the private diagnostic key optional.
 void (<DefaultedCard />)
+
+// React defaults are applied to ordinary components, including when wrapped in memo.
+class Label extends Component<{ text: string }> {
+  static defaultProps = { text: 'Label' }
+  render() {
+    return this.props.text
+  }
+}
+const MemoLabel = memo(Label)
+void (<MemoLabel />)
+// @ts-expect-error Providing the defaulted prop still checks its declared type.
+void (<Label text={42} />)
+
+const MemoCard = memo(ProjectCard)
+const LazyCard = lazy(() => import('./project-card'))
+void (<MemoCard projectId="42" />)
+void (<LazyCard projectId="42" />)
+// @ts-expect-error A memoized managed component still requires its caller inputs.
+void (<MemoCard />)
+// @ts-expect-error A lazy managed component still rejects injected data through a spread.
+void (<LazyCard {...{ projectId: '42', data: { heading: 'forged', count: 1 } }} />)

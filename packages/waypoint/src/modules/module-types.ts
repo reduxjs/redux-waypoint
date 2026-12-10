@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import type { JSX, ReactNode } from 'react'
+import type { JSX, JSXElementConstructor, ReactNode } from 'react'
 
 import type { MiddlewareContext, RequestContext } from '../request-context'
 import type { DefaultStore } from '../store'
@@ -501,13 +501,20 @@ type CallerChildren<Props> = 'children' extends keyof Props
     : { children?: never }
   : unknown
 
-/**
- * Use the caller's inputs for a managed component, and its children when the component declares them. Keep an input
- * failure required even if React would otherwise apply default props. Other components use React's usual JSX rules.
- */
-export type ManagedAttributes<Component, Props> =
+/** Inspect the declaration so ordinary generic components can use React's rules before their props are inferred. */
+type DeclaredProps<Component> = Component extends JSXElementConstructor<infer Props> ? Props : unknown
+
+type WaypointProps = Invalid<string> | { readonly [callerInputs]: unknown }
+
+/** Keep input diagnostics required. For valid managed props, expose caller inputs and declared children in JSX. */
+type CallerAttributes<Component, Props> =
   Props extends Invalid<string>
     ? Props
     : Props extends { readonly [callerInputs]: infer Inputs }
       ? Inputs & CallerChildren<Props> & { [Key in ReservedProp]?: never }
       : JSX.LibraryManagedAttributes<Component, Props>
+
+/** Apply Waypoint's projection to the instantiated props only when the declaration contains a managed branch. */
+export type ManagedAttributes<Component, Props> = [Extract<DeclaredProps<Component>, WaypointProps>] extends [never]
+  ? JSX.LibraryManagedAttributes<Component, Props>
+  : CallerAttributes<Component, Props>

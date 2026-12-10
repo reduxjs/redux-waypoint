@@ -18,6 +18,7 @@ export type {
 } from './modules/module-types'
 export type { ResponseRecord } from './modules/response'
 export type { FormProps, FormResult } from './navigation/form'
+export type { LinkProps } from './navigation/link'
 export type { ContextKey, MiddlewareContext, RequestContext } from './request-context'
 export type { Params } from './routing/params'
 export type { RouteManifest } from './routing/route-tree'

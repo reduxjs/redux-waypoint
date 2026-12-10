@@ -1,4 +1,4 @@
-import type { useNavigate, useNavigation } from '@reduxjs/waypoint'
+import type { LinkProps, useNavigate, useNavigation } from '@reduxjs/waypoint'
 import type { ComponentProps } from 'react'
 
 import { Link } from '@reduxjs/waypoint'
@@ -7,6 +7,7 @@ import { expectTypeOf, test } from 'vitest'
 test('Link requires a literal destination and accepts anchor props', () => {
   type Props = ComponentProps<typeof Link>
 
+  expectTypeOf<LinkProps<string>>().toEqualTypeOf<Props>()
   expectTypeOf<Props['to']>().toEqualTypeOf<string>()
   expectTypeOf<{ to: string; target: '_blank'; download: string; children: string }>().toExtend<Props>()
   expectTypeOf<'href'>().not.toExtend<keyof Props>()
