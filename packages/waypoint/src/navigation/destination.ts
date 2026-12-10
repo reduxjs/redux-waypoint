@@ -33,7 +33,16 @@ export type Destination<To extends string> = To extends unknown
   : never
 
 type Search = Readonly<Record<string, string | number | boolean>>
-type Options = { search?: Search; replace?: boolean }
+type Options = {
+  search?: Search
+  replace?: boolean
+
+  /**
+   * For Flight navigation, true scrolls to the fragment or page start and false keeps the reading position.
+   * The default preserves scroll for a query-only change. Back and Forward restore their own saved positions.
+   */
+  scroll?: boolean
+}
 
 /** Only absolute path templates declare parameters. Relative paths use the declaring route's concrete URL. */
 export type DestinationOptions<To extends string> = Options &

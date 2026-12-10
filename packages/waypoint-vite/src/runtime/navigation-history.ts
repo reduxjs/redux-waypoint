@@ -157,11 +157,9 @@ export function navigationHistory() {
       current = trackEntry(key, url)
     },
 
-    /** Return to the saved position on Back or Forward. Start new visits at the top. */
-    scroll(action: NavigationAction) {
-      const restored = action === 'traverse' ? scrollPositions.get(current.key) : undefined
-
-      window.scrollTo({ ...(restored ?? topOfPage), behavior: 'instant' })
+    /** Restore the selected entry once its Flight shell has committed, even if its URL contains a fragment. */
+    restoreScroll() {
+      window.scrollTo({ ...(scrollPositions.get(current.key) ?? topOfPage), behavior: 'instant' })
     },
   }
 }

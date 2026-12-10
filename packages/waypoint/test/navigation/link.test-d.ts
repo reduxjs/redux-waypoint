@@ -8,6 +8,7 @@ test('Link requires a literal destination and accepts anchor props', () => {
   type Props = ComponentProps<typeof Link>
 
   expectTypeOf<LinkProps<string>>().toEqualTypeOf<Props>()
+  expectTypeOf<Props['scroll']>().toEqualTypeOf<boolean | undefined>()
   expectTypeOf<Props['to']>().toEqualTypeOf<string>()
   expectTypeOf<{ to: string; target: '_blank'; download: string; children: string }>().toExtend<Props>()
   expectTypeOf<'href'>().not.toExtend<keyof Props>()
@@ -26,7 +27,7 @@ test('Link and useNavigate infer required parameters from the destination pathna
     navigate(destination)
     navigate(destination, { params: {} })
     navigate(destination, { params: { id: '42' } })
-    navigate('?sort=name')
+    navigate('?sort=name', { scroll: true })
     navigate('#settings')
     navigate('https://example.com/')
     // @ts-expect-error A template requires all its named parameters.

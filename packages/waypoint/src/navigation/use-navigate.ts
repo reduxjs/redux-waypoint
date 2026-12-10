@@ -13,7 +13,7 @@ export function useNavigate(): Navigate {
   return useCallback(
     (to: string, options: DestinationOptions<string> = {}) => {
       if (!controller) throw new Error('Navigation requires a hydrated Waypoint application.')
-      controller.navigate(destinationHref(to, options, location), options.replace ?? false)
+      controller.navigate(destinationHref(to, options, location), options.replace ?? false, options.scroll)
     },
     [controller, location],
   )

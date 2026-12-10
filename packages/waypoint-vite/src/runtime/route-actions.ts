@@ -114,7 +114,7 @@ export async function callAction(
   if (redirect !== null && isWebAddress(redirect)) {
     // The handler may have changed data before it redirected. Count the answer before following the redirect, so the
     // redirect's own navigation answers it when it commits, and the page refreshes if nothing newer commits, as after a
-    // redirect to a fragment.
+    // redirect to a fragment of the current page.
     void controller.revalidateAfterAction()
     if (isStillShowing(controller, startingVisit)) controller.navigate(redirect, false)
 

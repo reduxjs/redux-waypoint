@@ -27,6 +27,7 @@ export function Link<const To extends string>({
   params,
   search,
   replace,
+  scroll,
   onClick,
   ...anchorProps
 }: LinkProps<To>): ReactElement {
@@ -37,7 +38,7 @@ export function Link<const To extends string>({
   /** Give the caller's onClick a chance to prevent navigation before Waypoint handles the link. */
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event)
-    if (!event.defaultPrevented) controller?.follow(event, href, replace ?? false)
+    if (!event.defaultPrevented) controller?.follow(event, replace ?? false, scroll)
   }
 
   return createElement('a', { ...anchorProps, href, onClick: handleClick })

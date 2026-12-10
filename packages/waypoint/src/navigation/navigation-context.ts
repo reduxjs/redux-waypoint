@@ -20,12 +20,12 @@ export interface NavigationController {
    * reads the change. It never rejects.
    */
   revalidateAfterAction(): Promise<void>
-  navigate(href: string, replace: boolean): void
+  navigate(href: string, replace: boolean, scroll?: boolean): void
   /**
    * Handle an eligible Link click. The browser handles modified clicks, downloads, and links targeting other
    * windows.
    */
-  follow(event: MouseEvent<HTMLAnchorElement>, href: string, replace: boolean): void
+  follow(event: MouseEvent<HTMLAnchorElement>, replace: boolean, scroll?: boolean): void
   subscribe(listener: () => void): () => void
   getSnapshot(): NavigationState
   /**

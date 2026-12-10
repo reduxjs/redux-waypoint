@@ -103,6 +103,9 @@ async function readDestination(
   })
 
   const finalUrl = response.redirected ? new URL(response.url) : url
+  // Fetch omits the fragment from response.url. Carry the visitor's anchor through a same-origin redirect.
+  if (response.redirected && !finalUrl.hash) finalUrl.hash = url.hash
+
   const mediaType = response.headers.get('Content-Type')?.split(';')[0]
 
   // A route can render its page with the status it chooses, such as a 404, so any Flight body is a destination. A
