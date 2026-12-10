@@ -1,8 +1,16 @@
-import type { ComponentProps, LoaderArgs, RequestContext, SelectArgs } from '@reduxjs/waypoint'
+import type {
+  ComponentProps,
+  ErrorProps,
+  LoaderArgs,
+  PendingProps,
+  RequestContext,
+  SelectArgs,
+} from '@reduxjs/waypoint'
 import type { JSX } from '@reduxjs/waypoint/jsx-runtime'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { ReactElement, ReactNode } from 'react'
 
+import type { AppStore } from '../fixtures/module-types/store-project'
 import type { DiagnosticReason } from '../helpers/diagnostic'
 
 import * as v from 'valibot'
@@ -82,6 +90,7 @@ test('a props schema whose output differs from the declared inputs reports an ou
 
   expectTypeOf<InputIssue<WithProps<typeof zodDefault>, Optional>>().toEqualTypeOf<SchemaOutputReason>()
   expectTypeOf<InputIssue<WithProps<typeof zodTransform>, { projectId: string }>>().toEqualTypeOf<SchemaOutputReason>()
+  expectTypeOf<DiagnosticReason<ComponentProps<WithProps<typeof zodTransform>>>>().toEqualTypeOf<SchemaOutputReason>()
   expectTypeOf<InputIssue<WithProps<typeof valibotDefault>, Optional>>().toEqualTypeOf<SchemaOutputReason>()
 })
 
@@ -144,4 +153,125 @@ test('a props schema that removes a key the declared inputs allow reports an inp
   expectTypeOf<
     InputIssue<WithProps<StandardSchemaV1<{ projectId: string }>>, WithLimit>
   >().toEqualTypeOf<SchemaInputReason>()
+})
+
+test('schema comparison keeps optional fields paired with their union branches', () => {
+  type Project = { kind: 'project'; id: string }
+  type Team = { kind: 'team'; slug: string }
+  type Inputs = (Project & { note?: string }) | Team
+  type MovedNote = Project | (Team & { note?: string })
+
+  // The possible field names are the same, but only a project may supply a note.
+  type Mismatch = { props: StandardSchemaV1<Inputs, MovedNote> }
+  expectTypeOf<DiagnosticReason<ComponentProps<Mismatch>>>().toEqualTypeOf<SchemaOutputReason>()
+  expectTypeOf<InputIssue<{ props: StandardSchemaV1<Project | Team> }, Inputs>>().toEqualTypeOf<SchemaInputReason>()
+})
+
+test('the props schema supplies inputs to the loader, selector, view and fallbacks', () => {
+  const props = v.strictObject({ projectId: v.string(), error: v.string() })
+  type Card = { props: typeof props }
+  type Loader = LoaderArgs<Card, AppStore>
+  type Inputs = { projectId: string; error: string }
+
+  expectTypeOf<Loader['props']>().toEqualTypeOf<Inputs>()
+  expectTypeOf<Loader['store']>().toEqualTypeOf<AppStore>()
+  expectTypeOf<SelectArgs<Card>['props']>().toEqualTypeOf<Inputs>()
+  expectTypeOf<SelectArgs<Card>>().not.toHaveProperty('routeData')
+  expectTypeOf<ComponentProps<Card>['error']>().toEqualTypeOf<string>()
+
+  // Only the Error view replaces the caller's error field with Waypoint's failure.
+  expectTypeOf<PendingProps<Card>['error']>().toEqualTypeOf<string>()
+  expectTypeOf<ErrorProps<Card>['projectId']>().toEqualTypeOf<string>()
+  expectTypeOf<ErrorProps<Card>['error']>().toEqualTypeOf<{ readonly message: string }>()
+  expectTypeOf<ErrorProps<Card>['retry']>().toEqualTypeOf<(() => void) | undefined>()
+})
+
+test('an Error view can still narrow its caller fields after receiving the framework error', () => {
+  type Inputs = { kind: 'project'; id: number; error: string } | { kind: 'team'; slug: string }
+  type Fallback = ErrorProps<{ props: StandardSchemaV1<Inputs> }>
+  expectTypeOf<Extract<Fallback, { kind: 'project' }>['id']>().toEqualTypeOf<number>()
+  expectTypeOf<Extract<Fallback, { kind: 'team' }>['slug']>().toEqualTypeOf<string>()
+  expectTypeOf<Fallback['error']>().toEqualTypeOf<{ readonly message: string }>()
+})
+
+test('ordinary, strict and loose empty schemas all accept inferred and explicit empty inputs', () => {
+  const zod = z.object({})
+  const zodStrict = z.strictObject({})
+  const zodLoose = z.looseObject({})
+  const valibot = v.object({})
+  const valibotStrict = v.strictObject({})
+  const valibotLoose = v.looseObject({})
+
+  type Empty = ComponentProps<{}, {}>
+  type BothForms<Schema> = ComponentProps<{ props: Schema }> & ComponentProps<{ props: Schema }, {}>
+  expectTypeOf<Empty>().toExtend<BothForms<typeof zod>>()
+  expectTypeOf<Empty>().toExtend<BothForms<typeof zodStrict>>()
+  expectTypeOf<Empty>().toExtend<BothForms<typeof zodLoose>>()
+  expectTypeOf<Empty>().toExtend<BothForms<typeof valibot>>()
+  expectTypeOf<Empty>().toExtend<BothForms<typeof valibotStrict>>()
+  expectTypeOf<Empty>().toExtend<BothForms<typeof valibotLoose>>()
+
+  // The libraries give empty loose objects a string index. Neither loader can assume a named field.
+  expectTypeOf<keyof LoaderArgs<{ props: typeof zodLoose }>['props']>().toBeNever()
+  expectTypeOf<keyof LoaderArgs<{ props: typeof valibotLoose }>['props']>().toBeNever()
+})
+
+test('a component props schema must validate an object of fields', () => {
+  const text = z.string()
+  const array = v.array(v.string())
+  type Reason = 'Declare caller inputs as a JSON object. Use JSON values for its fields and array items.'
+  expectTypeOf<DiagnosticReason<ComponentProps<{ props: typeof text }>>>().toEqualTypeOf<Reason>()
+  expectTypeOf<DiagnosticReason<ComponentProps<{ props: typeof array }>>>().toEqualTypeOf<Reason>()
+})
+
+test('loose object schemas infer the named fields and preserve their optionality', () => {
+  const zod = z.looseObject({ project: z.string(), count: z.number().optional() })
+  const valibot = v.looseObject({ project: v.string(), count: v.optional(v.number()) })
+  type Fields = { project: string; count?: number | undefined }
+
+  expectTypeOf<LoaderArgs<{ props: typeof zod }>['props']>().toEqualTypeOf<Fields>()
+  expectTypeOf<LoaderArgs<{ props: typeof valibot }>['props']>().toEqualTypeOf<Fields>()
+  expectTypeOf<ComponentProps<{ props: typeof zod }>['count']>().toEqualTypeOf<number | undefined>()
+  expectTypeOf<ComponentProps<{ props: typeof valibot }>['count']>().toEqualTypeOf<number | undefined>()
+})
+
+test('a dictionary schema admits arbitrary caller fields of its declared value type', () => {
+  const zod = z.record(z.string(), z.number())
+  const valibot = v.record(v.string(), v.number())
+  type Counts = Record<string, number>
+  interface DeclaredCounts {
+    [name: string]: number
+  }
+
+  expectTypeOf<LoaderArgs<{ props: typeof zod }>['props']>().toEqualTypeOf<Counts>()
+  expectTypeOf<LoaderArgs<{ props: typeof valibot }>['props']>().toEqualTypeOf<Counts>()
+  expectTypeOf<ComponentProps<{ props: typeof zod }>['completed']>().toEqualTypeOf<number>()
+  expectTypeOf<ComponentProps<{ props: typeof valibot }, Counts>['completed']>().toEqualTypeOf<number>()
+  expectTypeOf<ComponentProps<{ props: typeof zod }, DeclaredCounts>['completed']>().toEqualTypeOf<number>()
+  // An empty caller record and a numeric dictionary admit different JSX fields.
+  expectTypeOf<InputIssue<{ props: typeof zod }, {}>>().toEqualTypeOf<SchemaInputReason>()
+})
+
+test('a reserved field in any union branch is rejected with inferred or explicit inputs', () => {
+  const props = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('project'), id: z.string() }),
+    z.looseObject({ kind: z.literal('archive'), data: z.number().optional() }),
+  ])
+  type WithReserved = { kind: 'project'; id: string } | { kind: 'archive'; data?: number }
+  type WithoutReserved = { kind: 'project'; id: string } | { kind: 'archive' }
+  type Reason = 'Remove "data" from the caller inputs. Waypoint supplies this prop.'
+
+  expectTypeOf<InputIssue<{}, WithReserved>>().toEqualTypeOf<Reason>()
+  expectTypeOf<DiagnosticReason<ComponentProps<{ props: typeof props }>>>().toEqualTypeOf<Reason>()
+  expectTypeOf<InputIssue<{ props: typeof props }, WithoutReserved>>().toEqualTypeOf<Reason>()
+  type ChangedOutput = { props: StandardSchemaV1<WithoutReserved, WithReserved> }
+  expectTypeOf<DiagnosticReason<ComponentProps<ChangedOutput>>>().toEqualTypeOf<Reason>()
+})
+
+test('a typed index signature cannot hide a reserved field declared by the schema', () => {
+  const props = z.object({ retry: z.string() }).catchall(z.string())
+  type Reason = 'Remove "retry" from the caller inputs. Waypoint supplies this prop.'
+
+  expectTypeOf<DiagnosticReason<ComponentProps<{ props: typeof props }>>>().toEqualTypeOf<Reason>()
+  expectTypeOf<InputIssue<{ props: typeof props }, Record<string, string>>>().toEqualTypeOf<Reason>()
 })
