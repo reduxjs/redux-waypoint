@@ -91,7 +91,7 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
   return async (flight, options) => {
     if ('reachComponent' in options) return renderDiscovery(flight, options)
 
-    const { slots, signal, onError, onAllReady, complete } = options
+    const { slots, signal, onError, onAllReady, complete, nonce } = options
     const [ssrFlight, inlineFlight] = flight.tee()
     let delivery: Promise<FlightDelivery> | undefined
     let documentContent: Promise<DocumentContent> | undefined
@@ -110,6 +110,7 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
     const stream = await renderToReadableStream(<Document />, {
       signal,
       onError,
+      nonce,
       bootstrapScriptContent: `import(${JSON.stringify(getClientEntryUrl())})`,
       // React moves a large finished boundary out of place, where only a script can reveal it. Keep those in place.
       // React still moves out a boundary with an eager image inside a <ViewTransition>, and no option prevents that.
@@ -123,6 +124,6 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
     if (complete) await stream.allReady.catch(() => {})
 
     const html = await waitForPreamble(stream, onError)
-    return html.pipeThrough(injectRSCPayload(inlineFlight))
+    return html.pipeThrough(injectRSCPayload(inlineFlight, nonce === undefined ? undefined : { nonce }))
   }
 }

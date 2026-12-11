@@ -14,7 +14,7 @@ export interface ContextKey<Value> {
 
 /**
  * Create a key that middleware sets with `context.set(key, value)` and loaders read with `context.get(key)`. `Value`
- * types both calls, and `name` identifies the key in error messages. Waypoint never sends the values to the browser.
+ * types both calls, and `name` identifies the key in error messages. Application context values stay on the server.
  * `get` throws for a key that no middleware set, so set each key on every request, for example to `null` when no
  * user is signed in.
  *
@@ -54,6 +54,14 @@ export const documentRendering = createContextKey<DocumentRendering>('document r
 
 /** Attributes for html, head and body. Set these before next(). The hydrated document keeps them until it unloads. */
 export const documentAttributes = createContextKey<DocumentAttributes>('document attributes')
+
+/**
+ * The CSP nonce for scripts in this document. Supply a fresh, cryptographically random base64 or base64url
+ * value and set the matching Content-Security-Policy header in middleware. Defaults to undefined.
+ * The GET pass for an invalid native submission inherits the POST's nonce. Middleware running on both
+ * passes should reuse an existing value so its response header agrees with the rendered document.
+ */
+export const documentNonce = createContextKey<string | undefined>('document nonce')
 
 /** Server-only values that middleware provided for the current request. */
 export interface RequestContext {

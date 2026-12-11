@@ -1,6 +1,7 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
-import { documentAttributes } from '@reduxjs/waypoint'
+import { documentAttributes, documentNonce, documentRendering } from '@reduxjs/waypoint'
+import { randomBytes } from 'node:crypto'
 
 import { currentUser, readCookie, serviceOrigin, serviceToken, sessionCookie, users } from './session'
 
@@ -24,4 +25,19 @@ const shell: RequestMiddleware = ({ request, context }) => {
   })
 }
 
-export const middleware: RequestMiddleware[] = [session, shell]
+const scriptPolicy: RequestMiddleware = async ({ request, context }, next) => {
+  if (!readCookie(request, 'test-csp')) return
+  if (new URL(request.url).searchParams.has('complete')) context.set(documentRendering, 'complete')
+
+  const nonce = context.get(documentNonce) ?? randomBytes(18).toString('base64')
+  context.set(documentNonce, nonce)
+
+  const response = await next()
+  if (response.headers.get('Content-Type')?.startsWith('text/html')) {
+    response.headers.set('Content-Security-Policy', `script-src 'nonce-${nonce}' 'strict-dynamic'`)
+    response.headers.set('Cache-Control', 'public, max-age=3600')
+    response.headers.set('CDN-Cache-Control', 'public')
+  }
+}
+
+export const middleware: RequestMiddleware[] = [session, shell, scriptPolicy]

@@ -130,7 +130,7 @@ export type ComponentDiscovery = RenderCallbacks & {
  * A document streams by default. A `complete` document waits for all of its content and inlines it, so it needs no
  * script to show what streams in later.
  */
-type DocumentRendering = RenderCallbacks & { slots: ServerSlots; complete: boolean }
+type DocumentRendering = RenderCallbacks & { slots: ServerSlots; complete: boolean; nonce?: string | undefined }
 
 type RenderHtmlOptions = DocumentRendering | ComponentDiscovery
 

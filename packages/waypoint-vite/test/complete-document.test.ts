@@ -298,3 +298,52 @@ describe('the page for an invalid native submission', () => {
     expect(html).not.toMatch(outOfPlace)
   })
 })
+
+test('overlapping documents keep their own shell, and Flight only returns the route', async () => {
+  const title = hold('/title')
+  const render = (nonce: string, label: string, path: string, accept = 'text/html') =>
+    handle(new Request(origin + path, { headers: { Accept: accept, 'X-Test-Nonce': nonce, 'X-Test-Document': label } }))
+
+  const first = render('firstNonce', 'first-shell', '/page?complete')
+  await title.arrived
+  const second = await render('secondNonce', 'second-shell', '/page')
+  title.succeed()
+
+  const complete = await first
+  for (const [response, nonce, label, other] of [
+    [complete, 'firstNonce', 'first-shell', 'secondNonce'],
+    [second, 'secondNonce', 'second-shell', 'firstNonce'],
+  ] as const) {
+    const html = await response.text()
+    expect(response.headers.get('Content-Security-Policy')).toBeNull()
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(html).toContain(`data-document="${label}"`)
+    expect(html).not.toContain(other)
+    const scripts = [...html.matchAll(/<script\b[^>]*>/gi)]
+    expect(scripts.length).toBeGreaterThan(1)
+    for (const [tag] of scripts) expect(tag).toContain(`nonce="${nonce}"`)
+    expect(html.replace(/<script\b[^>]*>/gi, '')).not.toContain(nonce)
+  }
+
+  const flight = await render('flightNonce', 'flight-shell', '/page', 'text/x-component')
+  expect(flight.headers.get('Content-Type')).toBe('text/x-component')
+  expect(await flight.text()).not.toMatch(/flightNonce|flight-shell/)
+})
+
+test.each([
+  ['?endpoint', 'Application endpoint'],
+  ['?native', 'Native loader response'],
+])('a configured nonce leaves an application-owned response alone (%s)', async (query, body) => {
+  const answer = await handle(new Request(origin + '/page' + query, { headers: { 'X-Test-Nonce': 'unusedNonce' } }))
+  expect(answer.headers.get('Cache-Control')).toBe('public')
+  expect(answer.headers.get('Content-Security-Policy')).toBeNull()
+  expect(await answer.text()).toBe(body)
+})
+
+test('rejects a malformed nonce before embedding it in HTML', async () => {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const answer = await handle(new Request(origin + '/page', { headers: { 'X-Test-Nonce': 'invalid"value' } }))
+  expect(answer.status).toBe(500)
+  expect(await answer.text()).not.toContain('invalid"value')
+  expect(report).toHaveBeenCalled()
+})

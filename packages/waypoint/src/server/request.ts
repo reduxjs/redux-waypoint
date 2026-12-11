@@ -21,7 +21,7 @@ import { actionHeader } from '../actions/protocol'
 import { releaseQueries } from '../internal/query-cache'
 import { componentHeader } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
-import { createRequestContext, documentAttributes, documentRendering } from '../request-context'
+import { createRequestContext, documentAttributes, documentNonce, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { readComponentCall } from './component-requests'
@@ -361,10 +361,11 @@ function routeMiddleware(
 type Pass = { request: Request; context: ReturnType<typeof createRequestContext> }
 
 /** Start a pass with the document rendering that its middleware can change. */
-function startPass(request: Request, rendering: DocumentRendering): Pass {
+function startPass(request: Request, rendering: DocumentRendering, nonce?: string): Pass {
   const context = createRequestContext()
   context.middleware.set(documentRendering, rendering)
   context.middleware.set(documentAttributes, {})
+  context.middleware.set(documentNonce, nonce)
 
   return { request, context }
 }
@@ -427,6 +428,7 @@ export function createRequestHandler(
 
     // Set when a route loader failed for the page, whether an ErrorBoundary shows the failure or the page answers 500.
     let loaderFailed = false
+    let nonceDocument = false
 
     /** Run the application middleware for one pass, around matching the route and running its middleware. */
     function runPass(pass: Pass, routeStep: (args: RequestMiddlewareArgs) => Response | Promise<Response>) {
@@ -482,7 +484,7 @@ export function createRequestHandler(
         inputsByFile: route.inputs,
         args: { request: pass.request, context: pass.context.loaders },
         createStore: () => createStore({ pathname, pattern }, undefined, pass.context.loaders),
-        showInvalid: (submission) => showInvalid(route, submission),
+        showInvalid: (submission) => showInvalid(route, submission, pass.context.loaders),
         signal,
       })
     }
@@ -530,12 +532,12 @@ export function createRequestHandler(
      * application and route middleware run again for that GET, with a new request context, so the page is shown only
      * to someone who can read it. The action doesn't run again. The URL is the same, so the match and inputs are too.
      */
-    async function showInvalid(route: MatchedRoute, submission: FormSubmission) {
+    async function showInvalid(route: MatchedRoute, submission: FormSubmission, actionContext: RequestContext) {
       // Middleware answered without waiting for next(), and that response has already ended.
       if (request.signal.aborted) return statusDocument(500)
 
       // A browser that submits a form natively may have JavaScript off, so the page arrives complete.
-      const pass = startPass(asPageRequest(request), 'complete')
+      const pass = startPass(asPageRequest(request), 'complete', actionContext.get(documentNonce))
 
       return runPass(pass, (args) => runRouteMiddleware(route, args, () => pageStep(pass, route, submission)))
     }
@@ -602,7 +604,7 @@ export function createRequestHandler(
         page.end()
         if (answer.unshownFailure) return failurePage(answer)
 
-        return withPageOptions(new Response(null, { headers: htmlHeaders }), answer)
+        return withPageOptions(protectDocument(new Response(null, { headers: htmlHeaders })), answer)
       }
 
       const routeModules = presentRouteModules(
@@ -647,9 +649,22 @@ export function createRequestHandler(
       }
 
       // An invalid submission's page keeps the renderer's status, which becomes 422, with the routes' headers.
-      const answered = withPageOptions(response, submission ? { headers: answer.headers } : answer)
+      const answered = withPageOptions(protectDocument(response), submission ? { headers: answer.headers } : answer)
 
       return page.respond(submission ? asInvalidSubmission(answered) : answered, () => failurePage(answer))
+
+      /** Middleware sees the same cache restriction on next() that the final document must carry. */
+      function protectDocument(rendered: Response) {
+        if (
+          context.get(documentNonce) !== undefined &&
+          rendered.headers.get('Content-Type')?.split(';')[0] === 'text/html'
+        ) {
+          nonceDocument = true
+          return withoutStorage(rendered)
+        }
+
+        return rendered
+      }
     }
 
     const pass = startPass(request, 'streaming')
@@ -706,11 +721,10 @@ export function createRequestHandler(
 
     let answer = nativeSubmission ? withSeeOther(response) : response
 
-    // A page whose ErrorBoundary shows a loader's failure still answers 200, so middleware that checks `response.ok`
-    // can't tell it from a successful page. A response that middleware answers with in place of that page after
-    // next() isn't stored either. The handler can't reliably tell a replacement from the page in a new body, and an
-    // uncached replacement costs less than a cached failure.
-    if (nativeSubmission || loaderFailed) answer = withoutStorage(answer)
+    // Middleware can replace the cache headers or wrap a page's bytes in a new stream after next(). Keep
+    // invalid submissions, failed pages and nonce-bearing documents out of caches at delivery too. An
+    // application that answers in place of the renderer keeps its own response policy.
+    if (nativeSubmission || loaderFailed || (nonceDocument && (isHead || answer.body))) answer = withoutStorage(answer)
 
     // Rendering failed after the page responded, so a response that sends the page body can't finish. Any other
     // response keeps the body that middleware chose, including the 500 page that pageStep answers with when rendering
