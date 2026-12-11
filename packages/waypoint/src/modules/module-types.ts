@@ -209,7 +209,7 @@ type CallerInput<Schema> = Schema extends StandardSchemaV1
   ? StandardSchemaV1.InferInput<Schema>
   : undefined | Record<string, never>
 
-/** Check the handler against its owner here, after the module's action declarations have been inferred. */
+/** Check the handler against its declaring route after the module's action declarations have been inferred. */
 type RouteAction<Declared, Module> =
   Declared extends Action<infer Schema, infer Result, infer Args, infer Field>
     ? ModuleInputs<Module> extends HandlerInputs<Args>
@@ -364,10 +364,10 @@ type WithUnionKeys<Union, All = Union> = Union extends object
  * managed component's loader returns data for its own view, and one that answers this way fails, so its result is not
  * a record.
  */
-type LoaderOwner = 'route' | 'component'
+type ModuleKind = 'route' | 'component'
 
 /** Unwrap what a route loader answers with. An `any` result has nothing to unwrap, so it's checked as it is. */
-type LoaderRecord<Result, Owner extends LoaderOwner> = Owner extends 'component'
+type LoaderRecord<Result, Kind extends ModuleKind> = Kind extends 'component'
   ? Result
   : 0 extends 1 & Result
     ? Result
@@ -391,8 +391,8 @@ type CheckedLoaderFields<Fields> = [HandleFields<ModuleRecord<Fields>>] extends 
  * Infer the raw fields from the loader alone so a selector can refer to its own module without circular
  * inference. With no loader, the record is empty. A route that always answers with a Response never supplies data.
  */
-type LoaderFields<Module, Owner extends LoaderOwner> = Module extends { loader: (...args: never[]) => infer Result }
-  ? { loaderData: CheckedLoaderFields<LoaderRecord<Awaited<Result>, Owner>> }
+type LoaderFields<Module, Kind extends ModuleKind> = Module extends { loader: (...args: never[]) => infer Result }
+  ? { loaderData: CheckedLoaderFields<LoaderRecord<Awaited<Result>, Kind>> }
   : 'loader' extends keyof Module
     ? { loaderData: Invalid<'Export loader as a function that returns a record or omit the export.'> }
     : { loaderData: Record<never, never> }
@@ -447,13 +447,13 @@ type InvalidSelectorResult<Result> = [Extract<Result, { then: CallableFunction }
   ? Invalid<'Return a plain record from every select branch.'>
   : Invalid<'Return a record synchronously from select. Use read() inside select to wait for a promise.'>
 
-/** The props of a module whose loader belongs to `Owner`. Only a route's loader can answer with `response()`. */
-type ModuleProps<Module, Owner extends LoaderOwner> = Module extends unknown
+/** Infer props for the given module kind. Only a route's loader can answer with `response()`. */
+type ModuleProps<Module, Kind extends ModuleKind> = Module extends unknown
   ? ModuleInputs<Module> &
-      LoaderFields<Module, Owner> &
+      LoaderFields<Module, Kind> &
       ActionProps<Module> & {
         children: ReactNode
-        data: ProjectedData<Module, LoaderFields<Module, Owner>['loaderData']>
+        data: ProjectedData<Module, LoaderFields<Module, Kind>['loaderData']>
       }
   : never
 

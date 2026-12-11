@@ -16,7 +16,7 @@ export type MiddlewareStep = ((next: Next) => MiddlewareResult) & { file?: strin
  * Check a `middleware` export when the handler is created, so a mistake fails before the first request. Requests run
  * the returned copy, so a later change to the exported array can't skip middleware that was checked here.
  */
-export function readMiddleware(value: unknown, owner: string): readonly RequestMiddleware[] {
+export function readMiddleware(value: unknown, moduleLabel: string): readonly RequestMiddleware[] {
   if (Array.isArray(value)) {
     // Copy by index. `every` skips the holes of a sparse array and an array's own iterator can skip entries, but an
     // index reads each of them.
@@ -24,7 +24,7 @@ export function readMiddleware(value: unknown, owner: string): readonly RequestM
     if (middleware.every((entry): entry is RequestMiddleware => typeof entry === 'function')) return middleware
   }
 
-  throw new TypeError(`${owner} must export middleware as an array of functions.`)
+  throw new TypeError(`${moduleLabel} must export middleware as an array of functions.`)
 }
 
 /** Give each middleware its own arguments object, so one middleware can't change another's arguments. */

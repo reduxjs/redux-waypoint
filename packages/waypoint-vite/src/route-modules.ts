@@ -306,11 +306,11 @@ function routeExports(readModules: ReadBuildModules): Plugin {
       if (!splitModules.has(file)) return
 
       const component = components.get(file)
-      const owner = component ? `managed component "${component.file}"` : `route module "${file}"`
+      const moduleLabel = component ? `managed component "${component.file}"` : `route module "${file}"`
 
       const unsupported: Unsupported = (reason, start) => {
         const { generated, loc, frame, message } = moduleDiagnostic(
-          `Cannot separate ${owner}: ${reason}`,
+          `Cannot separate ${moduleLabel}: ${reason}`,
           file,
           code,
           start,

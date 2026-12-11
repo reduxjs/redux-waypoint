@@ -47,11 +47,11 @@ export type FormSubmission = { owner: string; name: string; issues: readonly Act
  * Check an `actions` export when the handler is created. Only its own fields that `action()` returned can run, so a
  * caller can't reach another export or an inherited property.
  */
-export function readActions(value: unknown, owner: string): ReadonlyMap<string, BoundAction> {
+export function readActions(value: unknown, moduleLabel: string): ReadonlyMap<string, BoundAction> {
   const prototype = typeof value === 'object' && value !== null ? Object.getPrototypeOf(value) : undefined
 
   if (prototype !== Object.prototype && prototype !== null) {
-    throw new TypeError(`${owner} must export actions as an object of action() declarations.`)
+    throw new TypeError(`${moduleLabel} must export actions as an object of action() declarations.`)
   }
 
   const actions = new Map<string, BoundAction>()
@@ -59,7 +59,7 @@ export function readActions(value: unknown, owner: string): ReadonlyMap<string, 
   for (const name of Object.keys(value as object)) {
     const declared: unknown = Reflect.get(value as object, name)
     if (!isAction<ActionArgs<InputSchemas, DocumentStore>>(declared)) {
-      throw new TypeError(`${owner} must declare action "${name}" with action().`)
+      throw new TypeError(`${moduleLabel} must declare action "${name}" with action().`)
     }
 
     actions.set(name, declared)
