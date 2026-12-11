@@ -89,7 +89,7 @@ async function renderDiscovery(flight: ReadableStream<Uint8Array>, options: Comp
 /** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */
 export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
   return async (flight, options) => {
-    if ('reachComponent' in options) return renderDiscovery(flight, options)
+    if (options.mode === 'discovery') return renderDiscovery(flight, options)
 
     const { slots, signal, onError, onAllReady, complete, nonce } = options
     const [ssrFlight, inlineFlight] = flight.tee()

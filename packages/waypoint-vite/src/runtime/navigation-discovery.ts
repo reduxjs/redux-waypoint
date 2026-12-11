@@ -76,6 +76,7 @@ export function discoverNavigationComponents(
       signal.throwIfAborted()
 
       const html = await renderHtml(input, {
+        mode: 'discovery',
         store,
         reachComponent: frames?.reach ?? (() => {}),
         usedComponentFrame(key) {

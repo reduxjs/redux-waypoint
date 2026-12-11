@@ -88,7 +88,7 @@ async function navigationResponse(
   const { store } = document
   const state = store.getState()
 
-  const root = renderRouteChain(document, views, updates)
+  const root = renderRouteChain(document, { mode: 'navigation', views, updates })
   const frames = components && new ComponentFrameWriter(components.render)
 
   // A refresh renders the components the page shows, including those the browser loaded on its own, and commits once
@@ -176,7 +176,7 @@ async function documentResponse(
   }
 
   const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
-  const root = renderRouteChain(document, views, updates, slots)
+  const root = renderRouteChain(document, { mode: 'document', views, updates, slots })
   const model = slots.content(components ? components.root(root) : root)
   model.attributes = copyDocumentAttributes(document.context.get(documentAttributes))
 
@@ -204,7 +204,15 @@ async function documentResponse(
 
     const flight = encodeDelivery(() => encodeFlight(model, signal, lifetime.report), updates, lifetime)
     const complete = document.rendering === 'complete'
-    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots, complete, nonce })
+    const html = renderHtml(flight, {
+      mode: 'document',
+      slots,
+      signal,
+      onError,
+      onAllReady: finishSlots,
+      complete,
+      nonce,
+    })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
 

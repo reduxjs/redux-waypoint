@@ -114,6 +114,7 @@ type RenderCallbacks = {
 }
 
 export type ComponentDiscovery = RenderCallbacks & {
+  mode: 'discovery'
   store: DocumentStore
   reachComponent: ServerSlots['reachComponent']
   usedComponentFrame(key: string): void
@@ -124,7 +125,12 @@ export type ComponentDiscovery = RenderCallbacks & {
  * A document streams by default. A `complete` document waits for all of its content and inlines it, so it needs no
  * script to show what streams in later.
  */
-type DocumentRendering = RenderCallbacks & { slots: ServerSlots; complete: boolean; nonce?: string | undefined }
+type DocumentRendering = RenderCallbacks & {
+  mode: 'document'
+  slots: ServerSlots
+  complete: boolean
+  nonce?: string | undefined
+}
 
 type RenderHtmlOptions = DocumentRendering | ComponentDiscovery
 
