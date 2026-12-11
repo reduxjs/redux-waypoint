@@ -2,9 +2,10 @@ import type { ReactNode } from 'react'
 
 import type { ActionArgs, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
-import type { DocumentModules, ModuleTable } from '../../src/server/module-binding'
+import type { ModuleTable } from '../../src/server/module-binding'
 import type { RenderDocument } from '../../src/server/request'
 import type { DefaultStore } from '../../src/store'
+import type { DocumentModules } from '../fixtures/document-modules'
 
 import { createElement, Fragment } from 'react'
 import { renderToReadableStream } from 'react-dom/server'

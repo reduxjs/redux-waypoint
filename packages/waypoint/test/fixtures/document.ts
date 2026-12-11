@@ -2,10 +2,11 @@ import type { ReactNode } from 'react'
 
 import type { RequestContext, RequestErrorReporter, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
-import type { DocumentModules, DocumentStore, ModuleTable } from '../../src/server/module-binding'
+import type { DocumentStore, ModuleTable } from '../../src/server/module-binding'
 import type { PresentationScope } from '../../src/server/module-runtime'
 import type { RenderDocument } from '../../src/server/request'
 import type { DefaultStore, RouteState } from '../../src/store'
+import type { DocumentModules } from './document-modules'
 
 import { createElement } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
