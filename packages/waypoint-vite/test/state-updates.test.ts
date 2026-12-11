@@ -544,6 +544,35 @@ test('attaching a reader again returns the first attachment and applies no frame
   ])
 })
 
+test('a second attachment during buffered dispatch keeps the original delivery and its recovery handler', async () => {
+  const browser = createStore(route)
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const otherRecover = vi.fn()
+  const otherDeliver = vi.fn()
+  let repeated: Promise<void> | undefined
+
+  delivery.send({ slices: { visits: 1 } })
+  await delivery.updates.arrived(1)
+
+  const unsubscribe = browser.subscribe(() => {
+    unsubscribe()
+    repeated = delivery.updates.attach(browser, delivery.id, otherDeliver, otherRecover)
+  })
+  const attached = delivery.attach()
+  expect(repeated).toBe(attached)
+
+  delivery.send({ slices: { visits: 2 } })
+  await delivery.updates.reached(2)
+  expect(browser.getState().visits).toBe(2)
+  expect(otherDeliver).not.toHaveBeenCalled()
+
+  delivery.fail()
+  await attached
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error('The update stream failed'))
+  expect(otherRecover).not.toHaveBeenCalled()
+})
+
 test('a view waiting for update frames resumes once the store has applied them', async () => {
   const browser = createStore(route, createStore(route).getState())
   const delivery = controlledDelivery(browser)
@@ -633,6 +662,26 @@ test.each([
   // Leaving the page later doesn't release them either.
   delivery.abort()
   expect(await settledYet(secondFrame)).toBe('waiting')
+})
+
+test('a missing frame first requested during the final Redux dispatch triggers recovery once', async () => {
+  const browser = createStore(route)
+  const recover = vi.fn()
+  const delivery = controlledDelivery(browser, recover)
+  const attached = delivery.attach()
+
+  let waiting: Promise<void> | undefined
+  const unsubscribe = browser.subscribe(() => {
+    waiting = delivery.updates.reached(1)
+  })
+  delivery.end()
+  await attached
+  unsubscribe()
+
+  expect(recover).toHaveBeenCalledExactlyOnceWith(new Error('The update stream ended before the frames a view needs.'))
+  expect(delivery.updates.reached(1)).toBe(waiting)
+  expect(await settledYet(waiting)).toBe('waiting')
+  expect(recover).toHaveBeenCalledOnce()
 })
 
 test('a view that asks for an update frame after the stream ended without it waits while the delivery recovers', async () => {

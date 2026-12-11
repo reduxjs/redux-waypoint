@@ -132,6 +132,33 @@ export interface ReceivedUpdates {
 
 const missingFrames = 'The update stream ended before the frames a view needs.'
 
+/** A page accepts frames while its delivery ID is current. Component requests apply individual query entries. */
+type UpdateTarget = { acceptsUpdates(): boolean; deliver(frame: StateChanges): void; finish(): void }
+
+type Attachment = {
+  target: UpdateTarget
+  recover(error: unknown): void
+  done: Promise<void>
+}
+
+function waitForPosition(waiters: Map<number, Deferred<void>>, position: number) {
+  const existing = waiters.get(position)
+  if (existing) return existing.promise
+
+  const pending = deferred<void>()
+  waiters.set(position, pending)
+  return pending.promise
+}
+
+function releaseWaiters(waiters: Map<number, Deferred<void>>, through = Infinity) {
+  for (const [position, pending] of waiters) {
+    if (position > through) continue
+
+    waiters.delete(position)
+    pending.resolve()
+  }
+}
+
 /**
  * Read a delivery's update frames from the moment its response is decoded. Frames wait in a buffer until the
  * delivery attaches a store, so a navigation can apply them before its first render.
@@ -139,42 +166,37 @@ const missingFrames = 'The update stream ended before the frames a view needs.'
 export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: AbortSignal): ReceivedUpdates {
   const reader = stream.getReader()
   const buffered: StateChanges[] = []
-  let receive = (frame: StateChanges) => {
-    buffered.push(frame)
-  }
+  let attachment: Attachment | undefined
 
+  const awaitingArrival = new Map<number, Deferred<void>>()
   let received = 0
+  let stoppedReading = false
+
+  const awaitingApplication = new Map<number, Deferred<void>>()
   let applied = 0
   let status: 'reading' | 'complete' | 'failed' | 'retired' = 'reading'
-  const waiting = new Map<number, Deferred<void>>()
-
-  let stoppedReading = false
-  const arriving = new Map<number, Deferred<void>>()
-
-  function releaseArrivals() {
-    for (const [position, { resolve }] of arriving) {
-      if (!stoppedReading && position > received) continue
-
-      arriving.delete(position)
-      resolve()
-    }
-  }
-
-  function release() {
-    for (const [position, { resolve }] of waiting) {
-      if (status !== 'retired' && position > applied) continue
-
-      waiting.delete(position)
-      resolve()
-    }
-  }
 
   // Canceling also settles a pending read, even if the server never sends another update.
   const cancel = () => {
     void reader.cancel(signal?.reason).catch(() => {})
   }
 
-  async function read() {
+  function isCurrent(target: UpdateTarget) {
+    return target.acceptsUpdates() && !signal?.aborted
+  }
+
+  function applyFrame(target: UpdateTarget, frame: StateChanges) {
+    if (!isCurrent(target)) {
+      cancel()
+      return
+    }
+
+    target.deliver(frame)
+    applied++
+    releaseWaiters(awaitingApplication, applied)
+  }
+
+  async function readFrames() {
     signal?.addEventListener('abort', cancel, { once: true })
 
     try {
@@ -182,13 +204,15 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
         const frame = await reader.read()
         if (frame.done) return
 
-        receive(frame.value)
+        if (attachment) applyFrame(attachment.target, frame.value)
+        else buffered.push(frame.value)
+
         received++
-        releaseArrivals()
+        releaseWaiters(awaitingArrival, received)
       }
     } finally {
       stoppedReading = true
-      releaseArrivals()
+      releaseWaiters(awaitingArrival)
 
       signal?.removeEventListener('abort', cancel)
       cancel()
@@ -196,63 +220,50 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     }
   }
 
-  const reading = read()
+  const reading = readFrames()
   // A read error waits for attach, which reports it only while the delivery is current.
   void reading.catch(() => {})
 
-  /** A page accepts frames while its delivery ID is current. Component requests apply individual query entries. */
-  type UpdateTarget = { acceptsUpdates(): boolean; deliver(frame: StateChanges): void; finish(): void }
-
-  async function apply({ acceptsUpdates, deliver, finish }: UpdateTarget) {
-    const isCurrent = () => acceptsUpdates() && !signal?.aborted
-
-    // Later frames skip the buffer. A frame for a replaced or aborted delivery stops reading.
-    receive = (frame) => {
-      if (!isCurrent()) {
-        cancel()
-        return
-      }
-
-      deliver(frame)
-      applied++
-      release()
-    }
-
+  async function applyUpdates(target: UpdateTarget) {
     try {
-      for (const frame of buffered.splice(0)) receive(frame)
-      if (isCurrent()) await reading
-
-      // The server sends every frame before it closes the stream, so a view still waiting means frames went missing.
-      if (isCurrent() && waiting.size) throw new Error(missingFrames)
+      for (const frame of buffered.splice(0)) applyFrame(target, frame)
+      if (isCurrent(target)) await reading
     } catch (error) {
-      if (isCurrent()) {
-        status = 'failed'
-        throw error
-      }
+      if (!isCurrent(target)) return
+
+      status = 'failed'
+      throw error
     } finally {
       cancel()
 
-      // Decide this before finish() clears the active delivery ID. A retired delivery's views are
-      // leaving, so they render with the state they have. A failed delivery's views keep waiting.
-      if (!isCurrent()) status = 'retired'
-      release()
+      // Decide this before finish() clears the active delivery ID. Failed views must keep waiting for recovery.
+      if (!isCurrent(target)) {
+        status = 'retired'
+        releaseWaiters(awaitingApplication)
+      }
 
-      finish()
+      target.finish()
     }
 
-    if (status === 'reading') status = 'complete'
+    if (status === 'retired') return
+
+    // A subscriber can first ask for a missing frame during the final Redux dispatch.
+    if (awaitingApplication.size) {
+      status = 'failed'
+      throw new Error(missingFrames)
+    }
+
+    status = 'complete'
   }
 
-  let attached: Promise<void> | undefined
-  let recoverDelivery: ((error: unknown) => void) | undefined
-
   function attachTarget(target: UpdateTarget, recover: (error: unknown) => void) {
-    if (!attached) {
-      recoverDelivery = recover
-      attached = apply(target).catch(recover)
-    }
+    if (attachment) return attachment.done
 
-    return attached
+    // A synchronous dispatch can re-enter attach while we drain the buffer.
+    const done = deferred<void>()
+    attachment = { target, recover, done: done.promise }
+    done.resolve(applyUpdates(target).catch(recover))
+    return done.promise
   }
 
   return {
@@ -281,10 +292,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     arrived(position) {
       if (stoppedReading || received >= position) return Promise.resolve()
 
-      let pending = arriving.get(position)
-      if (!pending) arriving.set(position, (pending = deferred<void>()))
-
-      return pending.promise
+      return waitForPosition(awaitingArrival, position)
     },
 
     reached(position) {
@@ -292,17 +300,15 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
       // The visit ended after its stream completed, so this view is leaving.
       if (status === 'complete' && signal?.aborted) return undefined
 
-      let pending = waiting.get(position)
-      if (!pending) waiting.set(position, (pending = deferred<void>()))
-
       // A complete stream sent every frame before it ended, so a view that asks for another one shows that frames went
       // missing. Recover outside React's render.
-      if (status === 'complete') {
+      if (status === 'complete' && attachment) {
+        const { recover } = attachment
         status = 'failed'
-        queueMicrotask(() => recoverDelivery?.(new Error(missingFrames)))
+        queueMicrotask(() => recover(new Error(missingFrames)))
       }
 
-      return pending.promise
+      return waitForPosition(awaitingApplication, position)
     },
   }
 }
