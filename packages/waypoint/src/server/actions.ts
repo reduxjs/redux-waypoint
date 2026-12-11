@@ -5,8 +5,8 @@ import type { Action } from '../modules/action'
 import type { ActionArgs, ActionIssue, InputSchemas, ParsedInputs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
+import type { RouteOccurrence } from './matched-route'
 import type { BoundModule, DocumentStore } from './module-binding'
-import type { MatchedModule } from './route-inputs'
 
 import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
 import {
@@ -236,9 +236,8 @@ export type ActionOutcome = Response | { invalidSubmission: FormSubmission }
 type ActionContext = {
   requireNoStore(): void
   report: ReportFailure
-  chain: readonly RouteNode[]
+  chain: readonly RouteOccurrence[]
   owners: ReadonlyMap<number, string>
-  modules: ReadonlyMap<string, MatchedModule>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
   createStore(): DocumentStore
   signal: AbortSignal
@@ -275,10 +274,9 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer'], 
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, modules, args, createStore, signal, report, requireNoStore }: ActionContext,
+  { chain, owners, args, createStore, signal, report, requireNoStore }: ActionContext,
 ): Promise<ActionOutcome> {
-  const owner = chain.find((node) => owners.get(node.id) === call.owner)
-  const module = owner && modules.get(owner.file)
+  const module = chain.find(({ node }) => owners.get(node.id) === call.owner)?.module
   const action = module?.binding.actions?.get(call.name)
   if (!module || !action) return statusDocument(404)
 

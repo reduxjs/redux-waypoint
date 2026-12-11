@@ -7,6 +7,7 @@ import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
+import type { RouteOccurrence } from './matched-route'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 import type { LoadedModule } from './route-answer'
@@ -219,8 +220,6 @@ function routeRecord({ inputs, outcome }: LoadedModule): RouteRecord {
 }
 
 type PresentationModule = {
-  binding: BoundModule
-  inputs: ParsedInputs
   record: RouteRecord
   selection: Pick<ModuleSelection<DocumentState>, 'current'>
 }
@@ -233,8 +232,8 @@ type PresentationModule = {
  * `browserFiles` names the route files whose views and selectors also run in the browser.
  */
 export function presentRouteModules(
-  chain: readonly RouteNode[],
-  modules: ReadonlyMap<string, LoadedModule>,
+  occurrences: readonly RouteOccurrence[],
+  modules: readonly LoadedModule[],
   args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
   reader: PromiseReader,
   signal: AbortSignal,
@@ -243,7 +242,7 @@ export function presentRouteModules(
   report: ReportFailure,
 ) {
   // A Redux dispatch can change a route's selected props only if the route has a selector.
-  const hasSelectors = Array.from(modules.values()).some(({ binding }) => binding.select)
+  const hasSelectors = modules.some(({ binding }) => binding.select)
   const changes = presentationChanges(hasSelectors ? args.store : undefined, signal)
 
   const root = new ErrorOwner()
@@ -268,13 +267,15 @@ export function presentRouteModules(
   }
 
   // Each module selects once per store snapshot and sees only the ancestors of its first occurrence.
+  const chain = occurrences.map(({ node }) => node)
   const byFile = new Map<string, PresentationModule>()
-  for (const module of modules.values()) {
+  for (const module of modules) {
     const { file, binding, inputs, outcome, firstDepth } = module
     const above = chain.slice(0, firstDepth)
     const routeData: ReadRouteData = (pattern) => {
       const target = findMatchedRoute(above, pattern)
       if (browserFiles.has(file) && !browserFiles.has(target.file)) throw serverOnlyRouteError(pattern)
+
       return byFile.get(target.file)!.record
     }
 
@@ -287,29 +288,31 @@ export function presentRouteModules(
       selection = new ModuleSelection(outcome.record, binding.select, context, (result) => onSettle(file, result))
     }
 
-    byFile.set(file, { binding, inputs, record: routeRecord(module), selection })
+    byFile.set(file, { record: routeRecord(module), selection })
   }
 
   const { pathname, search } = new URL(args.request.url)
   const urlSegments = pathname.slice(1).split('/')
   let parent: RouteLocation = { pathname, search, bases: [] }
-  let owner = root
-  let revealedWithOwner = true
+  const routes: RoutePresentation[] = []
 
-  const routes = chain.map((node, depth) => {
-    const { binding: module, inputs, selection } = byFile.get(node.file)!
-
+  for (const [depth, { node, module: matched, boundary }] of occurrences.entries()) {
+    const { binding: module, inputs } = matched
+    const { selection } = byFile.get(node.file)!
     const { key, location } = locateRoute(node, parent, urlSegments, args.params)
     parent = location
 
-    // The nearest ancestor with an ErrorBoundary export handles failures, starting with the node itself. A Pending
-    // export after the owner starts a boundary that React can reveal later than the owner's view.
-    if (module.ErrorBoundary) {
-      owner = new ErrorOwner({ component: module.ErrorBoundary, file: node.file, inputs, location, depth })
-      revealedWithOwner = true
-    } else if (module.Pending) {
-      revealedWithOwner = false
+    // The owner is identified before the loaders start. Only rendering adds its concrete location and members.
+    let owner = root
+    if (boundary) {
+      owner =
+        boundary.depth === depth
+          ? new ErrorOwner({ ...boundary, file: node.file, inputs, location })
+          : routes[boundary.depth]!.owner
     }
+
+    const revealedWithOwner =
+      boundary?.depth === depth || (!module.Pending && (routes.at(-1)?.revealedWithOwner ?? true))
 
     const actionOwner = actionOwners.get(node.id)
     const presentation = new RoutePresentation(
@@ -325,8 +328,8 @@ export function presentRouteModules(
       selection,
     )
     owner.members.push(presentation)
-    return presentation
-  })
+    routes.push(presentation)
+  }
 
   // Establish boundary ownership before a selection can report a failure, including
   // failures in descendants that React never reaches.

@@ -1,9 +1,8 @@
 import type { LoaderArgs } from '../modules/module-types'
-import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
 import type { PageOptions, RouteOutcome } from './load-module'
+import type { MatchedModule, RouteOccurrence } from './matched-route'
 import type { DocumentStore } from './module-binding'
-import type { MatchedModule } from './route-inputs'
 
 import { createPromiseReader } from '../modules/promise-reader'
 import { discardResponse, startRouteLoader } from './load-module'
@@ -24,7 +23,7 @@ export type PageAnswer = PageOptions & {
   /** A route's loader failed where no ErrorBoundary can show the failure, so a document or HEAD answers 500. */
   unshownFailure: boolean
   /** Each matched file's settled outcome, for its views and selectors. */
-  modules: ReadonlyMap<string, LoadedModule>
+  modules: readonly LoadedModule[]
 }
 
 /**
@@ -85,7 +84,7 @@ async function answerRoutes(
   signal: AbortSignal,
   report: ReportFailure,
 ): Promise<RouteAnswer> {
-  const modules = new Map<string, LoadedModule>()
+  const modules: LoadedModule[] = []
   const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, modules }
 
   for (const [index, { module, outcome: pending, hasErrorView }] of routes.entries()) {
@@ -101,7 +100,7 @@ async function answerRoutes(
       }
     }
 
-    modules.set(module.file, { ...module, outcome })
+    modules.push({ ...module, outcome })
 
     if (outcome.kind === 'failed') {
       // Once the page has ended, a loader that uses its signal can fail because of it.
@@ -128,23 +127,15 @@ async function answerRoutes(
  * for `answer`.
  */
 export function prepareRouteAnswer(
-  chain: readonly RouteNode[],
-  modules: ReadonlyMap<string, MatchedModule>,
+  firstOccurrences: readonly RouteOccurrence[],
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
   report: ReportFailure,
 ) {
   const reader = createPromiseReader()
-  const routes: StartedRoute[] = []
-  let hasErrorView = false
-
-  for (const [depth, { file }] of chain.entries()) {
-    const module = modules.get(file)!
-    hasErrorView ||= module.binding.ErrorBoundary !== undefined
-    if (module.firstDepth !== depth) continue
-
-    const outcome = startRouteLoader(file, module.binding.loader, { ...loaderArgs, ...module.inputs }, reader)
-    routes.push({ module, outcome, hasErrorView })
-  }
+  const routes = firstOccurrences.map(({ module, boundary }): StartedRoute => {
+    const outcome = startRouteLoader(module.file, module.binding.loader, { ...loaderArgs, ...module.inputs }, reader)
+    return { module, outcome, hasErrorView: boundary !== undefined }
+  })
 
   const answer = answerRoutes(routes, loaderArgs.request.signal, report)
 

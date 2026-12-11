@@ -1,15 +1,13 @@
 import type { PendingProps } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
 import type { DocumentRendering, RequestContext } from '../request-context'
-import type { RouteMatch } from '../routing/match-routes'
-import type { RouteState } from '../store'
 import type { FormSubmission } from './actions'
 import type { ComponentCall } from './component-requests'
+import type { MatchedRoute } from './matched-route'
 import type { DocumentState, DocumentStore } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 import type { ActivePage, RenderLifetime } from './request-lifetime'
 import type { PageAnswer, RouteAnswer } from './route-answer'
-import type { MatchedModule } from './route-inputs'
 
 import { createPromiseReader } from '../modules/promise-reader'
 import { documentNonce, documentRendering } from '../request-context'
@@ -81,13 +79,6 @@ function asInvalidSubmission(response: Response) {
   return new Response(response.body, { status: 422, statusText: 'Unprocessable Content', headers: response.headers })
 }
 
-export interface MatchedRoute {
-  match: RouteMatch
-  rawInputs: PendingProps
-  modules: ReadonlyMap<string, MatchedModule>
-  state: RouteState
-}
-
 export interface PageApplication {
   actionOwners: Promise<ReadonlyMap<number, string>>
   browserFiles: ReadonlySet<string>
@@ -129,11 +120,11 @@ export async function renderPage(
 ): Promise<Response> {
   const { actionOwners, browserFiles, render } = app
   const { store, selectionSignal, context, lifetime } = page
-  const { match, rawInputs, modules } = route
+  const { chain, rawInputs, firstOccurrences } = route
   const initialState = store.getState()
 
-  const loaderArgs = { request: page.request, params: match.params, store, context }
-  const preparation = prepareRouteAnswer(match.chain, modules, loaderArgs, lifetime.report)
+  const loaderArgs = { request: page.request, params: rawInputs.params, store, context }
+  const preparation = prepareRouteAnswer(firstOccurrences, loaderArgs, lifetime.report)
 
   let answer: RouteAnswer
 
@@ -165,7 +156,7 @@ export async function renderPage(
   }
 
   const routeModules = presentRouteModules(
-    match.chain,
+    chain,
     answer.modules,
     loaderArgs,
     preparation.reader,

@@ -1,7 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { ParsedInputs, RawParams, RawSearch } from '../modules/module-types'
-import type { RouteNode } from '../routing/route-tree'
 import type { BoundModule } from './module-binding'
 
 /** Return HTTP 400 for a malformed query field or inputs that fail a route schema. */
@@ -65,47 +64,16 @@ async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearc
   return result
 }
 
-/** Shared by every occurrence of this file in one destination. Its selector reads above the first occurrence. */
-export interface MatchedModule {
-  file: string
-  binding: BoundModule
-  inputs: ParsedInputs
-  firstDepth: number
-}
-
-/** Validate each file once. Start its validators immediately, and keep files in first-match order. */
-export async function resolveRouteModules(
-  chain: readonly RouteNode[],
-  bindings: ReadonlyMap<string, BoundModule>,
+/** Validate params and search together. A file without schemas receives the original raw inputs. */
+export async function parseRouteInputs(
+  binding: BoundModule,
   raw: { params: RawParams; search: RawSearch },
-  reportFailure: (error: unknown, file: string) => void,
-): Promise<ReadonlyMap<string, MatchedModule>> {
-  const pending = new Map<string, Promise<MatchedModule>>()
+): Promise<ParsedInputs> {
+  if (binding.params === undefined && binding.search === undefined) return raw
 
-  for (const [depth, { file }] of chain.entries()) {
-    if (!pending.has(file)) pending.set(file, resolveModule(file, depth))
-  }
-
-  const modules = await Promise.all(pending.values())
-  return new Map(modules.map((module) => [module.file, module]))
-
-  async function resolveModule(file: string, firstDepth: number): Promise<MatchedModule> {
-    const binding = bindings.get(file)!
-    let inputs: ParsedInputs = raw
-
-    if (binding.params !== undefined || binding.search !== undefined) {
-      try {
-        const [params, search] = await Promise.all([
-          validateInput(binding.params, raw.params),
-          validateInput(binding.search, raw.search),
-        ])
-        inputs = { params: params.value, search: search.value }
-      } catch (error) {
-        if (!(error instanceof InvalidRouteInput)) reportFailure(error, file)
-        throw error
-      }
-    }
-
-    return { file, binding, inputs, firstDepth }
-  }
+  const [params, search] = await Promise.all([
+    validateInput(binding.params, raw.params),
+    validateInput(binding.search, raw.search),
+  ])
+  return { params: params.value, search: search.value }
 }

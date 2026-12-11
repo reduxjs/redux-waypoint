@@ -4,9 +4,10 @@ import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { ActionCall, FormSubmission } from './actions'
 import type { ComponentCall } from './component-requests'
+import type { MatchedRoute } from './matched-route'
 import type { BoundModule, DocumentStore, ModuleTable } from './module-binding'
 import type { ActiveRequest } from './request-lifetime'
-import type { ComponentEndpoint, MatchedRoute, PageApplication, RenderDocument } from './request-page'
+import type { ComponentEndpoint, PageApplication, RenderDocument } from './request-page'
 
 import { actionHeader } from '../actions/protocol'
 import { componentHeader } from '../modules/component-protocol'
@@ -15,13 +16,14 @@ import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { readComponentCall } from './component-requests'
 import { requestReporter } from './error-reporting'
+import { resolveMatchedRoute } from './matched-route'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { startRequest } from './request-lifetime'
 import { renderComponent, renderPage } from './request-page'
 import { waitForRequestWork } from './request-work'
 import { bodyHeaders } from './response-headers'
-import { InvalidRouteInput, readSearch, resolveRouteModules } from './route-inputs'
+import { InvalidRouteInput } from './route-inputs'
 import { statusDocument } from './status-document'
 
 export type { RenderLifetime } from './request-lifetime'
@@ -84,15 +86,13 @@ async function matchRoute(
   if (!match) return statusDocument(404)
 
   try {
-    const rawInputs = { params: match.params, search: readSearch(url.search) }
-    const validation = resolveRouteModules(match.chain, app.bindings, rawInputs, (error, file) => {
+    const validation = resolveMatchedRoute(match, url, app.bindings, (error, file) => {
       if (!disconnectSignal.aborted) report(error, { phase: 'inputs', file })
     })
-    const modules = await waitForRequestWork(validation, disconnectSignal)
+    const route = await waitForRequestWork(validation, disconnectSignal)
     disconnectSignal.throwIfAborted()
 
-    const state = { pathname: url.pathname, pattern: match.chain.at(-1)!.pattern }
-    return { match, rawInputs, modules, state }
+    return route
   } catch (error) {
     disconnectSignal.throwIfAborted()
     return statusDocument(error instanceof InvalidRouteInput ? 400 : 500)
@@ -114,7 +114,8 @@ async function serveMatchedRoute(
   route: MatchedRoute,
   call: Call,
 ): Promise<Response> {
-  const steps = [...route.modules.values()].flatMap(({ file, binding, inputs }) => {
+  const steps = route.firstOccurrences.flatMap(({ module }) => {
+    const { file, binding, inputs } = module
     const args = { request: pass.request, context: pass.context.middleware, ...inputs }
     const middleware = binding.middleware ?? []
 
@@ -143,9 +144,8 @@ async function serveMatchedRoute(
       const outcome = await runAction(call.action, {
         requireNoStore: work.requireNoStore,
         report: work.report,
-        chain: route.match.chain,
+        chain: route.chain,
         owners: await app.actionOwners,
-        modules: route.modules,
         args: { request: pass.request, context },
         createStore,
         signal: work.disconnectSignal,
