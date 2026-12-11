@@ -230,6 +230,9 @@ function publicIssue({ message, path }: StandardSchemaV1.Issue): ActionIssue {
   return { message, path: keys.map((key) => (typeof key === 'symbol' ? String(key) : key)) }
 }
 
+/** Only an invalid native submission needs a second, separately authorized page request. */
+export type ActionOutcome = Response | { invalidSubmission: FormSubmission }
+
 type ActionContext = {
   report: ReportFailure
   chain: readonly RouteNode[]
@@ -238,8 +241,6 @@ type ActionContext = {
   inputsByFile: ReadonlyMap<string, ParsedInputs>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
   createStore(): DocumentStore
-  /** Render the page for a native form submission that failed its action's schema. */
-  showInvalid(submission: FormSubmission): Promise<Response>
   signal: AbortSignal
 }
 
@@ -274,8 +275,8 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer'], 
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, bindings, inputsByFile, args, createStore, showInvalid, signal, report }: ActionContext,
-): Promise<Response> {
+  { chain, owners, bindings, inputsByFile, args, createStore, signal, report }: ActionContext,
+): Promise<ActionOutcome> {
   const owner = chain.find((node) => owners.get(node.id) === call.owner)
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
   if (!owner || !action) return statusDocument(404)
@@ -287,7 +288,7 @@ export async function runAction(
       const issues = validation.issues.map(publicIssue)
       if (call.answer === 'document') {
         const values = preservedFields(call.input as FormFields, action.preserve ?? [])
-        return showInvalid({ owner: call.owner, name: call.name, issues, values })
+        return { invalidSubmission: { owner: call.owner, name: call.name, issues, values } }
       }
 
       return Response.json(

@@ -613,6 +613,54 @@ describe('the page that answers an invalid native submission', () => {
     expect(app.handler).not.toHaveBeenCalled()
   })
 
+  test('seals the GET pass’s context before its loaders run', async () => {
+    let changeReader: () => void
+    const started = deferred<void>()
+    const app = await vaultApp([
+      ({ request, context }) => {
+        if (request.method === 'GET') changeReader = () => context.set(reader, false)
+      },
+    ])
+
+    app.loads.mockImplementationOnce(() => started.resolve())
+    const answering = app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' }))
+
+    await started.promise
+    expect(() => changeReader()).toThrow('Cannot set request context "reader" after loaders start.')
+
+    const response = await answering
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('Vault balance 1000')
+  })
+
+  test('starts no page when the GET pass continues after its replacement response ends', async () => {
+    const waiting = deferred<void>()
+    const release = deferred<void>()
+    let downstream!: Promise<Response>
+    const app = await vaultApp([
+      async ({ request }, next) => {
+        if (request.method !== 'GET') return
+        downstream = next()
+        await waiting.promise
+        return new Response('Reading timed out', { status: 503 })
+      },
+      async ({ request }) => {
+        if (request.method !== 'GET') return
+        waiting.resolve()
+        await release.promise
+      },
+    ])
+
+    const response = await app.handle(submit('/vault', [named(app.deposit), ['amount', '-5']], { 'X-Viewer': 'Grace' }))
+    expect(response.status).toBe(503)
+    expect(await response.text()).toBe('Reading timed out')
+
+    release.resolve()
+    expect((await downstream).status).toBe(500)
+    expect(app.loads).not.toHaveBeenCalled()
+    expect(app.handler).not.toHaveBeenCalled()
+  })
+
   test('application middleware that denies the GET denies the submission', async () => {
     const app = await vaultApp([
       ({ request }) => {
