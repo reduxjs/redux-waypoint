@@ -32,17 +32,16 @@ type ErrorBoundary = {
 type RegionReadiness = { status: 'ready' | 'pending' } | FailedSelection
 
 /**
- * Which routes of its error region a ready boundary owner waits for before it presents its own view, so that it can show
- * their failures in its place.
+ * Which members of the error region a ready route with an ErrorBoundary waits for before presenting its view.
  *
  * - `region`: every route in the region. A complete document sends nothing early, and only the server can place an
  *   ErrorBoundary for a browser without JavaScript.
- * - `boundary`: the routes React reveals together with the owner, because neither the route nor one between them
- *   exports Pending. Waiting for them doesn't delay the page. A route behind a Pending appears later, and its failure
- *   shows the owner's ErrorBoundary where that route would be, even if the failure was known when the owner appeared.
+ * - `boundary`: the routes React reveals with the declaring route. A Pending on a descendant or between the two
+ *   routes lets that descendant appear later. Its failure shows the ErrorBoundary there, even if the failure
+ *   was known when the declaring route appeared.
  *   React moves late content into place with a script, so without JavaScript the Pending view can stay.
  *   A page whose content must all show without JavaScript asks for a complete document.
- * - `module`: none. A navigation's browser can replace the owner's view when a layout renders the failed route.
+ * - `module`: none. The browser can replace the declaring route's view when a layout renders the failed route.
  */
 export type PresentationScope = 'region' | 'boundary' | 'module'
 
@@ -50,7 +49,7 @@ export type PresentationScope = 'region' | 'boundary' | 'module'
  * Suspended views wait on the same promise. When it resolves, each view reads its selection again to get the
  * current data.
  */
-function presentationChanges(store: Store<unknown> | undefined, signal: AbortSignal) {
+function presentationChanges(store: Store<unknown> | undefined, selectionSignal: AbortSignal) {
   let nextChange: Promise<void> | undefined
   let release: (() => void) | undefined
 
@@ -63,7 +62,7 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
    * promise.
    */
   function wait(): Promise<void> {
-    signal.throwIfAborted()
+    selectionSignal.throwIfAborted()
 
     nextChange ??= new Promise<void>((resolve) => {
       const state = store?.getState()
@@ -73,13 +72,13 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
 
       release = () => {
         unsubscribe?.()
-        signal.removeEventListener('abort', wake)
+        selectionSignal.removeEventListener('abort', wake)
         nextChange = undefined
         release = undefined
         resolve()
       }
 
-      signal.addEventListener('abort', wake, { once: true })
+      selectionSignal.addEventListener('abort', wake, { once: true })
     })
 
     return nextChange
@@ -89,10 +88,10 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
 }
 
 /**
- * The route whose ErrorBoundary shows the failures of its members: itself and descendants without their own
- * ErrorBoundary. The root owner has no boundary, so the document handler answers its members' failures.
+ * The matched routes that share an ErrorBoundary. The document handler answers failures in the root region,
+ * outside any declared ErrorBoundary.
  */
-class ErrorOwner {
+class ErrorRegion {
   readonly members: RoutePresentation[] = []
 
   constructor(readonly boundary?: ErrorBoundary) {}
@@ -103,7 +102,7 @@ class ErrorOwner {
     if (scope === 'module') return { status }
 
     for (const member of this.members) {
-      if (scope === 'boundary' && !member.revealedWithOwner) continue
+      if (scope === 'boundary' && !member.revealedWithBoundary) continue
 
       const readiness = member.current()
       if (readiness.status === 'failed') return readiness
@@ -119,17 +118,17 @@ export class RoutePresentation {
   private presented?: SettledSelection<DocumentState>
 
   constructor(
-    /** The name the browser uses for this node's actions, if its module declares any. */
-    readonly actionOwner: string | undefined,
+    /** The action owner ID the browser sends for this route occurrence. */
+    readonly actionOwnerId: string | undefined,
     readonly node: Pick<RouteNode, 'kind' | 'pattern'>,
     readonly file: string,
     readonly key: string,
     readonly location: RouteLocation,
     readonly module: BoundModule,
     readonly inputs: ParsedInputs,
-    readonly owner: ErrorOwner,
-    /** Whether React reveals this route with its boundary owner's view: neither it nor a route between them has Pending. */
-    readonly revealedWithOwner: boolean,
+    readonly errorRegion: ErrorRegion,
+    /** Whether React reveals this route with the declaring route's view, or with the document in the root region. */
+    readonly revealedWithBoundary: boolean,
     private readonly selection: Pick<ModuleSelection<DocumentState>, 'current'>,
   ) {}
 
@@ -140,7 +139,7 @@ export class RoutePresentation {
 
   /**
    * Save the result when this node is ready to render. While this node is pending, a failure anywhere in its
-   * error region shows in its place, even if its own selection never settles. A ready boundary owner first waits
+   * error region shows in its place, even if its own selection never settles. A route declaring an ErrorBoundary waits
    * for the members in `scope`, so it can show their failures instead of its view.
    */
   present(scope: PresentationScope): SettledSelection<DocumentState> | { status: 'pending' } {
@@ -148,10 +147,10 @@ export class RoutePresentation {
 
     let result = this.selection.current()
     const waitFor = result.status === 'pending' ? 'region' : this.module.ErrorBoundary ? scope : 'module'
-    const region = this.owner.readiness(waitFor)
+    const readiness = this.errorRegion.readiness(waitFor)
 
-    if (region.status === 'pending') return { status: 'pending' }
-    if (region.status === 'failed') result = region
+    if (readiness.status === 'pending') return { status: 'pending' }
+    if (readiness.status === 'failed') result = readiness
 
     if (result.status !== 'pending') this.presented = result
     return result
@@ -212,7 +211,7 @@ function routeRecord({ inputs, outcome }: LoadedModule): RouteRecord {
   return {
     ...inputs,
     get loaderData() {
-      // The route's ErrorBoundary presents its loader's failure. The selector below waits until the page ends.
+      // The route's ErrorBoundary presents its loader's failure. The selector below waits until selection ends.
       if (outcome.kind === 'failed') throw failedAbove
       return outcome.record.raw
     },
@@ -236,16 +235,16 @@ export function presentRouteModules(
   modules: readonly LoadedModule[],
   args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
   reader: PromiseReader,
-  signal: AbortSignal,
-  actionOwners: ReadonlyMap<number, string>,
+  selectionSignal: AbortSignal,
+  actionOwnerIds: ReadonlyMap<number, string>,
   browserFiles: ReadonlySet<string>,
   report: ReportFailure,
 ) {
   // A Redux dispatch can change a route's selected props only if the route has a selector.
   const hasSelectors = modules.some(({ binding }) => binding.select)
-  const changes = presentationChanges(hasSelectors ? args.store : undefined, signal)
+  const changes = presentationChanges(hasSelectors ? args.store : undefined, selectionSignal)
 
-  const root = new ErrorOwner()
+  const rootRegion = new ErrorRegion()
   let reportRootFailure!: (value: null) => void
   const rootFailure = new Promise<null>((resolve) => {
     reportRootFailure = resolve
@@ -256,11 +255,11 @@ export function presentRouteModules(
    * show one.
    */
   function onSettle(file: string, result: SettledSelection<DocumentState>) {
-    if (signal.aborted) return
+    if (selectionSignal.aborted) return
 
     if (result.status === 'failed') {
       report(result.error, { phase: 'selection', file })
-      if (root.readiness('region').status === 'failed') reportRootFailure(null)
+      if (rootRegion.readiness('region').status === 'failed') reportRootFailure(null)
     }
 
     changes.wake()
@@ -284,7 +283,7 @@ export function presentRouteModules(
       const failure: FailedSelection = { status: 'failed', error: outcome.error, producer: file }
       selection = { current: () => failure }
     } else {
-      const context = { file, reader, store: args.store, inputs, signal, routeData }
+      const context = { file, reader, store: args.store, inputs, signal: selectionSignal, routeData }
       selection = new ModuleSelection(outcome.record, binding.select, context, (result) => onSettle(file, result))
     }
 
@@ -302,41 +301,40 @@ export function presentRouteModules(
     const { key, location } = locateRoute(node, parent, urlSegments, args.params)
     parent = location
 
-    // The owner is identified before the loaders start. Only rendering adds its concrete location and members.
-    let owner = root
+    // Matching identifies the boundary before loaders start. Rendering supplies its location and region members.
+    let errorRegion = rootRegion
     if (boundary) {
-      owner =
+      errorRegion =
         boundary.depth === depth
-          ? new ErrorOwner({ ...boundary, file: node.file, inputs, location })
-          : routes[boundary.depth]!.owner
+          ? new ErrorRegion({ ...boundary, file: node.file, inputs, location })
+          : routes[boundary.depth]!.errorRegion
     }
 
-    const revealedWithOwner =
-      boundary?.depth === depth || (!module.Pending && (routes.at(-1)?.revealedWithOwner ?? true))
+    const revealedWithBoundary =
+      boundary?.depth === depth || (!module.Pending && (routes.at(-1)?.revealedWithBoundary ?? true))
 
-    const actionOwner = actionOwners.get(node.id)
+    const actionOwnerId = actionOwnerIds.get(node.id)
     const presentation = new RoutePresentation(
-      actionOwner,
+      actionOwnerId,
       node,
       node.file,
       key,
       location,
       module,
       inputs,
-      owner,
-      revealedWithOwner,
+      errorRegion,
+      revealedWithBoundary,
       selection,
     )
-    owner.members.push(presentation)
+    errorRegion.members.push(presentation)
     routes.push(presentation)
   }
 
-  // Establish boundary ownership before a selection can report a failure, including
-  // failures in descendants that React never reaches.
+  // Fill every error region before a selection can report a failure, including failures in unreached descendants.
   for (const { selection } of byFile.values()) selection.current()
 
   // A failed loader that no ErrorBoundary can show answers the document with a 500 before its shell is sent.
-  if (root.readiness('region').status === 'failed') reportRootFailure(null)
+  if (rootRegion.readiness('region').status === 'failed') reportRootFailure(null)
 
   return { routes, waitForChange: changes.wait, rootFailure }
 }

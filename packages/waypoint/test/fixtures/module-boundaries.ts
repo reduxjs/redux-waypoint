@@ -16,7 +16,7 @@ type RouteViewProps = {
 function ModuleView({ route, children, store, waitForChange, scope }: RouteViewProps & { store: DocumentStore }) {
   const result = route.present(scope)
   if (result.status === 'failed') {
-    const boundary = route.owner.boundary
+    const boundary = route.errorRegion.boundary
     return boundary
       ? createElement(boundary.component, { ...boundary.inputs, error: { message: 'Unable to load this route.' } })
       : createElement('h1', null, 'Internal Server Error')
@@ -36,7 +36,7 @@ function ModuleView({ route, children, store, waitForChange, scope }: RouteViewP
   return createElement(Provider, { store, serverState: result.state, children: view })
 }
 
-/** Give each managed presentation the nearest boundary owner and the module's optional native Suspense fallback. */
+/** Give each managed presentation its nearest ErrorBoundary and the module's optional native Suspense fallback. */
 export function renderRouteModules(
   routes: readonly RoutePresentation[],
   store: DocumentStore,

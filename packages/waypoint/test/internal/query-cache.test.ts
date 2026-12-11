@@ -18,7 +18,7 @@ import {
 } from '../../src/internal/hydration'
 import { changedQueries } from '../../src/internal/query-cache'
 import { createRequestContext } from '../../src/request-context'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
 const route = { pathname: '/projects/alpha/summary', pattern: '/projects/:id/summary' }
@@ -91,7 +91,7 @@ function createProjectService(refetch: RefetchConfig = {}, environment: 'server'
     return next(action)
   }
 
-  const store = prepareStore({
+  const store = defineStore({
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(recordRejections),
     apis: [api],
   })(route, undefined, environment === 'server' ? createRequestContext().loaders : undefined)

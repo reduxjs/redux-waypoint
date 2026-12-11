@@ -11,8 +11,8 @@ type Failure = { selection: RouteSelection } | { fallback: ReactNode }
 
 type ReportFailure = (failure: Failure) => void
 
-/** Remember which delivery failed so that a previous error can't hide a new page. */
-type Claim = { failure: Failure; delivery: unknown }
+/** Tie the reported failure to the tree or loader record that produced it. */
+type Claim = { failure: Failure; resetKey: unknown }
 
 /** Discovery observes only failures in the tree that SSR actually reaches. */
 export const DiscoveryFailure = createContext<(() => void) | undefined>(undefined)
@@ -37,7 +37,7 @@ export function SelectionFailure({ selection }: { selection: RouteSelection }) {
 
 /**
  * A streamed server failure replaces its enclosing error region only if the client
- * layout renders this child. The server supplied the owner's safe fallback.
+ * layout renders this child. The server supplied the declaring route's fallback.
  */
 export function NavigationFailure({ fallback }: { fallback: ReactNode }) {
   useContext(DiscoveryFailure)?.()
@@ -78,17 +78,17 @@ const noFailure = () => undefined
 export function SelectionErrorBoundary({
   fallback,
   children,
-  delivery,
+  resetKey,
 }: {
   fallback?: ReactNode | ((retryable: boolean) => ReactNode)
   children: ReactNode
-  delivery: unknown
+  resetKey: unknown
 }) {
   const enclosing = useContext(SelectionOwner)
   const [claim, setClaim] = useState<Claim | null>(null)
-  const report = useCallback((failure: Failure) => setClaim({ failure, delivery }), [delivery])
+  const report = useCallback((failure: Failure) => setClaim({ failure, resetKey }), [resetKey])
 
-  const failure = claim && claim.delivery === delivery ? claim.failure : undefined
+  const failure = claim && claim.resetKey === resetKey ? claim.failure : undefined
   const selection = failure && 'selection' in failure ? failure.selection : undefined
 
   const snapshot = useSyncExternalStore(

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { z } from 'zod'
 
 import type { RouteData } from '../../src'
-import type { DocumentReader } from '../../src/internal/selection'
+import type { SelectionReader } from '../../src/internal/selection'
 import type { ModuleSelector } from '../../src/modules/selection'
 import type { RenderedData, RouteEntry, RouteView } from '../../src/navigation/route-data'
 
@@ -13,17 +13,17 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { useRouteData } from '../../src'
 import {
-  createDocumentReader,
+  createSelectionReader,
   createRouteEntry,
   createRouteSelection,
   fixedRouteView,
   selectedRouteView,
 } from '../../src/internal/selection'
 import { RouteDataProvider, useEnclosingRoutes } from '../../src/navigation/route-data'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
-const createStore = prepareStore({
+const createStore = defineStore({
   reducer: {
     title: (state = 'Waypoint', action: { type: string; title?: string }) =>
       action.type === 'rename' && action.title ? action.title : state,
@@ -50,7 +50,7 @@ type Project = {
 const noInputs = { params: {}, search: {} }
 
 /** The root layout and the project route above `/projects/42/members?compare=7`. */
-function projectRoutes(reader: DocumentReader, loaderData: Record<string, unknown> = { name: 'Waypoint' }) {
+function projectRoutes(reader: SelectionReader, loaderData: Record<string, unknown> = { name: 'Waypoint' }) {
   const root = createRouteEntry({ kind: 'layout', pattern: '/' }, 'root.tsx', noInputs, { user: 'Ada' }, reader)
   const project = createRouteEntry(
     { kind: 'route', pattern: '/projects/:id' },
@@ -66,7 +66,7 @@ function projectRoutes(reader: DocumentReader, loaderData: Record<string, unknow
 /** Select a route below `routes`, as its view does in the browser. The members route is the default. */
 function selectRoute(
   select: ModuleSelector<State>,
-  { reader, routes, file = 'members.tsx' }: { reader: DocumentReader; routes?: RouteEntry[]; file?: string },
+  { reader, routes, file = 'members.tsx' }: { reader: SelectionReader; routes?: RouteEntry[]; file?: string },
 ) {
   const store = createStore({ pathname: '/projects/42/members', pattern: '/projects/:id/members' })
 
@@ -93,7 +93,7 @@ function thrownBy(select: { mock: { results: { type: string; value: unknown }[] 
 
 describe('a route selector’s routeData', () => {
   test('reads the params, search and loader data of the routes above it by their patterns', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const { root, project } = projectRoutes(reader)
 
     const source = selectRoute(
@@ -117,7 +117,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('an index reads the layout that shares its pattern', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const root = createRouteEntry({ kind: 'layout', pattern: '/' }, 'root.tsx', noInputs, { user: 'Ada' }, reader)
     const project = createRouteEntry(
       { kind: 'layout', pattern: '/projects/:id' },
@@ -136,7 +136,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('a file that encloses itself twice at one pattern is read at its outermost occurrence', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const outer = createRouteEntry({ kind: 'layout', pattern: '/' }, 'frame.tsx', noInputs, { depth: 'outer' }, reader)
     const inner = createRouteEntry({ kind: 'layout', pattern: '/' }, 'frame.tsx', noInputs, { depth: 'inner' }, reader)
 
@@ -149,7 +149,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('a reused file’s selector sees only the routes above its outermost occurrence', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const { root, project } = projectRoutes(reader)
     const archive = createRouteEntry(
       { kind: 'route', pattern: '/projects/:id/archive' },
@@ -174,7 +174,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('a pattern that a pathless layout shares with its parent is ambiguous', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const { root, project } = projectRoutes(reader)
     const frame = createRouteEntry({ kind: 'layout', pattern: '/projects/:id' }, 'frame.tsx', noInputs, {}, reader)
 
@@ -194,7 +194,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('a route that renders only on the server keeps its data from the browser', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const { root } = projectRoutes(reader)
     const project: RouteEntry = { kind: 'route', pattern: '/projects/:id', file: 'project.server.tsx' }
 
@@ -214,7 +214,7 @@ describe('a route selector’s routeData', () => {
     const select = vi.fn<ModuleSelector<State>>((_state, { routeData }) => ({
       projectId: routeData<Project>('/projects/:id').params.id,
     }))
-    const source = selectRoute(select, { reader: createDocumentReader() })
+    const source = selectRoute(select, { reader: createSelectionReader() })
 
     expect(source.getSnapshot()).toEqual({ status: 'failed' })
     expect(thrownBy(select)).toHaveProperty(
@@ -224,7 +224,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('waits for a deferred field of an enclosing route’s loader data that it reads', async () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const update = deferred<string>()
     const { root, project } = projectRoutes(reader, { name: 'Waypoint', update: update.promise })
 
@@ -242,7 +242,7 @@ describe('a route selector’s routeData', () => {
   })
 
   test('a rejected deferred field of an enclosing route is that route’s failure to retry', async () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const update = deferred<string>()
     const { root, project } = projectRoutes(reader, { name: 'Waypoint', update: update.promise })
 
@@ -262,7 +262,7 @@ describe('a route selector’s routeData', () => {
 
 describe('a route entry', () => {
   test('describes a client route with its inputs and its original loader record', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const update = Promise.resolve('Shipped')
     const loaderData = { name: 'Waypoint', update }
 
@@ -285,7 +285,7 @@ describe('a route entry', () => {
   })
 
   test('names its route’s file as the producer of its deferred fields', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const update = deferred<string>().promise
 
     createRouteEntry({ kind: 'route', pattern: '/projects/:id' }, 'project.tsx', noInputs, { update }, reader)
@@ -333,7 +333,7 @@ describe('the view', () => {
     const selection = createRouteSelection({
       file: 'project.tsx',
       select,
-      reader: createDocumentReader(),
+      reader: createSelectionReader(),
       store,
       snapshot: undefined,
       inputs: { params: { id: '42' }, search: {} },
@@ -423,7 +423,7 @@ function below(route: RouteEntry, view: RouteView | undefined, children: ReactNo
 
 /** The project page's root layout and project route, each with a view that renders its delivered data. */
 function projectPage(loaderData: Record<string, unknown> = { name: 'Waypoint' }) {
-  const reader = createDocumentReader()
+  const reader = createSelectionReader()
   const { root, project } = projectRoutes(reader, loaderData)
   const rootView = fixedRouteView({ data: { user: 'Ada' }, loaderData: { user: 'Ada' } })
   const projectView = fixedRouteView({ data: { title: 'Waypoint 42' }, loaderData })
@@ -504,7 +504,7 @@ describe('useRouteData', () => {
   })
 
   test('renders the data the route rendered on the server, even after the store changes', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const { root, project } = projectRoutes(reader)
     const store = createStore({ pathname: '/projects/42', pattern: '/projects/:id' })
     const loaderData = { name: 'Waypoint' }
@@ -566,7 +566,7 @@ describe('useRouteData', () => {
   })
 
   test('throws when the route hasn’t rendered a view for the components below it', () => {
-    const { project } = projectRoutes(createDocumentReader())
+    const { project } = projectRoutes(createSelectionReader())
 
     expect(() => renderToStaticMarkup(below(project, undefined, createElement(ProjectSummary)))).toThrow(
       'The route "/projects/:id" hasn’t rendered its view here.',

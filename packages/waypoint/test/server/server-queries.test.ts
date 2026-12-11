@@ -12,8 +12,8 @@ import { action, createContextKey, defineRoutes, response, route } from '../../s
 import { actionIdentity } from '../../src/actions/protocol'
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
 import { createRequestContext } from '../../src/request-context'
-import { actionOwner } from '../../src/server/actions'
-import { prepareStore } from '../../src/store'
+import { actionOwnerId } from '../../src/server/actions'
+import { defineStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
 
@@ -83,7 +83,7 @@ const booksApi = createApi({
   }),
 })
 
-const createStore = prepareStore({
+const createStore = defineStore({
   reducer: { [booksApi.reducerPath]: booksApi.reducer },
   middleware(getDefaultMiddleware, context) {
     // Only the stores of server requests receive the request context, so only their queries can open a shelf.
@@ -191,7 +191,7 @@ async function actionRequest(name: 'borrow' | 'checkOut', id: string, reader: st
       Origin: 'https://example.com',
       'Sec-Fetch-Site': 'same-origin',
       'X-Reader': reader,
-      'X-Waypoint-Action': actionIdentity(await actionOwner(routes, node), name),
+      'X-Waypoint-Action': actionIdentity(await actionOwnerId(routes, node), name),
     },
   })
 }

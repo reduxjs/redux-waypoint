@@ -112,7 +112,7 @@ async function fetchPage(url: URL, headers: Record<string, string>, signal: Abor
  */
 export async function fetchDestination(
   url: URL,
-  signal: AbortSignal,
+  visitSignal: AbortSignal,
   revalidate = false,
   shownComponents?: string,
 ): Promise<Destination> {
@@ -120,7 +120,7 @@ export async function fetchDestination(
   if (revalidate) headers[revalidateHeader] = '1'
   if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
 
-  const { response, finalUrl } = await fetchPage(url, headers, signal, revalidate)
+  const { response, finalUrl } = await fetchPage(url, headers, visitSignal, revalidate)
 
   // A route can render its page with the status it chooses, such as a 404, so any Flight body is a destination. A
   // refresh doesn't follow a redirect, and a 4xx answer that isn't Flight, such as a loader's own 404 Response, can't
@@ -136,12 +136,12 @@ export async function fetchDestination(
 
   const { content, updates: stream } = await decodeDelivery(response.body)
 
-  const updates = readStateUpdates(stream, signal)
+  const updates = readStateUpdates(stream, visitSignal)
 
   const model = await decodeFlight<FlightDestination>(content)
   if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')
 
-  const delivery = { ...readDeliveryContent(model, { signal, onError: reportError }), updates }
+  const delivery = { ...readDeliveryContent(model, { signal: visitSignal, onError: reportError }), updates }
   const destination: Destination = { url: finalUrl, route: model.route, changes: model.changes, delivery }
 
   if (revalidate) {
@@ -151,7 +151,7 @@ export async function fetchDestination(
     if (!checkpoint?.changes?.slices || !checkpoint.state) throw new Error('The current page could not be refreshed.')
 
     await delivery.frames?.complete
-    signal.throwIfAborted()
+    visitSignal.throwIfAborted()
     destination.refreshCheckpoint = checkpoint
   }
 

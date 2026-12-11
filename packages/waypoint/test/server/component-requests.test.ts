@@ -18,7 +18,7 @@ import {
   readRefreshComponents,
 } from '../../src/server/component-requests'
 import { createRequestHandler } from '../../src/server/request'
-import { createDefaultStore, prepareStore } from '../../src/store'
+import { createDefaultStore, defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
 vi.mock('../../src/internal/query-cache', async (importOriginal) => {
@@ -432,16 +432,16 @@ describe('a component request to the request handler', () => {
       }),
     })
 
-    const prepare = prepareStore({
+    const createMembersStore = defineStore({
       reducer: { [api.reducerPath]: api.reducer },
       middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
       apis: [api],
     })
 
     /** The request's store, with the members API's types, so the loader can dispatch its endpoints. */
-    let store: ReturnType<typeof prepare> | undefined
-    const createStore: typeof prepare = (...args) => {
-      store = prepare(...args)
+    let store: ReturnType<typeof createMembersStore> | undefined
+    const createStore: typeof createMembersStore = (...args) => {
+      store = createMembersStore(...args)
       return store
     }
 

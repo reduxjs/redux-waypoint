@@ -111,7 +111,7 @@ export function DocumentProvider({ context }: { context: DocumentContextValue })
             <meta charSet="utf-8" />
           </head>
           <body {...attributes?.body}>
-            <SelectionErrorBoundary delivery={root} fallback={<h1>Internal Server Error</h1>}>
+            <SelectionErrorBoundary resetKey={root} fallback={<h1>Internal Server Error</h1>}>
               {root}
             </SelectionErrorBoundary>
           </body>
@@ -218,7 +218,7 @@ export function Presented({
 
   const provider = useSlotProviderProps(id, slot, snapshot, through)
   const content = ownsErrors ? (
-    <SelectionErrorBoundary delivery={children}>{children}</SelectionErrorBoundary>
+    <SelectionErrorBoundary resetKey={children}>{children}</SelectionErrorBoundary>
   ) : (
     children
   )
@@ -326,10 +326,10 @@ export function ModuleView({
     </ShownRoute>
   )
 
-  // A new loader record starts a new delivery. An error from the old record shouldn't hide the new content.
+  // A fresh loader record lets this boundary try rendering its view again.
   const content = ErrorView ? (
     <SelectionErrorBoundary
-      delivery={loaderData}
+      resetKey={loaderData}
       fallback={(retryable) => (
         <ErrorView
           {...callerProps}

@@ -45,7 +45,7 @@ async function openPage(declarations: readonly RouteDeclaration[], modules: Modu
     const [presentation] = occurrences(file)
     if (!presentation) throw new Error(`Expected "${file}" to match "${path}"`)
 
-    return presentation.owner.boundary
+    return presentation.errorRegion.boundary
   }
 
   /** Wait until the outermost occurrence of `file` is ready or failed. */
@@ -81,8 +81,8 @@ const members = {
   default: () => null,
 }
 
-describe('a boundary owner records the depth of the route occurrence that declares it', () => {
-  test('when the owner’s own loader fails', async () => {
+describe('an error region records the depth of the route that declares its ErrorBoundary', () => {
+  test('when the declaring route’s own loader fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const failingProject = {
@@ -104,7 +104,7 @@ describe('a boundary owner records the depth of the route occurrence that declar
     await page.close()
   })
 
-  test('when a descendant without an ErrorBoundary fails, the owner keeps its own depth', async () => {
+  test('when a descendant without an ErrorBoundary fails, the boundary keeps its declaring depth', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const page = await openPage(
@@ -120,7 +120,7 @@ describe('a boundary owner records the depth of the route occurrence that declar
     await page.close()
   })
 
-  test('routes without an ErrorBoundary above them have the root owner, which has no boundary', async () => {
+  test('routes outside a declared ErrorBoundary belong to the root error region', async () => {
     const page = await openPage(
       [layout('shell', [route('projects/:id', 'project', [route('members', 'members')])])],
       { shell, project, members: { default: () => null } },
@@ -144,13 +144,13 @@ describe('a boundary owner records the depth of the route occurrence that declar
     )
 
     const [outer, inner] = page.occurrences('frame')
-    expect(outer?.owner.boundary).toMatchObject({ file: 'frame', depth: 0 })
-    expect(inner?.owner.boundary).toMatchObject({ file: 'frame', depth: 2 })
-    expect(page.boundaryOf('project')).toBe(outer?.owner.boundary)
+    expect(outer?.errorRegion.boundary).toMatchObject({ file: 'frame', depth: 0 })
+    expect(inner?.errorRegion.boundary).toMatchObject({ file: 'frame', depth: 2 })
+    expect(page.boundaryOf('project')).toBe(outer?.errorRegion.boundary)
 
     // The members route fails inside the inner occurrence, so its ErrorBoundary reads the routes above that occurrence.
     expect((await page.settled('members')).status).toBe('failed')
-    expect(page.boundaryOf('members')).toBe(inner?.owner.boundary)
+    expect(page.boundaryOf('members')).toBe(inner?.errorRegion.boundary)
 
     await page.close()
   })

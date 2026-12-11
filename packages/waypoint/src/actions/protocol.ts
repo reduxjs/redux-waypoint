@@ -1,4 +1,4 @@
-/** The browser names the action to run as `<owner>:<URI-encoded action name>`. The server names each owner. */
+/** The browser sends `<ownerId>:<URI-encoded action name>`. The ID identifies the declaring route occurrence. */
 export const actionHeader = 'X-Waypoint-Action'
 
 /** Identifies Waypoint's success and invalid JSON envelopes, or a successful native answer from the handler. */
@@ -35,8 +35,8 @@ export function isFormType(contentType: string | null) {
   return mediaType(contentType) === 'application/x-www-form-urlencoded'
 }
 
-export function actionIdentity(owner: string, name: string) {
-  return `${owner}:${encodeURIComponent(name)}`
+export function actionIdentity(ownerId: string, name: string) {
+  return `${ownerId}:${encodeURIComponent(name)}`
 }
 
 export function readActionIdentity(header: string | null) {
@@ -44,7 +44,7 @@ export function readActionIdentity(header: string | null) {
   if (!match) return undefined
 
   try {
-    return { owner: match[1]!, name: decodeURIComponent(match[2]!) }
+    return { ownerId: match[1]!, name: decodeURIComponent(match[2]!) }
   } catch {
     return undefined
   }

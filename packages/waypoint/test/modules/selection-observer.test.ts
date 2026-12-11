@@ -3,10 +3,10 @@ import { expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord } from '../../src/modules/promise-reader'
 import { SelectionObserver } from '../../src/modules/selection'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
-const createStore = prepareStore({
+const createStore = defineStore({
   reducer: {
     field: (state = 'title', action: { type: string }) => (action.type === 'choose' ? 'subtitle' : state),
     counter: (state = 0, action: { type: string }) => (action.type === 'increment' ? state + 1 : state),

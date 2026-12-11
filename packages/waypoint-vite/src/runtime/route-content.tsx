@@ -22,26 +22,26 @@ type RouteRendering = { views: ClientViews; updates: StateUpdates } & (
 )
 
 /**
- * The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. A
+ * The browser calls a route's actions at the page URL using the declaring route's action owner ID. A
  * Form needs the names of the fields each action preserves. A page that answers an invalid form submission gives the
  * submission to the route whose action it submitted. The server has already left out its other fields.
  */
 function routeActions(
-  { actionOwner, module, location }: MatchedRoute,
+  { actionOwnerId, module, location }: MatchedRoute,
   submission: MatchedDocument['submission'],
 ): RouteActions | undefined {
-  if (!actionOwner || !module.actions) return undefined
+  if (!actionOwnerId || !module.actions) return undefined
 
   const preserve = Object.fromEntries(
     [...module.actions].flatMap(([name, action]) => (action.preserve?.length ? [[name, action.preserve]] : [])),
   )
   const actions: RouteActions = {
-    owner: actionOwner,
+    owner: actionOwnerId,
     names: [...module.actions.keys()],
     url: location.pathname + location.search,
     ...(Object.keys(preserve).length && { preserve }),
   }
-  if (submission?.owner !== actionOwner) return actions
+  if (submission?.owner !== actionOwnerId) return actions
 
   const { name, issues, values } = submission
   return { ...actions, submission: { name, issues, values } }
@@ -67,8 +67,8 @@ export function renderRouteChain(
   const { views, updates } = context
   const encodeRecord = createFlightRecordEncoder()
 
-  // A boundary owner in a streamed document waits only for the routes React reveals with it. A complete document has
-  // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
+  // A route with an ErrorBoundary waits for the routes React reveals with it in a stream, or for the whole region
+  // in a complete document. Navigation checks each module as React reaches it.
   const presentationScope = context.mode === 'navigation' ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
 
   /** Use the server's Redux snapshot for hydration. After navigation, the view uses the live browser store. */
@@ -82,7 +82,7 @@ export function renderRouteChain(
    * only the routes above that route.
    */
   function renderFailure(id: number, route: MatchedRoute, retryable: boolean, through: number) {
-    const { boundary } = route.owner
+    const { boundary } = route.errorRegion
     const snapshot = documentSnapshot()
 
     if (!boundary) {
@@ -127,7 +127,7 @@ export function renderRouteChain(
       const fallback = renderFailure(id, route, outcome.producer !== undefined, through)
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
-      // shouldn't replace the layout. A document has already sent the owner's view, so its ErrorBoundary shows here.
+      // shouldn't replace the layout. A document has already sent the declaring route's view, so the error shows here.
       if (context.mode === 'navigation' && !route.module.ErrorBoundary) return <NavigationFailure fallback={fallback} />
 
       return fallback

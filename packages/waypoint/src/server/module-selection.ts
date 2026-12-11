@@ -165,7 +165,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
     return this.waitForSelection(observer)
   }
 
-  /** Follow the selector's current dependencies until it has a result, fails, or the request stops waiting. */
+  /** Follow the selector's current dependencies until it has a result, fails, or selection ends. */
   private waitForSelection(observer: SelectionObserver<State, Inputs>): Promise<ModuleData> {
     const { store, signal } = this.context
 

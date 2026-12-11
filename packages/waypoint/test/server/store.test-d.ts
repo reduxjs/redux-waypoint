@@ -6,12 +6,11 @@ import { createApi as createReactApi } from '@reduxjs/toolkit/query/react'
 import { createContextKey, defineStore } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
-import { prepareStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
 
 test('the request store infers both reducer states, thunks, and middleware dispatch extensions', () => {
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { visits: visits.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(readVisits),
   })
@@ -50,7 +49,7 @@ test('the request store infers both reducer states, thunks, and middleware dispa
 })
 
 test('the default request store exposes framework state and ordinary thunk dispatch', () => {
-  const store = prepareStore()({ pathname: '/', pattern: '/' })
+  const store = defineStore()({ pathname: '/', pattern: '/' })
   const pathname = store.dispatch((_dispatch, getState) => getState().waypoint.pathname)
 
   expectTypeOf<LoaderArgs<{}>['store']>().toEqualTypeOf<typeof store>()

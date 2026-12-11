@@ -14,7 +14,7 @@ const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
 
 const examples = [
   {
-    owner: 'route module',
+    moduleKind: 'route module',
     lines: [
       "import type { ReactNode } from 'react'",
       '',
@@ -30,7 +30,7 @@ const examples = [
     view: true,
   },
   {
-    owner: 'managed component',
+    moduleKind: 'managed component',
     lines: [
       'interface ActionMap { [key: string]: unknown }',
       '',
@@ -43,7 +43,7 @@ const examples = [
     view: false,
   },
   {
-    owner: 'route module',
+    moduleKind: 'route module',
     lines: ['type Title = string', '', '  register(<p>Hello</p>)', 'export default () => null'],
     line: 3,
     token: 'register',
@@ -54,12 +54,12 @@ const examples = [
 
 for (const example of examples) {
   test.each(['development', 'production'])(
-    `%s points to the original TSX when a ${example.owner} fails separation (${example.token})`,
+    `%s points to the original TSX when a ${example.moduleKind} fails separation (${example.token})`,
     async (mode) => {
       const root = await mkdtemp(join(fixtures, '.diagnostic-'))
       const file = normalizePath(join(root, 'Project.tsx'))
       const components = new Map<string, ComponentFile>()
-      if (example.owner === 'managed component')
+      if (example.moduleKind === 'managed component')
         components.set(file, { file: 'Project.tsx', loader: false, props: false })
 
       const config = {
@@ -79,7 +79,7 @@ for (const example of examples) {
       const column = sourceLine.indexOf(example.token)
       const frame = `${example.line} | ${sourceLine}\n  | ${' '.repeat(column)}^`
       const sourceLocation = `${file}:${example.line}:${column + 1}`
-      const message = `Cannot separate ${example.owner}`
+      const message = `Cannot separate ${example.moduleKind}`
 
       try {
         await writeFile(file, example.lines.join('\r\n'))

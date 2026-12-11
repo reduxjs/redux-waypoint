@@ -12,12 +12,12 @@ import { createContextKey, defineRoutes, index, layout, route } from '../../src/
 import { finishDelivery, updateDelivery, startDelivery } from '../../src/internal/hydration'
 import { queryApisOf } from '../../src/internal/query-cache'
 import { createRequestContext } from '../../src/request-context'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { readVisits, visits } from '../fixtures/visits'
 import { deferred } from '../helpers/async'
 
-const createAppStore = prepareStore({
+const createAppStore = defineStore({
   reducer: { visits: visits.reducer },
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(readVisits),
 })
@@ -222,7 +222,7 @@ test('creates one store for a matched HEAD request, for its loaders to use', asy
 test('rejects application reducers that claim the waypoint state key', () => {
   const reducer = { waypoint: visits.reducer }
   // @ts-expect-error Untyped configuration can supply the reserved reducer key.
-  expect(() => prepareStore({ reducer })({ pathname: '/', pattern: '/' })).toThrow(/waypoint/i)
+  expect(() => defineStore({ reducer })({ pathname: '/', pattern: '/' })).toThrow(/waypoint/i)
 })
 
 test('document restoration seeds application reducers and middleware in a fresh store', () => {
@@ -244,7 +244,7 @@ test('document restoration seeds application reducers and middleware in a fresh 
 })
 
 test('a restored store resumes its delivery and preserves previous local edits', () => {
-  const createStore = prepareStore({ reducer: { visits: visits.reducer, serverCount: (state = 0) => state } })
+  const createStore = defineStore({ reducer: { visits: visits.reducer, serverCount: (state = 0) => state } })
   const route = { pathname: '/projects/42', pattern: '/projects/:id' }
   const store = createStore(route)
   const delivery = startDelivery(route, { slices: {} })
@@ -276,7 +276,7 @@ const projectsApi = createProjectsApi('projectsApi')
 
 test('apis alone installs each API in a fresh request store', async () => {
   const archivedApi = createProjectsApi('archivedApi')
-  const createStore = prepareStore({ apis: [projectsApi, archivedApi] })
+  const createStore = defineStore({ apis: [projectsApi, archivedApi] })
   const route = { pathname: '/projects/alpha', pattern: '/projects/:id' }
   const store = createStore(route)
 
@@ -304,7 +304,7 @@ test('explicit API middleware keeps its position and missing API middleware is a
   const installedAutomatic = vi.spyOn(automatic, 'middleware')
   const applicationMiddleware = vi.fn<Middleware>(() => (next) => (action) => next(action))
 
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { explicit: explicit.reducer },
     middleware: (defaults) => defaults().concat(explicit.middleware, applicationMiddleware),
     apis: [automatic, explicit],
@@ -319,35 +319,35 @@ test('explicit API middleware keeps its position and missing API middleware is a
 
 test('rejects an explicit reducer that belongs to another API at the declared path', () => {
   const other = createProjectsApi('projectsApi')
-  expect(() => prepareStore({ reducer: { projectsApi: other.reducer }, apis: [projectsApi] })).toThrow(
+  expect(() => defineStore({ reducer: { projectsApi: other.reducer }, apis: [projectsApi] })).toThrow(
     /projectsApi.*reducer/i,
   )
 })
 
 test('rejects an explicit alias that would install the same cache twice', () => {
-  expect(() => prepareStore({ reducer: { archived: projectsApi.reducer }, apis: [projectsApi] })).toThrow(
+  expect(() => defineStore({ reducer: { archived: projectsApi.reducer }, apis: [projectsApi] })).toThrow(
     /archived.*projectsApi|projectsApi.*archived/,
   )
 })
 
 test('rejects duplicate APIs and distinct APIs competing for the same reducer path', () => {
   const other = createProjectsApi('projectsApi')
-  expect(() => prepareStore({ apis: [projectsApi, projectsApi] })).toThrow(/multiple.*projectsApi/i)
-  expect(() => prepareStore({ apis: [projectsApi, other] })).toThrow(/multiple.*projectsApi/i)
+  expect(() => defineStore({ apis: [projectsApi, projectsApi] })).toThrow(/multiple.*projectsApi/i)
+  expect(() => defineStore({ apis: [projectsApi, other] })).toThrow(/multiple.*projectsApi/i)
 })
 
 test('rejects registrations that claim different paths for the same API reducer', () => {
   const alias = { ...projectsApi, reducerPath: 'archiveApi' }
-  expect(() => prepareStore({ apis: [projectsApi, alias] })).toThrow(/projectsApi.*archiveApi.*same reducer/i)
+  expect(() => defineStore({ apis: [projectsApi, alias] })).toThrow(/projectsApi.*archiveApi.*same reducer/i)
 })
 
 test('rejects an API whose reducer would replace Waypoint route state', () => {
   const reserved = createProjectsApi('waypoint')
-  expect(() => prepareStore({ apis: [reserved] })).toThrow(/waypoint.*reserved/i)
+  expect(() => defineStore({ apis: [reserved] })).toThrow(/waypoint.*reserved/i)
 })
 
 test('the first store rejects an RTK Query API that apis does not declare', () => {
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
   })
@@ -359,7 +359,7 @@ test('the first store rejects an RTK Query API that apis does not declare', () =
 
 test('stores without RTK Query APIs declare none, even with a slice that has queries and config fields', () => {
   const searches = (state = { queries: { recent: 'waypoint' }, config: { pageSize: 10 } }) => state
-  const store = prepareStore({ reducer: { searches, visits: visits.reducer } })({ pathname: '/', pattern: '/' })
+  const store = defineStore({ reducer: { searches, visits: visits.reducer } })({ pathname: '/', pattern: '/' })
 
   expect(store.getState().searches.queries.recent).toBe('waypoint')
   expect(queryApisOf(store)).toEqual([])
@@ -392,7 +392,7 @@ test('the request store factory receives a read-only context with the values tha
 
 test('the middleware callback receives the request context on the server and undefined when restoring', () => {
   const contexts: (RequestContext | undefined)[] = []
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { visits: visits.reducer },
     middleware: (getDefaultMiddleware, context) => {
       contexts.push(context)
@@ -431,7 +431,7 @@ test('a context value reaches thunks and RTK Query base queries as the extra arg
     }),
   })
 
-  const createStore = prepareStore({
+  const createStore = defineStore({
     middleware: (getDefaultMiddleware, context) => {
       const extraArgument: ServiceExtra = { serviceToken: context?.get(serviceToken) ?? null }
       return getDefaultMiddleware({ thunk: { extraArgument } })

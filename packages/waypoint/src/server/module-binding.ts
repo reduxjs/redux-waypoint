@@ -54,11 +54,13 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
       throw new Error(`Route module "${file}" cannot export props; only managed components receive caller props.`)
     }
 
-    const owner = `Route module "${file}"`
+    const moduleLabel = `Route module "${file}"`
     for (const name of ['params', 'search'] as const) {
       const schema = module[name]
       if (schema !== undefined && !isStandardSchema(schema)) {
-        throw new TypeError(`${owner} must export ${name} as a Standard Schema V1 validator or omit it for raw inputs.`)
+        throw new TypeError(
+          `${moduleLabel} must export ${name} as a Standard Schema V1 validator or omit it for raw inputs.`,
+        )
       }
     }
 
@@ -70,8 +72,8 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
       hasMiddleware || hasActions
         ? {
             ...module,
-            ...(hasMiddleware && { middleware: readMiddleware(module.middleware, owner) }),
-            ...(hasActions && { actions: readActions(module.actions, owner) }),
+            ...(hasMiddleware && { middleware: readMiddleware(module.middleware, moduleLabel) }),
+            ...(hasActions && { actions: readActions(module.actions, moduleLabel) }),
           }
         : module
 

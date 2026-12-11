@@ -80,7 +80,7 @@ function asInvalidSubmission(response: Response) {
 }
 
 export interface PageApplication {
-  actionOwners: Promise<ReadonlyMap<number, string>>
+  actionOwnerIds: Promise<ReadonlyMap<number, string>>
   browserFiles: ReadonlySet<string>
   render: RenderDocument
 }
@@ -118,7 +118,7 @@ export async function renderPage(
   route: MatchedRoute,
   submission?: FormSubmission,
 ): Promise<Response> {
-  const { actionOwners, browserFiles, render } = app
+  const { actionOwnerIds, browserFiles, render } = app
   const { store, selectionSignal, context, lifetime } = page
   const { chain, rawInputs, firstOccurrences } = route
   const initialState = store.getState()
@@ -161,7 +161,7 @@ export async function renderPage(
     loaderArgs,
     preparation.reader,
     selectionSignal,
-    await actionOwners,
+    await actionOwnerIds,
     browserFiles,
     lifetime.report,
   )

@@ -166,7 +166,7 @@ test('an inherited ErrorBoundary uses the location of the route occurrence that 
   let bases: unknown
   const render: RenderDocument = async (document, lifetime) => {
     lifetime.finishSelections()
-    bases = document.routes.map((route) => route.owner.boundary?.location.bases)
+    bases = document.routes.map((route) => route.errorRegion.boundary?.location.bases)
     return new Response(null)
   }
 

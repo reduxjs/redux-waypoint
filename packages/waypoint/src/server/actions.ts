@@ -35,7 +35,7 @@ export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionAr
  * An action request that passed the protocol checks. The middleware chain decides whether it runs. Waypoint's fetch
  * reads the answer as `data`. A native form submission shows the answer as a `document`.
  */
-export type ActionCall = { owner: string; name: string; input: unknown; body: string; answer: 'data' | 'document' }
+export type ActionRequest = { ownerId: string; name: string; input: unknown; body: string; answer: 'data' | 'document' }
 
 /**
  * A native form submission that failed its action's schema. The page it renders shows the issues and only the fields
@@ -47,11 +47,11 @@ export type FormSubmission = { owner: string; name: string; issues: readonly Act
  * Check an `actions` export when the handler is created. Only its own fields that `action()` returned can run, so a
  * caller can't reach another export or an inherited property.
  */
-export function readActions(value: unknown, owner: string): ReadonlyMap<string, BoundAction> {
+export function readActions(value: unknown, moduleLabel: string): ReadonlyMap<string, BoundAction> {
   const prototype = typeof value === 'object' && value !== null ? Object.getPrototypeOf(value) : undefined
 
   if (prototype !== Object.prototype && prototype !== null) {
-    throw new TypeError(`${owner} must export actions as an object of action() declarations.`)
+    throw new TypeError(`${moduleLabel} must export actions as an object of action() declarations.`)
   }
 
   const actions = new Map<string, BoundAction>()
@@ -59,7 +59,7 @@ export function readActions(value: unknown, owner: string): ReadonlyMap<string, 
   for (const name of Object.keys(value as object)) {
     const declared: unknown = Reflect.get(value as object, name)
     if (!isAction<ActionArgs<InputSchemas, DocumentStore>>(declared)) {
-      throw new TypeError(`${owner} must declare action "${name}" with action().`)
+      throw new TypeError(`${moduleLabel} must declare action "${name}" with action().`)
     }
 
     actions.set(name, declared)
@@ -69,12 +69,11 @@ export function readActions(value: unknown, owner: string): ReadonlyMap<string, 
 }
 
 /**
- * Name a route node for the browser by a digest of its kind, pattern and module and those of its ancestors. A node ID
- * is a position in the manifest, so a page rendered before a deploy could use it to name another route. A name from an
- * earlier manifest matches only a node with the same ancestry, whose module and middleware are the same. The digest
- * doesn't reveal module names.
+ * Hash the route's kind, pattern and module together with its ancestry. Node IDs are positions in the manifest and
+ * can change across deployments. The digest lets the browser identify the same route occurrence across manifests
+ * while keeping server module filenames private.
  */
-export async function actionOwner(routes: readonly RouteNode[], node: RouteNode) {
+export async function actionOwnerId(routes: readonly RouteNode[], node: RouteNode) {
   const ancestry: [RouteNode['kind'], string, string][] = []
 
   let current: RouteNode | undefined = node
@@ -89,14 +88,16 @@ export async function actionOwner(routes: readonly RouteNode[], node: RouteNode)
   return Array.from(new Uint8Array(digest, 0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** Name each route node whose module declares actions, by its node ID. */
-export async function nameActionOwners(
+/** Map each route node that declares actions to the ID the browser sends for it. */
+export async function collectActionOwnerIds(
   routes: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
 ): Promise<ReadonlyMap<number, string>> {
-  const owners = routes.filter((node) => bindings.get(node.file)!.actions?.size)
+  const routesWithActions = routes.filter((node) => bindings.get(node.file)!.actions?.size)
 
-  return new Map(await Promise.all(owners.map(async (node) => [node.id, await actionOwner(routes, node)] as const)))
+  return new Map(
+    await Promise.all(routesWithActions.map(async (node) => [node.id, await actionOwnerId(routes, node)] as const)),
+  )
 }
 
 /**
@@ -185,7 +186,7 @@ async function readLimitedBody(request: Request, headers: Headers) {
  * fetch that sets them needs a CORS preflight that Waypoint never approves. A native form has neither, so it sends
  * URL-encoded fields that name the action, and must come from this site.
  */
-export async function readActionCall(incoming: Request, bodyRequest = incoming): Promise<ActionCall | Response> {
+export async function readActionRequest(incoming: Request, bodyRequest = incoming): Promise<ActionRequest | Response> {
   const contentType = incoming.headers.get('Content-Type')
   if (!incoming.headers.has(actionHeader) && isFormType(contentType)) return readFormSubmission(incoming, bodyRequest)
 
@@ -207,7 +208,7 @@ export async function readActionCall(incoming: Request, bodyRequest = incoming):
 }
 
 /** Read a native form submission. One field names the action, and the others become the action's input. */
-async function readFormSubmission(incoming: Request, bodyRequest: Request): Promise<ActionCall | Response> {
+async function readFormSubmission(incoming: Request, bodyRequest: Request): Promise<ActionRequest | Response> {
   if (!isSameOriginSubmission(incoming)) return statusDocument(403)
 
   if (bodyRequest.bodyUsed || bodyRequest.body?.locked) return statusDocument(400)
@@ -237,10 +238,10 @@ type ActionContext = {
   requireNoStore(): void
   report: ReportFailure
   chain: readonly RouteOccurrence[]
-  owners: ReadonlyMap<number, string>
+  actionOwnerIds: ReadonlyMap<number, string>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
   createStore(): DocumentStore
-  signal: AbortSignal
+  disconnectSignal: AbortSignal
 }
 
 /**
@@ -262,7 +263,7 @@ function validateInput(schema: BoundAction['input'], input: unknown) {
 }
 
 /** A successful native answer tells the hydrated caller that its handler ran, even though it has no action data. */
-function nativeActionResponse(response: Response, answer: ActionCall['answer'], report: (error: unknown) => void) {
+function nativeActionResponse(response: Response, answer: ActionRequest['answer'], report: (error: unknown) => void) {
   const copy = copyResponse(response, report)
   if (answer === 'data' && copy.ok) copy.headers.set(actionResultHeader, 'native')
   return copy
@@ -273,21 +274,25 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer'], 
  * layout and an index that share a URL each answer only for their own actions.
  */
 export async function runAction(
-  call: ActionCall,
-  { chain, owners, args, createStore, signal, report, requireNoStore }: ActionContext,
+  actionRequest: ActionRequest,
+  { chain, actionOwnerIds, args, createStore, disconnectSignal, report, requireNoStore }: ActionContext,
 ): Promise<ActionOutcome> {
-  const module = chain.find(({ node }) => owners.get(node.id) === call.owner)?.module
-  const action = module?.binding.actions?.get(call.name)
+  const module = chain.find(({ node }) => actionOwnerIds.get(node.id) === actionRequest.ownerId)?.module
+  const action = module?.binding.actions?.get(actionRequest.name)
   if (!module || !action) return statusDocument(404)
 
-  const reportAction = (error: unknown) => report(error, { phase: 'action', file: module.file, action: call.name })
+  const reportAction = (error: unknown) =>
+    report(error, { phase: 'action', file: module.file, action: actionRequest.name })
   try {
-    const validation = await waitForRequestWork(Promise.resolve(validateInput(action.input, call.input)), signal)
+    const validation = await waitForRequestWork(
+      Promise.resolve(validateInput(action.input, actionRequest.input)),
+      disconnectSignal,
+    )
     if (validation.issues) {
       const issues = validation.issues.map(publicIssue)
-      if (call.answer === 'document') {
-        const values = preservedFields(call.input as FormFields, action.preserve ?? [])
-        return { invalidSubmission: { owner: call.owner, name: call.name, issues, values } }
+      if (actionRequest.answer === 'document') {
+        const values = preservedFields(actionRequest.input as FormFields, action.preserve ?? [])
+        return { invalidSubmission: { owner: actionRequest.ownerId, name: actionRequest.name, issues, values } }
       }
 
       requireNoStore()
@@ -305,18 +310,18 @@ export async function runAction(
     // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.
     const release = (result: unknown) => {
       releaseQueries(store)
-      if (signal.aborted && result instanceof Response) discardResponse(result)
+      if (disconnectSignal.aborted && result instanceof Response) discardResponse(result)
     }
 
     void running.then(release, release)
 
-    const data = await waitForRequestWork(running, signal).catch((error: unknown) => {
-      if (error instanceof Response && !signal.aborted) return error
+    const data = await waitForRequestWork(running, disconnectSignal).catch((error: unknown) => {
+      if (error instanceof Response && !disconnectSignal.aborted) return error
       throw error
     })
 
-    if (data instanceof Response) return nativeActionResponse(data, call.answer, reportAction)
-    if (call.answer === 'document') return seeOther(args.request)
+    if (data instanceof Response) return nativeActionResponse(data, actionRequest.answer, reportAction)
+    if (actionRequest.answer === 'document') return seeOther(args.request)
 
     // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.
     const headers = new Headers({ [actionResultHeader]: 'success' })
@@ -325,7 +330,7 @@ export async function runAction(
     requireNoStore()
     return Response.json({ data }, { headers })
   } catch (error) {
-    if (signal.aborted || error instanceof Response) throw error
+    if (disconnectSignal.aborted || error instanceof Response) throw error
 
     reportAction(error)
     return statusDocument(500)

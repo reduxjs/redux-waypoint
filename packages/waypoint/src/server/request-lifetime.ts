@@ -137,7 +137,7 @@ export function startRequest(incoming: Request, report: ReportFailure) {
   }
 
   const responseWork = new AbortController()
-  const signal = AbortSignal.any([incoming.signal, responseWork.signal])
+  const responseSignal = AbortSignal.any([incoming.signal, responseWork.signal])
 
   // A hosting adapter may wrap the request. For a bodyless request its clone gives us a native Request.
   // Share an upload's stream directly: cloning it would tee it and buffer an unused branch.
@@ -147,11 +147,11 @@ export function startRequest(incoming: Request, report: ReportFailure) {
         headers: incoming.headers,
         body: incoming.body,
         duplex: 'half',
-        signal,
+        signal: responseSignal,
         referrer: incoming.referrer,
         referrerPolicy: incoming.referrerPolicy,
       })
-    : withSignal(incoming.clone(), signal)
+    : withSignal(incoming.clone(), responseSignal)
 
   /** Keep the response's work running until its body ends. HEAD gets the status and headers without a body. */
   function deliver(response: Response): Response {
@@ -181,12 +181,12 @@ export function startRequest(incoming: Request, report: ReportFailure) {
 
   /** Both kinds of render own a request-scoped store until the body ends, including deferred queries. */
   function startPage(
-    request: Request,
+    passRequest: Request,
     context: RequestContext,
     createStore: () => DocumentStore,
     componentFile?: string,
   ) {
-    const rendering = startPageLifetime(request, report, requireNoStore, componentFile)
+    const rendering = startPageLifetime(passRequest, report, requireNoStore, componentFile)
     const store = createStore()
     rendering.lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
@@ -213,15 +213,15 @@ export function startRequest(incoming: Request, report: ReportFailure) {
  * earlier.
  */
 function startPageLifetime(
-  request: Request,
+  passRequest: Request,
   report: ReportFailure,
   requireNoStore: () => void,
   componentFile?: string,
 ) {
   const pageWork = new AbortController()
   const selectionWork = new AbortController()
-  const signal = AbortSignal.any([request.signal, pageWork.signal])
-  const selectionSignal = AbortSignal.any([signal, selectionWork.signal])
+  const pageSignal = AbortSignal.any([passRequest.signal, pageWork.signal])
+  const selectionSignal = AbortSignal.any([pageSignal, selectionWork.signal])
   let failed = false
   let body: ReadableStream<Uint8Array> | undefined
   let read = false
@@ -235,10 +235,10 @@ function startPageLifetime(
     requireNoStore,
     report,
     failRender,
-    signal,
+    signal: pageSignal,
     finishSelections: () => selectionWork.abort(),
     onError(error) {
-      if (signal.aborted) return
+      if (pageSignal.aborted) return
 
       report(error, componentFile ? { phase: 'render', file: componentFile } : { phase: 'render' })
       failRender()
@@ -246,11 +246,11 @@ function startPageLifetime(
   }
 
   return {
-    request: withSignal(request, signal),
+    request: withSignal(passRequest, pageSignal),
     selectionSignal,
     lifetime,
     end: () => pageWork.abort(),
-    isRenderAbort: (error: unknown) => failed && signal.reason === error,
+    isRenderAbort: (error: unknown) => failed && pageSignal.reason === error,
 
     /**
      * The page body owns the page's work. A page response without a body ends it now. If rendering already failed,
@@ -267,7 +267,7 @@ function startPageLifetime(
         return response
       }
 
-      body = responseBody(response.body, signal, pageWork, () => {
+      body = responseBody(response.body, pageSignal, pageWork, () => {
         read = true
       })
       return new Response(body, response)

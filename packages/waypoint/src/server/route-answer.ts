@@ -33,7 +33,7 @@ export type PageAnswer = PageOptions & {
 export type RouteAnswer = { kind: 'response'; response: Response } | PageAnswer
 
 /** A matched file whose loader has started, and whether an ErrorBoundary can show its failure. */
-type StartedRoute = { module: MatchedModule; outcome: RouteOutcome | Promise<RouteOutcome>; hasErrorView: boolean }
+type StartedRoute = { module: MatchedModule; outcome: RouteOutcome | Promise<RouteOutcome>; hasErrorBoundary: boolean }
 
 /**
  * Add a deeper route's headers to the headers of the routes above it. Its value of a header replaces theirs, but
@@ -87,7 +87,7 @@ async function answerRoutes(
   const modules: LoadedModule[] = []
   const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, modules }
 
-  for (const [index, { module, outcome: pending, hasErrorView }] of routes.entries()) {
+  for (const [index, { module, outcome: pending, hasErrorBoundary }] of routes.entries()) {
     const reportLoader = (error: unknown) => report(error, { phase: 'loader', file: module.file })
     const outcome = await pending
 
@@ -106,7 +106,7 @@ async function answerRoutes(
       // Once the page has ended, a loader that uses its signal can fail because of it.
       if (!signal.aborted) reportLoader(outcome.error)
       page.failed = true
-      page.unshownFailure ||= !hasErrorView
+      page.unshownFailure ||= !hasErrorBoundary
       continue
     }
 
@@ -134,7 +134,7 @@ export function prepareRouteAnswer(
   const reader = createPromiseReader()
   const routes = firstOccurrences.map(({ module, boundary }): StartedRoute => {
     const outcome = startRouteLoader(module.file, module.binding.loader, { ...loaderArgs, ...module.inputs }, reader)
-    return { module, outcome, hasErrorView: boundary !== undefined }
+    return { module, outcome, hasErrorBoundary: boundary !== undefined }
   })
 
   const answer = answerRoutes(routes, loaderArgs.request.signal, report)

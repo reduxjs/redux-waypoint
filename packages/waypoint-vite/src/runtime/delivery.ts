@@ -1,9 +1,9 @@
-import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
+import type { SelectionReader } from '@reduxjs/waypoint/internal/selection'
 
 import type { DocumentContent } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
-import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
+import { createSelectionReader } from '@reduxjs/waypoint/internal/selection'
 
 import { readComponentFrames } from './component-frames'
 import { createFlightRecordDecoder } from './model'
@@ -12,7 +12,7 @@ import { createFlightRecordDecoder } from './model'
 export interface DeliveryContent {
   root: DocumentContent['root']
   signal: AbortSignal
-  reader: DocumentReader
+  reader: SelectionReader
   decodeRecord: ReturnType<typeof createFlightRecordDecoder>
   frames: ReturnType<typeof readComponentFrames> | undefined
 }
@@ -33,7 +33,7 @@ export function readDeliveryContent(
   return {
     root,
     signal,
-    reader: createDocumentReader(),
+    reader: createSelectionReader(),
     decodeRecord: createFlightRecordDecoder(),
     frames: components && readComponentFrames(components, signal, onError, onRead),
   }

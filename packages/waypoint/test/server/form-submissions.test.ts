@@ -15,7 +15,7 @@ import { z } from 'zod'
 import { action, createContextKey, defineRoutes, index, layout, response, route } from '../../src'
 import { actionFieldName } from '../../src/actions/form-fields'
 import { actionIdentity } from '../../src/actions/protocol'
-import { actionOwner } from '../../src/server/actions'
+import { actionOwnerId } from '../../src/server/actions'
 import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore } from '../../src/store'
 import { renderRouteModules } from '../fixtures/module-boundaries'
@@ -26,7 +26,7 @@ const viewer = createContextKey<string>('viewer')
 /** Name an action of the first node that uses `file`, as the page that renders the node names it in its forms. */
 async function actionOf(routes: readonly RouteNode[], file: string, name: string) {
   return actionIdentity(
-    await actionOwner(
+    await actionOwnerId(
       routes,
       routes.find((node) => node.file === file)!,
     ),

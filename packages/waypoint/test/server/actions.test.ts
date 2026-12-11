@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { action, createContextKey, defineRoutes, index, layout, route } from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
 import { releaseQueries } from '../../src/internal/query-cache'
-import { actionOwner } from '../../src/server/actions'
+import { actionOwnerId } from '../../src/server/actions'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -25,7 +25,7 @@ const viewer = createContextKey<string>('viewer')
 /** Name an action of the first node that uses `file`, as the page that renders the node names it for the browser. */
 async function actionOf(routes: readonly RouteNode[], file: string, name: string) {
   return actionIdentity(
-    await actionOwner(
+    await actionOwnerId(
       routes,
       routes.find((node) => node.file === file)!,
     ),
@@ -576,7 +576,7 @@ describe('action identity', () => {
       shared: { actions: archive('saved'), default: () => null },
     })
     const indexNode = routes.find((node) => node.kind === 'index')!
-    const identity = actionIdentity(await actionOwner(routes, indexNode), 'archive')
+    const identity = actionIdentity(await actionOwnerId(routes, indexNode), 'archive')
 
     expect(await (await handle(post('/', identity))).json()).toEqual({ data: 'saved' })
     expect((await handle(post('/settings', identity))).status).toBe(404)

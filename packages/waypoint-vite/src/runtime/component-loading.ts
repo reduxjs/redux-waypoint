@@ -71,8 +71,8 @@ type ComponentRequest = {
   fail: (error: unknown) => void
 }
 
-/** A request in the cache, and the lifetime that its delivery or a retry ends. */
-type CachedRequest = { entry: ComponentEntry; lifetime: AbortController }
+/** A retry can abort an individual cached request before its delivery ends. */
+type CachedRequest = { entry: ComponentEntry; requestController: AbortController }
 
 /**
  * Load managed components the server didn't render for this delivery. The cache lasts as long as its delivery: a
@@ -89,7 +89,7 @@ type CachedRequest = { entry: ComponentEntry; lifetime: AbortController }
  */
 export function createComponentLoads(
   store: DocumentStore,
-  signal: AbortSignal,
+  deliverySignal: AbortSignal,
   navigation: NavigationController,
 ): ComponentLoads {
   const requests = new Map<string, CachedRequest>()
@@ -162,8 +162,8 @@ export function createComponentLoads(
     void failed.catch(() => {})
 
     // A request ends with its delivery, or sooner when a retry replaces it.
-    const lifetime = new AbortController()
-    const requestSignal = AbortSignal.any([signal, lifetime.signal])
+    const requestController = new AbortController()
+    const requestSignal = AbortSignal.any([deliverySignal, requestController.signal])
 
     const loaded = requestSignal.aborted
       ? abandoned
@@ -173,7 +173,7 @@ export function createComponentLoads(
         })
 
     const entry = { id: nextId++, loaded }
-    requests.set(key, { entry, lifetime })
+    requests.set(key, { entry, requestController })
 
     return entry
   }
@@ -187,7 +187,7 @@ export function createComponentLoads(
     const cached = requests.get(key)
     if (cached?.entry === failed) {
       requests.delete(key)
-      cached.lifetime.abort()
+      cached.requestController.abort()
     }
 
     version++

@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import { action, defineRoutes, index } from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
-import { actionOwner } from '../../src/server/actions'
+import { actionOwnerId } from '../../src/server/actions'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -63,11 +63,11 @@ test('action errors carry the action name, while a thrown redirect follows the a
     undefined,
     report,
   )
-  const owner = await actionOwner(routes, routes[0]!)
+  const ownerId = await actionOwnerId(routes, routes[0]!)
   const post = (name: string) =>
     new Request(request(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': actionIdentity(owner, name) },
+      headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': actionIdentity(ownerId, name) },
     })
   const incoming = post('fail')
   const response = await handle(incoming)
@@ -140,11 +140,11 @@ test('ending an application response cancels an unfinished downstream action rea
     report,
   )
 
-  const owner = await actionOwner(routes, routes[0]!)
+  const ownerId = await actionOwnerId(routes, routes[0]!)
   const incoming = new Request(request(), {
     method: 'POST',
     duplex: 'half',
-    headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': actionIdentity(owner, 'save') },
+    headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': actionIdentity(ownerId, 'save') },
     body: new ReadableStream({ pull: () => pulling.resolve(), cancel }, { highWaterMark: 0 }),
   })
   expect((await handle(incoming)).status).toBe(202)
