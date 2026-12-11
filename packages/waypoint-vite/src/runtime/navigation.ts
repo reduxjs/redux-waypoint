@@ -146,11 +146,13 @@ export function createNavigationController(
     const previousRequest = activeRequest
     const previousUrl = history.current.url
     const previousFocus = document.activeElement
+    let historyCommitted = false
 
     try {
       flushSync(() => {
         if (!revalidating) {
           history.commit(url, action, target)
+          historyCommitted = true
           committedVisit = visit
         }
         activeRequest = request
@@ -191,24 +193,23 @@ export function createNavigationController(
 
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
-      // If this visit became active, we already updated history. A fallback page load must reuse that entry.
-      const historyMoved = !revalidating && activeRequest === request
       const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
 
       request.abort()
       if (pending === visit) pending = undefined
-      if (historyMoved || store.getState().waypoint.delivery?.id === storeAction.meta) previousRequest.abort()
+
+      // Middleware can throw after forwarding a refresh. The Redux delivery ID tells us whether it took effect.
+      if (historyCommitted || store.getState().waypoint.delivery?.id === storeAction.meta) previousRequest.abort()
       else if (revalidating) activeRequest = previousRequest
 
-      // Middleware may have forwarded the Redux action before throwing. The aborted reader releases the stream and
-      // finishes that delivery if the store accepted it. If the commit already attached the reader, this adds nothing.
+      // The aborted reader releases the stream and finishes an accepted delivery. Attaching it again has no effect.
       attachUpdates()
 
       if (!superseded) {
         if (revalidating) actionLedger.settleThrough(visit.actionCheckpoint)
         publish(idleNavigation)
         actionLedger.scheduleRefresh()
-        if (!revalidating) loadFallbackDocument(url, historyMoved || action !== 'push')
+        if (!revalidating) loadFallbackDocument(url, historyCommitted || action !== 'push')
       }
     }
 
