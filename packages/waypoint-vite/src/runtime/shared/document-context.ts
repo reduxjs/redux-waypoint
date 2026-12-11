@@ -11,7 +11,7 @@ import type {
   StoreFactory,
 } from './flight-model'
 
-import { deliverChanges, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { deliverChanges, deliveryIdOf, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 
 import { readDeliveryContent } from './delivery'
 import { readStateUpdates } from './state-updates'
@@ -103,7 +103,7 @@ export function receiveDocument(
 
     // Unlike a navigation, a document doesn't reload when its update stream fails, since the server may fail the same
     // way again. Views waiting for the missing frames keep their server HTML or show the nearest Suspense fallback.
-    void updates.attach(restored, initial.meta, deliver, onError)
+    void updates.attach(restored, deliveryIdOf(initial), deliver, onError)
     return restored
   })
 
