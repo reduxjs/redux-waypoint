@@ -10,6 +10,7 @@ import { deliverChanges, refreshDelivery, startDelivery } from '@reduxjs/waypoin
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
+import { createActionLedger } from './action-ledger'
 import { fetchDestination } from './fetch-destination'
 import { DocumentRequired } from './model'
 import { navigationHistory } from './navigation-history'
@@ -26,11 +27,8 @@ interface Visit {
    * How many action answers that refresh the page had arrived when the visit started. The server rendered it after
    * each of their changes.
    */
-  answeredBefore: number
+  actionCheckpoint: number
 }
-
-/** An action's answer that waits until the page shows its change. */
-type AwaitedAnswer = { answer: number; resolve: () => void }
 
 function pathAndSearch(url: URL) {
   return url.pathname + url.search
@@ -93,11 +91,10 @@ export function createNavigationController(
   // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
   let committedVisit: object = {}
 
-  // Answers that refresh the page, and the ones the page doesn't show yet. That's every action's redirect or success,
-  // except a success whose action declines the refresh, if its status arrives while its page shows and nothing loads,
-  // and its body arrives too.
-  let answeredActions = 0
-  let awaitingRefresh: AwaitedAnswer[] = []
+  const actionLedger = createActionLedger(() => {
+    // A pending visit gets the first chance to show the changes. Check again when it ends.
+    if (!pending) void navigateTo(new URL(location.href), 'revalidate')
+  })
 
   function publish(next: NavigationState) {
     state = next
@@ -109,7 +106,7 @@ export function createNavigationController(
     fragmentWait?.abort()
     pending?.request.abort()
 
-    const visit = { url, action, target, request: new AbortController(), answeredBefore: answeredActions }
+    const visit = { url, action, target, request: new AbortController(), actionCheckpoint: actionLedger.checkpoint }
     pending = visit
     publish({ state: 'loading', destination: pathAndSearch(url) + url.hash, action })
 
@@ -123,7 +120,7 @@ export function createNavigationController(
     visit.request.abort()
     pending = undefined
     publish(idleNavigation)
-    refreshForActionsLater()
+    actionLedger.scheduleRefresh()
   }
 
   /**
@@ -131,7 +128,7 @@ export function createNavigationController(
    * URL that keeps this document, such as a fragment of this page, still leaves the page to refresh if an answer waits.
    */
   function openDocument(url: URL, replace: boolean) {
-    if (loadsDocument(url)) settleActions(answeredActions)
+    if (loadsDocument(url)) actionLedger.settleAll()
 
     if (replace) location.replace(url)
     else location.assign(url)
@@ -139,21 +136,8 @@ export function createNavigationController(
 
   /** Load this page's document again, which reads every answered change. */
   function reloadDocument() {
-    settleActions(answeredActions)
+    actionLedger.settleAll()
     location.reload()
-  }
-
-  /**
-   * Resolve the action calls that wait for answers up to `through`, once a committed page shows their changes. A refresh
-   * that fails also resolves the calls it would have answered, so a failure doesn't start another refresh.
-   */
-  function settleActions(through: number) {
-    awaitingRefresh = awaitingRefresh.filter(({ answer, resolve }) => {
-      if (answer > through) return true
-
-      resolve()
-      return false
-    })
   }
 
   /** A fragment of the current address would only scroll. Put the intended entry in place before reloading. */
@@ -165,19 +149,6 @@ export function createNavigationController(
 
     if (url.href !== location.href) history.commit(url, replace ? 'replace' : 'push')
     reloadDocument()
-  }
-
-  /**
-   * Refresh the page if it doesn't show an answered action's change and nothing is loading. An answer never restarts a
-   * loading visit. The visit checks again when it ends, so the answers that arrive meanwhile share one refresh. The check
-   * waits for the next task, so it reads the address after the browser follows a link to a fragment.
-   */
-  function refreshForActionsLater() {
-    if (awaitingRefresh.length === 0) return
-
-    setTimeout(() => {
-      if (!pending && awaitingRefresh.length > 0) void navigateTo(new URL(location.href), 'revalidate')
-    })
   }
 
   /**
@@ -203,8 +174,7 @@ export function createNavigationController(
         current.pattern !== route.pattern ||
         url.href !== visit.url.href
       ) {
-        settleActions(visit.answeredBefore)
-        cancelPending(visit)
+        recoverFailedLoad(visit)
         return
       }
       storeAction = refreshDelivery(refreshCheckpoint.changes, refreshCheckpoint.state)
@@ -256,10 +226,8 @@ export function createNavigationController(
 
     previousRequest.abort()
 
-    // The server rendered this page after every answer up to its stamp. A later answer waits for the next check, or for
-    // a visit that middleware started during dispatch.
-    settleActions(visit.answeredBefore)
-    refreshForActionsLater()
+    actionLedger.settleThrough(visit.actionCheckpoint)
+    actionLedger.scheduleRefresh()
 
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
@@ -277,9 +245,9 @@ export function createNavigationController(
       attachUpdates()
 
       if (!superseded) {
-        if (revalidating) settleActions(visit.answeredBefore)
+        if (revalidating) actionLedger.settleThrough(visit.actionCheckpoint)
         publish(idleNavigation)
-        refreshForActionsLater()
+        actionLedger.scheduleRefresh()
         if (!revalidating) loadFallbackDocument(url, historyMoved || action !== 'push')
       }
     }
@@ -319,7 +287,7 @@ export function createNavigationController(
 
     // A refresh that failed for an address the page has left could still succeed for the new one.
     const moved = startingHref !== undefined && location.href !== startingHref
-    if (visit.action === 'revalidate' && !moved) settleActions(visit.answeredBefore)
+    if (visit.action === 'revalidate' && !moved) actionLedger.settleThrough(visit.actionCheckpoint)
 
     cancelPending(visit)
     if (moved) return
@@ -380,13 +348,7 @@ export function createNavigationController(
       await navigateTo(new URL(location.href), 'revalidate')
     },
 
-    revalidateAfterAction() {
-      const answer = ++answeredActions
-      const refreshed = new Promise<void>((resolve) => awaitingRefresh.push({ answer, resolve }))
-      refreshForActionsLater()
-
-      return refreshed
-    },
+    revalidateAfterAction: actionLedger.recordAnswer,
 
     navigate(href, replace, scroll) {
       const url = new URL(href, location.href)
@@ -419,7 +381,7 @@ export function createNavigationController(
         cancelPending()
 
         // A document the link loads reads every answered change.
-        if (loadsDocument(url)) settleActions(answeredActions)
+        if (loadsDocument(url)) actionLedger.settleAll()
         return
       }
 
@@ -507,7 +469,7 @@ export function createNavigationController(
     function leave() {
       // The next document reads every answered change, so nothing waits for a refresh of this one.
       fragmentWait?.abort()
-      settleActions(answeredActions)
+      actionLedger.settleAll()
       cancelPending()
       activeRequest.abort()
     }
