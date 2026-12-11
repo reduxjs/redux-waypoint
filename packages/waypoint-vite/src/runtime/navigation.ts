@@ -1,5 +1,4 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
-import type { MouseEvent } from 'react'
 
 import type { Delivery } from './delivery'
 import type { Destination } from './fetch-destination'
@@ -12,6 +11,7 @@ import { flushSync } from 'react-dom'
 
 import { createActionLedger } from './action-ledger'
 import { fetchDestination } from './fetch-destination'
+import { isFragmentOf, linkNavigation, loadsDocument, usesNativeNavigation } from './link-policy'
 import { DocumentRequired } from './model'
 import { navigationHistory } from './navigation-history'
 import { presentPage } from './navigation-presentation'
@@ -28,46 +28,6 @@ interface Visit {
    * each of their changes.
    */
   actionCheckpoint: number
-}
-
-function pathAndSearch(url: URL) {
-  return url.pathname + url.search
-}
-
-function isFragmentOf(url: URL, href: string) {
-  return url.href.includes('#') && url.href.split('#', 1)[0] === href.split('#', 1)[0]
-}
-
-/** Other schemes and fragments of the current address keep this document. */
-function loadsDocument(url: URL) {
-  return /^https?:$/.test(url.protocol) && !isFragmentOf(url, location.href)
-}
-
-/** During a fallback traversal the address bar can move before Flight replaces the visible page. */
-function usesNativeNavigation(url: URL, visible: URL) {
-  return (
-    url.origin !== location.origin ||
-    !/^https?:$/.test(url.protocol) ||
-    !!(url.username || url.password) ||
-    (isFragmentOf(url, location.href) && isFragmentOf(url, visible.href))
-  )
-}
-
-/** Let the browser handle shortcuts such as Ctrl-click to open a new tab. */
-function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>) {
-  return event.cancelable && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-}
-
-/**
- * Use native navigation for anchor attributes the Flight fetch wouldn't honor, including referrer policy and
- * link auditing.
- */
-function hasNativeLinkBehavior(link: HTMLAnchorElement) {
-  return (
-    ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
-    link.relList.contains('external') ||
-    link.relList.contains('noreferrer')
-  )
 }
 
 /**
@@ -108,7 +68,7 @@ export function createNavigationController(
 
     const visit = { url, action, target, request: new AbortController(), actionCheckpoint: actionLedger.checkpoint }
     pending = visit
-    publish({ state: 'loading', destination: pathAndSearch(url) + url.hash, action })
+    publish({ state: 'loading', destination: url.pathname + url.search + url.hash, action })
 
     return visit
   }
@@ -186,11 +146,13 @@ export function createNavigationController(
     const previousRequest = activeRequest
     const previousUrl = history.current.url
     const previousFocus = document.activeElement
+    let historyCommitted = false
 
     try {
       flushSync(() => {
         if (!revalidating) {
           history.commit(url, action, target)
+          historyCommitted = true
           committedVisit = visit
         }
         activeRequest = request
@@ -231,24 +193,23 @@ export function createNavigationController(
 
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
-      // If this visit became active, we already updated history. A fallback page load must reuse that entry.
-      const historyMoved = !revalidating && activeRequest === request
       const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
 
       request.abort()
       if (pending === visit) pending = undefined
-      if (historyMoved || store.getState().waypoint.delivery?.id === storeAction.meta) previousRequest.abort()
+
+      // Middleware can throw after forwarding a refresh. The Redux delivery ID tells us whether it took effect.
+      if (historyCommitted || store.getState().waypoint.delivery?.id === storeAction.meta) previousRequest.abort()
       else if (revalidating) activeRequest = previousRequest
 
-      // Middleware may have forwarded the Redux action before throwing. The aborted reader releases the stream and
-      // finishes that delivery if the store accepted it. If the commit already attached the reader, this adds nothing.
+      // The aborted reader releases the stream and finishes an accepted delivery. Attaching it again has no effect.
       attachUpdates()
 
       if (!superseded) {
         if (revalidating) actionLedger.settleThrough(visit.actionCheckpoint)
         publish(idleNavigation)
         actionLedger.scheduleRefresh()
-        if (!revalidating) loadFallbackDocument(url, historyMoved || action !== 'push')
+        if (!revalidating) loadFallbackDocument(url, historyCommitted || action !== 'push')
       }
     }
 
@@ -365,18 +326,11 @@ export function createNavigationController(
 
     /** Intercept an eligible Link click only after the app's click handler has run. */
     follow(event, replace, scroll) {
-      if (!isPlainPrimaryClick(event)) return
+      const destination = linkNavigation(event, history.current.url)
+      if (!destination) return
 
-      const link = event.currentTarget
-      const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
-
-      // A download or a link targeting another window leaves the current page open.
-      if (link.hasAttribute('download') || (target && target.toLowerCase() !== '_self')) return
-
-      const url = new URL(link.href)
-
-      // The browser handles explicit targets and links that rely on native anchor behavior.
-      if (target != null || usesNativeNavigation(url, history.current.url) || hasNativeLinkBehavior(link)) {
+      const { url, native } = destination
+      if (native) {
         history.rememberScroll()
         cancelPending()
 
@@ -390,80 +344,45 @@ export function createNavigationController(
     },
   }
 
+  /** Start the visit before the browser moves. Even a failed load waits for that entry before recovering. */
+  function interceptTraversal(target: HistoryEntry) {
+    const visit = beginVisit(target.url, 'traverse', target)
+    let prepared: Destination | undefined
+    let loadError: unknown
+
+    return {
+      signal: visit.request.signal,
+      async prepare() {
+        try {
+          prepared = await fetchDestination(visit.url, visit.request.signal)
+        } catch (error) {
+          if (visit.request.signal.aborted) throw error
+          loadError = error
+        }
+      },
+      commit() {
+        if (prepared) commitDestination(visit, prepared)
+        else recoverFailedLoad(visit, undefined, loadError)
+      },
+      cancel: () => cancelPending(visit),
+    }
+  }
+
   /** Listen for Back, Forward, and page exit while the document is mounted. */
   function mount() {
     const mounted = new AbortController()
     const { signal } = mounted
-    history.mount(signal)
-
-    // Remember which entry the Navigation API will commit so popstate doesn't start a second visit.
-    let intercepted: HistoryEntry | undefined
-
-    /** Without an intercepted traversal, popstate fires after the browser has already changed the URL. */
-    function popstate() {
-      const target = history.traversedEntry()
-      const url = new URL(location.href)
-      const { current } = history
-
-      const alreadyCurrent = url.href === current.url.href && target?.key === current.key
-      if (intercepted || alreadyCurrent) return
-
-      const fragmentOnly = pathAndSearch(url) === pathAndSearch(current.url) && url.href !== current.url.href
-
-      if (fragmentOnly) {
-        // hashchange runs after the browser has scrolled to its fragment.
-        cancelPending()
-      } else if (target) {
-        void navigateTo(url, 'traverse', { target })
-      } else {
-        cancelPending()
-        reloadDocument()
-      }
-    }
-
-    /**
-     * When the browser supports delaying Back or Forward, fetch Flight before the URL changes. Otherwise handle
-     * the new address in popstate.
-     */
-    function beforeTraversal(event: NavigateEvent) {
-      const target = history.interceptableTraversal(event)
-      if (!target) return
-
-      const visit = beginVisit(target.url, 'traverse', target)
-      let prepared: Destination | undefined
-      let loadError: unknown
-
-      const abort = () => {
-        if (intercepted === target) intercepted = undefined
-        cancelPending(visit)
-      }
-
-      event.signal.addEventListener('abort', abort, { once: true })
-
-      event.intercept({
-        scroll: 'manual',
-        focusReset: 'manual',
-        /** Prepare the destination while the browser still shows the previous entry. */
-        async precommitHandler() {
-          try {
-            prepared = await fetchDestination(visit.url, visit.request.signal)
-            visit.request.signal.throwIfAborted()
-          } catch (error) {
-            if (visit.request.signal.aborted) throw error
-            // Let the browser enter the requested entry first, then handle the failed load.
-            loadError = error
-          }
-          intercepted = target
-        },
-        /** Once the URL changes, show the prepared page or load the document if the fetch failed. */
-        async handler() {
-          intercepted = undefined
-          event.signal.removeEventListener('abort', abort)
-          if (prepared) commitDestination(visit, prepared)
-          else recoverFailedLoad(visit, undefined, loadError)
-        },
-      })
-    }
+    history.mount(signal, {
+      intercept: interceptTraversal,
+      fragment: cancelPending,
+      traverse(target) {
+        if (target) void navigateTo(target.url, 'traverse', { target })
+        else {
+          cancelPending()
+          reloadDocument()
+        }
+      },
+    })
 
     /** Stop both the pending fetch and the current page's stream when the user leaves the document. */
     function leave() {
@@ -482,8 +401,6 @@ export function createNavigationController(
       if (event.persisted) void navigateTo(new URL(location.href), 'revalidate')
     }
 
-    window.navigation?.addEventListener('navigate', beforeTraversal, { signal })
-    window.addEventListener('popstate', popstate, { signal })
     window.addEventListener('pagehide', leave, { signal })
     window.addEventListener('pageshow', restore, { signal })
 

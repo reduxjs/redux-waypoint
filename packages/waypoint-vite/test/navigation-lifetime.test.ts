@@ -414,6 +414,31 @@ test('a refresh failure keeps the committed delivery alive', async () => {
   expect(controller.getSnapshot().state).toBe('idle')
 })
 
+test('a refresh retires the previous delivery when middleware throws after forwarding it', async () => {
+  const failAfterRefresh: Middleware = () => (next) => (action) => {
+    const result = next(action)
+    if (refreshDelivery.match(action)) throw new Error('Middleware failed after forwarding the refresh')
+
+    return result
+  }
+  const createStore = prepareStore({
+    reducer: { visits: visits.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(failAfterRefresh),
+  })
+  const { controller, initial, show, store } = browser(createStore(home))
+  respondWithControlledUpdates()
+
+  await controller.revalidate()
+
+  const request = vi.mocked(fetchDestination).mock.lastCall![1]
+  expect(request.aborted).toBe(true)
+  expect(initial.signal.aborted).toBe(true)
+  expect(store.getState().waypoint).not.toHaveProperty('delivery')
+  expect(show).not.toHaveBeenCalled()
+  expect(location.reload).not.toHaveBeenCalled()
+  expect(controller.getSnapshot().state).toBe('idle')
+})
+
 test('a refresh that the server redirects or denies reloads the page', async () => {
   const { controller, show, fallback } = browser()
   vi.mocked(fetchDestination).mockRejectedValueOnce(new DocumentRequired())

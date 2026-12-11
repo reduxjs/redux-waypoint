@@ -151,6 +151,15 @@ test('links preserve anchor defaults and fall back to the document handler', { t
     assert.equal(native.url(), origin + '/two/shared')
     assert.equal(flights.length, 0)
 
+    await page.getByRole('button', { name: 'Layout count 0', disabled: false }).waitFor()
+    const [privateRequest] = await Promise.all([
+      page.waitForRequest(origin + '/one/shared'),
+      link('Link without referrer').click(),
+    ])
+
+    assert.equal(privateRequest.isNavigationRequest(), true)
+    assert.equal(await privateRequest.headerValue('referer'), null)
+
     await page.route('https://external.example/**', (r) =>
       r.fulfill({ contentType: 'text/html', body: 'External destination' }),
     )
@@ -721,6 +730,7 @@ for (const mode of ['navigation', 'popstate']) {
         assert.ok(await markerInView())
         assert.equal(await page.locator('#note').textContent(), 'my note')
 
+        const beforeBack = flights.length
         await page.evaluate('scrollTo(0, 545)')
         await page.goBack()
         await page.locator('#loaded').filter({ hasText: '/one/shared' }).waitFor()
@@ -731,6 +741,12 @@ for (const mode of ['navigation', 'popstate']) {
         await page.locator('#loaded').filter({ hasText: '/two/new' }).waitFor()
         assert.equal(await scroll(), 545)
         assert.equal(await focus(), 'loaded')
+
+        // Back and Forward each fetch one page, including when the browser fires both navigate and popstate.
+        assert.deepEqual(
+          flights.slice(beforeBack).map((url) => new URL(url).pathname),
+          ['/one/shared', '/two/new'],
+        )
 
         const count = flights.length
         await link('Jump to marker').click()
