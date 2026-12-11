@@ -11,7 +11,7 @@ import {
   deliverChanges,
   finishDelivery,
   refreshDelivery,
-  restoreSlices,
+  updateDelivery,
   startDelivery,
   stateChanges,
 } from '@reduxjs/waypoint/internal/hydration'
@@ -538,8 +538,8 @@ test('attaching a reader again returns the first attachment and applies no frame
   await attached
 
   expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
-    restoreSlices(delivery.id, { slices: { visits: 1 } }),
-    restoreSlices(delivery.id, { slices: { visits: 2 } }),
+    updateDelivery(delivery.id, { slices: { visits: 1 } }),
+    updateDelivery(delivery.id, { slices: { visits: 2 } }),
     finishDelivery(delivery.id),
   ])
 })

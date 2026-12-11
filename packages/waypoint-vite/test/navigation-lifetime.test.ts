@@ -6,7 +6,7 @@ import type { ComponentFrame, StateChanges } from '../src/runtime/model'
 import type { ReceivedUpdates } from '../src/runtime/state-updates'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
-import { finishDelivery, refreshDelivery, restoreSlices } from '@reduxjs/waypoint/internal/hydration'
+import { finishDelivery, refreshDelivery, updateDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -211,7 +211,7 @@ test('a render failure after the store accepts a navigation applies each early u
   await nextTask()
 
   const actions = dispatch.mock.calls.map(([action]) => action)
-  expect(actions.filter(restoreSlices.match).map(({ payload }) => payload)).toEqual([
+  expect(actions.filter(updateDelivery.match).map(({ payload }) => payload)).toEqual([
     { slices: { visits: 1 } },
     { slices: { visits: 2 } },
   ])
