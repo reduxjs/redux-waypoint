@@ -39,11 +39,11 @@ function isUnchangedProps(output: unknown, caller: string) {
   }
 }
 
-/** Where a component's loader record lives in this response, and the signal that ends the response's selections. */
+/** Where a component's loader record lives in this response, and when the response stops selecting views. */
 type RecordContext = {
   reader: ReturnType<typeof createPromiseReader>
   recordKey: string
-  signal: AbortSignal
+  selectionSignal: AbortSignal
 }
 
 /**
@@ -52,22 +52,22 @@ type RecordContext = {
  * props, so they never disagree about a value or a query key, and every value they read is one the schema accepted as
  * it was. A synchronous schema keeps a synchronous loader synchronous.
  *
- * An asynchronous schema can finish after the response stops selecting views. By then no selection can read the
- * loader's record and the store may have released its queries, so the loader starts only while `signal` is live.
+ * An asynchronous schema can finish after the response stops selecting views. By then nothing can read a new
+ * loader record and the store may have released its queries.
  */
 function startComponentLoader(
   file: string,
   module: ComponentDataModule,
   args: LoaderArgs<unknown, DocumentStore, Props>,
   caller: string,
-  { reader, recordKey, signal }: RecordContext,
+  { reader, recordKey, selectionSignal }: RecordContext,
 ): ObservedRecord | Promise<ObservedRecord> {
   const start = () => startModuleLoader(file, module.loader, args, reader, recordKey)
   if (!module.props) return start()
 
   function admit(result: StandardSchemaV1.Result<unknown>) {
-    // Check the signal first, so a request that was abandoned never reports its props as invalid.
-    signal.throwIfAborted()
+    // An abandoned selection should not report a props error.
+    selectionSignal.throwIfAborted()
     if (result.issues) throw new InvalidComponentProps(`Managed component "${file}" received props its schema rejects.`)
     if (!isUnchangedProps(result.value, caller)) {
       throw new InvalidComponentProps(`The props schema of managed component "${file}" changed the props it accepted.`)
@@ -88,19 +88,18 @@ function startComponentLoader(
  * Cache loader results for this response by filename and normalized caller props. Rendering the same component
  * twice with equivalent props runs the loader once. Each occurrence still has its own selection.
  *
- * `signal` ends when the response stops selecting views. A component reached or admitted after that never starts its
- * loader.
+ * A component reached or admitted after `selectionSignal` aborts never starts its loader.
  */
 export function componentLoaders(
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'request' | 'store' | 'context'>,
   rawInputs: PendingProps,
-  signal: AbortSignal,
+  selectionSignal: AbortSignal,
   reader = createPromiseReader(),
 ) {
   const records = new Map<string, ObservedRecord | Promise<ObservedRecord>>()
 
   return (file: string, module: ComponentDataModule, caller: string) => {
-    signal.throwIfAborted()
+    selectionSignal.throwIfAborted()
 
     const recordKey = JSON.stringify([file, caller])
     const props = parseComponentInputs(caller)
@@ -108,7 +107,11 @@ export function componentLoaders(
 
     let record = records.get(recordKey)
     if (!record) {
-      record = startComponentLoader(file, module, { ...loaderArgs, ...inputs }, caller, { reader, recordKey, signal })
+      record = startComponentLoader(file, module, { ...loaderArgs, ...inputs }, caller, {
+        reader,
+        recordKey,
+        selectionSignal,
+      })
 
       // Handle a rejection even if nothing ever renders this component's result.
       if (record instanceof Promise) void record.catch(() => {})
@@ -116,7 +119,14 @@ export function componentLoaders(
       records.set(recordKey, record)
     }
 
-    const selectionContext = { file, producer: recordKey, store: loaderArgs.store, inputs, reader, signal }
+    const selectionContext = {
+      file,
+      producer: recordKey,
+      store: loaderArgs.store,
+      inputs,
+      reader,
+      signal: selectionSignal,
+    }
     return new ModuleSelection(record, module.select, selectionContext)
   }
 }

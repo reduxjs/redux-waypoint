@@ -49,7 +49,7 @@ export type PresentationScope = 'region' | 'boundary' | 'module'
  * Suspended views wait on the same promise. When it resolves, each view reads its selection again to get the
  * current data.
  */
-function presentationChanges(store: Store<unknown> | undefined, signal: AbortSignal) {
+function presentationChanges(store: Store<unknown> | undefined, selectionSignal: AbortSignal) {
   let nextChange: Promise<void> | undefined
   let release: (() => void) | undefined
 
@@ -62,7 +62,7 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
    * promise.
    */
   function wait(): Promise<void> {
-    signal.throwIfAborted()
+    selectionSignal.throwIfAborted()
 
     nextChange ??= new Promise<void>((resolve) => {
       const state = store?.getState()
@@ -72,13 +72,13 @@ function presentationChanges(store: Store<unknown> | undefined, signal: AbortSig
 
       release = () => {
         unsubscribe?.()
-        signal.removeEventListener('abort', wake)
+        selectionSignal.removeEventListener('abort', wake)
         nextChange = undefined
         release = undefined
         resolve()
       }
 
-      signal.addEventListener('abort', wake, { once: true })
+      selectionSignal.addEventListener('abort', wake, { once: true })
     })
 
     return nextChange
@@ -211,7 +211,7 @@ function routeRecord({ inputs, outcome }: LoadedModule): RouteRecord {
   return {
     ...inputs,
     get loaderData() {
-      // The route's ErrorBoundary presents its loader's failure. The selector below waits until the page ends.
+      // The route's ErrorBoundary presents its loader's failure. The selector below waits until selection ends.
       if (outcome.kind === 'failed') throw failedAbove
       return outcome.record.raw
     },
@@ -235,14 +235,14 @@ export function presentRouteModules(
   modules: readonly LoadedModule[],
   args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
   reader: PromiseReader,
-  signal: AbortSignal,
+  selectionSignal: AbortSignal,
   actionOwners: ReadonlyMap<number, string>,
   browserFiles: ReadonlySet<string>,
   report: ReportFailure,
 ) {
   // A Redux dispatch can change a route's selected props only if the route has a selector.
   const hasSelectors = modules.some(({ binding }) => binding.select)
-  const changes = presentationChanges(hasSelectors ? args.store : undefined, signal)
+  const changes = presentationChanges(hasSelectors ? args.store : undefined, selectionSignal)
 
   const rootRegion = new ErrorRegion()
   let reportRootFailure!: (value: null) => void
@@ -255,7 +255,7 @@ export function presentRouteModules(
    * show one.
    */
   function onSettle(file: string, result: SettledSelection<DocumentState>) {
-    if (signal.aborted) return
+    if (selectionSignal.aborted) return
 
     if (result.status === 'failed') {
       report(result.error, { phase: 'selection', file })
@@ -283,7 +283,7 @@ export function presentRouteModules(
       const failure: FailedSelection = { status: 'failed', error: outcome.error, producer: file }
       selection = { current: () => failure }
     } else {
-      const context = { file, reader, store: args.store, inputs, signal, routeData }
+      const context = { file, reader, store: args.store, inputs, signal: selectionSignal, routeData }
       selection = new ModuleSelection(outcome.record, binding.select, context, (result) => onSettle(file, result))
     }
 

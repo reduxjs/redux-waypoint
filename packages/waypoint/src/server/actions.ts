@@ -240,7 +240,7 @@ type ActionContext = {
   owners: ReadonlyMap<number, string>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
   createStore(): DocumentStore
-  signal: AbortSignal
+  disconnectSignal: AbortSignal
 }
 
 /**
@@ -274,7 +274,7 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer'], 
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, args, createStore, signal, report, requireNoStore }: ActionContext,
+  { chain, owners, args, createStore, disconnectSignal, report, requireNoStore }: ActionContext,
 ): Promise<ActionOutcome> {
   const module = chain.find(({ node }) => owners.get(node.id) === call.owner)?.module
   const action = module?.binding.actions?.get(call.name)
@@ -282,7 +282,10 @@ export async function runAction(
 
   const reportAction = (error: unknown) => report(error, { phase: 'action', file: module.file, action: call.name })
   try {
-    const validation = await waitForRequestWork(Promise.resolve(validateInput(action.input, call.input)), signal)
+    const validation = await waitForRequestWork(
+      Promise.resolve(validateInput(action.input, call.input)),
+      disconnectSignal,
+    )
     if (validation.issues) {
       const issues = validation.issues.map(publicIssue)
       if (call.answer === 'document') {
@@ -305,13 +308,13 @@ export async function runAction(
     // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.
     const release = (result: unknown) => {
       releaseQueries(store)
-      if (signal.aborted && result instanceof Response) discardResponse(result)
+      if (disconnectSignal.aborted && result instanceof Response) discardResponse(result)
     }
 
     void running.then(release, release)
 
-    const data = await waitForRequestWork(running, signal).catch((error: unknown) => {
-      if (error instanceof Response && !signal.aborted) return error
+    const data = await waitForRequestWork(running, disconnectSignal).catch((error: unknown) => {
+      if (error instanceof Response && !disconnectSignal.aborted) return error
       throw error
     })
 
@@ -325,7 +328,7 @@ export async function runAction(
     requireNoStore()
     return Response.json({ data }, { headers })
   } catch (error) {
-    if (signal.aborted || error instanceof Response) throw error
+    if (disconnectSignal.aborted || error instanceof Response) throw error
 
     reportAction(error)
     return statusDocument(500)

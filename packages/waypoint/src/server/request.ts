@@ -148,7 +148,7 @@ async function serveMatchedRoute(
         owners: await app.actionOwners,
         args: { request: pass.request, context },
         createStore,
-        signal: work.disconnectSignal,
+        disconnectSignal: work.disconnectSignal,
       })
 
       if (outcome instanceof Response) return outcome
