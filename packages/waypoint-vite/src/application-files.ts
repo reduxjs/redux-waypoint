@@ -6,7 +6,7 @@ import { lstatSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { normalizePath } from 'vite'
 
-import { serverFile, serverHelperFile } from './route-modules'
+import { isServerHelper, isServerModule } from './module-filenames'
 import { containsPath, physicalPath } from './route-paths'
 
 /** Resolve only the explicit filename, or check both conventional extensions before choosing a module. */
@@ -33,7 +33,7 @@ export function resolveApplicationFiles(config: ResolvedConfig, options: Waypoin
     const [file] = found
     if (!file) return undefined
 
-    if (option === 'middleware' && !serverHelperFile.test(file)) {
+    if (option === 'middleware' && !isServerHelper(file)) {
       throw new Error(
         `Waypoint middleware module "${override}" must be a .server module, such as middleware.server.ts.`,
       )
@@ -49,12 +49,12 @@ export function resolveApplicationFiles(config: ResolvedConfig, options: Waypoin
     ) {
       throw new Error(`Waypoint ${option} module "${file}" is inside Vite's public directory.`)
     }
-    if (option === 'middleware' && !serverHelperFile.test(target)) {
+    if (option === 'middleware' && !isServerHelper(target)) {
       throw new Error(
         `Waypoint middleware module "${file}" must resolve to a .server module. It resolves to "${target}".`,
       )
     }
-    if (option === 'store' && (serverFile.test(file) || serverFile.test(target))) {
+    if (option === 'store' && (isServerModule(file) || isServerModule(target))) {
       throw new Error(`Waypoint store module "${file}" must be shared with the browser.`)
     }
 

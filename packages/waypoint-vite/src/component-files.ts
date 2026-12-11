@@ -5,6 +5,7 @@ import { join, relative } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
 import { moduleDiagnostic } from './diagnostics'
+import { isComponentSource } from './module-filenames'
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
 export type ComponentFile = {
@@ -21,13 +22,6 @@ export type ComponentFile = {
  * whole.
  */
 const managedExports = ['loader', 'props', 'middleware', 'actions', 'select', 'Pending', 'ErrorBoundary']
-
-/** Look for JSX or TSX components and skip their client, server, and schema companion files. */
-export function isComponentSource(file: string) {
-  const filename = file.split('/').at(-1)!
-
-  return /\.[jt]sx$/.test(file) && !/\.(?:client|server|schema)\./.test(filename)
-}
 
 /** Inspect the runtime exports to tell whether Waypoint should manage this component and whether it has a loader. */
 export function componentExports(file: string) {

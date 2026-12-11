@@ -10,18 +10,18 @@ import { isBuiltin } from 'node:module'
 import { basename, relative, resolve } from 'node:path'
 import { normalizePath, parseSync } from 'vite'
 
-import { componentExports, isComponentSource } from './component-files'
+import { componentExports } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
-import { routeModuleName } from './discovery'
+import {
+  isComponentSource,
+  isExplicitRouteFile,
+  isSchemaModule,
+  isServerModule,
+  routeModuleName,
+} from './module-filenames'
 import { clientViewSpecifier, componentDataSpecifier, parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
-
-const schemaFile = /\.schema\.[cm]?[jt]sx?$/
-
-export const serverFile = /\.server\.[cm]?[jt]sx?$/
-
-export const serverHelperFile = /\.server\.[cm]?[jt]s$/
 
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
@@ -101,8 +101,7 @@ export function resolveRouteFiles(
   for (const { file } of routes) {
     if (byFilename.has(file)) continue
 
-    const isComponentFilename = /\.[jt]sx?$/.test(file) && !/[?#]/.test(file) && !/\.server\.[jt]s$/.test(file)
-    if (!isComponentFilename) {
+    if (!isExplicitRouteFile(file)) {
       throw new Error(`Expected a route component filename in the Waypoint manifest, received "${file}".`)
     }
 
@@ -123,7 +122,7 @@ export function resolveRouteFiles(
 
   const clientIds = new Set<string>()
   for (const id of byFilename.values()) {
-    if (!serverFile.test(id)) clientIds.add(id)
+    if (!isServerModule(id)) clientIds.add(id)
   }
 
   return { byFilename, clientIds }
@@ -142,14 +141,14 @@ function isSchemaExport(exported: ForwardedExport['exported']) {
  * the client imports them, so only forward across a known server or shared-schema boundary.
  */
 function canForward({ exported, name, nested }: ForwardedExport, target: string, splitModules: ReadonlySet<string>) {
-  if (serverFile.test(target)) return true
+  if (isServerModule(target)) return true
 
   if (splitModules.has(target)) {
     if (nested) return false
     return isRouteSchema(exported) ? isRouteSchema(name) : name === exported
   }
 
-  return isSchemaExport(exported) && schemaFile.test(target)
+  return isSchemaExport(exported) && isSchemaModule(target)
 }
 
 function allowedForwardSources(exported: ForwardedExport['exported']) {
@@ -174,7 +173,7 @@ function discoveryRoot(directory: ModuleDirectory, file: string) {
 }
 
 function isUnregisteredRoute(directory: ModuleDirectory, file: string) {
-  if (routeModuleName(basename(file)) === undefined || serverFile.test(file)) return false
+  if (routeModuleName(basename(file)) === undefined || isServerModule(file)) return false
   const root = discoveryRoot(directory, file)
   if (!root || !existsSync(file)) return false
 
@@ -218,7 +217,7 @@ function clientImports(): Plugin {
 
     load(id) {
       const { file } = parseModuleId(id)
-      if (serverFile.test(file)) this.error(`Server-only module imported in the client environment: ${file}`)
+      if (isServerModule(file)) this.error(`Server-only module imported in the client environment: ${file}`)
     },
   }
 
@@ -273,7 +272,7 @@ function moduleBoundaries(readModules: ReadBuildModules): Plugin {
       // The suffix marks an app's server-only modules. A dependency can use it for the Node build that SSR loads.
       const isDependencyBuild = environment === 'ssr' && file.includes('/node_modules/')
 
-      if (!isRsc && !isDependencyBuild && serverFile.test(file)) {
+      if (!isRsc && !isDependencyBuild && isServerModule(file)) {
         this.error(`Server-only module imported in the ${environment} environment: ${file}`)
       }
 
