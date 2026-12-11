@@ -5,7 +5,7 @@ import type { DocumentStore } from '../shared/flight-model'
 import type { Destination } from './fetch-destination'
 import type { HistoryEntry } from './navigation-history'
 
-import { deliverChanges, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
+import { deliverChanges, deliveryIdOf, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
@@ -168,7 +168,7 @@ export function createNavigationController(
         // the delivery, a navigation falls back to a document load. A refresh keeps the current page, and the query
         // results it applied stay cached without retention.
         deliverChanges(store, storeAction)
-        if (store.getState().waypoint.delivery?.id !== storeAction.meta) {
+        if (store.getState().waypoint.delivery?.id !== deliveryIdOf(storeAction)) {
           throw new Error('The application store did not accept the destination.')
         }
 
@@ -205,7 +205,7 @@ export function createNavigationController(
       if (pending === visit) pending = undefined
 
       // Middleware can throw after forwarding a refresh. The Redux delivery ID tells us whether it took effect.
-      if (historyCommitted || store.getState().waypoint.delivery?.id === storeAction.meta) {
+      if (historyCommitted || store.getState().waypoint.delivery?.id === deliveryIdOf(storeAction)) {
         previousDeliveryController.abort()
       } else if (revalidating) {
         activeDeliveryController = previousDeliveryController
@@ -226,7 +226,7 @@ export function createNavigationController(
     function attachUpdates() {
       void delivery.updates.attach(
         store,
-        storeAction.meta,
+        deliveryIdOf(storeAction),
         (update) => deliverChanges(store, update),
         recoverFailedDelivery,
       )

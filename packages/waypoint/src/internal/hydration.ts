@@ -95,9 +95,13 @@ export type DeliveryAction =
   | ReturnType<typeof refreshDelivery>
   | ReturnType<typeof updateDelivery>
 
+export function deliveryIdOf(action: DeliveryAction | ReturnType<typeof finishDelivery>): string {
+  return finishDelivery.match(action) ? action.payload : action.meta
+}
+
 /** Starting or refreshing a delivery always applies. Its later updates apply only while it is the current delivery. */
 function isCurrentDelivery(state: DocumentState, action: DeliveryAction) {
-  return !updateDelivery.match(action) || state.waypoint.delivery?.id === action.meta
+  return !updateDelivery.match(action) || state.waypoint.delivery?.id === deliveryIdOf(action)
 }
 
 /** Remember delivered slices even when their values match the browser, so a future refresh can reset them. */
@@ -161,7 +165,7 @@ function reconcilePageSlices<State extends DocumentState & Slices>(
     const waypoint = {
       pathname: route.pathname,
       pattern: route.pattern,
-      delivery: { id: action.meta },
+      delivery: { id: deliveryIdOf(action) },
       localEdits: [],
       ...(restoredSlices?.length && { serverSlices: restoredSlices }),
     }
@@ -172,7 +176,7 @@ function reconcilePageSlices<State extends DocumentState & Slices>(
     const page = state.waypoint
     const { changes: refreshed, checkpoint } = action.payload
     const previouslyOwned = pickServerSlices(checkpoint, page.serverSlices)
-    const waypoint = { ...page, delivery: { id: action.meta }, localEdits: page.localEdits ?? [] }
+    const waypoint = { ...page, delivery: { id: deliveryIdOf(action) }, localEdits: page.localEdits ?? [] }
 
     next = { ...state, waypoint }
     changes = { ...refreshed, slices: { ...previouslyOwned, ...refreshed.slices } }
@@ -197,7 +201,7 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
     if (deliverComponentQueries.match(action)) return writeRejectedQueries(state, action.payload)
 
     if (finishDelivery.match(action)) {
-      if (state.waypoint.delivery?.id !== action.payload) return state
+      if (state.waypoint.delivery?.id !== deliveryIdOf(action)) return state
 
       const { delivery: _finished, ...waypoint } = state.waypoint
       return { ...state, waypoint }
@@ -218,7 +222,7 @@ function withoutNewerQueries(store: DocumentStore, update: ReturnType<typeof upd
   const claimed = claimDeliveredQueries(store, queries, deliveryResponse)
   if (claimed === queries) return update
 
-  return updateDelivery(update.meta, claimed ? { slices, queries: claimed } : { slices })
+  return updateDelivery(deliveryIdOf(update), claimed ? { slices, queries: claimed } : { slices })
 }
 
 /**
@@ -238,7 +242,7 @@ export function deliverChanges(store: DocumentStore, delivered: DeliveryAction) 
 
   store.dispatch(action)
 
-  if (store.getState().waypoint.delivery?.id !== action.meta) return
+  if (store.getState().waypoint.delivery?.id !== deliveryIdOf(action)) return
   // The page's component requests start after this commit, and the previous delivery's stop with it.
   if (!updateDelivery.match(action)) startResponseOrder(store)
   retainDeliveredQueries(store, queries, startDelivery.match(action))

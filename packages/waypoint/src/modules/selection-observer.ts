@@ -5,7 +5,7 @@ import type { ObservedRecord, PromiseReader, RecordField } from './promise-reade
 
 import { observeRecord, TrackedPromise } from './promise-reader'
 
-export type ModuleData = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
+export type SelectionFields = { data: Record<string, unknown>; loaderData: Record<string, unknown> }
 
 type ReadableStore<State> = Pick<Store<State>, 'getState' | 'subscribe'>
 
@@ -39,12 +39,12 @@ function componentRouteData(): never {
 }
 
 /**
- * If a selector has returned a record, `available` has the fields that are already ready. If `read()` suspended
+ * If a selector has returned a record, `availableData` has the fields that are already ready. If `read()` suspended
  * inside the selector, there's no record yet.
  */
 export type SelectionResult =
-  | { status: 'ready'; value: ModuleData }
-  | { status: 'pending'; dependencies: Set<TrackedPromise>; available?: Record<string, unknown> }
+  | { status: 'ready'; fields: SelectionFields }
+  | { status: 'pending'; dependencies: Set<TrackedPromise>; availableData?: Record<string, unknown> }
   | { status: 'failed'; error: unknown; producer?: string }
 
 /**
@@ -87,11 +87,11 @@ function evaluateSelection(
     }
   }
 
-  const fulfilled = Object.fromEntries(fulfilledFields)
+  const data = Object.fromEntries(fulfilledFields)
 
-  if (dependencies.size) return { status: 'pending', dependencies, available: fulfilled }
+  if (dependencies.size) return { status: 'pending', dependencies, availableData: data }
 
-  return { status: 'ready', value: { data: fulfilled, loaderData: loaderRecord.raw } }
+  return { status: 'ready', fields: { data, loaderData: loaderRecord.raw } }
 }
 
 /** Selectors return new records freely. Only changes to their own fields change the projection. */
@@ -112,7 +112,7 @@ function hasSettledDependency(result: SelectionResult) {
 }
 
 function isSameProjection(previous: SelectionResult, next: SelectionResult) {
-  return previous.status === 'ready' && next.status === 'ready' && equalFields(previous.value.data, next.value.data)
+  return previous.status === 'ready' && next.status === 'ready' && equalFields(previous.fields.data, next.fields.data)
 }
 
 /**

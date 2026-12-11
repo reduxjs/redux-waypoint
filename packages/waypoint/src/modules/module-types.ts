@@ -44,7 +44,7 @@ export type InputSchemas = { params: StandardSchemaV1; search: StandardSchemaV1 
 export type ParsedInputs = ModuleInputs<InputSchemas>
 
 /** A route receives only URL inputs. A component also receives its caller fields, spread directly onto the fallback. */
-type FallbackInputs<Inputs> = [Inputs] extends [never] ? {} : Inputs
+type FallbackInputs<Inputs> = ByModuleKind<Inputs, { route: {}; component: Inputs }>
 
 /** In each union branch, ErrorBoundary receives the framework failure in place of a caller field named error. */
 type ErrorInputs<Inputs> = Inputs extends unknown
@@ -71,7 +71,7 @@ export type ErrorBoundaryProps<Module = unknown, Inputs extends object = never> 
   }
 
 /** Component loaders and selectors receive the caller's JSX props. Route modules have no caller props. */
-type CallerArgs<Inputs> = [Inputs] extends [never] ? {} : { props: Inputs }
+type CallerArgs<Inputs> = ByModuleKind<Inputs, { route: {}; component: { props: Inputs } }>
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
 export type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
@@ -366,6 +366,10 @@ type WithUnionKeys<Union, All = Union> = Union extends object
  */
 type ModuleKind = 'route' | 'component'
 
+type ByModuleKind<Props, Cases extends Record<ModuleKind, unknown> = { [K in ModuleKind]: K }> = [Props] extends [never]
+  ? Cases['route']
+  : Cases['component']
+
 /** Unwrap what a route loader answers with. An `any` result has nothing to unwrap, so it's checked as it is. */
 type LoaderRecord<Result, Kind extends ModuleKind> = Kind extends 'component'
   ? Result
@@ -413,11 +417,9 @@ export type RoutePattern<Module> = [Module] extends [never]
  * component's selector can't read routes, because the same component can render under any route of the page. A
  * component is identified by its props schema or explicit caller inputs, including `{}` when it takes none.
  */
-type RouteLookup<Inputs> = [Inputs] extends [never]
-  ? {
-      routeData<Ancestor = never>(pattern: RoutePattern<Ancestor>): Omit<RouteData<Ancestor>, 'data'>
-    }
-  : {}
+type RouteLookup = {
+  routeData<Ancestor = never>(pattern: RoutePattern<Ancestor>): Omit<RouteData<Ancestor>, 'data'>
+}
 
 /**
  * Context for a synchronous module selector. Read a plain value directly, or suspend on a
@@ -429,8 +431,8 @@ export type SelectArgs<Module, Inputs extends object = never> = SelectorContext<
 
 type SelectorContext<Module, Inputs> = CallerArgs<Inputs> &
   ModuleInputs<Module> &
-  LoaderFields<Module, [Inputs] extends [never] ? 'route' : 'component'> &
-  RouteLookup<Inputs> & {
+  LoaderFields<Module, ByModuleKind<Inputs>> &
+  ByModuleKind<Inputs, { route: RouteLookup; component: {} }> & {
     read<Value>(value: Value): Awaited<Value>
   }
 
