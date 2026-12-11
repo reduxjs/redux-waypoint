@@ -6,6 +6,7 @@ import type { ActionArgs, ActionIssue, InputSchemas, ParsedInputs } from '../mod
 import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
 import type { BoundModule, DocumentStore } from './module-binding'
+import type { MatchedModule } from './route-inputs'
 
 import { preservedFields, readActionField, readFormFields } from '../actions/form-fields'
 import {
@@ -237,8 +238,7 @@ type ActionContext = {
   report: ReportFailure
   chain: readonly RouteNode[]
   owners: ReadonlyMap<number, string>
-  bindings: ReadonlyMap<string, BoundModule>
-  inputsByFile: ReadonlyMap<string, ParsedInputs>
+  modules: ReadonlyMap<string, MatchedModule>
   args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
   createStore(): DocumentStore
   signal: AbortSignal
@@ -275,13 +275,14 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer'], 
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, bindings, inputsByFile, args, createStore, signal, report, requireNoStore }: ActionContext,
+  { chain, owners, modules, args, createStore, signal, report, requireNoStore }: ActionContext,
 ): Promise<ActionOutcome> {
   const owner = chain.find((node) => owners.get(node.id) === call.owner)
-  const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
-  if (!owner || !action) return statusDocument(404)
+  const module = owner && modules.get(owner.file)
+  const action = module?.binding.actions?.get(call.name)
+  if (!module || !action) return statusDocument(404)
 
-  const reportAction = (error: unknown) => report(error, { phase: 'action', file: owner.file, action: call.name })
+  const reportAction = (error: unknown) => report(error, { phase: 'action', file: module.file, action: call.name })
   try {
     const validation = await waitForRequestWork(Promise.resolve(validateInput(action.input, call.input)), signal)
     if (validation.issues) {
@@ -300,7 +301,7 @@ export async function runAction(
     if (args.request.signal.aborted) return statusDocument(500)
 
     const store = createStore()
-    const run = async () => action.handler(validation.value, { ...inputsByFile.get(owner.file)!, ...args, store })
+    const run = async () => action.handler(validation.value, { ...module.inputs, ...args, store })
     const running = run()
 
     // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.

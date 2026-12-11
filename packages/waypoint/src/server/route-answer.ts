@@ -1,8 +1,9 @@
-import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
+import type { LoaderArgs } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
 import type { PageOptions, RouteOutcome } from './load-module'
-import type { BoundModule, DocumentStore } from './module-binding'
+import type { DocumentStore } from './module-binding'
+import type { MatchedModule } from './route-inputs'
 
 import { createPromiseReader } from '../modules/promise-reader'
 import { discardResponse, startRouteLoader } from './load-module'
@@ -10,7 +11,7 @@ import { copyResponse } from './middleware'
 import { varyOn } from './response-headers'
 
 /** A route loader's outcome when the page renders: its record, or the failure that its ErrorBoundary shows. */
-export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
+export type LoadedModule = MatchedModule & { outcome: Exclude<RouteOutcome, { kind: 'response' }> }
 
 /**
  * The deepest route's status and the merged headers the routes chose. A loader failure requires no-store
@@ -23,7 +24,7 @@ export type PageAnswer = PageOptions & {
   /** A route's loader failed where no ErrorBoundary can show the failure, so a document or HEAD answers 500. */
   unshownFailure: boolean
   /** Each matched file's settled outcome, for its views and selectors. */
-  outcomes: ReadonlyMap<string, RenderedOutcome>
+  modules: ReadonlyMap<string, LoadedModule>
 }
 
 /**
@@ -33,7 +34,7 @@ export type PageAnswer = PageOptions & {
 export type RouteAnswer = { kind: 'response'; response: Response } | PageAnswer
 
 /** A matched file whose loader has started, and whether an ErrorBoundary can show its failure. */
-type StartedRoute = { file: string; outcome: RouteOutcome | Promise<RouteOutcome>; hasErrorView: boolean }
+type StartedRoute = { module: MatchedModule; outcome: RouteOutcome | Promise<RouteOutcome>; hasErrorView: boolean }
 
 /**
  * Add a deeper route's headers to the headers of the routes above it. Its value of a header replaces theirs, but
@@ -84,11 +85,11 @@ async function answerRoutes(
   signal: AbortSignal,
   report: ReportFailure,
 ): Promise<RouteAnswer> {
-  const outcomes = new Map<string, RenderedOutcome>()
-  const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, outcomes }
+  const modules = new Map<string, LoadedModule>()
+  const page: PageAnswer = { kind: 'page', headers: new Headers(), failed: false, unshownFailure: false, modules }
 
-  for (const [index, { file, outcome: pending, hasErrorView }] of routes.entries()) {
-    const reportLoader = (error: unknown) => report(error, { phase: 'loader', file })
+  for (const [index, { module, outcome: pending, hasErrorView }] of routes.entries()) {
+    const reportLoader = (error: unknown) => report(error, { phase: 'loader', file: module.file })
     const outcome = await pending
 
     if (outcome.kind === 'response') {
@@ -100,7 +101,7 @@ async function answerRoutes(
       }
     }
 
-    outcomes.set(file, outcome)
+    modules.set(module.file, { ...module, outcome })
 
     if (outcome.kind === 'failed') {
       // Once the page has ended, a loader that uses its signal can fail because of it.
@@ -128,8 +129,7 @@ async function answerRoutes(
  */
 export function prepareRouteAnswer(
   chain: readonly RouteNode[],
-  bindings: ReadonlyMap<string, BoundModule>,
-  inputsByFile: ReadonlyMap<string, ParsedInputs>,
+  modules: ReadonlyMap<string, MatchedModule>,
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
   report: ReportFailure,
 ) {
@@ -137,13 +137,13 @@ export function prepareRouteAnswer(
   const routes: StartedRoute[] = []
   let hasErrorView = false
 
-  for (const { file } of chain) {
-    const module = bindings.get(file)!
-    hasErrorView ||= module.ErrorBoundary !== undefined
-    if (routes.some((route) => route.file === file)) continue
+  for (const [depth, { file }] of chain.entries()) {
+    const module = modules.get(file)!
+    hasErrorView ||= module.binding.ErrorBoundary !== undefined
+    if (module.firstDepth !== depth) continue
 
-    const outcome = startRouteLoader(file, module.loader, { ...loaderArgs, ...inputsByFile.get(file)! }, reader)
-    routes.push({ file, outcome, hasErrorView })
+    const outcome = startRouteLoader(file, module.binding.loader, { ...loaderArgs, ...module.inputs }, reader)
+    routes.push({ module, outcome, hasErrorView })
   }
 
   const answer = answerRoutes(routes, loaderArgs.request.signal, report)

@@ -9,11 +9,11 @@ import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
-import type { RenderedOutcome } from './route-answer'
+import type { LoadedModule } from './route-answer'
 
 import { TrackedPromise } from '../modules/promise-reader'
 import { parsePath } from '../routing/path'
-import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
+import { findMatchedRoute, serverOnlyRouteError } from '../routing/route-lookup'
 import { ModuleSelection } from './module-selection'
 
 /**
@@ -206,52 +206,23 @@ function locateRoute(
 /** A dependency that never settles. A route that waits on a failed route above it leaves the failure to that route. */
 const failedAbove = new TrackedPromise(new Promise(() => {}))
 
-/**
- * Let each file's selector read the routes above its outermost occurrence. Their loaders have settled, so `params`,
- * `search` and `loaderData` are ready at once. A selector waits only for the deferred fields it reads.
- */
-function createRouteLookup(
-  chain: readonly RouteNode[],
-  inputsByFile: ReadonlyMap<string, ParsedInputs>,
-  outcomes: ReadonlyMap<string, RenderedOutcome>,
-  browserFiles: ReadonlySet<string>,
-) {
-  const routeRecords = new Map<string, RouteRecord>()
-
-  function routeRecord(file: string): RouteRecord {
-    let routeRecord = routeRecords.get(file)
-
-    if (!routeRecord) {
-      const { params, search } = inputsByFile.get(file)!
-      const outcome = outcomes.get(file)!
-
-      routeRecord = {
-        params,
-        search,
-        get loaderData() {
-          // The route's ErrorBoundary presents its loader's failure. The selector below waits until the page ends.
-          if (outcome.kind === 'failed') throw failedAbove
-          return outcome.record.raw
-        },
-      }
-      routeRecords.set(file, routeRecord)
-    }
-
-    return routeRecord
+/** The stable data that descendant selectors can read about this module. */
+function routeRecord({ inputs, outcome }: LoadedModule): RouteRecord {
+  return {
+    ...inputs,
+    get loaderData() {
+      // The route's ErrorBoundary presents its loader's failure. The selector below waits until the page ends.
+      if (outcome.kind === 'failed') throw failedAbove
+      return outcome.record.raw
+    },
   }
+}
 
-  return (file: string): ReadRouteData => {
-    const above = routesAbove(chain, file)
-
-    return (pattern) => {
-      const route = findMatchedRoute(above, pattern)
-
-      // Browser code can't read a server-only route. Fail here too, so the server renders what the browser would.
-      if (browserFiles.has(file) && !browserFiles.has(route.file)) throw serverOnlyRouteError(pattern)
-
-      return routeRecord(route.file)
-    }
-  }
+type PresentationModule = {
+  binding: BoundModule
+  inputs: ParsedInputs
+  record: RouteRecord
+  selection: Pick<ModuleSelection<DocumentState>, 'current'>
 }
 
 /**
@@ -263,9 +234,7 @@ function createRouteLookup(
  */
 export function presentRouteModules(
   chain: readonly RouteNode[],
-  bindings: ReadonlyMap<string, BoundModule>,
-  inputsByFile: ReadonlyMap<string, ParsedInputs>,
-  outcomes: ReadonlyMap<string, RenderedOutcome>,
+  modules: ReadonlyMap<string, LoadedModule>,
   args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
   reader: PromiseReader,
   signal: AbortSignal,
@@ -274,7 +243,7 @@ export function presentRouteModules(
   report: ReportFailure,
 ) {
   // A Redux dispatch can change a route's selected props only if the route has a selector.
-  const hasSelectors = chain.some(({ file }) => bindings.get(file)!.select)
+  const hasSelectors = Array.from(modules.values()).some(({ binding }) => binding.select)
   const changes = presentationChanges(hasSelectors ? args.store : undefined, signal)
 
   const root = new ErrorOwner()
@@ -298,30 +267,27 @@ export function presentRouteModules(
     changes.wake()
   }
 
-  const selections = new Map<string, Pick<ModuleSelection<DocumentState>, 'current'>>()
-  const routeLookup = createRouteLookup(chain, inputsByFile, outcomes, browserFiles)
+  // Each module selects once per store snapshot and sees only the ancestors of its first occurrence.
+  const byFile = new Map<string, PresentationModule>()
+  for (const module of modules.values()) {
+    const { file, binding, inputs, outcome, firstDepth } = module
+    const above = chain.slice(0, firstDepth)
+    const routeData: ReadRouteData = (pattern) => {
+      const target = findMatchedRoute(above, pattern)
+      if (browserFiles.has(file) && !browserFiles.has(target.file)) throw serverOnlyRouteError(pattern)
+      return byFile.get(target.file)!.record
+    }
 
-  /**
-   * Reuse the same selection if a second node in the matched chain uses this file. A failed loader has no selection to
-   * run: its route presents the failure at once, and a retry runs that route again.
-   */
-  function selectOnce(file: string, module: BoundModule, inputs: ParsedInputs) {
-    const existing = selections.get(file)
-    if (existing) return existing
-
-    const outcome = outcomes.get(file)!
-    let selection: Pick<ModuleSelection<DocumentState>, 'current'>
-
+    let selection: PresentationModule['selection']
     if (outcome.kind === 'failed') {
       const failure: FailedSelection = { status: 'failed', error: outcome.error, producer: file }
       selection = { current: () => failure }
     } else {
-      const context = { file, reader, store: args.store, inputs, signal, routeData: routeLookup(file) }
-      selection = new ModuleSelection(outcome.record, module.select, context, (result) => onSettle(file, result))
+      const context = { file, reader, store: args.store, inputs, signal, routeData }
+      selection = new ModuleSelection(outcome.record, binding.select, context, (result) => onSettle(file, result))
     }
 
-    selections.set(file, selection)
-    return selection
+    byFile.set(file, { binding, inputs, record: routeRecord(module), selection })
   }
 
   const { pathname, search } = new URL(args.request.url)
@@ -331,9 +297,7 @@ export function presentRouteModules(
   let revealedWithOwner = true
 
   const routes = chain.map((node, depth) => {
-    const module = bindings.get(node.file)!
-    const inputs = inputsByFile.get(node.file)!
-    const selection = selectOnce(node.file, module, inputs)
+    const { binding: module, inputs, selection } = byFile.get(node.file)!
 
     const { key, location } = locateRoute(node, parent, urlSegments, args.params)
     parent = location
@@ -366,7 +330,7 @@ export function presentRouteModules(
 
   // Establish boundary ownership before a selection can report a failure, including
   // failures in descendants that React never reaches.
-  for (const selection of selections.values()) selection.current()
+  for (const { selection } of byFile.values()) selection.current()
 
   // A failed loader that no ErrorBoundary can show answers the document with a 500 before its shell is sent.
   if (root.readiness('region').status === 'failed') reportRootFailure(null)
