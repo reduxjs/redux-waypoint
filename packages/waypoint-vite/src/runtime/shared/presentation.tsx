@@ -185,11 +185,15 @@ function useSlotProviderProps(
   if (context.mode === 'browser') {
     const updating = context.delivery.updates.reached(through)
     if (updating) use(updating)
-  } else if (context.mode === 'document' && id !== undefined) {
-    context.slots.acknowledge(id, slot)
+
+    // Passing live state as a hydration snapshot would replace React Redux's subscription after each store change.
+    return snapshot === undefined ? { store } : { store, serverState: snapshot }
   }
 
-  return context.mode === 'discovery' ? { store } : { store, serverState: snapshot ?? store.getState() }
+  if (context.mode === 'discovery') return { store }
+
+  if (id !== undefined) context.slots.acknowledge(id, slot)
+  return { store, serverState: snapshot ?? store.getState() }
 }
 
 /** Give server-rendered content its Redux provider and, when needed, a boundary for descendant failures. */
