@@ -248,23 +248,34 @@ async function handleRequest(
   }
 }
 
+interface RequestHandlerOptions {
+  routes: readonly RouteNode[]
+  modules: ModuleTable
+  createStore: StoreFactory
+  render: RenderDocument
+  middleware?: readonly RequestMiddleware[] | undefined
+  components?: ComponentEndpoint | undefined
+  /** Route files whose selectors also run in the browser. */
+  browserFiles?: ReadonlySet<string> | undefined
+  reportError?: RequestErrorReporter | undefined
+}
+
 /**
  * Serve GET and HEAD requests with a page, and POST requests with an action. A GET that names a managed component
  * loads only that component, under the page's route. Application middleware runs first, then route matching and input
  * validation, then the middleware of each matched route. The store and loaders, the action, or the component start
  * only after every middleware continues. Renderers share module execution, failure ownership and request cleanup.
- * `browserFiles` names the route files whose selectors also run in the browser.
  */
-export function createRequestHandler(
-  routes: readonly RouteNode[],
-  modules: ModuleTable,
-  createStore: StoreFactory,
-  render: RenderDocument,
-  applicationMiddleware: readonly RequestMiddleware[] = [],
-  components?: ComponentEndpoint,
-  browserFiles: ReadonlySet<string> = new Set(),
-  reportError?: RequestErrorReporter,
-) {
+export function createRequestHandler({
+  routes,
+  modules,
+  createStore,
+  render,
+  middleware: applicationMiddleware = [],
+  components,
+  browserFiles = new Set<string>(),
+  reportError,
+}: RequestHandlerOptions) {
   if (reportError !== undefined && typeof reportError !== 'function')
     throw new TypeError('The application reportError export must be a function.')
 

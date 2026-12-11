@@ -37,20 +37,18 @@ async function openPage(
 ) {
   let document: MatchedDocument | undefined
 
-  const handle = createRequestHandler(
-    defineRoutes(declarations),
+  const handle = createRequestHandler({
+    routes: defineRoutes(declarations),
     modules,
-    createDefaultStore,
-    async (matched) => {
+    createStore: createDefaultStore,
+    render: async (matched) => {
       document = matched
 
       // The page's work lasts until its body ends, so a body that never ends keeps the selections running.
       return new Response(new ReadableStream())
     },
-    [],
-    undefined,
     browserFiles,
-  )
+  })
 
   const response = await handle(new Request(new URL(path, 'https://example.com')))
   if (!document) throw new Error(`Expected "${path}" to start a page`)

@@ -79,14 +79,12 @@ export function createDocumentHandler(
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   }
 
-  return createRequestHandler(
+  return createRequestHandler({
     routes,
     modules,
     createStore,
     render,
-    applicationMiddleware,
-    undefined,
-    undefined,
+    middleware: applicationMiddleware,
     reportError,
-  )
+  })
 }

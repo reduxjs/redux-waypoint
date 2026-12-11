@@ -176,7 +176,7 @@ test('an inherited ErrorBoundary uses the location of the route occurrence that 
     group: { ErrorBoundary: () => null, default: ({ children }: { children: ReactNode }) => children },
     page: { default: () => null },
   }
-  await createRequestHandler(routes, modules, createDefaultStore, render)(request('/a/1/b/2/c'))
+  await createRequestHandler({ routes, modules, createStore: createDefaultStore, render })(request('/a/1/b/2/c'))
 
   expect(bases).toEqual([['/a/1'], ['/a/1', '/a/1/b/2'], ['/a/1', '/a/1/b/2']])
 })
@@ -191,7 +191,12 @@ test.each(['/', '/?size=private-value', '/?size=1&size=2', '/?size=%', '/?bad%FF
       shell: { default: () => null, loader },
       page: { default: () => null, search: z.object({ size: z.string().regex(/^\d+$/, 'private schema message') }) },
     }
-    const handle = createRequestHandler(defineRoutes([layout('shell', [index('page')])]), modules, store, render)
+    const handle = createRequestHandler({
+      routes: defineRoutes([layout('shell', [index('page')])]),
+      modules,
+      createStore: store,
+      render,
+    })
 
     for (const init of [{}, { headers: { Accept: 'text/x-component' } }, { method: 'HEAD' }]) {
       const response = await handle(request(path, init))
@@ -215,12 +220,12 @@ test('validator exceptions are safe internal errors and a disconnected request s
   const schema: StandardSchemaV1 = { '~standard': { version: 1, vendor: 'test', validate: () => gate.promise } }
   const store = vi.fn(createDefaultStore)
   const render = vi.fn(async () => new Response('Rendered'))
-  const handle = createRequestHandler(
-    defineRoutes([index('page')]),
-    { page: { default: () => null, search: schema } },
-    store,
+  const handle = createRequestHandler({
+    routes: defineRoutes([index('page')]),
+    modules: { page: { default: () => null, search: schema } },
+    createStore: store,
     render,
-  )
+  })
 
   const abort = new AbortController()
   const abandoned = handle(request('/', { signal: abort.signal }))

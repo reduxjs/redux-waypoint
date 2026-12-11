@@ -331,16 +331,16 @@ export function createFlightHandler({
 
   // A client route's selector also runs in the browser, which has none of a server-only route's data.
   const browserFiles = new Set(views.keys())
-  const handle = createRequestHandler(
+  const handle = createRequestHandler({
     routes,
     modules,
     createStore,
     render,
     middleware,
-    endpoint,
+    components: endpoint,
     browserFiles,
     reportError,
-  )
+  })
 
   return async (request: Request) => {
     const kind = pageFlightKind(request)

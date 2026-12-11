@@ -344,14 +344,14 @@ describe('a component request to the request handler', () => {
       },
     }
 
-    const handle = createRequestHandler(
-      defineRoutes([layout('shell', [route('projects/:id', 'project')])]),
+    const handle = createRequestHandler({
+      routes: defineRoutes([layout('shell', [route('projects/:id', 'project')])]),
       modules,
       createStore,
-      renderPage,
-      [observe('app'), ...applicationMiddleware],
-      endpoint ? { loadable, render } : undefined,
-    )
+      render: renderPage,
+      middleware: [observe('app'), ...applicationMiddleware],
+      components: endpoint ? { loadable, render } : undefined,
+    })
 
     return { handle, events, documents, createStore, routeLoader, renderPage, render }
   }
@@ -464,14 +464,13 @@ describe('a component request to the request handler', () => {
       return new Response(new ReadableStream())
     })
 
-    const handle = createRequestHandler(
-      defineRoutes([route('projects/:id', 'project')]),
-      { project: { default: () => null } },
+    const handle = createRequestHandler({
+      routes: defineRoutes([route('projects/:id', 'project')]),
+      modules: { project: { default: () => null } },
       createStore,
-      async () => new Response('The project page'),
-      [],
-      { loadable, render },
-    )
+      render: async () => new Response('The project page'),
+      components: { loadable, render },
+    })
 
     return {
       handle,
