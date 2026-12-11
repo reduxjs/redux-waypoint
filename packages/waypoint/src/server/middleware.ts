@@ -106,6 +106,11 @@ function discardDownstream(downstream: Promise<Response> | undefined, passSignal
   )
 }
 
+type MiddlewareSignals = {
+  disconnectSignal: AbortSignal
+  passSignal: AbortSignal
+}
+
 /**
  * Run one middleware around the rest of the chain. If it returns nothing, continue the chain, or use the
  * downstream response when it already called `next()`.
@@ -113,8 +118,7 @@ function discardDownstream(downstream: Promise<Response> | undefined, passSignal
 async function runStep(
   step: MiddlewareStep,
   downstream: Downstream,
-  disconnectSignal: AbortSignal,
-  passSignal: AbortSignal,
+  { disconnectSignal, passSignal }: MiddlewareSignals,
   report: (error: unknown) => void,
 ): Promise<Response> {
   let nextResponse: Promise<Response> | undefined
@@ -180,6 +184,11 @@ function runLast(
   }
 }
 
+type MiddlewareOptions = MiddlewareSignals & {
+  report?: ReportFailure | undefined
+  applyCachePolicy?: ((response: Response) => Response) | undefined
+}
+
 /**
  * Run `steps` in order around `last`. Without middleware, a synchronous `last` still answers synchronously.
  * A middleware wait ends on disconnect. The pass signal also ends with the delivered response body, so it
@@ -188,11 +197,10 @@ function runLast(
 export function runMiddleware(
   steps: readonly MiddlewareStep[],
   last: Downstream,
-  disconnectSignal: AbortSignal,
-  passSignal: AbortSignal,
-  report: ReportFailure = logFailure,
-  applyCachePolicy?: (response: Response) => Response,
+  options: MiddlewareOptions,
 ): Response | Promise<Response> {
+  const { disconnectSignal, passSignal, report = logFailure, applyCachePolicy } = options
+
   // Each next() receives the policy required by the request, even if a deeper layer replaced the headers.
   function run(index: number): Response | Promise<Response> {
     const response = dispatch(index)
@@ -219,7 +227,7 @@ export function runMiddleware(
     if (typeof step !== 'function')
       return recover(new TypeError(`Middleware step ${index} is not a function.`), disconnectSignal, reportStep)
 
-    return runStep(step, () => run(index + 1), disconnectSignal, passSignal, reportStep)
+    return runStep(step, () => run(index + 1), options, reportStep)
   }
 
   return run(0)

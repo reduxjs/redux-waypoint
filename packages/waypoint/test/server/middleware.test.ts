@@ -1296,7 +1296,12 @@ describe('middleware that chooses a cache policy after next()', () => {
     work.requireNoStore()
 
     const run = (response: Response) =>
-      runMiddleware([], () => response, work.disconnectSignal, work.request.signal, work.report, work.applyCachePolicy)
+      runMiddleware([], () => response, {
+        disconnectSignal: work.disconnectSignal,
+        passSignal: work.request.signal,
+        report: work.report,
+        applyCachePolicy: work.applyCachePolicy,
+      })
 
     const mutable = new Response(null)
     expect(run(mutable)).toBe(mutable)
@@ -1694,7 +1699,10 @@ test('a missing step in a running chain answers a logged 500 page instead of ski
     steps[0] = () => {}
     steps[2] = authorizeStep
 
-    const response = await runMiddleware(steps, page, new AbortController().signal, new AbortController().signal)
+    const response = await runMiddleware(steps, page, {
+      disconnectSignal: new AbortController().signal,
+      passSignal: new AbortController().signal,
+    })
 
     expect(response.status).toBe(500)
     expect(report).toHaveBeenCalledOnce()
