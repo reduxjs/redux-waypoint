@@ -2,7 +2,7 @@ import type { RequestErrorReporter, RequestMiddleware } from '../modules/module-
 import type { DocumentRendering, RequestContext } from '../request-context'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
-import type { ActionCall, FormSubmission } from './actions'
+import type { ActionRequest, FormSubmission } from './actions'
 import type { ComponentCall } from './component-requests'
 import type { MatchedRoute } from './matched-route'
 import type { BoundModule, DocumentStore, ModuleTable } from './module-binding'
@@ -13,7 +13,7 @@ import { actionHeader } from '../actions/protocol'
 import { componentHeader } from '../modules/component-protocol'
 import { createRequestContext, documentAttributes, documentNonce, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
-import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
+import { collectActionOwnerIds, readActionRequest, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { readComponentCall } from './component-requests'
 import { requestReporter } from './error-reporting'
 import { resolveMatchedRoute } from './matched-route'
@@ -74,7 +74,7 @@ type Caller = 'http' | 'waypoint-fetch' | 'native-form'
 
 type Call =
   | { kind: 'page'; submission?: FormSubmission }
-  | { kind: 'action'; action: ActionCall }
+  | { kind: 'action'; actionRequest: ActionRequest }
   | { kind: 'component'; component: ComponentCall; endpoint: ComponentEndpoint }
 
 async function matchRoute(
@@ -141,11 +141,11 @@ async function serveMatchedRoute(
     const createStore = () => app.createStore(route.state, undefined, context)
 
     if (call.kind === 'action') {
-      const outcome = await runAction(call.action, {
+      const outcome = await runAction(call.actionRequest, {
         requireNoStore: work.requireNoStore,
         report: work.report,
         chain: route.chain,
-        owners: await app.actionOwners,
+        actionOwnerIds: await app.actionOwnerIds,
         args: { request: pass.request, context },
         createStore,
         disconnectSignal: work.disconnectSignal,
@@ -222,20 +222,20 @@ async function handleRequest(
     if (request.method !== 'POST') return matchAndServe({ kind: 'page' }, pass)
 
     // Check the original protocol headers even if middleware changed its own request headers.
-    const action = await readActionCall(incoming, request)
-    if (action instanceof Response) return action
-    if (action.answer === 'document') {
+    const actionRequest = await readActionRequest(incoming, request)
+    if (actionRequest instanceof Response) return actionRequest
+    if (actionRequest.answer === 'document') {
       caller = 'native-form'
       work.requireNoStore()
     }
 
     // Restore the bounded body consumed by validation for route middleware and the handler.
     const submission = new Request(request, {
-      body: action.body,
+      body: actionRequest.body,
       referrer: request.referrer,
       referrerPolicy: request.referrerPolicy,
     })
-    return matchAndServe({ kind: 'action', action }, { ...pass, request: submission })
+    return matchAndServe({ kind: 'action', actionRequest }, { ...pass, request: submission })
   })
 
   return work.deliver(responseForCaller(response, caller))
@@ -284,7 +284,7 @@ export function createRequestHandler(
     browserFiles,
     components,
     allowedMethods,
-    actionOwners: nameActionOwners(routes, bindings),
+    actionOwnerIds: collectActionOwnerIds(routes, bindings),
   }
 
   return (incoming: Request) => handleRequest(incoming, app, reportError)

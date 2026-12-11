@@ -118,8 +118,8 @@ export class RoutePresentation {
   private presented?: SettledSelection<DocumentState>
 
   constructor(
-    /** The name the browser uses for this node's actions, if its module declares any. */
-    readonly actionOwner: string | undefined,
+    /** The action owner ID the browser sends for this route occurrence. */
+    readonly actionOwnerId: string | undefined,
     readonly node: Pick<RouteNode, 'kind' | 'pattern'>,
     readonly file: string,
     readonly key: string,
@@ -236,7 +236,7 @@ export function presentRouteModules(
   args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
   reader: PromiseReader,
   selectionSignal: AbortSignal,
-  actionOwners: ReadonlyMap<number, string>,
+  actionOwnerIds: ReadonlyMap<number, string>,
   browserFiles: ReadonlySet<string>,
   report: ReportFailure,
 ) {
@@ -313,9 +313,9 @@ export function presentRouteModules(
     const revealedWithBoundary =
       boundary?.depth === depth || (!module.Pending && (routes.at(-1)?.revealedWithBoundary ?? true))
 
-    const actionOwner = actionOwners.get(node.id)
+    const actionOwnerId = actionOwnerIds.get(node.id)
     const presentation = new RoutePresentation(
-      actionOwner,
+      actionOwnerId,
       node,
       node.file,
       key,

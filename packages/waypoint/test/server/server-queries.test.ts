@@ -12,7 +12,7 @@ import { action, createContextKey, defineRoutes, response, route } from '../../s
 import { actionIdentity } from '../../src/actions/protocol'
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
 import { createRequestContext } from '../../src/request-context'
-import { actionOwner } from '../../src/server/actions'
+import { actionOwnerId } from '../../src/server/actions'
 import { defineStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -191,7 +191,7 @@ async function actionRequest(name: 'borrow' | 'checkOut', id: string, reader: st
       Origin: 'https://example.com',
       'Sec-Fetch-Site': 'same-origin',
       'X-Reader': reader,
-      'X-Waypoint-Action': actionIdentity(await actionOwner(routes, node), name),
+      'X-Waypoint-Action': actionIdentity(await actionOwnerId(routes, node), name),
     },
   })
 }

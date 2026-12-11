@@ -22,26 +22,26 @@ type RouteRendering = { views: ClientViews; updates: StateUpdates } & (
 )
 
 /**
- * The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. A
+ * The browser calls a route's actions at the page URL using the declaring route's action owner ID. A
  * Form needs the names of the fields each action preserves. A page that answers an invalid form submission gives the
  * submission to the route whose action it submitted. The server has already left out its other fields.
  */
 function routeActions(
-  { actionOwner, module, location }: MatchedRoute,
+  { actionOwnerId, module, location }: MatchedRoute,
   submission: MatchedDocument['submission'],
 ): RouteActions | undefined {
-  if (!actionOwner || !module.actions) return undefined
+  if (!actionOwnerId || !module.actions) return undefined
 
   const preserve = Object.fromEntries(
     [...module.actions].flatMap(([name, action]) => (action.preserve?.length ? [[name, action.preserve]] : [])),
   )
   const actions: RouteActions = {
-    owner: actionOwner,
+    owner: actionOwnerId,
     names: [...module.actions.keys()],
     url: location.pathname + location.search,
     ...(Object.keys(preserve).length && { preserve }),
   }
-  if (submission?.owner !== actionOwner) return actions
+  if (submission?.owner !== actionOwnerId) return actions
 
   const { name, issues, values } = submission
   return { ...actions, submission: { name, issues, values } }

@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { action, defineRoutes, documentRendering, route } from '../../src'
 import { actionFieldName } from '../../src/actions/form-fields'
 import { actionIdentity } from '../../src/actions/protocol'
-import { actionOwner } from '../../src/server/actions'
+import { actionOwnerId } from '../../src/server/actions'
 import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore } from '../../src/store'
 
@@ -104,13 +104,13 @@ test('the page for an invalid native submission starts complete, and its middlew
     },
   ])
 
-  const owner = await actionOwner(routes, routes[0]!)
+  const ownerId = await actionOwnerId(routes, routes[0]!)
   const response = await app.handle(
     new Request('https://example.com/notes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'same-origin' },
       body: new URLSearchParams([
-        [actionFieldName(actionIdentity(owner, 'save')), ''],
+        [actionFieldName(actionIdentity(ownerId, 'save')), ''],
         ['note', ''],
       ]),
     }),

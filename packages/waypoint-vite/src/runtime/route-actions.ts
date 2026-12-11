@@ -19,8 +19,8 @@ import { useContext, useMemo } from 'react'
 export type InvalidSubmission = { name: string; issues: readonly ActionIssue[]; values: FormFields }
 
 /**
- * RSC describes a route's actions to its client view: the server's name for their route, the page URL to post to, the
- * names of the fields each action preserves and, on a page that answers an invalid form submission, that submission.
+ * The route's client view receives its action owner ID, action names, POST URL and preserved field names.
+ * A page redisplaying an invalid native submission also receives that submission's validation result.
  */
 export type RouteActions = {
   owner: string
@@ -94,7 +94,7 @@ async function untilRefreshed(refreshed: Promise<void>, signal: AbortSignal | un
  */
 export async function callAction(
   controller: NavigationController,
-  { owner, url }: RouteActions,
+  { owner: ownerId, url }: RouteActions,
   name: string,
   input: unknown,
   { signal }: ActionOptions = {},
@@ -103,7 +103,7 @@ export async function callAction(
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': jsonType, [actionHeader]: actionIdentity(owner, name) },
+    headers: { 'Content-Type': jsonType, [actionHeader]: actionIdentity(ownerId, name) },
     body: input === undefined ? '' : JSON.stringify(input),
     // Waypoint names an action's redirect in a header. Any other redirect isn't an answer Waypoint sent.
     redirect: 'manual',
@@ -168,7 +168,7 @@ export function useRouteActions(actions: RouteActions | undefined): BoundActions
   return useMemo(() => {
     if (!actions) return undefined
 
-    const { owner, url, preserve, submission } = actions
+    const { owner: ownerId, url, preserve, submission } = actions
 
     const call = (name: string) => {
       const callable = (input?: unknown, options?: ActionOptions) =>
@@ -176,7 +176,7 @@ export function useRouteActions(actions: RouteActions | undefined): BoundActions
 
       registerFormTarget(callable, {
         url,
-        identity: actionIdentity(owner, name),
+        identity: actionIdentity(ownerId, name),
         // An action can be named like an Object.prototype member, so read only the server's own entries.
         preserve: preserve && Object.hasOwn(preserve, name) ? preserve[name]! : [],
         submission: submission?.name === name ? { status: 'invalid', ...submission } : undefined,
