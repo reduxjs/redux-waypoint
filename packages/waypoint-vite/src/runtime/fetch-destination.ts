@@ -1,10 +1,10 @@
+import type { Delivery } from './delivery'
 import type { DestinationShell, FlightDestination, RefreshCheckpoint } from './model'
-import type { ReceivedUpdates } from './state-updates'
 
 import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 
-import { readComponentFrames } from './component-frames'
+import { readDeliveryContent } from './delivery'
 import { decodeDelivery, decodeFlight } from './flight-browser'
 import { flightType, hasFlightBody, revalidateHeader } from './flight-protocol'
 import { DocumentRequired } from './model'
@@ -14,9 +14,9 @@ import { readStateUpdates } from './state-updates'
 export interface Destination {
   url: URL
   refreshCheckpoint?: RefreshCheckpoint
-  model: FlightDestination
-  updates: ReceivedUpdates
-  readComponent: ReturnType<typeof readComponentFrames>['read'] | undefined
+  route: FlightDestination['route']
+  changes: FlightDestination['changes']
+  delivery: Delivery
 }
 
 /** Check that the Flight response describes the destination, including the final pathname after a redirect. */
@@ -51,34 +51,23 @@ async function untilAborted<T>(work: PromiseLike<T>, signal: AbortSignal) {
 }
 
 /**
- * Fetch a destination and wait until React can show it. A navigation commits in one synchronous render, where content
- * that suspends hides everything up to the nearest Pending or Suspense boundary, which may be the whole document. So
- * wait for the updates, client modules and component frames SSR used to render the shell. Content inside a boundary
- * can keep streaming while the browser shows its fallback.
+ * A navigation commits in one synchronous render. Wait for the updates, client modules and component frames
+ * SSR used above the destination's first Pending or Suspense boundary. Content inside can keep streaming.
  */
-export async function fetchDestination(
-  url: URL,
-  signal: AbortSignal,
-  revalidate = false,
-  shownComponents?: string,
-): Promise<Destination> {
-  const { frames, ...destination } = await readDestination(url, signal, revalidate, shownComponents)
-
-  const shell = await untilAborted(destination.model.shell, signal)
+async function waitForShell(pending: FlightDestination['shell'], { frames, updates, signal }: Delivery) {
+  const shell = await untilAborted(pending, signal)
   if (!isShell(shell) || (shell.componentFrames.length > 0 && !frames)) {
     throw new Error('Unexpected Waypoint destination.')
   }
 
   await untilAborted(
     Promise.all([
-      destination.updates.arrived(shell.through),
+      updates.arrived(shell.through),
       clientModulesLoaded(shell.modules),
       ...shell.componentFrames.map((key) => frames?.arrived(key)),
     ]),
     signal,
   )
-
-  return { ...destination, readComponent: frames?.read }
 }
 
 /**
@@ -121,12 +110,12 @@ async function fetchPage(url: URL, headers: Record<string, string>, signal: Abor
  * Decode the destination shell first. Deferred content and slice updates still belong to this request. A refresh
  * names the loadable components the page shows, so the server renders them before the refresh commits.
  */
-async function readDestination(
+export async function fetchDestination(
   url: URL,
   signal: AbortSignal,
-  revalidate: boolean,
-  shownComponents: string | undefined,
-) {
+  revalidate = false,
+  shownComponents?: string,
+): Promise<Destination> {
   const headers: Record<string, string> = { Accept: flightType }
   if (revalidate) headers[revalidateHeader] = '1'
   if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
@@ -152,18 +141,20 @@ async function readDestination(
   const model = await decodeFlight<FlightDestination>(content)
   if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')
 
-  const frames = model.components && readComponentFrames(model.components, signal, reportError)
+  const delivery = { ...readDeliveryContent(model, { signal, onError: reportError }), updates }
+  const destination: Destination = { url: finalUrl, route: model.route, changes: model.changes, delivery }
 
-  const destination = { url: finalUrl, model, updates, frames }
-  if (!revalidate) return destination
+  if (revalidate) {
+    // Keep the page visible until SSR finishes visiting the refreshed views and their component frames have arrived.
+    // Unused loader fields may still stream.
+    const checkpoint = await model.refreshCheckpoint
+    if (!checkpoint?.changes?.slices || !checkpoint.state) throw new Error('The current page could not be refreshed.')
 
-  // Keep the current page visible until SSR has finished visiting the refreshed views
-  // and their component frames have reached this browser. Unused loader fields may still stream.
-  const checkpoint = await model.refreshCheckpoint
-  if (!checkpoint?.changes?.slices || !checkpoint.state) throw new Error('The current page could not be refreshed.')
+    await delivery.frames?.complete
+    signal.throwIfAborted()
+    destination.refreshCheckpoint = checkpoint
+  }
 
-  await frames?.complete
-  signal.throwIfAborted()
-
-  return { ...destination, refreshCheckpoint: checkpoint }
+  await waitForShell(model.shell, delivery)
+  return destination
 }

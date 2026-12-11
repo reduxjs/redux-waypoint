@@ -20,7 +20,7 @@ import { expect, test, vi } from 'vitest'
 
 import { readVisits, visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
-import { createDocumentContext } from '../src/runtime/document-context'
+import { receiveDocument } from '../src/runtime/document-context'
 import { DocumentSlots } from '../src/runtime/document-slots'
 import { readStateUpdates, StateUpdates } from '../src/runtime/state-updates'
 
@@ -673,32 +673,25 @@ test('a view that asks for an update frame after its finished delivery retires r
   expect(recover).not.toHaveBeenCalled()
 })
 
-test('hydrating views wait for the document update frames, while SSR renders each view from its snapshot', async () => {
+test('a hydrating view waits for the document store to apply its update frame', async () => {
   const server = createStore(route)
   const initial = server.getState()
   const updates = new StateUpdates(server)
   const slots = new DocumentSlots(server, initial, updates)
   const model = slots.content(null)
-  const [ssrUpdates, browserUpdates] = updates.stream.tee()
-
-  const restore = (stream: ReadableStream<StateChanges>, serverSlots?: DocumentSlots) =>
-    createDocumentContext(
-      (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
-      { ...model, updates: stream },
-      (error) => {
-        throw error
-      },
-      new AbortController().signal,
-      serverSlots,
-    )
-
-  const ssr = restore(ssrUpdates, slots)
-  const browser = restore(browserUpdates)
-  expect(ssr.updates).toBeUndefined()
+  const browser = receiveDocument(
+    { ...model, updates: updates.stream },
+    {
+      mode: 'browser',
+      createStore: (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+      onError: rethrow,
+      signal: new AbortController().signal,
+    },
+  )
 
   // Finishing the slots takes the document snapshot. A later dispatch reaches the browser as an update frame.
   slots.finish()
-  const firstFrame = browser.updates?.reached(1)
+  const firstFrame = browser.delivery.updates.reached(1)
   expect(firstFrame).toBeInstanceOf(Promise)
 
   server.dispatch(visits.actions.increment())
@@ -724,14 +717,17 @@ test('a hydrating view keeps waiting, and the document reports the error, when i
   })
 
   const onError = vi.fn()
-  const browser = createDocumentContext(
-    (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+  const browser = receiveDocument(
     { ...model, updates },
-    onError,
-    new AbortController().signal,
+    {
+      mode: 'browser',
+      createStore: (location, snapshot) => createStore(location, { ...initial, ...snapshot }),
+      onError,
+      signal: new AbortController().signal,
+    },
   )
   await browser.store
-  const firstFrame = browser.updates?.reached(1)
+  const firstFrame = browser.delivery.updates.reached(1)
 
   fail()
   await vi.waitFor(() => expect(onError).toHaveBeenCalledExactlyOnceWith(failure))
@@ -748,15 +744,16 @@ test('the first document snapshot records the server slices that a later refresh
   const model = slots.content(null)
   slots.finish()
 
-  const context = createDocumentContext(
-    (route, snapshot) => createStore(route, { ...initial, ...snapshot }),
+  const { store } = receiveDocument(
     { ...model, updates: updates.stream },
-    (error) => {
-      throw error
+    {
+      mode: 'browser',
+      createStore: (route, snapshot) => createStore(route, { ...initial, ...snapshot }),
+      onError: rethrow,
+      signal: new AbortController().signal,
     },
-    new AbortController().signal,
   )
-  const browser = await context.store
+  const browser = await store
   expect(browser.getState()).toMatchObject({ visits: 1, waypoint: { serverSlices: ['visits'] } })
   browser.dispatch(refreshDelivery({ slices: {} }, initial))
   expect(browser.getState()).toMatchObject({ visits: 0 })

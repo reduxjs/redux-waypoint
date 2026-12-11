@@ -8,9 +8,9 @@ import type {
   BrowserSelector,
   DocumentSlot,
   DocumentState,
-  DocumentStore,
   FlightInputs,
   FlightRecord,
+  LoadedComponent,
   Slot,
 } from './model'
 import type { RouteActions } from './route-actions'
@@ -94,29 +94,25 @@ export function useDocument() {
 }
 
 /** Set up the HTML shell and the shared document context for the route tree. */
-export function DocumentProvider({
-  context,
-  browserStore,
-  children,
-}: {
-  context: DocumentContextValue
-  browserStore?: DocumentStore
-  children: ReactNode
-}) {
+export function DocumentProvider({ context }: { context: DocumentContextValue }) {
+  const { root, reader } = context.delivery
+  const browserStore = context.mode === 'browser' ? context.store : undefined
+  const attributes = context.mode === 'discovery' ? undefined : context.attributes
+
   useEffect(() => {
-    if (browserStore) return context.reader.observeStore(browserStore)
-  }, [browserStore, context.reader])
+    if (browserStore) return reader.observeStore(browserStore)
+  }, [browserStore, reader])
 
   return (
     <DocumentContext.Provider value={context}>
       <Suspense fallback={null}>
-        <html {...context.attributes?.html}>
-          <head {...context.attributes?.head}>
+        <html {...attributes?.html}>
+          <head {...attributes?.head}>
             <meta charSet="utf-8" />
           </head>
-          <body {...context.attributes?.body}>
-            <SelectionErrorBoundary delivery={children} fallback={<h1>Internal Server Error</h1>}>
-              {children}
+          <body {...attributes?.body}>
+            <SelectionErrorBoundary delivery={root} fallback={<h1>Internal Server Error</h1>}>
+              {root}
             </SelectionErrorBoundary>
           </body>
         </html>
@@ -130,27 +126,31 @@ export function DeliveredComponent({
   updates,
   children,
 }: {
-  updates: DocumentContextValue['updates']
+  updates: LoadedComponent['updates']
   children: ReactNode
 }) {
   const context = useDocument()
-  const delivered = useMemo(() => ({ ...context, updates }), [context, updates])
+  const delivered = useMemo(() => {
+    if (context.mode !== 'browser') throw new Error('Only the browser renders an independent component response.')
+
+    return { ...context, delivery: { ...context.delivery, updates } }
+  }, [context, updates])
 
   return <DocumentContext.Provider value={delivered}>{children}</DocumentContext.Provider>
 }
 
 /** Keep the same React position when a hydrated SSR slot receives a ready navigation view. */
 export function RouteSlot(props: DocumentSlot | { children: ReactNode }) {
-  const { slots } = useDocument()
+  const context = useDocument()
 
   if ('children' in props) return props.children
 
-  slots?.request(props.id, props.slot)
+  if (context.mode === 'document') context.slots.request(props.id, props.slot)
   return use(props.result)
 }
 
 export function useRouteInputs(inputs: FlightInputs) {
-  const { decodeRecord } = useDocument()
+  const { decodeRecord } = useDocument().delivery
   return useMemo(() => decodeRouteInputs(inputs, decodeRecord), [inputs, decodeRecord])
 }
 
@@ -180,14 +180,16 @@ function useSlotProviderProps(
   through: number,
 ) {
   const context = useDocument()
-  const store = use(context.store)
+  const store = context.mode === 'document' ? use(context.store) : context.store
 
-  const updating = context.updates?.reached(through)
-  if (updating) use(updating)
+  if (context.mode === 'browser') {
+    const updating = context.delivery.updates.reached(through)
+    if (updating) use(updating)
+  } else if (context.mode === 'document' && id !== undefined) {
+    context.slots.acknowledge(id, slot)
+  }
 
-  if (id !== undefined) context.slots?.acknowledge(id, slot)
-
-  return context.discoveringComponents ? { store } : { store, serverState: snapshot ?? store.getState() }
+  return context.mode === 'discovery' ? { store } : { store, serverState: snapshot ?? store.getState() }
 }
 
 /** Give server-rendered content its Redux provider and, when needed, a boundary for descendant failures. */
@@ -238,7 +240,7 @@ function useRouteEntry(
   inputs: ReturnType<typeof useRouteInputs>,
   loaderData: Record<string, unknown>,
 ) {
-  const { reader } = useDocument()
+  const { reader } = useDocument().delivery
   const kind = place?.kind
   const pattern = place?.pattern
 
@@ -284,7 +286,8 @@ export function ModuleView({
 }: ModuleViewProps) {
   const retry = useRetry()
   const provider = useSlotProviderProps(id, 'view', snapshot, through)
-  const { reader, pageIdentity, decodeRecord, discoveringComponents } = useDocument()
+  const context = useDocument()
+  const { reader, decodeRecord } = context.delivery
   const inputs = useRouteInputs(encodedInputs)
   const callerProps = useCallerInputs(caller)
   const callerChildren = useContext(ComponentChildren)
@@ -314,8 +317,8 @@ export function ModuleView({
       store={provider.store}
       snapshot={snapshot}
       reader={reader}
-      pageIdentity={pageIdentity}
-      discoveringComponents={discoveringComponents}
+      pageIdentity={context.mode === 'browser' ? context.pageIdentity : undefined}
+      discoveringComponents={context.mode === 'discovery'}
     />
   ) : (
     <ShownRoute route={route} view={fixedView}>
@@ -363,10 +366,10 @@ export function PendingSlot({
 
   // A server-only route cannot produce a new Pending view in the browser. Its
   // fallback suspends too, letting React continue to an enclosing live boundary.
-  if (!Pending) throw context.reader.waitFor()
+  if (!Pending) throw context.delivery.reader.waitFor()
 
   return (
-    <Provider store={use(context.store)}>
+    <Provider store={context.mode === 'document' ? use(context.store) : context.store}>
       <Pending {...routeInputs} />
     </Provider>
   )

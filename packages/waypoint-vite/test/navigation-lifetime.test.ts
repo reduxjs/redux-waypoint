@@ -1,7 +1,8 @@
 import type { Middleware } from '@reduxjs/toolkit'
 
+import type { Delivery } from '../src/runtime/delivery'
 import type { Destination } from '../src/runtime/fetch-destination'
-import type { StateChanges } from '../src/runtime/model'
+import type { ComponentFrame, StateChanges } from '../src/runtime/model'
 import type { ReceivedUpdates } from '../src/runtime/state-updates'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
@@ -13,6 +14,7 @@ import { prepareStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { createComponentLoads } from '../src/runtime/component-loading'
+import { readDeliveryContent } from '../src/runtime/delivery'
 import { fetchDestination } from '../src/runtime/fetch-destination'
 import { DocumentRequired } from '../src/runtime/model'
 import { createNavigationController } from '../src/runtime/navigation'
@@ -81,7 +83,7 @@ function browser(
 
   const initial = new AbortController()
   const shown = deferred<void>()
-  const show = vi.fn((_root: unknown, _readComponent: Destination['readComponent']) => shown.resolve())
+  const show = vi.fn((_delivery: Delivery, _pageIdentity: object) => shown.resolve())
   const { controller, mount } = createNavigationController(store, show, initial, shownComponents)
 
   return { store, initial, controller, mount, show, shown, fallback }
@@ -109,17 +111,29 @@ function finishedUpdates() {
   )
 }
 
-function destination(url = next, updates = finishedUpdates(), changes: StateChanges = { slices: {} }): Destination {
+type DestinationOptions = {
+  signal?: AbortSignal
+  updates?: ReceivedUpdates
+  changes?: StateChanges
+  components?: ReadableStream<ComponentFrame>
+}
+
+function destination(
+  url = next,
+  {
+    signal = new AbortController().signal,
+    updates = finishedUpdates(),
+    changes = { slices: {} },
+    components,
+  }: DestinationOptions = {},
+): Destination {
+  const model = { root: url.pathname, ...(components && { components }) }
+
   return {
     url,
-    readComponent: undefined,
-    model: {
-      root: url.pathname,
-      route: { pathname: url.pathname, pattern: url.pathname },
-      shell: Promise.resolve({ through: 0, modules: [], componentFrames: [] }),
-      changes,
-    },
-    updates,
+    route: { pathname: url.pathname, pattern: url.pathname },
+    changes,
+    delivery: { ...readDeliveryContent(model, { signal, onError: reportError }), updates },
   }
 }
 
@@ -140,17 +154,16 @@ async function earlyUpdates(signal: AbortSignal, ...frames: StateChanges[]) {
 /** Answer the next fetch with a destination that has already received these update frames. */
 function respondWithUpdates(...frames: StateChanges[]) {
   vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) =>
-    destination(url, await earlyUpdates(signal, ...frames)),
+    destination(url, { signal, updates: await earlyUpdates(signal, ...frames) }),
   )
 }
 
 function refreshedDestination(
   url: URL,
-  updates?: ReceivedUpdates,
-  changes: StateChanges = { slices: {} },
+  { changes = { slices: {} }, ...options }: DestinationOptions = {},
 ): Destination {
-  const result = destination(url, updates)
-  return { ...result, refreshCheckpoint: { state: { waypoint: result.model.route }, changes } }
+  const result = destination(url, options)
+  return { ...result, refreshCheckpoint: { state: { waypoint: result.route }, changes } }
 }
 
 test('the initial delivery stays live until its replacement commits', async () => {
@@ -209,20 +222,30 @@ test('a render failure after the store accepts a navigation applies each early u
 test('a superseded response cannot install its component or update readers with a newer destination', async () => {
   const { controller, show, shown } = browser()
   const earlier = deferred<Destination>()
-  const readLatest = () => 'Latest component'
-  const latest = { ...destination(new URL('/latest', next)), readComponent: readLatest }
-  vi.mocked(fetchDestination).mockReturnValueOnce(earlier.promise).mockResolvedValueOnce(latest)
+  const later = deferred<Destination>()
+  vi.mocked(fetchDestination).mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise)
 
   controller.navigate('/next', false)
   const oldRequest = vi.mocked(fetchDestination).mock.lastCall![1]
   controller.navigate('/latest', false)
   const latestRequest = vi.mocked(fetchDestination).mock.lastCall![1]
+  const latest = destination(new URL('/latest', next), {
+    signal: latestRequest,
+    components: new ReadableStream({
+      start(frames) {
+        frames.enqueue({ key: 'component', content: 'Latest component' })
+        frames.close()
+      },
+    }),
+  })
+  later.resolve(latest)
   await shown.promise
 
   expect(oldRequest.aborted).toBe(true)
-  expect(show).toHaveBeenCalledExactlyOnceWith('/latest', readLatest, false, latest.updates, latestRequest)
+  expect(show).toHaveBeenCalledExactlyOnceWith(latest.delivery, controller.currentVisit())
+  expect(show.mock.lastCall![0].frames?.read('component', false)).toBe('Latest component')
 
-  earlier.resolve({ ...destination(), readComponent: () => 'Earlier component' })
+  earlier.resolve(destination(next, { signal: oldRequest }))
   await earlier.promise
 
   expect(show).toHaveBeenCalledTimes(1)
@@ -432,12 +455,14 @@ test('a refresh continues the visit it shows, while a navigation and a Back each
   await controller.revalidate()
   expect(show).toHaveBeenCalledOnce()
   expect(controller.currentVisit()).toBe(firstVisit)
+  expect(show.mock.lastCall![1]).toBe(firstVisit)
 
   vi.mocked(fetchDestination).mockResolvedValueOnce(destination())
   controller.navigate('/next', false)
   await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2))
   const nextVisit = controller.currentVisit()
   expect(nextVisit).not.toBe(firstVisit)
+  expect(show.mock.lastCall![1]).toBe(nextVisit)
 
   // The browser has already moved back to the first entry, which keeps its Waypoint key.
   vi.mocked(fetchDestination).mockResolvedValueOnce(destination(here))
@@ -447,6 +472,7 @@ test('a refresh continues the visit it shows, while a navigation and a Back each
   await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(3))
 
   expect(fetchDestination).toHaveBeenLastCalledWith(here, expect.any(AbortSignal), false, undefined)
+  expect(show.mock.lastCall![1]).toBe(controller.currentVisit())
   expect(controller.currentVisit()).not.toBe(nextVisit)
   expect(controller.currentVisit()).not.toBe(firstVisit)
 })
@@ -473,7 +499,8 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
   expect(fetchDestination).toHaveBeenCalledTimes(3)
   expect(controller.getSnapshot()).toEqual({ state: 'loading', destination: '/next', action: 'push' })
 
-  const navigated = destination()
+  const navigationRequest = vi.mocked(fetchDestination).mock.calls[2]![1]
+  const navigated = destination(next, { signal: navigationRequest })
   navigation.resolve(navigated)
   await shown.promise
   const here = new URL('https://example.org/')
@@ -481,15 +508,14 @@ test('a second refresh supersedes the first and a navigation supersedes both', a
   second.resolve(refreshedDestination(here))
   await Promise.all([first.promise, second.promise])
 
-  const navigationRequest = vi.mocked(fetchDestination).mock.calls[2]![1]
-  expect(show).toHaveBeenCalledExactlyOnceWith('/next', undefined, false, navigated.updates, navigationRequest)
+  expect(show).toHaveBeenCalledExactlyOnceWith(navigated.delivery, controller.currentVisit())
   expect(history.pushState).toHaveBeenCalledOnce()
 })
 
 test('a refresh cannot replace the current page with a different route', async () => {
   const { controller, initial, show } = browser()
   const changed = refreshedDestination(new URL(location.href))
-  changed.model.route = { pathname: '/', pattern: '/*' }
+  changed.route = { pathname: '/', pattern: '/*' }
   const gate = deferred<Destination>()
   vi.mocked(fetchDestination).mockReturnValueOnce(gate.promise)
 
@@ -517,7 +543,7 @@ function respondWithControlledUpdates() {
     const updates = readStateUpdates(stream, signal)
     received.resolve(updates)
 
-    return revalidate ? refreshedDestination(url, updates) : destination(url, updates)
+    return revalidate ? refreshedDestination(url, { signal, updates }) : destination(url, { signal, updates })
   })
 
   return {
@@ -676,7 +702,11 @@ test('a navigation applies the query results in its changes and early updates th
   const store = createQueryStore(home)
   const { controller, shown } = browser(store)
   vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) =>
-    destination(url, await earlyUpdates(signal, openTasks('beta', 4)), openTasks('alpha', 3)),
+    destination(url, {
+      signal,
+      updates: await earlyUpdates(signal, openTasks('beta', 4)),
+      changes: openTasks('alpha', 3),
+    }),
   )
 
   controller.navigate('/next', false)
@@ -691,7 +721,11 @@ test('a refresh applies the query results in its checkpoint and early updates th
   const store = createQueryStore(home)
   const { controller, shown } = browser(store)
   vi.mocked(fetchDestination).mockImplementationOnce(async (url, signal) =>
-    refreshedDestination(url, await earlyUpdates(signal, openTasks('beta', 4)), openTasks('alpha', 3)),
+    refreshedDestination(url, {
+      signal,
+      updates: await earlyUpdates(signal, openTasks('beta', 4)),
+      changes: openTasks('alpha', 3),
+    }),
   )
 
   controller.revalidate()
@@ -716,7 +750,7 @@ test('a refresh that the store rejects keeps the page, and the query results it 
 
   controller.revalidate()
   const changes = { ...openTasks('alpha', 3), slices: { visits: 99 } }
-  refresh.resolve(refreshedDestination(new URL(location.href), undefined, changes))
+  refresh.resolve(refreshedDestination(new URL(location.href), { changes }))
   await refresh.promise
 
   expect(show).not.toHaveBeenCalled()
@@ -750,7 +784,8 @@ function holdFetches() {
       url,
       signal,
       revalidate,
-      respond: (given) => answer.resolve(given ?? (revalidate ? refreshedDestination(url) : destination(url))),
+      respond: (given) =>
+        answer.resolve(given ?? (revalidate ? refreshedDestination(url, { signal }) : destination(url, { signal }))),
       fail: answer.reject,
     })
 
@@ -962,7 +997,7 @@ describe('after an action answers', () => {
       'answers with a different route',
       (fetch: HeldFetch) => {
         const changed = refreshedDestination(fetch.url)
-        changed.model.route = { pathname: '/', pattern: '/*' }
+        changed.route = { pathname: '/', pattern: '/*' }
         fetch.respond(changed)
       },
     ],

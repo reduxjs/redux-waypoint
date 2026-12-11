@@ -1,6 +1,7 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
-import type { MouseEvent, ReactNode } from 'react'
+import type { MouseEvent } from 'react'
 
+import type { Delivery } from './delivery'
 import type { Destination } from './fetch-destination'
 import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
@@ -77,14 +78,8 @@ function hasNativeLinkBehavior(link: HTMLAnchorElement) {
  */
 export function createNavigationController(
   store: DocumentStore,
-  show: (
-    root: ReactNode,
-    readComponent: Destination['readComponent'],
-    revalidating: boolean,
-    updates: Destination['updates'],
-    signal: AbortSignal,
-  ) => void,
-  initialDelivery: AbortController,
+  show: (delivery: Delivery, pageIdentity: object) => void,
+  initialRequest: AbortController,
   shownComponents: () => string | undefined = () => undefined,
 ) {
   const history = navigationHistory()
@@ -92,7 +87,7 @@ export function createNavigationController(
 
   let state = idleNavigation
   let pending: Visit | undefined
-  let activeDelivery = initialDelivery
+  let activeRequest = initialRequest
   let fragmentWait: AbortController | undefined
 
   // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
@@ -192,33 +187,33 @@ export function createNavigationController(
    */
   function commitDestination(
     visit: Visit,
-    { url, model, updates, readComponent, refreshCheckpoint }: Destination,
+    { url, route, changes, delivery, refreshCheckpoint }: Destination,
     scroll?: boolean,
   ) {
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
     const revalidating = action === 'revalidate'
-    let delivery: ReturnType<typeof startDelivery | typeof refreshDelivery>
+    let storeAction: ReturnType<typeof startDelivery | typeof refreshDelivery>
     if (revalidating) {
       const current = store.getState().waypoint
       if (
         !refreshCheckpoint ||
-        current.pathname !== model.route.pathname ||
-        current.pattern !== model.route.pattern ||
+        current.pathname !== route.pathname ||
+        current.pattern !== route.pattern ||
         url.href !== visit.url.href
       ) {
         settleActions(visit.answeredBefore)
         cancelPending(visit)
         return
       }
-      delivery = refreshDelivery(refreshCheckpoint.changes, refreshCheckpoint.state)
+      storeAction = refreshDelivery(refreshCheckpoint.changes, refreshCheckpoint.state)
     } else {
       history.rememberScroll()
-      delivery = startDelivery(model.route, model.changes)
+      storeAction = startDelivery(route, changes)
     }
 
-    const previousDelivery = activeDelivery
+    const previousRequest = activeRequest
     const previousUrl = history.current.url
     const previousFocus = document.activeElement
 
@@ -228,14 +223,14 @@ export function createNavigationController(
           history.commit(url, action, target)
           committedVisit = visit
         }
-        activeDelivery = request
+        activeRequest = request
         pending = undefined
 
         // Query results apply before this check so the delivery sends one store notification. If the store rejects
         // the delivery, a navigation falls back to a document load. A refresh keeps the current page, and the query
         // results it applied stay cached without retention.
-        deliverChanges(store, delivery)
-        if (store.getState().waypoint.delivery?.id !== delivery.meta) {
+        deliverChanges(store, storeAction)
+        if (store.getState().waypoint.delivery?.id !== storeAction.meta) {
           throw new Error('The application store did not accept the destination.')
         }
 
@@ -244,7 +239,7 @@ export function createNavigationController(
 
         // Middleware can start a new visit during dispatch. Keep its loading state.
         if (!pending) publish(idleNavigation)
-        show(model.root, readComponent, revalidating, updates, request.signal)
+        show(delivery, committedVisit)
       })
 
       if (!revalidating && !pending && committedVisit === visit) {
@@ -259,7 +254,7 @@ export function createNavigationController(
       return
     }
 
-    previousDelivery.abort()
+    previousRequest.abort()
 
     // The server rendered this page after every answer up to its stamp. A later answer waits for the next check, or for
     // a visit that middleware started during dispatch.
@@ -269,13 +264,13 @@ export function createNavigationController(
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
       // If this visit became active, we already updated history. A fallback page load must reuse that entry.
-      const historyMoved = !revalidating && activeDelivery === request
+      const historyMoved = !revalidating && activeRequest === request
       const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
 
       request.abort()
       if (pending === visit) pending = undefined
-      if (historyMoved || store.getState().waypoint.delivery?.id === delivery.meta) previousDelivery.abort()
-      else if (revalidating) activeDelivery = previousDelivery
+      if (historyMoved || store.getState().waypoint.delivery?.id === storeAction.meta) previousRequest.abort()
+      else if (revalidating) activeRequest = previousRequest
 
       // Middleware may have forwarded the Redux action before throwing. The aborted reader releases the stream and
       // finishes that delivery if the store accepted it. If the commit already attached the reader, this adds nothing.
@@ -291,7 +286,12 @@ export function createNavigationController(
 
     /** Apply this visit's updates while its request is live. */
     function attachUpdates() {
-      void updates.attach(store, delivery.meta, (update) => deliverChanges(store, update), recoverFailedDelivery)
+      void delivery.updates.attach(
+        store,
+        storeAction.meta,
+        (update) => deliverChanges(store, update),
+        recoverFailedDelivery,
+      )
     }
 
     /**
@@ -509,7 +509,7 @@ export function createNavigationController(
       fragmentWait?.abort()
       settleActions(answeredActions)
       cancelPending()
-      activeDelivery.abort()
+      activeRequest.abort()
     }
 
     /**
