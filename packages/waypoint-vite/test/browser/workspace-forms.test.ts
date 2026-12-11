@@ -230,6 +230,7 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         assert.equal(await pinned.isVisible(), true)
         assert.equal(await button(page, 'Renaming…').isVisible(), true)
 
+        assert.equal(await page.locator('#project h1:focus').count(), 1)
         refresh.release()
         await waitForText(page, '#project-name', 'Apollo')
         await button(page, 'Rename').waitFor()
@@ -239,7 +240,7 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         assert.equal(await text(page, '#rename-result'), '')
         assert.equal(await page.getByRole('heading', { name: 'Activity' }).count(), 1)
         assert.equal(await page.locator('#project[data-marked]').count(), 1)
-        assert.equal(await page.evaluate('document.activeElement.textContent'), 'Activity')
+        assert.equal(await page.locator('#project h1:focus').count(), 1)
         assert.equal(await pinned.textContent(), pinnedSummary)
         assert.equal(record.refreshes, 1)
         assert.deepEqual(record.documents, [`GET ${origin}/projects/navigating`])

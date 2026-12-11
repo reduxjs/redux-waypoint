@@ -57,6 +57,12 @@ function browser(
     replace: vi.fn(fallback.resolve),
     reload: vi.fn(() => fallback.resolve(url)),
   })
+  vi.stubGlobal('document', {
+    activeElement: null,
+    querySelector: () => null,
+    getElementById: () => null,
+    getElementsByName: () => [],
+  })
   vi.stubGlobal('reportError', vi.fn())
   vi.stubGlobal('window', { scrollTo: vi.fn(), addEventListener: vi.fn() })
   const browserHistory = {
@@ -220,6 +226,21 @@ test('a superseded response cannot install its component or update readers with 
   await earlier.promise
 
   expect(show).toHaveBeenCalledTimes(1)
+})
+
+test('a fragment on a pending traversal destination still needs its page', async () => {
+  const { controller, fallback } = browser()
+  // In popstate browsers the address bar has moved to /next while the original page still shows.
+  location.href = next.href
+  const target = new URL('#notes', next)
+  vi.mocked(fetchDestination).mockRejectedValueOnce(new DocumentRequired())
+
+  controller.navigate(target.href, false)
+  await fallback.promise
+
+  expect(fetchDestination).toHaveBeenCalledWith(target, expect.any(AbortSignal), false, undefined)
+  expect(location.href).toBe(target.href)
+  expect(location.reload).toHaveBeenCalledOnce()
 })
 
 test('a failed history push keeps the displayed delivery live for document fallback', async () => {
@@ -1075,7 +1096,7 @@ describe('after an action answers', () => {
         relList: { contains: () => false },
       }
       const event = { cancelable: true, button: 0, currentTarget: link, preventDefault: vi.fn() }
-      controller.follow(event as unknown as Parameters<typeof controller.follow>[0], href, false)
+      controller.follow(event as unknown as Parameters<typeof controller.follow>[0], false)
 
       // The browser follows the link and cancels the navigation that was loading.
       expect(event.preventDefault).not.toHaveBeenCalled()
@@ -1157,17 +1178,19 @@ describe('an action that redirects', () => {
     return { refreshed: answered.mock.results[0]!.value as Promise<void> }
   }
 
-  test('shows the change when its navigation commits, with no refresh after it', async () => {
+  test.each(['/next', '/next#top'])('shows the change when %s commits, with no refresh after it', async (to) => {
     const { controller, store } = browser()
     const fetches = holdFetches()
 
-    const { refreshed } = await redirectFrom(controller, '/next')
+    const { refreshed } = await redirectFrom(controller, to)
     await nextTask()
-    expect(fetches).toMatchObject([{ url: next, revalidate: false }])
+    expect(fetches).toMatchObject([{ url: new URL(to, next), revalidate: false }])
 
     await respond(fetches[0])
     expect(store.getState().waypoint.pathname).toBe('/next')
     expect(await settledYet(refreshed)).toBe('settled')
+    expect(location.assign).not.toHaveBeenCalled()
+    expect(location.reload).not.toHaveBeenCalled()
     expect(fetches).toHaveLength(1)
   })
 
@@ -1185,22 +1208,20 @@ describe('an action that redirects', () => {
     expect(fetches).toHaveLength(1)
   })
 
-  test.each(['https://accounts.example.com/sign-out', '/next#saved'])(
-    'to %s loads its document without refreshing the page it leaves',
-    async (to) => {
-      const { controller } = browser()
-      const fetches = holdFetches()
+  test('an external redirect loads its document without refreshing the page it leaves', async () => {
+    const to = 'https://accounts.example.com/sign-out'
+    const { controller } = browser()
+    const fetches = holdFetches()
 
-      const { refreshed } = await redirectFrom(controller, to)
-      await nextTask()
+    const { refreshed } = await redirectFrom(controller, to)
+    await nextTask()
 
-      // The new document reads the change, and a refresh of the old page could reload over it.
-      expect(location.assign).toHaveBeenCalledWith(new URL(to, 'https://example.org/'))
-      expect(await settledYet(refreshed)).toBe('settled')
-      expect(fetches).toHaveLength(0)
-      expect(location.reload).not.toHaveBeenCalled()
-    },
-  )
+    // The new document reads the change, and a refresh of the old page could reload over it.
+    expect(location.assign).toHaveBeenCalledWith(new URL(to, 'https://example.org/'))
+    expect(await settledYet(refreshed)).toBe('settled')
+    expect(fetches).toHaveLength(0)
+    expect(location.reload).not.toHaveBeenCalled()
+  })
 
   test('loads the document without a refresh when its navigation fails', async () => {
     const { controller } = browser()

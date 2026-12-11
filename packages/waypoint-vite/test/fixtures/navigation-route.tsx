@@ -3,7 +3,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { AppStore, State } from './presentation-store'
 
 import { Link, useNavigate, useNavigation, useRevalidate } from '@reduxjs/waypoint'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, use, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 
 type Module = typeof import('./navigation-route')
@@ -12,6 +12,24 @@ const icon = <link rel="icon" href="data:," />
 
 export function loader({ request, params, store }: LoaderArgs<Module, AppStore>) {
   const url = new URL(request.url)
+  if (url.pathname === '/referrer') {
+    return new Response(request.headers.get('Referer') ?? 'No referrer', { headers: { 'Content-Type': 'text/plain' } })
+  }
+
+  if (url.pathname === '/redirect' && url.searchParams.has('private')) {
+    const target = new URL('/referrer', url)
+    if (url.searchParams.get('private') === 'external') target.hostname = 'localhost'
+
+    return new Response(null, { status: 302, headers: { Location: target.href, 'Referrer-Policy': 'no-referrer' } })
+  }
+
+  if (url.pathname === '/redirect') {
+    const fragment = url.searchParams.get('fragment')
+    const location = 'two/new?redirected' + (fragment === null ? '' : '#' + fragment)
+
+    return new Response(null, { status: 302, headers: { Location: location } })
+  }
+
   if (url.searchParams.has('write')) store.dispatch({ type: 'revised' })
 
   async function detail() {
@@ -23,7 +41,7 @@ export function loader({ request, params, store }: LoaderArgs<Module, AppStore>)
     return response.text()
   }
 
-  return { path: url.pathname, detail: detail() }
+  return { path: url.pathname, detail: detail(), streamMarker: url.searchParams.has('anchor') }
 }
 
 export function select(state: State, { loaderData, read }: SelectArgs<Module>) {
@@ -52,7 +70,11 @@ export function ErrorBoundary() {
   )
 }
 
-export default function Route({ data, children }: RouteProps<Module>) {
+function StreamedMarker({ detail }: { detail: Promise<string> }) {
+  return <h2 id="late marker">{use(detail)}</h2>
+}
+
+export default function Route({ data, loaderData, children }: RouteProps<Module>) {
   const navigate = useNavigate()
   const navigation = useNavigation()
   const revalidate = useRevalidate()
@@ -76,24 +98,47 @@ export default function Route({ data, children }: RouteProps<Module>) {
       <section>
         <Link to="./edit">Edit this route</Link>
         <Link to="../">Parent route</Link>
-        <p id="loaded">{data.path}</p>
+        <h1 id="loaded">{data.path}</h1>
         <button disabled={!mounted} onClick={() => setCount(count + 1)}>
           Page count {count}
         </button>
+        {loaderData.streamMarker && (
+          <Suspense fallback={<p>Waiting for marker</p>}>
+            <div style={{ marginTop: '150vh' }}>
+              <StreamedMarker detail={loaderData.detail} />
+            </div>
+          </Suspense>
+        )}
       </section>
     )
 
   return (
     <main>
       {icon}
-      <output id="navigation">
+      <output id="navigation" style={{ display: 'block' }}>
         {navigation.state === 'idle' ? 'Idle' : navigation.action + ' ' + navigation.destination}
       </output>
       <Link to="./settings">Layout settings</Link>
       <Link to="?tab=details">Details query</Link>
       <Link to="#marker">Jump to marker</Link>
+      <nav aria-label="Scroll destinations">
+        <Link to="/two/new" scroll={false}>
+          Keep scroll
+        </Link>
+        <button onClick={() => navigate('/one/shared', { scroll: false })}>Keep scroll with hook</button>
+        <button onClick={() => navigate('?tab=first', { scroll: true })}>Start at top</button>
+        <Link to="/two/new#marker">Destination marker</Link>
+        <button onClick={() => navigate('/redirect#marker')}>Redirect to marker</button>
+        <Link to="/redirect?fragment=loaded#marker">Override marker</Link>
+        <Link to="/redirect?fragment=#marker">Clear marker</Link>
+        <Link to="/redirect?fragment=marker">Introduce marker</Link>
+        <Link to="/two/late?anchor#late%20marker">Streamed marker</Link>
+        <button onClick={() => navigate('/two/late?anchor#absent')}>Absent marker</button>
+      </nav>
       <Link to="/redirect">Redirect</Link>
       <Link to="/external-redirect">External redirect</Link>
+      <Link to="/redirect?private=same-origin#marker">Private same-origin redirect</Link>
+      <Link to="/redirect?private=external#marker">Private external redirect</Link>
       <div onClick={() => setCount((value) => value + 100)}>
         <Link
           to="/two/:id"

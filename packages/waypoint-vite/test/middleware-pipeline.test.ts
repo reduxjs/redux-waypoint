@@ -188,8 +188,8 @@ test.each(['document', 'navigation', 'revalidation'] as const)(
   async (kind) => {
     const response = await requestProject('alpha', kind, 'anonymous')
 
-    expect(response.status).toBe(303)
-    expect(response.headers.get('Location')).toBe(`${origin}/sign-in`)
+    expect(response.status).toBe(kind === 'navigation' ? 204 : 303)
+    expect(response.headers.get(kind === 'navigation' ? 'X-Waypoint-Redirect' : 'Location')).toBe(`${origin}/sign-in`)
     expect(response.headers.get('Vary')).toBe('Accept, X-Waypoint-Component, X-Waypoint-Revalidate')
     expect(arrivals).toEqual(['/session'])
   },

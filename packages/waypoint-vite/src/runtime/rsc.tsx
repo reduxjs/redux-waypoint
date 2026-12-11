@@ -27,7 +27,13 @@ import type {
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
-import { createRequestHandler, readRefreshComponents, setNoStore, varyOn } from '@reduxjs/waypoint/internal/server'
+import {
+  createRequestHandler,
+  readRefreshComponents,
+  setNoStore,
+  varyOn,
+  withVisibleRedirect,
+} from '@reduxjs/waypoint/internal/server'
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
@@ -392,7 +398,19 @@ export function createFlightHandler(
   )
 
   return async (request: Request) => {
-    const response = await handle(request)
+    const navigation =
+      request.method === 'GET' &&
+      request.headers.get('Accept') === flightType &&
+      !request.headers.has(componentHeader) &&
+      request.headers.get(revalidateHeader) !== '1'
+
+    let response = await handle(request)
+
+    // Preserve the exact Location for Flight, before Fetch hides whether the redirect supplied a fragment.
+    if (navigation && [301, 302, 303, 307, 308].includes(response.status) && response.headers.has('Location')) {
+      response = withVisibleRedirect(response)
+      setNoStore(response.headers)
+    }
 
     // A component request and a refresh ask for the same URL with the same Accept as a navigation, so a cache must
     // tell them apart. Without an endpoint the handler still answers a component request with a 404. Routes and

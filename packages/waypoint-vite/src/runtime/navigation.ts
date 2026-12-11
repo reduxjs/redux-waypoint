@@ -12,6 +12,7 @@ import { flushSync } from 'react-dom'
 import { fetchDestination } from './fetch-destination'
 import { DocumentRequired } from './model'
 import { navigationHistory } from './navigation-history'
+import { presentPage } from './navigation-presentation'
 
 interface Visit {
   url: URL
@@ -34,22 +35,22 @@ function pathAndSearch(url: URL) {
   return url.pathname + url.search
 }
 
-/**
- * The browser replaces this document when it opens a web URL, unless the URL only adds or changes a fragment of this
- * page. Other schemes, such as `mailto:`, go to another application and keep the page.
- */
-function loadsDocument(url: URL) {
-  const fragmentOfPage = url.href.includes('#') && url.href.split('#')[0] === location.href.split('#')[0]
-  return /^https?:$/.test(url.protocol) && !fragmentOfPage
+function isFragmentOf(url: URL, href: string) {
+  return url.href.includes('#') && url.href.split('#', 1)[0] === href.split('#', 1)[0]
 }
 
-/** Keep fragment handling, credentials and cross-origin destinations with the browser. */
-function needsDocument(href: string, url: URL) {
+/** Other schemes and fragments of the current address keep this document. */
+function loadsDocument(url: URL) {
+  return /^https?:$/.test(url.protocol) && !isFragmentOf(url, location.href)
+}
+
+/** During a fallback traversal the address bar can move before Flight replaces the visible page. */
+function usesNativeNavigation(url: URL, visible: URL) {
   return (
-    href.includes('#') ||
     url.origin !== location.origin ||
     !/^https?:$/.test(url.protocol) ||
-    !!(url.username || url.password)
+    !!(url.username || url.password) ||
+    (isFragmentOf(url, location.href) && isFragmentOf(url, visible.href))
   )
 }
 
@@ -92,6 +93,7 @@ export function createNavigationController(
   let state = idleNavigation
   let pending: Visit | undefined
   let activeDelivery = initialDelivery
+  let fragmentWait: AbortController | undefined
 
   // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
   let committedVisit: object = {}
@@ -109,6 +111,7 @@ export function createNavigationController(
 
   /** Cancel the previous pending fetch as soon as a newer visit starts. The current page stays visible. */
   function beginVisit(url: URL, action: Visit['action'], target?: HistoryEntry): Visit {
+    fragmentWait?.abort()
     pending?.request.abort()
 
     const visit = { url, action, target, request: new AbortController(), answeredBefore: answeredActions }
@@ -158,6 +161,17 @@ export function createNavigationController(
     })
   }
 
+  /** A fragment of the current address would only scroll. Put the intended entry in place before reloading. */
+  function loadFallbackDocument(url: URL, replace: boolean) {
+    if (!isFragmentOf(url, location.href)) {
+      openDocument(url, replace)
+      return
+    }
+
+    if (url.href !== location.href) history.commit(url, replace ? 'replace' : 'push')
+    reloadDocument()
+  }
+
   /**
    * Refresh the page if it doesn't show an answered action's change and nothing is loading. An answer never restarts a
    * loading visit. The visit checks again when it ends, so the answers that arrive meanwhile share one refresh. The check
@@ -176,7 +190,11 @@ export function createNavigationController(
    * is ready, so this render shows it without hiding the page. If the commit fails, load the document unless a newer
    * visit has already started.
    */
-  function commitDestination(visit: Visit, { url, model, updates, readComponent, refreshCheckpoint }: Destination) {
+  function commitDestination(
+    visit: Visit,
+    { url, model, updates, readComponent, refreshCheckpoint }: Destination,
+    scroll?: boolean,
+  ) {
     const { action, target, request } = visit
     if (pending !== visit || request.signal.aborted) return
 
@@ -201,6 +219,8 @@ export function createNavigationController(
     }
 
     const previousDelivery = activeDelivery
+    const previousUrl = history.current.url
+    const previousFocus = document.activeElement
 
     try {
       flushSync(() => {
@@ -227,7 +247,13 @@ export function createNavigationController(
         show(model.root, readComponent, revalidating, updates, request.signal)
       })
 
-      if (!revalidating) history.scroll(action)
+      if (!revalidating && !pending && committedVisit === visit) {
+        // Push/replace use the History API even in Navigation API browsers. Traversals in either mode
+        // restore the entry's reading position after the same synchronous render.
+        if (action === 'traverse') history.restoreScroll()
+
+        fragmentWait = presentPage(previousUrl, url, action === 'traverse' ? false : scroll, previousFocus)
+      }
     } catch {
       recoverFailedCommit()
       return
@@ -259,7 +285,7 @@ export function createNavigationController(
         if (revalidating) settleActions(visit.answeredBefore)
         publish(idleNavigation)
         refreshForActionsLater()
-        if (!revalidating) openDocument(url, historyMoved || action !== 'push')
+        if (!revalidating) loadFallbackDocument(url, historyMoved || action !== 'push')
       }
     }
 
@@ -299,7 +325,8 @@ export function createNavigationController(
     if (moved) return
 
     if (visit.action !== 'revalidate') {
-      openDocument(visit.url, visit.action !== 'push')
+      const url = error instanceof DocumentRequired ? (error.url ?? visit.url) : visit.url
+      loadFallbackDocument(url, visit.action !== 'push')
     } else if (error instanceof DocumentRequired) {
       // The refresh URL keeps the hash, so replacing the location with it would only scroll to the fragment.
       reloadDocument()
@@ -310,9 +337,13 @@ export function createNavigationController(
    * Fetch the destination while the old page stays visible. Check the address again before committing the
    * result.
    */
-  async function navigateTo(url: URL, action: Visit['action'], target?: HistoryEntry) {
+  async function navigateTo(
+    url: URL,
+    action: Visit['action'],
+    options: { target?: HistoryEntry; scroll?: boolean | undefined } = {},
+  ) {
     const startingHref = location.href
-    const visit = beginVisit(url, action, target)
+    const visit = beginVisit(url, action, options.target)
 
     try {
       const revalidating = action === 'revalidate'
@@ -323,7 +354,7 @@ export function createNavigationController(
         revalidating ? shownComponents() : undefined,
       )
 
-      if (location.href === startingHref) commitDestination(visit, destination)
+      if (location.href === startingHref) commitDestination(visit, destination, options.scroll)
       else cancelPending(visit)
     } catch (error) {
       recoverFailedLoad(visit, startingHref, error)
@@ -357,21 +388,21 @@ export function createNavigationController(
       return refreshed
     },
 
-    navigate(href, replace) {
+    navigate(href, replace, scroll) {
       const url = new URL(href, location.href)
 
-      if (needsDocument(href, url)) {
+      if (usesNativeNavigation(url, history.current.url)) {
         history.rememberScroll()
         cancelPending()
         openDocument(url, replace)
         return
       }
 
-      void navigateTo(url, replace ? 'replace' : 'push')
+      void navigateTo(url, replace ? 'replace' : 'push', { scroll })
     },
 
     /** Intercept an eligible Link click only after the app's click handler has run. */
-    follow(event, href, replace) {
+    follow(event, replace, scroll) {
       if (!isPlainPrimaryClick(event)) return
 
       const link = event.currentTarget
@@ -383,7 +414,7 @@ export function createNavigationController(
       const url = new URL(link.href)
 
       // The browser handles explicit targets and links that rely on native anchor behavior.
-      if (target != null || needsDocument(href, url) || hasNativeLinkBehavior(link)) {
+      if (target != null || usesNativeNavigation(url, history.current.url) || hasNativeLinkBehavior(link)) {
         history.rememberScroll()
         cancelPending()
 
@@ -393,7 +424,7 @@ export function createNavigationController(
       }
 
       event.preventDefault()
-      void navigateTo(url, replace ? 'replace' : 'push')
+      void navigateTo(url, replace ? 'replace' : 'push', { scroll })
     },
   }
 
@@ -415,13 +446,13 @@ export function createNavigationController(
       const alreadyCurrent = url.href === current.url.href && target?.key === current.key
       if (intercepted || alreadyCurrent) return
 
-      const fragmentOnly = pathAndSearch(url) === pathAndSearch(current.url) && url.hash !== current.url.hash
+      const fragmentOnly = pathAndSearch(url) === pathAndSearch(current.url) && url.href !== current.url.href
 
       if (fragmentOnly) {
         // hashchange runs after the browser has scrolled to its fragment.
         cancelPending()
       } else if (target) {
-        void navigateTo(url, 'traverse', target)
+        void navigateTo(url, 'traverse', { target })
       } else {
         cancelPending()
         reloadDocument()
@@ -438,6 +469,7 @@ export function createNavigationController(
 
       const visit = beginVisit(target.url, 'traverse', target)
       let prepared: Destination | undefined
+      let loadError: unknown
 
       const abort = () => {
         if (intercepted === target) intercepted = undefined
@@ -456,7 +488,8 @@ export function createNavigationController(
             visit.request.signal.throwIfAborted()
           } catch (error) {
             if (visit.request.signal.aborted) throw error
-            // Let the browser enter the requested entry first, then load its document.
+            // Let the browser enter the requested entry first, then handle the failed load.
+            loadError = error
           }
           intercepted = target
         },
@@ -465,7 +498,7 @@ export function createNavigationController(
           intercepted = undefined
           event.signal.removeEventListener('abort', abort)
           if (prepared) commitDestination(visit, prepared)
-          else recoverFailedLoad(visit)
+          else recoverFailedLoad(visit, undefined, loadError)
         },
       })
     }
@@ -473,6 +506,7 @@ export function createNavigationController(
     /** Stop both the pending fetch and the current page's stream when the user leaves the document. */
     function leave() {
       // The next document reads every answered change, so nothing waits for a refresh of this one.
+      fragmentWait?.abort()
       settleActions(answeredActions)
       cancelPending()
       activeDelivery.abort()
