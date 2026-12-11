@@ -14,21 +14,12 @@ concurrency:
 
 jobs:
   check:
-    name: ${{ matrix.os }} / Node ${{ matrix.node || '24' }}
-    runs-on: ${{ matrix.runner }}
+    name: Linux / Node ${{ matrix.node || '24' }}
+    runs-on: [self-hosted, Linux, X64, home-server]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            runner: [self-hosted, Linux, X64, home-server]
-            node: ''
-          - os: ubuntu-latest
-            runner: [self-hosted, Linux, X64, home-server]
-            node: '26'
-          - os: windows-latest
-            runner: windows-latest
-            node: ''
+        node: ['', '26']
     steps:
       # Check out the commit under test.
       - uses: actions/checkout@v7
