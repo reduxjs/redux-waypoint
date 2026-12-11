@@ -6,7 +6,8 @@ import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
-import { DocumentRequired, flightType, revalidateHeader } from './model'
+import { flightType, hasFlightBody, revalidateHeader } from './flight-protocol'
+import { DocumentRequired } from './model'
 import { clientModulesLoaded } from './module-loads'
 import { readStateUpdates } from './state-updates'
 
@@ -131,13 +132,12 @@ async function readDestination(
   if (revalidate && shownComponents) headers[refreshComponentsHeader] = shownComponents
 
   const { response, finalUrl } = await fetchPage(url, headers, signal, revalidate)
-  const mediaType = response.headers.get('Content-Type')?.split(';')[0]
 
   // A route can render its page with the status it chooses, such as a 404, so any Flight body is a destination. A
   // refresh doesn't follow a redirect, and a 4xx answer that isn't Flight, such as a loader's own 404 Response, can't
   // render in the page, so both need a document request, which runs the loaders again. Anything else is unexpected. A
   // navigation that fails that way also loads its URL as a document, but a refresh doesn't.
-  if (mediaType !== flightType || !response.body) {
+  if (!hasFlightBody(response) || !response.body) {
     if (response.status >= 400 && response.status < 500) {
       throw new DocumentRequired('Only a document request can present this response.', finalUrl)
     }

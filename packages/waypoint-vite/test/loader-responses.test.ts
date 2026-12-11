@@ -133,6 +133,26 @@ test.each([
   },
 )
 
+test.each(['navigation', 'revalidation'] as const)(
+  'protects a %s even when middleware wraps and relabels its stream',
+  async (kind) => {
+    const answer = await requestReport('annual?download', kind)
+
+    expect(answer.headers.get('Content-Type')).toBe('application/octet-stream')
+    expect(answer.headers.get('Cache-Control')).toBe('no-store')
+    expect(answer.headers.get('CDN-Cache-Control')).toBeNull()
+    expect(await answer.text()).toContain('Annual report')
+  },
+)
+
+test('an application endpoint can choose the cache policy of its own Flight-typed response', async () => {
+  const answer = await requestReport('annual?export', 'navigation')
+
+  expect(answer.headers.get('Cache-Control')).toBe('public, max-age=90')
+  expect(answer.headers.get('Content-Type')).toBe('text/x-component')
+  expect(await answer.text()).toBe('Application export')
+})
+
 test.each(['document', 'navigation'] as const)('a loader’s thrown Response answers a %s request', async (kind) => {
   const answer = await requestReport('gone', kind)
 

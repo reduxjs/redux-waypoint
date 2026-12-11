@@ -10,6 +10,7 @@ export {
   actionRevalidateHeader,
   invalidStatus,
   isJsonType,
+  jsonType,
   redirectHeader,
 } from '../actions/protocol'
 export { registerFormTarget } from '../navigation/form'

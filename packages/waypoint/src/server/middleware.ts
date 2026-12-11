@@ -189,8 +189,17 @@ export function runMiddleware(
   signal: AbortSignal,
   finished: AbortSignal,
   report: ReportFailure = logFailure,
+  applyCachePolicy?: (response: Response) => Response,
 ): Response | Promise<Response> {
+  // Each next() receives the policy required by the request, even if a deeper layer replaced the headers.
   function run(index: number): Response | Promise<Response> {
+    const response = dispatch(index)
+    if (!applyCachePolicy) return response
+
+    return response instanceof Promise ? response.then(applyCachePolicy) : applyCachePolicy(response)
+  }
+
+  function dispatch(index: number): Response | Promise<Response> {
     // Nothing runs after an abort, so no loader starts late.
     signal.throwIfAborted()
 

@@ -27,12 +27,10 @@ import type {
 import { documentAttributes, documentNonce } from '@reduxjs/waypoint'
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
-import { componentHeader } from '@reduxjs/waypoint/internal/selection'
 import {
   copyDocumentAttributes,
   createRequestHandler,
   readRefreshComponents,
-  setNoStore,
   varyOn,
   withVisibleRedirect,
 } from '@reduxjs/waypoint/internal/server'
@@ -43,7 +41,7 @@ import { componentRequest } from './component-request'
 import { ShownFrame } from './component-view'
 import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
-import { flightType, revalidateHeader } from './model'
+import { flightType, flightVary, pageFlightKind } from './flight-protocol'
 import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
@@ -215,7 +213,7 @@ async function navigationResponse(
   }
 
   const body = encodeDelivery(renderContent, updates, lifetime, lifetime.finishSelections)
-  return new Response(body, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
+  return new Response(body, { headers: { 'Content-Type': flightType } })
 }
 
 /**
@@ -256,9 +254,12 @@ async function documentResponse(
 
   try {
     const nonce = document.context.get(documentNonce)
-    // The payload injector writes the nonce into a quoted HTML attribute. Accept CSP nonce-source syntax only.
-    if (nonce !== undefined && (typeof nonce !== 'string' || !/^[a-zA-Z0-9+/_-]+={0,2}$/.test(nonce))) {
-      throw new TypeError('documentNonce must be a nonempty base64 or base64url string.')
+    if (nonce !== undefined) {
+      lifetime.requireNoStore()
+      // The payload injector writes the nonce into a quoted HTML attribute. Accept CSP nonce-source syntax only.
+      if (typeof nonce !== 'string' || !/^[a-zA-Z0-9+/_-]+={0,2}$/.test(nonce)) {
+        throw new TypeError('documentNonce must be a nonempty base64 or base64url string.')
+      }
     }
 
     const flight = encodeDelivery(() => encodeFlight(model, signal, lifetime.report), updates, lifetime)
@@ -317,7 +318,7 @@ async function componentResponse(
     lifetime,
     lifetime.finishSelections,
   )
-  return new Response(body, { headers: { 'Content-Type': flightType, 'Cache-Control': 'no-store' } })
+  return new Response(body, { headers: { 'Content-Type': flightType } })
 }
 
 /** Only a component with a loader and a `props` schema can load for the browser. Check the schema at startup. */
@@ -370,14 +371,15 @@ export function createFlightHandler(
   const isLoadable = (file: string) => loadable.has(file)
 
   const render: RenderDocument = async (document, lifetime, request) => {
-    const isNavigation = request.headers.get('Accept') === flightType
+    const kind = pageFlightKind(request)
     const updates = new StateUpdates(document.store)
     const components = componentModules.size
-      ? componentRequest(document, request, componentModules, updates, !isNavigation, lifetime.report)
+      ? componentRequest(document, request, componentModules, updates, kind === undefined, lifetime.report)
       : undefined
 
-    if (isNavigation) {
-      const revalidate = request.headers.get(revalidateHeader) === '1'
+    if (kind !== undefined) {
+      lifetime.requireNoStore()
+      const revalidate = kind === 'revalidation'
       const shown = revalidate ? readRefreshComponents(request, isLoadable) : []
       return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components, shown)
     }
@@ -407,29 +409,22 @@ export function createFlightHandler(
   )
 
   return async (request: Request) => {
-    const navigation =
-      request.method === 'GET' &&
-      request.headers.get('Accept') === flightType &&
-      !request.headers.has(componentHeader) &&
-      request.headers.get(revalidateHeader) !== '1'
-
+    const kind = pageFlightKind(request)
     let response = await handle(request)
 
     // Preserve the exact Location for Flight, before Fetch hides whether the redirect supplied a fragment.
-    if (navigation && [301, 302, 303, 307, 308].includes(response.status) && response.headers.has('Location')) {
+    if (
+      kind === 'navigation' &&
+      [301, 302, 303, 307, 308].includes(response.status) &&
+      response.headers.has('Location')
+    ) {
       response = withVisibleRedirect(response)
-      setNoStore(response.headers)
     }
 
     // A component request and a refresh ask for the same URL with the same Accept as a navigation, so a cache must
     // tell them apart. Without an endpoint the handler still answers a component request with a 404. Routes and
     // middleware may vary on other fields too.
-    varyOn(response.headers, `Accept, ${componentHeader}, ${revalidateHeader}`)
-
-    // No cache may keep a Flight response. Middleware can choose a cache policy after next() or pass the body through
-    // a stream that reads it only once the response is sent, so the delivered response's type decides.
-    const mediaType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
-    if (mediaType === flightType) setNoStore(response.headers)
+    varyOn(response.headers, flightVary)
 
     return response
   }

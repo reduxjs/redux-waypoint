@@ -159,6 +159,29 @@ describe('a declared action', () => {
     expect(await page.text()).toContain('Renamed')
   })
 
+  test.each([
+    ['Ada', 'Saved', 200, 'no-store'],
+    ['Ada', '', 422, 'no-store'],
+    ['Grace', 'Saved', 403, 'public'],
+  ] as const)(
+    'protects framework action results and leaves native answers to the application (%s, "%s", %i)',
+    async (user, name, status, cache) => {
+      const app = await projectsApp([
+        async (_args, next) => {
+          const response = await next()
+          response.headers.set('Cache-Control', 'public')
+          response.headers.set('CDN-Cache-Control', 'max-age=3600')
+          response.headers.delete('X-Waypoint-Action-Result')
+        },
+      ])
+
+      const answer = await app.handle(post('/projects/alpha', app.rename, { name }, { 'X-Viewer': user }))
+      expect(answer.status).toBe(status)
+      expect(answer.headers.get('Cache-Control')).toBe(cache)
+      expect(answer.headers.get('CDN-Cache-Control')).toBe(cache === 'public' ? 'max-age=3600' : null)
+    },
+  )
+
   test('passes the owning route’s transformed params and search to its handler', async () => {
     const routes = defineRoutes([route('projects/:id', 'project')])
     const params = z.object({ id: z.coerce.number() })
@@ -292,6 +315,7 @@ describe('a declared action', () => {
       async (_args, next) => {
         const response = await next()
         response.headers.append('Set-Cookie', 'flash=left; Path=/')
+        response.headers.set('CDN-Cache-Control', 'public, max-age=600')
         return response
       },
     ])
@@ -304,6 +328,7 @@ describe('a declared action', () => {
     expect(response.headers.get('Set-Cookie')).toBe('flash=left; Path=/')
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     expect(response.headers.has('Content-Type')).toBe(false)
+    expect(response.headers.has('CDN-Cache-Control')).toBe(false)
   })
 
   test.each([

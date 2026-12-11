@@ -14,7 +14,7 @@ import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from '@reduxjs/waypoint/internal/selection'
 import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
-import { flightType } from './model'
+import { flightType, hasFlightBody } from './flight-protocol'
 import { isNavigating, isWebAddress } from './route-actions'
 import { readStateUpdates } from './state-updates'
 
@@ -136,8 +136,7 @@ export function createComponentLoads(
       return abandoned
     }
 
-    const mediaType = answer.headers.get('Content-Type')?.split(';')[0]
-    if (answer.status !== 200 || mediaType !== flightType || !answer.body) {
+    if (answer.status !== 200 || !hasFlightBody(answer) || !answer.body) {
       throw new Error(`Managed component "${file}" failed to load (${answer.status}).`)
     }
 

@@ -10,13 +10,22 @@ const titles = new Map([
 ])
 
 /** Reports are public, so browsers and CDNs may keep each report page that succeeds, in each language. */
-const publishReport: RequestMiddleware<Module> = async (_args, next) => {
+const publishReport: RequestMiddleware<Module> = async ({ request }, next) => {
+  const query = new URL(request.url).searchParams
+  if (query.has('export')) {
+    return new Response('Application export', {
+      headers: { 'Content-Type': 'text/x-component', 'Cache-Control': 'public, max-age=90' },
+    })
+  }
+
   const page = await next()
   if (!page.ok) return
 
   page.headers.set('Cache-Control', 'public, max-age=600')
   page.headers.set('CDN-Cache-Control', 'max-age=3600')
   page.headers.append('Vary', 'Accept-Language')
+
+  if (query.has('download')) page.headers.set('Content-Type', 'application/octet-stream')
 }
 
 /** Pass each chunk on. The generator starts reading the body only once the response it sends is read. */
