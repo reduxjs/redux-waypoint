@@ -110,11 +110,11 @@ export function DocumentProvider({
   return (
     <DocumentContext.Provider value={context}>
       <Suspense fallback={null}>
-        <html>
-          <head>
+        <html {...context.attributes?.html}>
+          <head {...context.attributes?.head}>
             <meta charSet="utf-8" />
           </head>
-          <body>
+          <body {...context.attributes?.body}>
             <SelectionErrorBoundary delivery={children} fallback={<h1>Internal Server Error</h1>}>
               {children}
             </SelectionErrorBoundary>

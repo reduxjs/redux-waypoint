@@ -24,10 +24,12 @@ import type {
   StoreFactory,
 } from './model'
 
+import { documentAttributes, documentNonce } from '@reduxjs/waypoint'
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
 import {
+  copyDocumentAttributes,
   createRequestHandler,
   readRefreshComponents,
   setNoStore,
@@ -238,6 +240,7 @@ async function documentResponse(
   const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
   const root = renderRouteChain(document, views, updates, slots)
   const model = slots.content(components ? components.root(root) : root)
+  model.attributes = copyDocumentAttributes(document.context.get(documentAttributes))
 
   /**
    * Once React has chosen the views, release the remaining slots and stop observing selections. Do the same if
@@ -252,9 +255,15 @@ async function documentResponse(
   signal.addEventListener('abort', finishSlots, { once: true })
 
   try {
+    const nonce = document.context.get(documentNonce)
+    // The payload injector writes the nonce into a quoted HTML attribute. Accept CSP nonce-source syntax only.
+    if (nonce !== undefined && (typeof nonce !== 'string' || !/^[a-zA-Z0-9+/_-]+={0,2}$/.test(nonce))) {
+      throw new TypeError('documentNonce must be a nonempty base64 or base64url string.')
+    }
+
     const flight = encodeDelivery(() => encodeFlight(model, signal, lifetime.report), updates, lifetime)
     const complete = document.rendering === 'complete'
-    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots, complete })
+    const html = renderHtml(flight, { slots, signal, onError, onAllReady: finishSlots, complete, nonce })
     const body = await Promise.race([html, document.rootFailure])
     if (!body) return null
 

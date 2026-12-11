@@ -1,3 +1,4 @@
+import type { DocumentAttributes } from '@reduxjs/waypoint'
 import type { DeliveryAction } from '@reduxjs/waypoint/internal/hydration'
 import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
@@ -12,6 +13,7 @@ import { createFlightRecordDecoder } from './model'
 import { readStateUpdates } from './state-updates'
 
 export interface DocumentContextValue {
+  attributes?: DocumentAttributes | undefined
   /** Shared only across refreshes of the same committed page. */
   pageIdentity?: object | undefined
   discoveringComponents?: true
@@ -51,7 +53,7 @@ export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: Ab
  */
 export function createDocumentContext(
   createStore: StoreFactory,
-  { snapshot, updates, components }: FlightDocument,
+  { snapshot, updates, components, attributes }: FlightDocument,
   onError: (error: unknown) => void,
   signal: AbortSignal,
   slots?: ServerSlots,
@@ -83,6 +85,7 @@ export function createDocumentContext(
   void store.catch(onError)
 
   return {
+    attributes,
     reader: createDocumentReader(),
     readComponent: components && readComponentFrames(components, signal, onError).read,
     reachComponent: slots?.reachComponent,
