@@ -103,8 +103,10 @@ type ServerArgs<Context> = {
  * after every route loader's top-level result has settled. Like a deferred field, its result delays
  * only a complete document. The browser can also load a component that exports a `props` schema, for props the page
  * didn't render. That request goes to the page's URL and runs the application and route middleware, then only this
- * loader, with a new store of its own that no route loader has seeded. Only the RTK Query results it settles reach the
- * browser. The browser chooses the URL and the props, so the loader must authorize its props, `params` and `search`
+ * loader. Its store starts from reducer defaults. Only its settled RTK Query entries update the browser store,
+ * each under its own cache key. Sending a whole slice from that store could overwrite data and edits on the page.
+ *
+ * The browser chooses the URL and the props, so the loader must authorize its props, `params` and `search`
  * against what middleware put in `context`. The `props` schema must accept props as they are. Props that it accepts
  * only by coercing, transforming, removing or defaulting a field fail with the component's ErrorBoundary, without a
  * retry, and the loader doesn't run. Apply a default in the loader or the view instead.

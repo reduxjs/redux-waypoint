@@ -105,6 +105,11 @@ const combineRequestReducers = combineReducers as <State extends Record<string, 
  * Prepare the application's Redux configuration once. Each invocation creates a fresh store.
  * SSR and hydration seed the application reducers from the document's state snapshot.
  * RTK handles middleware and enhancers just as it does for an application-configured store.
+ *
+ * When a browser action changes an ordinary top-level slice, refreshes and streamed updates keep the browser's
+ * value for that entire slice until the next navigation commits. For example, editing a filter in the same slice
+ * as a list also protects the list. Keep the filter in a separate UI slice so loaders can refresh the list,
+ * or store the list in RTK Query, where Waypoint delivers each cache entry independently.
  */
 export function prepareStore<
   Reducers extends AppReducers = {},

@@ -51,6 +51,9 @@ export interface Action<
    * arrives, since what it shows next may have been rendered before the change. It also refreshes if the answer's body
    * doesn't arrive, since the page can't show a result it didn't get. A redirect refreshes the page too, since the
    * server may have changed more than the action's data, such as the session. Defaults to `true`.
+   *
+   * A locally edited application slice keeps its browser value across these refreshes until the next navigation
+   * commits, even if the loader supplied a new value for the slice.
    */
   readonly revalidate?: boolean
 }

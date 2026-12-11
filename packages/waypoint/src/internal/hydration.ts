@@ -74,7 +74,9 @@ export const refreshDelivery = createAction(
   }),
 )
 
-/** Apply updates from the current delivery. Whole slices the client has edited keep the client's values. */
+/**
+ * Apply one streamed update to the current delivery. Keep the historical Redux type and action shape for replay.
+ */
 export const updateDelivery = createAction('@@waypoint/delivery/restore', (id: string, changes: StateChanges) => ({
   payload: changes,
   meta: id,
@@ -133,7 +135,19 @@ function recordLocalEdits<State extends DocumentState & Slices>(previous: State,
   }
 }
 
-/** Reconcile whole slices for the page, recording ownership in the same reducer call as their values. */
+/**
+ * Reconcile whole slices for the current page. `serverSlices` records keys the server has supplied. A key can also
+ * appear in `localEdits`, in which case the browser value takes precedence. RTK Query entries are updated separately.
+ *
+ * | Event | Effect on whole slices |
+ * | --- | --- |
+ * | Document hydration | Seed server ownership from the snapshot and start tracking local edits. |
+ * | Navigation commit | Start fresh ownership lists. Existing values carry over unless the destination supplies them. |
+ * | Revalidation | Keep both lists. Read prior server slices from the checkpoint, then overlay the delivered changes. |
+ * | Streamed update | Accept unedited slices from the active delivery. Even an equal value establishes ownership. |
+ * | Local reducer change | Protect the whole slice until navigation, even if a later edit restores its old value. |
+ * | Delivery finish | Retire the delivery ID. Both ownership lists stay with the page. |
+ */
 function reconcilePageSlices<State extends DocumentState & Slices>(
   state: State,
   action: UnknownAction,

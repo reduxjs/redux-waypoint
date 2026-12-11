@@ -17,7 +17,10 @@ export function useNavigation(): NavigationState {
   return useSyncExternalStore(subscribe, getSnapshot, getIdleSnapshot)
 }
 
-/** Request fresh server data for the current page. useNavigation reports the pending revalidation. */
+/**
+ * Request fresh server data for the current page. `useNavigation` reports the pending revalidation.
+ * Locally edited application slices keep their browser values across refreshes until the next navigation commits.
+ */
 export function useRevalidate(): () => void {
   return useContext(NavigationContext)?.revalidate ?? requireHydration
 }
