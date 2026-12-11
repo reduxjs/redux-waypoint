@@ -1,7 +1,7 @@
 import type { RenderLifetime, ReportFailure } from '@reduxjs/waypoint/internal/server'
 
-import type { ComponentContent, DocumentContent, FlightDelivery, FlightDestination } from './model'
-import type { StateUpdates } from './state-updates'
+import type { ComponentContent, DocumentContent, FlightDelivery, FlightDestination } from '../shared/flight-model'
+import type { StateUpdates } from '../shared/state-updates'
 
 import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 

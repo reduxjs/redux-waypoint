@@ -1,15 +1,15 @@
-import type { Delivery } from './delivery'
-import type { DestinationShell, FlightDestination, RefreshCheckpoint } from './model'
+import type { Delivery } from '../shared/delivery'
+import type { DestinationShell, FlightDestination, RefreshCheckpoint } from '../shared/flight-model'
 
 import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 
-import { readDeliveryContent } from './delivery'
-import { decodeDelivery, decodeFlight } from './flight-browser'
-import { flightType, hasFlightBody, revalidateHeader } from './flight-protocol'
-import { DocumentRequired } from './model'
+import { readDeliveryContent } from '../shared/delivery'
+import { DocumentRequired } from '../shared/flight-model'
+import { flightType, hasFlightBody, revalidateHeader } from '../shared/flight-protocol'
+import { readStateUpdates } from '../shared/state-updates'
+import { decodeDelivery, decodeFlight } from './flight-decoder'
 import { clientModulesLoaded } from './module-loads'
-import { readStateUpdates } from './state-updates'
 
 export interface Destination {
   url: URL

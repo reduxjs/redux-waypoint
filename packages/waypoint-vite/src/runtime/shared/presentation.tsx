@@ -12,7 +12,7 @@ import type {
   FlightRecord,
   LoadedComponent,
   Slot,
-} from './model'
+} from './flight-model'
 import type { RouteActions } from './route-actions'
 import type { ViewFields } from './selected-route'
 
@@ -31,7 +31,7 @@ import {
 } from 'react'
 import { Provider, ReactReduxContext } from 'react-redux'
 
-import { decodeRouteInputs, publicModuleError } from './model'
+import { decodeRouteInputs, publicModuleError } from './flight-model'
 import { useRouteActions } from './route-actions'
 import { SelectedRoute, ShownRoute } from './selected-route'
 import { DiscoveryFailure, ProvideFailureOwners, SelectionErrorBoundary, useFailureOwners } from './selection-boundary'

@@ -1,9 +1,9 @@
 import type { Middleware } from '@reduxjs/toolkit'
 
-import type { Delivery } from '../src/runtime/delivery'
-import type { Destination } from '../src/runtime/fetch-destination'
-import type { ComponentFrame, StateChanges } from '../src/runtime/model'
-import type { ReceivedUpdates } from '../src/runtime/state-updates'
+import type { Destination } from '../src/runtime/browser/fetch-destination'
+import type { Delivery } from '../src/runtime/shared/delivery'
+import type { ComponentFrame, StateChanges } from '../src/runtime/shared/flight-model'
+import type { ReceivedUpdates } from '../src/runtime/shared/state-updates'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { finishDelivery, refreshDelivery, updateDelivery } from '@reduxjs/waypoint/internal/hydration'
@@ -13,15 +13,15 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { defineStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
-import { createComponentLoads } from '../src/runtime/component-loading'
-import { readDeliveryContent } from '../src/runtime/delivery'
-import { fetchDestination } from '../src/runtime/fetch-destination'
-import { DocumentRequired } from '../src/runtime/model'
-import { createNavigationController } from '../src/runtime/navigation'
-import { callAction } from '../src/runtime/route-actions'
-import { readStateUpdates } from '../src/runtime/state-updates'
+import { createComponentLoads } from '../src/runtime/browser/component-loading'
+import { fetchDestination } from '../src/runtime/browser/fetch-destination'
+import { createNavigationController } from '../src/runtime/browser/navigation'
+import { readDeliveryContent } from '../src/runtime/shared/delivery'
+import { DocumentRequired } from '../src/runtime/shared/flight-model'
+import { callAction } from '../src/runtime/shared/route-actions'
+import { readStateUpdates } from '../src/runtime/shared/state-updates'
 
-vi.mock('../src/runtime/fetch-destination', () => ({ fetchDestination: vi.fn() }))
+vi.mock('../src/runtime/browser/fetch-destination', () => ({ fetchDestination: vi.fn() }))
 // Component requests here only redirect, so none of their answers reaches the Flight decoder.
 vi.mock('@vitejs/plugin-rsc/browser', () => ({ createFromReadableStream: vi.fn() }))
 

@@ -1,8 +1,8 @@
 import type { Middleware, Store, UnknownAction } from '@reduxjs/toolkit'
 import type { DocumentStore } from '@reduxjs/waypoint/internal/hydration'
 
-import type { StateChanges } from '../src/runtime/model'
-import type { DeliverUpdate } from '../src/runtime/state-updates'
+import type { StateChanges } from '../src/runtime/shared/flight-model'
+import type { DeliverUpdate } from '../src/runtime/shared/state-updates'
 
 import { isAction, SHOULD_AUTOBATCH } from '@reduxjs/toolkit'
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
@@ -20,9 +20,9 @@ import { expect, test, vi } from 'vitest'
 
 import { readVisits, visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
-import { receiveDocument } from '../src/runtime/document-context'
-import { DocumentSlots } from '../src/runtime/document-slots'
-import { readStateUpdates, StateUpdates } from '../src/runtime/state-updates'
+import { DocumentSlots } from '../src/runtime/rsc/document-slots'
+import { receiveDocument } from '../src/runtime/shared/document-context'
+import { readStateUpdates, StateUpdates } from '../src/runtime/shared/state-updates'
 
 const route = { pathname: '/projects/42', pattern: '/projects/:id' }
 

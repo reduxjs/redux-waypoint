@@ -1,8 +1,8 @@
-import type { ComponentFrame } from '../src/runtime/model'
+import type { ComponentFrame } from '../src/runtime/shared/flight-model'
 
 import { expect, test, vi } from 'vitest'
 
-import { readComponentFrames } from '../src/runtime/component-frames'
+import { readComponentFrames } from '../src/runtime/shared/component-frames'
 
 test('hydration waits for its SSR position, while a new client mount never waits for a loader', async () => {
   const frames = new TransformStream<ComponentFrame, ComponentFrame>()

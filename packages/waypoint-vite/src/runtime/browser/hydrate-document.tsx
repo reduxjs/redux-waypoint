@@ -1,21 +1,21 @@
 /// <reference types="vite/client" />
 
-import type { Delivery } from './delivery'
-import type { BrowserDocumentContext } from './document-context'
-import type { DocumentContent, StoreFactory } from './model'
+import type { Delivery } from '../shared/delivery'
+import type { BrowserDocumentContext } from '../shared/document-context'
+import type { DocumentContent, StoreFactory } from '../shared/flight-model'
 
 import { NavigationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { rscStream } from 'rsc-html-stream/client'
 
+import { inlineFlightInput, receiveDocument } from '../shared/document-context'
+import { DocumentProvider } from '../shared/presentation'
+import { isNavigating } from '../shared/route-actions'
 import { createComponentLoads, createShownComponents } from './component-loading'
-import { inlineFlightInput, receiveDocument } from './document-context'
-import { decodeDelivery, decodeFlight } from './flight-browser'
+import { decodeDelivery, decodeFlight } from './flight-decoder'
 import { watchModuleLoads } from './module-loads'
 import { createNavigationController } from './navigation'
-import { DocumentProvider } from './presentation'
-import { isNavigating } from './route-actions'
 
 /** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
 export async function hydrateDocument({ createStore }: { createStore: StoreFactory }) {

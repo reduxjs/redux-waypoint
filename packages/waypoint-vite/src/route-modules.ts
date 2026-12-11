@@ -44,7 +44,7 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
 
   if (server) {
     return [
-      `import { serverComponent } from ${JSON.stringify(runtimeModulePath('component-request.tsx'))}`,
+      `import { serverComponent } from ${JSON.stringify(runtimeModulePath('rsc/component-request.tsx'))}`,
       `export * from ${JSON.stringify(componentDataSpecifier(localFile))}`,
       `export default serverComponent(${componentKey})`,
       namedViewExports,
@@ -55,7 +55,7 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
   const loading = !component.loader ? 'none' : component.props ? 'browser' : 'server'
 
   return [
-    `import { bindComponent } from ${JSON.stringify(runtimeModulePath('component-view.tsx'))}`,
+    `import { bindComponent } from ${JSON.stringify(runtimeModulePath('shared/component-view.tsx'))}`,
     `import * as view from ${JSON.stringify(clientViewSpecifier(localFile))}`,
     `export default bindComponent(${componentKey}, view, ${JSON.stringify(loading)})`,
     namedViewExports,

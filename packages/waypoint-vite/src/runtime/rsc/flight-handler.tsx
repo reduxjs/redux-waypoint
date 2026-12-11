@@ -11,7 +11,6 @@ import type {
   RouteNode,
 } from '@reduxjs/waypoint/internal/server'
 
-import type { ComponentModules, ComponentRequest } from './component-request'
 import type {
   ClientViews,
   ComponentContent,
@@ -20,7 +19,8 @@ import type {
   RefreshCheckpoint,
   RenderHtml,
   StoreFactory,
-} from './model'
+} from '../shared/flight-model'
+import type { ComponentModules, ComponentRequest } from './component-request'
 
 import { documentAttributes, documentNonce } from '@reduxjs/waypoint'
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
@@ -34,16 +34,16 @@ import {
   withVisibleRedirect,
 } from '@reduxjs/waypoint/internal/server'
 
-import { ComponentFrameWriter } from './component-frames'
+import { ComponentFrameWriter } from '../shared/component-frames'
+import { ShownFrame } from '../shared/component-view'
+import { deferred } from '../shared/deferred'
+import { flightType, flightVary, pageFlightKind } from '../shared/flight-protocol'
+import { StateUpdates } from '../shared/state-updates'
 import { componentRequest } from './component-request'
-import { ShownFrame } from './component-view'
-import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
-import { flightType, flightVary, pageFlightKind } from './flight-protocol'
-import { encodeDelivery, encodeFlight, isReportedFlightError } from './flight-rsc'
+import { encodeDelivery, encodeFlight, isReportedFlightError } from './flight-encoder'
 import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
-import { StateUpdates } from './state-updates'
 
 /**
  * Discovery renders the frames a refresh names beside the route tree. Give them the tree's component scope, so a

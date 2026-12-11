@@ -72,14 +72,26 @@ try {
   }
 
   const waypoint = await installedPackage('@reduxjs/waypoint')
-  const integration = await installedPackage('@reduxjs/waypoint-vite')
   const toolkit = await installedPackage('@reduxjs/toolkit')
   const react = await installedPackage('react')
-  assert.equal(await installedPackage('@reduxjs/waypoint', integration), waypoint)
+
+  // Resolve from the installed modules that register or consume Waypoint's React contexts.
+  const runtime = join(modules, '@reduxjs/waypoint-vite/src/runtime')
+  const importers = await Promise.all([
+    realpath(join(runtime, 'rsc/route-content.tsx')),
+    realpath(join(runtime, 'ssr/document-renderer.tsx')),
+    realpath(join(runtime, 'browser/hydrate-document.tsx')),
+    realpath(join(runtime, 'shared/component-view.tsx')),
+  ])
+
+  for (const importer of importers) {
+    assert.equal(await installedPackage('@reduxjs/waypoint', importer), waypoint)
+  }
+
   assert.equal(await installedPackage('@reduxjs/toolkit', waypoint), toolkit)
   for (const parent of [
     waypoint,
-    integration,
+    ...importers,
     toolkit,
     await installedPackage('react-redux'),
     await installedPackage('react-dom'),

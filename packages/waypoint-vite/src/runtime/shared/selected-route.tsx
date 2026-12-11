@@ -3,7 +3,7 @@ import type { RouteEntry, RouteView } from '@reduxjs/waypoint/internal/navigatio
 import type { SelectionReader, InputSchemas, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
-import type { BrowserSelector, DocumentState, DocumentStore } from './model'
+import type { BrowserSelector, DocumentState, DocumentStore } from './flight-model'
 import type { BoundActions } from './route-actions'
 
 import { RouteDataProvider, useEnclosingRoutes } from '@reduxjs/waypoint/internal/navigation'

@@ -1,6 +1,6 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
 
-import type { StateChanges } from '../src/runtime/model'
+import type { StateChanges } from '../src/runtime/shared/flight-model'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
@@ -9,7 +9,7 @@ import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
-import { createComponentLoads, createShownComponents } from '../src/runtime/component-loading'
+import { createComponentLoads, createShownComponents } from '../src/runtime/browser/component-loading'
 
 /** Flight payloads by the name a test stream sends in their place. */
 const payloads = vi.hoisted(() => new Map<string, unknown>())

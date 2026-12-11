@@ -1,5 +1,5 @@
 import type { Deferred } from './deferred'
-import type { DocumentState, DocumentStore, StateChanges } from './model'
+import type { DocumentState, DocumentStore, StateChanges } from './flight-model'
 
 import { deliverQueries, finishDelivery, updateDelivery, stateChanges } from '@reduxjs/waypoint/internal/hydration'
 

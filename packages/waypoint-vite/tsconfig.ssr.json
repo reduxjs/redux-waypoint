@@ -6,5 +6,5 @@
     "customConditions": ["node"],
     "skipLibCheck": true
   },
-  "include": ["src/runtime/ssr.tsx"]
+  "include": ["src/runtime/ssr/document-renderer.tsx", "src/runtime/shared/component-view.tsx"]
 }

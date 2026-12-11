@@ -1,18 +1,18 @@
 import type { MatchedDocument } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
+import type { ClientViews, DocumentState } from '../shared/flight-model'
+import type { RouteActions } from '../shared/route-actions'
+import type { StateUpdates } from '../shared/state-updates'
 import type { DocumentSlots } from './document-slots'
-import type { ClientViews, DocumentState } from './model'
-import type { RouteActions } from './route-actions'
-import type { StateUpdates } from './state-updates'
 
 import { RouteAncestry, RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { originalFields } from '@reduxjs/waypoint/internal/server'
 import { createElement, Suspense } from 'react'
 
-import { createFlightRecordEncoder, encodeRouteInputs, publicModuleError } from './model'
-import { BoundaryView, PendingSlot, Presented, RouteSlot, ModuleView } from './presentation'
-import { NavigationFailure } from './selection-boundary'
+import { createFlightRecordEncoder, encodeRouteInputs, publicModuleError } from '../shared/flight-model'
+import { BoundaryView, PendingSlot, Presented, RouteSlot, ModuleView } from '../shared/presentation'
+import { NavigationFailure } from '../shared/selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
 

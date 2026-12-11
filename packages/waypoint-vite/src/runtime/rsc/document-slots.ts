@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { Deferred } from './deferred'
+import type { Deferred } from '../shared/deferred'
 import type {
   DocumentContent,
   DocumentSlot,
@@ -9,13 +9,13 @@ import type {
   RenderComponent,
   ServerSlots,
   Slot,
-} from './model'
-import type { StateUpdates } from './state-updates'
+} from '../shared/flight-model'
+import type { StateUpdates } from '../shared/state-updates'
 
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 
-import { ComponentFrameWriter } from './component-frames'
-import { deferred } from './deferred'
+import { ComponentFrameWriter } from '../shared/component-frames'
+import { deferred } from '../shared/deferred'
 
 /**
  * A registered slot waits until SSR renders that part of the tree. Once RSC sends the content, the slot waits

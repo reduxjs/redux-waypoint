@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
-import { clientModulesLoaded, watchModuleLoads } from '../src/runtime/module-loads'
+import { clientModulesLoaded, watchModuleLoads } from '../src/runtime/browser/module-loads'
 
 afterEach(() => {
   vi.unstubAllGlobals()
