@@ -7,7 +7,7 @@ import ProjectSummary from './ProjectSummary'
 type Module = typeof import('./SummaryCard')
 type Inputs = { projectId: string }
 
-export { summaryProps as props } from './summary.schema'
+export { callableSummaryProps as props } from './summary.schema'
 
 // No page renders this card. Only the browser asks for it, so a refresh names it.
 export function loader(_args: LoaderArgs<Module, AppStore, Inputs>) {

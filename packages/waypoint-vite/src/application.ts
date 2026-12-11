@@ -10,7 +10,7 @@ import { normalizePath } from 'vite'
 
 import { generateEntries } from './application-entries'
 import { resolveApplicationFiles } from './application-files'
-import { discoverComponents } from './component-files'
+import { discoverComponents, isComponentSource } from './component-files'
 import { discoverRoutes, routeModuleName } from './discovery'
 import { resolveRouteFiles } from './route-modules'
 import { containsPath, isBeneath, isIgnoredEntry, physicalPath } from './route-paths'
@@ -260,7 +260,7 @@ export function applicationEntries(
         (event, path) => {
           const inside = containsPath(componentsDir, path) || containsPath(components.directory, path)
           if (event === 'addDir' || event === 'unlinkDir') return inside || containsPath(path, componentsDir)
-          return inside && /\.[jt]sx$/.test(path)
+          return inside && isComponentSource(basename(path))
         },
         () => !sameComponents(discoverComponents(server.config, routeIds, componentsDir), components.files),
       )

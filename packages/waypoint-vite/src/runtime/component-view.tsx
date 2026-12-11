@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
@@ -159,8 +161,13 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
 
     // Only the server can start this loader. This delivery didn't render these inputs.
     if (hasLoader) {
-      const error = { message: 'No server result is available for these component inputs.' }
-      return <ErrorView {...callerProps} {...inputs} error={error} />
+      const message =
+        import.meta.env.DEV && loading === 'server'
+          ? `No server result is available for managed component "${file}" with these inputs. ` +
+            'Export a props schema that accepts the caller inputs unchanged to enable independent browser loading.'
+          : 'No server result is available for these component inputs.'
+
+      return <ErrorView {...callerProps} {...inputs} error={{ message }} />
     }
 
     return (

@@ -26,6 +26,7 @@ import { documentAttributes, documentNonce } from '@reduxjs/waypoint'
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import {
+  browserLoadableComponents,
   copyDocumentAttributes,
   createRequestHandler,
   readRefreshComponents,
@@ -260,31 +261,6 @@ async function componentResponse(
   return new Response(body, { headers: { 'Content-Type': flightType } })
 }
 
-/** Only a component with a loader and a `props` schema can load for the browser. Check the schema at startup. */
-function loadableComponents(componentModules: ComponentModules) {
-  const loadable = new Set<string>()
-
-  for (const [file, { data }] of componentModules) {
-    if (!Object.hasOwn(data, 'props')) continue
-
-    const schema: unknown = data.props
-    const standard: unknown =
-      typeof schema === 'object' && schema !== null ? Reflect.get(schema, '~standard') : undefined
-    const validate: unknown =
-      typeof standard === 'object' && standard !== null ? Reflect.get(standard, 'validate') : undefined
-    if (typeof validate !== 'function') {
-      throw new TypeError(`Managed component "${file}" must export props as a Standard Schema.`)
-    }
-    if (typeof data.loader !== 'function') {
-      throw new TypeError(`Managed component "${file}" exports props but has no loader to run with them.`)
-    }
-
-    loadable.add(file)
-  }
-
-  return loadable
-}
-
 /**
  * Return HTML for a document request and Flight for a client navigation. Set `Vary: Accept` so caches can
  * distinguish the two responses at the same URL.
@@ -306,8 +282,7 @@ export function createFlightHandler(
     }
   }
 
-  const loadable = loadableComponents(componentModules)
-  const isLoadable = (file: string) => loadable.has(file)
+  const loadable = browserLoadableComponents(componentModules)
 
   const render: RenderDocument = async (document, lifetime, request) => {
     const kind = pageFlightKind(request)
@@ -319,7 +294,7 @@ export function createFlightHandler(
     if (kind !== undefined) {
       lifetime.requireNoStore()
       const revalidate = kind === 'revalidation'
-      const shown = revalidate ? readRefreshComponents(request, isLoadable) : []
+      const shown = revalidate ? readRefreshComponents(request, loadable) : []
       return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components, shown)
     }
 
@@ -328,7 +303,7 @@ export function createFlightHandler(
 
   const endpoint: ComponentEndpoint | undefined = loadable.size
     ? {
-        isLoadable,
+        loadable,
         render: (call, document, lifetime, request) =>
           componentResponse(call, document, lifetime, request, componentModules),
       }

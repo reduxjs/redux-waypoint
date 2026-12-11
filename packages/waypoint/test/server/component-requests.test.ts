@@ -12,7 +12,11 @@ import { z } from 'zod'
 import { createContextKey, defineRoutes, layout, route } from '../../src'
 import { releaseQueries } from '../../src/internal/query-cache'
 import { componentLoaders } from '../../src/server/component-loaders'
-import { readComponentCall, readRefreshComponents } from '../../src/server/component-requests'
+import {
+  browserLoadableComponents,
+  readComponentCall,
+  readRefreshComponents,
+} from '../../src/server/component-requests'
 import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore, prepareStore } from '../../src/store'
 import { deferred } from '../helpers/async'
@@ -27,8 +31,54 @@ const projectNotes = 'components/Project Notes.tsx'
 const notesWithoutProps = 'components/RecentNotes.tsx'
 
 /** Only components that declare a `props` schema can load from the browser. */
-const loadable = new Set([projectMembers, projectNotes])
-const isLoadable = (file: string) => loadable.has(file)
+const admitted = { loader: () => ({}), props: z.object({}) }
+const loadable = browserLoadableComponents(
+  new Map([
+    [projectMembers, { data: admitted }],
+    [projectNotes, { data: admitted }],
+    [notesWithoutProps, { data: { loader: admitted.loader } }],
+  ]),
+)
+
+describe('browser-loadable component registration', () => {
+  test('admits only modules that export a loader and their own props schema', () => {
+    const loader = vi.fn()
+    const schema = Object.assign(vi.fn(), { '~standard': z.object({})['~standard'] })
+    const inheritedProps = Object.assign(Object.create({ props: schema }), { loader })
+    const modules = new Map<string, { data: ComponentDataModule }>([
+      ['WithProps', { data: { props: schema, loader } }],
+      ['ServerOnly', { data: { loader } }],
+      ['SelectOnly', { data: { select: () => ({}) } }],
+      ['InheritedProps', { data: inheritedProps }],
+    ])
+
+    expect([...browserLoadableComponents(modules)]).toEqual(['WithProps'])
+    expect(loader).not.toHaveBeenCalled()
+    expect(schema).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['missing metadata', {}],
+    ['unsupported version', { '~standard': { version: 2, validate() {} } }],
+    ['non-function validator', { '~standard': { version: 1, validate: 'invalid' } }],
+  ] as const)('rejects a malformed props export at registration (%s)', (_case, props) => {
+    const data = { props, loader: () => ({}) }
+    // @ts-expect-error An untyped or forwarded props export may not be a schema.
+    expect(() => browserLoadableComponents(new Map([['Card.tsx', { data }]]))).toThrow(
+      'Managed component "Card.tsx" must export props as a Standard Schema V1 validator.',
+    )
+  })
+
+  test('a valid props schema requires an exported loader function', () => {
+    const data = { props: z.object({}) }
+
+    expect(() => browserLoadableComponents(new Map([['Card.tsx', { data }]]))).toThrow(
+      'Managed component "Card.tsx" exports props but has no loader to run with them.',
+    )
+  })
+})
 
 type ComponentRequestOptions = {
   file?: string | undefined
@@ -65,7 +115,7 @@ function componentRequest(
 
 /** Read a call that the checks should refuse, and return the error page they answer with. */
 function refusalOf(request: Request) {
-  const call = readComponentCall(request, isLoadable)
+  const call = readComponentCall(request, loadable)
   if (!(call instanceof Response)) throw new Error(`Expected an error page, got ${JSON.stringify(call)}`)
 
   return call
@@ -92,7 +142,7 @@ describe('readComponentCall', () => {
   test('reads the named component and the caller props in their normalized form', () => {
     const props = '{"zeta":[1,{"b":2,"a":1}],"offset":-0,"alpha":"x"}'
 
-    expect(readComponentCall(componentRequest('/projects/alpha', { props }), isLoadable)).toEqual({
+    expect(readComponentCall(componentRequest('/projects/alpha', { props }), loadable)).toEqual({
       file: projectMembers,
       caller: '{"alpha":"x","offset":0,"zeta":[1,{"a":1,"b":2}]}',
     })
@@ -102,7 +152,7 @@ describe('readComponentCall', () => {
     const request = componentRequest('/projects/alpha', { file: projectNotes, props: '{"limit":5}' })
 
     expect(request.headers.get('X-Waypoint-Component')).toBe('components%2FProject%20Notes.tsx')
-    expect(readComponentCall(request, isLoadable)).toEqual({ file: projectNotes, caller: '{"limit":5}' })
+    expect(readComponentCall(request, loadable)).toEqual({ file: projectNotes, caller: '{"limit":5}' })
   })
 
   test.each(['POST', 'PUT', 'HEAD'])('answers a %s with 405, since only a GET loads a component', (method) => {
@@ -138,14 +188,14 @@ describe('readComponentCall', () => {
       headers: { 'Sec-Fetch-Site': '', Origin: 'https://example.com' },
     })
 
-    expect(readComponentCall(request, isLoadable)).toEqual({ file: projectMembers, caller: '{}' })
+    expect(readComponentCall(request, loadable)).toEqual({ file: projectMembers, caller: '{}' })
   })
 
   test('accepts headers up to 4096 characters and answers longer ones with 431', () => {
     // The limit counts encoded characters, and the slash encodes as three.
     const longestName = 'components/' + 'A'.repeat(4096 - encodeURIComponent('components/').length)
 
-    expect(readComponentCall(componentRequest('/', { props: propsOfEncodedLength(4096) }), isLoadable)).toMatchObject({
+    expect(readComponentCall(componentRequest('/', { props: propsOfEncodedLength(4096) }), loadable)).toMatchObject({
       file: projectMembers,
     })
     expect(refusalOf(componentRequest('/', { props: propsOfEncodedLength(4097) })).status).toBe(431)
@@ -190,7 +240,7 @@ describe('readRefreshComponents', () => {
       [projectNotes, '{}'],
     ])
 
-    expect(readRefreshComponents(request, isLoadable)).toEqual([
+    expect(readRefreshComponents(request, loadable)).toEqual([
       { file: projectMembers, caller: '{"limit":5,"role":"owner"}' },
       { file: projectNotes, caller: '{}' },
     ])
@@ -206,7 +256,7 @@ describe('readRefreshComponents', () => {
       header: encodeURIComponent(JSON.stringify([[projectMembers, propsOfEncodedLength(4096)]])),
     },
   ])('reads no components from $name', ({ header }) => {
-    expect(readRefreshComponents(refreshRequest(header), isLoadable)).toEqual([])
+    expect(readRefreshComponents(refreshRequest(header), loadable)).toEqual([])
   })
 
   test('skips entries that are not loadable or well formed, and keeps the rest', () => {
@@ -226,7 +276,7 @@ describe('readRefreshComponents', () => {
       [projectNotes, '{"limit":5}'],
     ])
 
-    expect(readRefreshComponents(request, isLoadable)).toEqual([
+    expect(readRefreshComponents(request, loadable)).toEqual([
       { file: projectMembers, caller: '{"role":"owner"}' },
       { file: projectNotes, caller: '{"limit":5}' },
     ])
@@ -300,7 +350,7 @@ describe('a component request to the request handler', () => {
       createStore,
       renderPage,
       [observe('app'), ...applicationMiddleware],
-      endpoint ? { isLoadable, render } : undefined,
+      endpoint ? { loadable, render } : undefined,
     )
 
     return { handle, events, documents, createStore, routeLoader, renderPage, render }
@@ -420,7 +470,7 @@ describe('a component request to the request handler', () => {
       createStore,
       async () => new Response('The project page'),
       [],
-      { isLoadable, render },
+      { loadable, render },
     )
 
     return {

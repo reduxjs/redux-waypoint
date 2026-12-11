@@ -1,3 +1,5 @@
+import type { ComponentDataModule } from './component-loaders'
+
 import { serializeComponentInputs } from '../modules/component-inputs'
 import {
   componentHeader,
@@ -5,14 +7,37 @@ import {
   maxComponentHeaderLength,
   refreshComponentsHeader,
 } from '../modules/component-protocol'
+import { isStandardSchema } from '../modules/standard-schema'
 import { isSameOriginCall } from './actions'
 import { statusDocument } from './status-document'
 
 /** A component the browser asked for, by its filename, with the caller's props in their normalized form. */
 export type ComponentCall = { file: string; caller: string }
 
-/** Whether the browser may ask for this component. Only a component with a `props` schema can load this way. */
-export type IsLoadable = (file: string) => boolean
+/**
+ * Validate the evaluated exports once at startup. Only a declared props schema opts a loader into independent
+ * browser requests. A component without that export can still run while the server renders the page.
+ */
+export function browserLoadableComponents(
+  modules: ReadonlyMap<string, { data: ComponentDataModule }>,
+): ReadonlySet<string> {
+  const files = new Set<string>()
+
+  for (const [file, { data }] of modules) {
+    if (!Object.hasOwn(data, 'props')) continue
+
+    if (!isStandardSchema(data.props)) {
+      throw new TypeError(`Managed component "${file}" must export props as a Standard Schema V1 validator.`)
+    }
+    if (!Object.hasOwn(data, 'loader') || typeof data.loader !== 'function') {
+      throw new TypeError(`Managed component "${file}" exports props but has no loader to run with them.`)
+    }
+
+    files.add(file)
+  }
+
+  return files
+}
 
 function decode(value: string) {
   try {
@@ -44,7 +69,7 @@ function readCaller(encoded: unknown) {
  * the request names the component in a header that another site can't send without a CORS preflight. Only a GET loads
  * a component, so middleware sees the same method as for the page.
  */
-export function readComponentCall(incoming: Request, isLoadable: IsLoadable): ComponentCall | Response {
+export function readComponentCall(incoming: Request, loadable: ReadonlySet<string>): ComponentCall | Response {
   if (incoming.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } })
   if (!isSameOriginCall(incoming)) return statusDocument(403)
 
@@ -55,7 +80,7 @@ export function readComponentCall(incoming: Request, isLoadable: IsLoadable): Co
   }
 
   const file = decode(name)
-  if (file === undefined || !isLoadable(file)) return statusDocument(404)
+  if (file === undefined || !loadable.has(file)) return statusDocument(404)
 
   const caller = props === null ? undefined : readCaller(decode(props))
   if (caller === undefined) return statusDocument(400)
@@ -67,7 +92,7 @@ export function readComponentCall(incoming: Request, isLoadable: IsLoadable): Co
  * Read the components a refresh asks the server to render. The list only adds work the browser could ask for one
  * component at a time, so the refresh skips entries that aren't loadable or well formed.
  */
-export function readRefreshComponents(request: Request, isLoadable: IsLoadable): ComponentCall[] {
+export function readRefreshComponents(request: Request, loadable: ReadonlySet<string>): ComponentCall[] {
   const header = request.headers.get(refreshComponentsHeader)
   if (header === null || header.length > maxComponentHeaderLength) return []
 
@@ -84,7 +109,7 @@ export function readRefreshComponents(request: Request, isLoadable: IsLoadable):
     if (!Array.isArray(entry) || entry.length !== 2) return []
 
     const [file, props] = entry as unknown[]
-    if (typeof file !== 'string' || !isLoadable(file)) return []
+    if (typeof file !== 'string' || !loadable.has(file)) return []
 
     const caller = readCaller(props)
     return caller === undefined ? [] : [{ file, caller }]

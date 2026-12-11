@@ -214,7 +214,7 @@ async function handleRequest(
     if (componentRequested) {
       if (!app.components) return statusDocument(404)
 
-      const component = readComponentCall(incoming, app.components.isLoadable)
+      const component = readComponentCall(incoming, app.components.loadable)
       if (component instanceof Response) return component
 
       return matchAndServe({ kind: 'component', component, endpoint: app.components }, pass)
