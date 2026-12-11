@@ -88,9 +88,14 @@ function rscEntry(
     `const routes = ${JSON.stringify(routes)}`,
     `const modules = Object.fromEntries([${moduleEntries.join(', ')}])`,
     `const views = new Map([${viewEntries.join(', ')}])`,
-    `const render = async (...args) => (await import.meta.viteRsc.loadModule('ssr', 'index')).renderDocument(...args)`,
-    `const components = new Map([${componentEntries.join(', ')}])`,
-    'export default createFlightHandler(routes, modules, views, createStore, render, components, middleware, reportError)',
+    `const componentModules = new Map([${componentEntries.join(', ')}])`,
+    'async function renderHtml(flight, options) {',
+    "  const { renderDocument } = await import.meta.viteRsc.loadModule('ssr', 'index')",
+    '  return renderDocument(flight, options)',
+    '}',
+    'export default createFlightHandler({',
+    '  routes, modules, views, createStore, renderHtml, componentModules, middleware, reportError,',
+    '})',
   ].join('\n')
 }
 
@@ -98,7 +103,7 @@ function ssrEntry(storeImport: string) {
   return [
     `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
     storeImport,
-    'export const renderDocument = createDocumentRenderer(createStore)',
+    'export const renderDocument = createDocumentRenderer({ createStore })',
   ].join('\n')
 }
 
@@ -106,7 +111,7 @@ function browserEntry(storeImport: string) {
   return [
     `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,
     storeImport,
-    'await hydrateDocument(createStore)',
+    'await hydrateDocument({ createStore })',
   ].join('\n')
 }
 

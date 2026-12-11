@@ -1,9 +1,11 @@
-import type { Plugin, ResolvedConfig } from 'vite'
+import type { Environment, Plugin, ResolvedConfig } from 'vite'
+
+import type { ReadBuildModules } from './build-state'
 
 import MagicString from 'magic-string'
 import { isAbsolute } from 'node:path'
 
-import { isClientView, runtimeModulePath } from './module-ids'
+import { parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath } from './route-paths'
 
 /** Resolve these client components relative to the runtime module that imports them. */
@@ -47,8 +49,8 @@ function isApplicationJsx(id: string, config: ResolvedConfig, splitModules: Read
  * Mark client-capable application JSX and existing boundaries after export separation so upstream owns their reference
  * IDs and the SSR and browser graphs still import the same context providers.
  */
-export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
-  const boundaries = new Set<string>()
+export function clientReferences(readModules: ReadBuildModules): Plugin {
+  const frameworkBoundaries = new WeakMap<Environment, ReadonlySet<string>>()
   const importer = runtimeModulePath('route-content.tsx')
 
   return {
@@ -58,7 +60,7 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
 
     /** Resolve the framework boundaries once so the transform can recognize them by module ID. */
     async buildStart() {
-      boundaries.clear()
+      const boundaries = new Set<string>()
 
       /** A client reference needs a module Vite can resolve and include in the build. */
       const resolveModule = async (source: string, from: string) => {
@@ -82,12 +84,16 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
       for (const name of navigationBoundaries) {
         boundaries.add(await resolveModule(`./navigation/${name}`, core))
       }
+
+      frameworkBoundaries.set(this.environment, boundaries)
     },
 
     transform(code, id) {
+      const { splitModules } = readModules(this.environment.getTopLevelConfig())
+      const { file, isClientView } = parseModuleId(id)
       if (
-        !boundaries.has(id) &&
-        !isClientView(id, splitModules) &&
+        !frameworkBoundaries.get(this.environment)?.has(id) &&
+        !(isClientView && splitModules.has(file)) &&
         !isApplicationJsx(id, this.environment.config, splitModules)
       ) {
         return

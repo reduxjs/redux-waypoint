@@ -1,6 +1,6 @@
 import type { InlineConfig, Plugin } from 'vite'
 
-import type { ComponentFile } from '../src/component-files'
+import type { BuildModules } from '../src/build-state'
 
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
@@ -32,23 +32,19 @@ const serverOnly = /waypoint-(?:loader|middleware|action)-only/
 async function buildClient(source: string, routeFiles: readonly { file: string }[] = routes, appRoot = root) {
   const entry = 'virtual:test-entry'
   const loaded = new Set<string>()
-  const files = new Set<string>()
-  const components = new Map<string, ComponentFile>()
+  let modules: BuildModules
 
   const graph: Plugin = {
     name: 'test-client-graph',
 
     configResolved(config) {
       const routes = resolveRouteFiles(config, routeFiles)
-      for (const id of routes.clientIds) files.add(id)
-
-      for (const [id, component] of discoverComponents(
-        config,
-        new Set(routes.byFilename.values()),
-        join(appRoot, 'components'),
-      )) {
-        components.set(id, component)
-        files.add(id)
+      const path = join(appRoot, 'components')
+      const components = discoverComponents(config, new Set(routes.byFilename.values()), path)
+      modules = {
+        componentsDir: { path, physical: path },
+        components,
+        splitModules: new Set([...routes.clientIds, ...components.keys()]),
       }
     },
 
@@ -67,7 +63,7 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
-    plugins: [graph, ...routeModules(files, { files: components, directory: join(appRoot, 'components') })],
+    plugins: [graph, ...routeModules(() => modules)],
     build: {
       write: false,
       sourcemap: true,
@@ -844,11 +840,26 @@ test('development rediscovers routes at the configured root after edits, additio
     const report = vi.spyOn(server.config.logger, 'error')
     const duplicate = join(detail, 'index.server.jsx')
     await writeFile(duplicate, 'export default function Other() { return <h1>Other</h1> }')
-
     await expect.poll(() => report.mock.calls.flat().join(' '), { timeout: 10_000 }).toContain('Duplicate index')
+
+    // The invalid scan cannot publish this new route, but its loader still belongs on the server.
+    await writeFile(
+      join(detail, 'report.jsx'),
+      `export function loader() { return { title: 'Report', marker: 'waypoint-loader-only' } }
+       export default function Report({ data }) { return <h1>{data.title}</h1> }`,
+    )
+    const blocked = await fetch(new URL('/app/pages/[id]/report.jsx?raw', server.resolvedUrls!.local[0]!))
+    expect(blocked.status).toBe(500)
+    expect(await blocked.text()).not.toContain('waypoint-loader-only')
 
     await rename(duplicate, join(detail, 'other.server.jsx'))
     await document('/example/other').toEqual({ status: 200, heading: 'Other' })
+    await document('/example/report').toEqual({ status: 200, heading: 'Report' })
+    const recovered = await server.environments.client.transformRequest(
+      clientViewSpecifier('/app/pages/[id]/report.jsx'),
+    )
+    expect(recovered?.code).toContain('Report')
+    expect(recovered?.code).not.toContain('waypoint-loader-only')
 
     const renamed = join(detail, 'edit.tsx')
     await rename(page, renamed)
@@ -870,25 +881,26 @@ test.each(['../pages', root, '', 'public/pages'])('diagnoses an invalid route di
   )
 })
 
-test('development guards newly added managed sources in the configured components directory', async () => {
+test('development guards new route and component sources before discovery registers them', async () => {
   const app = await mkdtemp(join(root, '.component-boundary-'))
   const cards = join(app, 'ui', 'cards')
-  await mkdir(cards, { recursive: true })
+  const pages = join(app, 'ui', 'pages')
+  await Promise.all([mkdir(cards, { recursive: true }), mkdir(pages, { recursive: true })])
   const server = await createServer({
     root: app,
     configFile: false,
     logLevel: 'silent',
-    plugins: [waypoint({ componentsDir: 'ui/cards' })],
+    plugins: [waypoint({ componentsDir: 'ui/cards', routesDir: 'ui/pages' })],
     server: { middlewareMode: true, watch: null, hmr: false },
   })
   try {
-    await writeFile(
-      join(cards, 'Private.tsx'),
-      'export function loader() { return {secret: "private"} }; export default () => null',
-    )
+    const source = 'export function loader() { return { label: "waypoint-loader-only" } }; export default () => null'
+    await Promise.all([writeFile(join(cards, 'Private.tsx'), source), writeFile(join(pages, 'new.jsx'), source)])
+
     await expect(server.environments.client.transformRequest('/ui/cards/Private.tsx?raw')).rejects.toThrow(
       /Waiting for Waypoint to register managed component/,
     )
+    await expect(server.environments.client.transformRequest('/ui/pages/new.jsx')).rejects.toThrow(/register.*route/i)
   } finally {
     await server.close()
     await rm(app, { recursive: true, force: true, maxRetries: 3 })

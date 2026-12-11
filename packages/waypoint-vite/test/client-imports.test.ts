@@ -8,6 +8,12 @@ import { routeModules } from '../src/route-modules'
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
 
+function clientPlugins(root: string) {
+  const path = join(root, 'components')
+  const modules = { splitModules: new Set<string>(), components: new Map(), componentsDir: { path, physical: path } }
+  return routeModules(() => modules)
+}
+
 test.each(['development', 'production'])(
   '%s resolves browser implementations and rejects server imports',
   async (mode) => {
@@ -24,7 +30,7 @@ test.each(['development', 'production'])(
           crypto: join(root, 'shared.js'),
         },
       },
-      plugins: routeModules(new Set(), { directory: join(root, 'components'), files: new Map() }),
+      plugins: clientPlugins(root),
     }
     const pkg = join(root, 'node_modules/events')
     const sources = {
@@ -118,7 +124,7 @@ test.each([
       configFile: false,
       logLevel: 'silent',
       optimizeDeps: { noDiscovery: true, include: ['events'] },
-      plugins: routeModules(new Set(), { directory: join(root, 'components'), files: new Map() }),
+      plugins: clientPlugins(root),
       server: { port: 0, watch: null, hmr: false },
     })
     try {
