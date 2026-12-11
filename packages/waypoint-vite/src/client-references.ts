@@ -10,18 +10,19 @@ import { containsPath } from './route-paths'
 const runtimeBoundaries = ['./presentation', './selection-boundary', './component-view']
 
 /**
- * Resolve these navigation modules from the installed Waypoint entry so the providers and hooks use the same
- * contexts.
+ * Every core navigation module that loads React is a client boundary. Resolve these from the installed Waypoint
+ * entry so the providers and hooks use the same contexts.
  */
-const navigationBoundaries = [
+export const navigationBoundaries = [
   'link',
   'form',
+  'resettable-fields',
   'use-navigate',
   'use-navigation',
   'navigation-context',
   'route-location-context',
   'route-data',
-]
+] as const
 
 const runtimeDirectory = runtimeModulePath('')
 
