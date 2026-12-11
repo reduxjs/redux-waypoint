@@ -1,16 +1,10 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
 import type { PluginOption } from 'vite'
 
-import type { ComponentRegistry } from './component-files'
-
-import rsc from '@vitejs/plugin-rsc'
-import { normalizePath } from 'vite'
-
 import { applicationEntries } from './application'
-import { entries } from './application-entries'
 import { clientReferences } from './client-references'
-import { parseModuleId } from './module-ids'
 import { routeModules } from './route-modules'
+import { rscPlugins } from './rsc-css'
 
 export type WaypointOptions = {
   /**
@@ -49,21 +43,12 @@ export type WaypointOptions = {
 
 /** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
 export function waypoint(options: WaypointOptions = {}): PluginOption[] {
-  // The build plugins share these resolved IDs so they agree on which files need separate view and data exports.
-  // Refresh them whenever Vite resolves the config.
-  const splitModules = new Set<string>()
-  const components: ComponentRegistry = { directory: '', files: new Map() }
+  const application = applicationEntries(options)
 
   return [
-    applicationEntries(options, splitModules, components),
-    ...routeModules(splitModules, components),
-    clientReferences(splitModules),
-    rsc({
-      entries,
-      // The client view imports its own CSS. Applying the RSC CSS transform here would change what a loader returns.
-      rscCssTransform: {
-        filter: (file) => !parseModuleId(file).isComponentData && !splitModules.has(normalizePath(file)),
-      },
-    }),
+    application.plugin,
+    ...routeModules(application.stateFor),
+    clientReferences(application.stateFor),
+    ...rscPlugins(application.stateFor),
   ]
 }

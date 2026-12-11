@@ -1,6 +1,7 @@
 import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
 
-import type { ComponentFile, ComponentRegistry } from './component-files'
+import type { ModuleDirectory, ReadBuildModules } from './build-state'
+import type { ComponentFile } from './component-files'
 import type { Unsupported } from './route-bindings'
 import type { ForwardedExport, RouteAnalysis } from './separate'
 
@@ -11,6 +12,7 @@ import { normalizePath, parseSync } from 'vite'
 
 import { componentExports, isComponentSource } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
+import { routeModuleName } from './discovery'
 import { clientViewSpecifier, componentDataSpecifier, parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
@@ -160,17 +162,25 @@ function allowedForwardSources(exported: ForwardedExport['exported']) {
 }
 
 /**
- * A dev request can arrive after a component gains a loader but before Vite restarts. Check the file's exports
- * before serving its source to the browser.
+ * An edit can reach Vite before the next scan. A directory link can even point to a new target, so check
+ * both paths from the snapshot and the current filesystem. Discovery skips hidden directories and node_modules.
  */
-function isUnregisteredComponent(directory: string, file: string, splitModules: ReadonlySet<string>) {
-  if (splitModules.has(file)) return false
-  if (!containsPath(directory, file) || !isComponentSource(file)) return false
+function discoveryRoot(directory: ModuleDirectory, file: string) {
+  const root =
+    [directory.path, directory.physical].find((path) => containsPath(path, file)) ?? physicalPath(directory.path)
+  if (!containsPath(root, file) || normalizePath(relative(root, file)).split('/').some(isIgnoredEntry)) return
 
-  const segments = normalizePath(relative(directory, file)).split('/')
-  if (segments.some((segment) => isIgnoredEntry(segment))) return false
+  return root
+}
 
-  return existsSync(file) && componentExports(file) !== undefined
+function isUnregisteredRoute(directory: ModuleDirectory, file: string) {
+  if (routeModuleName(basename(file)) === undefined || serverFile.test(file)) return false
+  const root = discoveryRoot(directory, file)
+  if (!root || !existsSync(file)) return false
+
+  // Discovery follows the configured directory, but skips symlink entries inside it.
+  const discoveredPath = resolve(physicalPath(root), relative(root, file))
+  return normalizePath(realpathSync(file)) === normalizePath(discoveredPath)
 }
 
 // Vite uses a single stub in production and may qualify its virtual ID with the built-in's name in development.
@@ -228,7 +238,7 @@ function clientImports(): Plugin {
  * Check which modules each Vite environment can load. A client import must never expose a loader or the original
  * source of a split module.
  */
-function moduleBoundaries(splitModules: ReadonlySet<string>, registry: ComponentRegistry): Plugin {
+function moduleBoundaries(readModules: ReadBuildModules): Plugin {
   return {
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
@@ -236,15 +246,27 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
       const { file, isComponentData, isAsset } = parseModuleId(id)
+      const { splitModules, components, componentsDir, routesDir } = readModules(this.environment.getTopLevelConfig())
       const environment = this.environment.name
       const isRsc = environment === 'rsc'
       const isDevClientGraph = !isRsc && this.environment.mode === 'dev'
 
-      if (isDevClientGraph && isUnregisteredComponent(registry.directory, file, splitModules)) {
-        this.error(`Waiting for Waypoint to register managed component "${file}".`)
+      if (isDevClientGraph && !splitModules.has(file)) {
+        if (routesDir && isUnregisteredRoute(routesDir, file)) {
+          this.error(`Waiting for Waypoint to register route "${file}".`)
+        }
+
+        if (
+          isComponentSource(file) &&
+          discoveryRoot(componentsDir, file) &&
+          existsSync(file) &&
+          componentExports(file)
+        ) {
+          this.error(`Waiting for Waypoint to register managed component "${file}".`)
+        }
       }
 
-      if (!isRsc && registry.files.has(file) && isComponentData) {
+      if (!isRsc && components.has(file) && isComponentData) {
         this.error('Managed component data is only available on the server.')
       }
 
@@ -257,7 +279,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
 
       // Vite's asset loaders can otherwise publish the original file before JS transforms run.
       if (isAsset && splitModules.has(file)) {
-        this.error(`Cannot import Waypoint ${registry.files.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
+        this.error(`Cannot import Waypoint ${components.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
       }
     },
 
@@ -265,18 +287,21 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
     outputOptions(output) {
       // A route sourcemap can contain its entire .tsx file, including the removed loader.
       // Keep the browser's filename/position mappings without embedding original source text.
-      if (this.environment.name === 'client' && splitModules.size) return { ...output, sourcemapExcludeSources: true }
+      if (this.environment.name === 'client' && readModules(this.environment.getTopLevelConfig()).splitModules.size) {
+        return { ...output, sourcemapExcludeSources: true }
+      }
     },
   }
 }
 
 /** Build the version of each route or managed component that this environment can use. */
-function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap<string, ComponentFile>): Plugin {
+function routeExports(readModules: ReadBuildModules): Plugin {
   return {
     name: 'waypoint:route-exports',
 
     /** Check re-exports before generating the module so an indirect import can't expose a server export. */
     async transform(code, id) {
+      const { splitModules, components } = readModules(this.environment.getTopLevelConfig())
       const { file, isClientView, isComponentData } = parseModuleId(id)
       if (!splitModules.has(file)) return
 
@@ -389,6 +414,6 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
   }
 }
 
-export function routeModules(splitModules: ReadonlySet<string>, registry: ComponentRegistry): Plugin[] {
-  return [clientImports(), moduleBoundaries(splitModules, registry), routeExports(splitModules, registry.files)]
+export function routeModules(readModules: ReadBuildModules): Plugin[] {
+  return [clientImports(), moduleBoundaries(readModules), routeExports(readModules)]
 }

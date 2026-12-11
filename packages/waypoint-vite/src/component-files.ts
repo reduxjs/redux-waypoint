@@ -15,12 +15,6 @@ export type ComponentFile = {
   props: boolean
 }
 
-/** Resolved directory used by the source guard, and the modules discovered for the current Vite config. */
-export type ComponentRegistry = {
-  directory: string
-  files: Map<string, ComponentFile>
-}
-
 /**
  * A default component with any of these named exports uses Waypoint's managed component runtime. Components can't
  * have middleware or actions, but managing a file that exports them reports the mistake instead of shipping the file

@@ -68,7 +68,11 @@ for (const example of examples) {
         optimizeDeps: { noDiscovery: true },
         configFile: false as const,
         logLevel: 'silent' as const,
-        plugins: routeModules(new Set([file]), { files: components, directory: root }),
+        plugins: routeModules(() => ({
+          splitModules: new Set([file]),
+          components,
+          componentsDir: { path: root, physical: root },
+        })),
       }
       const url = example.view ? clientViewSpecifier('/Project.tsx') : '/Project.tsx'
       const sourceLine = example.lines[example.line - 1]!
