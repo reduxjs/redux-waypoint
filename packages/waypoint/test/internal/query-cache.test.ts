@@ -12,7 +12,7 @@ import {
   deliverChanges,
   deliverQueries,
   refreshDelivery,
-  restoreSlices,
+  updateDelivery,
   startDelivery,
   stateChanges,
 } from '../../src/internal/hydration'
@@ -149,7 +149,7 @@ const deliveries: Record<string, (browser: ProjectService, changes: StateChanges
   'an update frame'(browser, changes) {
     const page = startDelivery(route, { slices: {} })
     deliverChanges(browser.store, page)
-    deliverChanges(browser.store, restoreSlices(page.meta, changes))
+    deliverChanges(browser.store, updateDelivery(page.meta, changes))
   },
   'a refresh': refresh,
   'a component response'(browser, changes) {
@@ -505,7 +505,7 @@ test('an update frame from a replaced delivery dispatches no upserts, writes no 
   deliverChanges(browser.store, replaced)
   deliverChanges(browser.store, startDelivery(route, { slices: {} }))
 
-  const late = restoreSlices(replaced.meta, await serverChanges({ alpha: { openTasks: 5 }, beta: { status: 503 } }))
+  const late = updateDelivery(replaced.meta, await serverChanges({ alpha: { openTasks: 5 }, beta: { status: 503 } }))
   const dispatch = vi.spyOn(browser.store, 'dispatch')
   deliverChanges(browser.store, late)
 
@@ -711,7 +711,7 @@ describe('page retention', () => {
     const browser = createProjectService()
     const page = startDelivery(route, await serverChanges({ alpha: { openTasks: 1 } }))
     deliverChanges(browser.store, page)
-    deliverChanges(browser.store, restoreSlices(page.meta, await serverChanges({ alpha: { openTasks: 2 } })))
+    deliverChanges(browser.store, updateDelivery(page.meta, await serverChanges({ alpha: { openTasks: 2 } })))
     refresh(browser, await serverChanges({ alpha: { openTasks: 3 } }))
     refresh(browser, await serverChanges({ alpha: { openTasks: 4 } }))
 

@@ -12,9 +12,9 @@ import {
   deliverQueries,
   finishDelivery,
   refreshDelivery,
-  restoreSlices,
   startDelivery,
   stateChanges,
+  updateDelivery,
   withDocumentHydration,
   withoutQuerySlices,
 } from '../../src/internal/hydration'
@@ -83,13 +83,14 @@ describe.each([
   test('replays serialized delivery actions from a saved Redux state', () => {
     const initial = reduce(undefined, { type: 'init' })
     const delivery = startDelivery(route, { slices: {} })
-    const actions = [
-      delivery,
-      { type: 'edit' },
-      { type: 'undo' },
-      restoreSlices(delivery.meta, { slices: { draft: 'Remote', visits: 1 } }),
-      finishDelivery(delivery.meta),
-    ]
+    const recordedUpdate = {
+      type: '@@waypoint/delivery/restore',
+      payload: { slices: { draft: 'Remote', visits: 1 } },
+      meta: delivery.meta,
+    }
+    expect(updateDelivery(delivery.meta, recordedUpdate.payload)).toEqual(recordedUpdate)
+
+    const actions = [delivery, { type: 'edit' }, { type: 'undo' }, recordedUpdate, finishDelivery(delivery.meta)]
     const recorded: UnknownAction[] = JSON.parse(JSON.stringify(actions))
 
     const saved = recorded.slice(0, 3).reduce((state, action) => reduce(state, action), initial)
@@ -114,7 +115,7 @@ describe.each([
     const document = reduce(initial, first)
 
     // Server changes do not establish local ownership. The user's later edit does.
-    const fromServer = reduce(document, restoreSlices(first.meta, { slices: { visits: 1 } }))
+    const fromServer = reduce(document, updateDelivery(first.meta, { slices: { visits: 1 } }))
     const finished = reduce(fromServer, finishDelivery(first.meta))
     const edited = reduce(finished, { type: 'edit' })
     const refreshed = reduce(edited, refresh)
@@ -122,11 +123,11 @@ describe.each([
 
     const undone = reduce(refreshed, { type: 'undo' })
     const visited = reduce(undone, { type: 'visit' })
-    const streamed = reduce(visited, restoreSlices(refresh.meta, { slices: { draft: 'Late draft', visits: 20 } }))
+    const streamed = reduce(visited, updateDelivery(refresh.meta, { slices: { draft: 'Late draft', visits: 20 } }))
     expect(streamed).toBe(visited)
     expect(streamed).toMatchObject({ draft: '', visits: 3 })
 
-    expect(reduce(streamed, restoreSlices(first.meta, { slices: { visits: 99 } }))).toBe(streamed)
+    expect(reduce(streamed, updateDelivery(first.meta, { slices: { visits: 99 } }))).toBe(streamed)
     expect(reduce(streamed, finishDelivery(first.meta))).toBe(streamed)
 
     // A new visit to the same URL follows ordinary navigation rules.
@@ -137,10 +138,17 @@ describe.each([
   test('a refresh reconciles previously delivered slices even when their new value is the reducer default', () => {
     const initial = reduce(undefined, { type: 'init' })
     // An ordinary navigation can keep an untouched browser slice from a different page.
-    const previous = reduce(initial, startDelivery(route, { slices: { draft: 'Previous page' } }))
+    const previous = reduce(initial, startDelivery(route, { slices: { draft: 'Previous page', visits: 5 } }))
     const current = startDelivery(route, { slices: {} })
     const navigated = reduce(previous, current)
-    const delivered = reduce(navigated, restoreSlices(current.meta, { slices: { visits: 5 } }))
+    expect(navigated).toMatchObject({ visits: 5, draft: 'Previous page' })
+    expect(navigated.waypoint).not.toHaveProperty('serverSlices')
+
+    // This page takes ownership of visits even though its frame matches the value the previous page left behind.
+    const frame = updateDelivery(current.meta, { slices: { visits: 5 } })
+    const delivered = reduce(navigated, frame)
+    expect(reduce(delivered, frame)).toBe(delivered)
+
     const finished = reduce(delivered, finishDelivery(current.meta))
 
     const refresh = refreshDelivery({ slices: {} }, initial)
@@ -151,7 +159,7 @@ describe.each([
     const edited = reduce(finished, { type: 'visit' })
     expect(reduce(edited, refresh)).toMatchObject({ visits: 6, draft: 'Previous page' })
 
-    expect(reduce(refreshed, restoreSlices(current.meta, { slices: { visits: 9 } }))).toBe(refreshed)
+    expect(reduce(refreshed, updateDelivery(current.meta, { slices: { visits: 9 } }))).toBe(refreshed)
   })
 })
 
@@ -164,10 +172,10 @@ test('deliveries never replace an API slice, even when a payload names it', () =
 
   const navigated = reduce(initial, startDelivery(route, { slices: { projectsApi: foreign, visits: 1 } }))
   const refreshed = reduce(navigated, refresh)
-  const restored = reduce(refreshed, restoreSlices(refresh.meta, { slices: { projectsApi: foreign } }))
+  const updated = reduce(refreshed, updateDelivery(refresh.meta, { slices: { projectsApi: foreign } }))
 
-  for (const state of [navigated, refreshed, restored]) expect(state.projectsApi).toBe(initial.projectsApi)
-  expect(restored).toMatchObject({ visits: 1, waypoint: { serverSlices: ['visits'], localEdits: [] } })
+  for (const state of [navigated, refreshed, updated]) expect(state.projectsApi).toBe(initial.projectsApi)
+  expect(updated).toMatchObject({ visits: 1, waypoint: { serverSlices: ['visits'], localEdits: [] } })
 })
 
 test('RTK Query activity and delivered cache entries are never local edits or server slices', async () => {
@@ -176,7 +184,7 @@ test('RTK Query activity and delivered cache entries are never local edits or se
   deliverChanges(browser, document)
 
   const { changes } = await serverChanges('alpha', 'missing')
-  deliverChanges(browser, restoreSlices(document.meta, changes))
+  deliverChanges(browser, updateDelivery(document.meta, changes))
 
   browser.dispatch(projectsApi.endpoints.getActivity.initiate('alpha'))
   setupListeners(browser.dispatch, (dispatch, { onFocusLost }) => {
@@ -228,7 +236,7 @@ test('replaying the logged actions, including the upserts each delivery dispatch
   const document = startDelivery(route, (await serverChanges('alpha', 'missing')).changes)
   deliverChanges(browser, document)
   browser.dispatch({ type: 'edit' })
-  deliverChanges(browser, restoreSlices(document.meta, (await serverChanges('beta')).changes))
+  deliverChanges(browser, updateDelivery(document.meta, (await serverChanges('beta')).changes))
 
   const reduce = createReducer({ [projectsApi.reducerPath]: projectsApi.reducer })
   const recorded: UnknownAction[] = JSON.parse(JSON.stringify(logged))
@@ -272,7 +280,7 @@ describe('a component response', () => {
     const browser = createQueryStore(log)
     const document = startDelivery(route, { slices: {} })
     deliverChanges(browser, document)
-    deliverChanges(browser, restoreSlices(document.meta, (await serverChanges('alpha')).changes))
+    deliverChanges(browser, updateDelivery(document.meta, (await serverChanges('alpha')).changes))
     browser.dispatch({ type: 'edit' })
     logged.length = 0
 
@@ -309,7 +317,7 @@ describe('a component response', () => {
     ])
 
     // The route delivery that was loading still applies its own changes and finishes.
-    deliverChanges(browser, restoreSlices(document.meta, { slices: { visits: 7 } }))
+    deliverChanges(browser, updateDelivery(document.meta, { slices: { visits: 7 } }))
     browser.dispatch(finishDelivery(document.meta))
     expect(browser.getState()).toMatchObject({ visits: 7, waypoint: { serverSlices: ['visits'] } })
     expect(browser.getState().waypoint).not.toHaveProperty('delivery')
@@ -330,14 +338,14 @@ describe('a component response', () => {
 
     deliverQueries(browser, summaryQueries({ beta: 4 }), 1)
     const pageFrame = { slices: { visits: 7 }, queries: summaryQueries({ beta: 9, gamma: 5 }) }
-    deliverChanges(browser, restoreSlices(document.meta, pageFrame))
+    deliverChanges(browser, updateDelivery(document.meta, pageFrame))
 
     const cached = browser.getState().projectsApi.queries
     expect(cached['getSummary("beta")']).toMatchObject({ data: { openTasks: 4 } })
     expect(cached['getSummary("gamma")']).toMatchObject({ data: { openTasks: 5 } })
     expect(browser.getState().visits).toBe(7)
-    expect(logged.filter(restoreSlices.match)).toEqual([
-      restoreSlices(document.meta, { slices: { visits: 7 }, queries: summaryQueries({ gamma: 5 }) }),
+    expect(logged.filter(updateDelivery.match)).toEqual([
+      updateDelivery(document.meta, { slices: { visits: 7 }, queries: summaryQueries({ gamma: 5 }) }),
     ])
   })
 
@@ -362,7 +370,7 @@ describe('a component response', () => {
     deliverChanges(browser, refresh)
     expect(openTasks()).toMatchObject({ openTasks: 9 })
 
-    deliverChanges(browser, restoreSlices(refresh.meta, { slices: {}, queries: summaryQueries({ beta: 10 }) }))
+    deliverChanges(browser, updateDelivery(refresh.meta, { slices: {}, queries: summaryQueries({ beta: 10 }) }))
     expect(openTasks()).toMatchObject({ openTasks: 10 })
 
     deliverQueries(browser, summaryQueries({ beta: 11 }), 1)

@@ -1,4 +1,4 @@
-import type { Reducer } from '@reduxjs/toolkit'
+import type { Reducer, UnknownAction } from '@reduxjs/toolkit'
 
 import type { DocumentState, DocumentStore, RouteState } from '../store'
 import type { QueryChanges } from './query-cache'
@@ -75,7 +75,7 @@ export const refreshDelivery = createAction(
 )
 
 /** Apply updates from the current delivery. Whole slices the client has edited keep the client's values. */
-export const restoreSlices = createAction('@@waypoint/delivery/restore', (id: string, changes: StateChanges) => ({
+export const updateDelivery = createAction('@@waypoint/delivery/restore', (id: string, changes: StateChanges) => ({
   payload: changes,
   meta: id,
 }))
@@ -91,15 +91,15 @@ export const deliverComponentQueries = createAction<QueryChanges>('@@waypoint/de
 export type DeliveryAction =
   | ReturnType<typeof startDelivery>
   | ReturnType<typeof refreshDelivery>
-  | ReturnType<typeof restoreSlices>
+  | ReturnType<typeof updateDelivery>
 
 /** Starting or refreshing a delivery always applies. Its later updates apply only while it is the current delivery. */
 function isCurrentDelivery(state: DocumentState, action: DeliveryAction) {
-  return !restoreSlices.match(action) || state.waypoint.delivery?.id === action.meta
+  return !updateDelivery.match(action) || state.waypoint.delivery?.id === action.meta
 }
 
 /** Remember delivered slices even when their values match the browser, so a future refresh can reset them. */
-function applySlices<State extends DocumentState & Slices>(state: State, changes: Slices): State {
+function applyDeliveredSlices<State extends DocumentState & Slices>(state: State, changes: Slices): State {
   const { serverSlices = [], localEdits = [] } = state.waypoint
   const delivered = Object.entries(changes).filter(
     ([key]) => Object.hasOwn(state, key) && isWholeSlice(key, state[key]) && !localEdits.includes(key),
@@ -113,17 +113,12 @@ function applySlices<State extends DocumentState & Slices>(state: State, changes
   return { ...state, ...Object.fromEntries(updates), waypoint }
 }
 
-/** The reducer applies changed slices and rejected cache entries. The browser upserts fulfilled entries beforehand. */
-function applyChanges<State extends DocumentState & Slices>(state: State, { slices, queries }: StateChanges): State {
-  return writeRejectedQueries(applySlices(state, slices), queries)
-}
-
 /**
  * Mark a slice as edited in the same reducer call that changes it, including actions dispatched by middleware. A
  * later edit back to the original value still counts as a client edit. RTK Query changes its API slices for its own
  * bookkeeping, and deliveries apply their entries individually, so they are never edits.
  */
-function recordEdits<State extends DocumentState & Slices>(previous: State, next: State): State {
+function recordLocalEdits<State extends DocumentState & Slices>(previous: State, next: State): State {
   const { localEdits } = previous.waypoint
   if (!localEdits || next === previous) return next
 
@@ -138,6 +133,45 @@ function recordEdits<State extends DocumentState & Slices>(previous: State, next
   }
 }
 
+/** Reconcile whole slices for the page, recording ownership in the same reducer call as their values. */
+function reconcilePageSlices<State extends DocumentState & Slices>(
+  state: State,
+  action: UnknownAction,
+  reduce: Reducer<State>,
+): State {
+  let next = state
+  let changes: StateChanges
+
+  if (startDelivery.match(action)) {
+    const { route, restoredSlices } = action.payload
+    const waypoint = {
+      pathname: route.pathname,
+      pattern: route.pattern,
+      delivery: { id: action.meta },
+      localEdits: [],
+      ...(restoredSlices?.length && { serverSlices: restoredSlices }),
+    }
+
+    next = { ...state, waypoint }
+    changes = action.payload.changes
+  } else if (refreshDelivery.match(action)) {
+    const page = state.waypoint
+    const { changes: refreshed, checkpoint } = action.payload
+    const previouslyOwned = pickServerSlices(checkpoint, page.serverSlices)
+    const waypoint = { ...page, delivery: { id: action.meta }, localEdits: page.localEdits ?? [] }
+
+    next = { ...state, waypoint }
+    changes = { ...refreshed, slices: { ...previouslyOwned, ...refreshed.slices } }
+  } else if (updateDelivery.match(action)) {
+    if (!isCurrentDelivery(state, action)) return state
+    changes = action.payload
+  } else {
+    return recordLocalEdits(state, reduce(state, action))
+  }
+
+  return writeRejectedQueries(applyDeliveredSlices(next, changes.slices), changes.queries)
+}
+
 /**
  * Keep the active delivery ID and the page's edited slice names in Redux state so action replay
  * reconstructs both. Only document restoration or a navigation starts a new page.
@@ -146,41 +180,16 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
   return (state, action) => {
     if (!state) return reduce(state, action)
 
-    const { delivery, localEdits } = state.waypoint
-
-    if (startDelivery.match(action)) {
-      const { route, changes, restoredSlices } = action.payload
-      const waypoint = {
-        pathname: route.pathname,
-        pattern: route.pattern,
-        delivery: { id: action.meta },
-        localEdits: [],
-        ...(restoredSlices?.length && { serverSlices: restoredSlices }),
-      }
-      return applyChanges({ ...state, waypoint }, changes)
-    }
-
-    if (refreshDelivery.match(action)) {
-      const waypoint = { ...state.waypoint, delivery: { id: action.meta }, localEdits: localEdits ?? [] }
-      const { changes, checkpoint } = action.payload
-      const previouslyOwned = pickServerSlices(checkpoint, waypoint.serverSlices)
-      return applyChanges({ ...state, waypoint }, { ...changes, slices: { ...previouslyOwned, ...changes.slices } })
-    }
-
-    if (restoreSlices.match(action)) {
-      return isCurrentDelivery(state, action) ? applyChanges(state, action.payload) : state
-    }
-
     if (deliverComponentQueries.match(action)) return writeRejectedQueries(state, action.payload)
 
     if (finishDelivery.match(action)) {
-      if (delivery?.id !== action.payload) return state
+      if (state.waypoint.delivery?.id !== action.payload) return state
 
       const { delivery: _finished, ...waypoint } = state.waypoint
       return { ...state, waypoint }
     }
 
-    return recordEdits(state, reduce(state, action))
+    return reconcilePageSlices(state, action, reduce)
   }
 }
 
@@ -188,14 +197,14 @@ export function withDocumentHydration<State extends DocumentState & Slices>(redu
 const deliveryResponse = 0
 
 /** Drop the update's cache entries that a component response for the shown delivery has delivered since. */
-function withoutNewerQueries(store: DocumentStore, update: ReturnType<typeof restoreSlices>) {
+function withoutNewerQueries(store: DocumentStore, update: ReturnType<typeof updateDelivery>) {
   const { slices, queries } = update.payload
   if (!queries || !isCurrentDelivery(store.getState(), update)) return update
 
   const claimed = claimDeliveredQueries(store, queries, deliveryResponse)
   if (claimed === queries) return update
 
-  return restoreSlices(update.meta, claimed ? { slices, queries: claimed } : { slices })
+  return updateDelivery(update.meta, claimed ? { slices, queries: claimed } : { slices })
 }
 
 /**
@@ -209,15 +218,15 @@ function withoutNewerQueries(store: DocumentStore, update: ReturnType<typeof res
  * order over once the store accepts it.
  */
 export function deliverChanges(store: DocumentStore, delivered: DeliveryAction) {
-  const action = restoreSlices.match(delivered) ? withoutNewerQueries(store, delivered) : delivered
-  const { queries } = restoreSlices.match(action) ? action.payload : action.payload.changes
+  const action = updateDelivery.match(delivered) ? withoutNewerQueries(store, delivered) : delivered
+  const { queries } = updateDelivery.match(action) ? action.payload : action.payload.changes
   if (queries && isCurrentDelivery(store.getState(), action)) upsertDeliveredQueries(store, queries)
 
   store.dispatch(action)
 
   if (store.getState().waypoint.delivery?.id !== action.meta) return
   // The page's component requests start after this commit, and the previous delivery's stop with it.
-  if (!restoreSlices.match(action)) startResponseOrder(store)
+  if (!updateDelivery.match(action)) startResponseOrder(store)
   retainDeliveredQueries(store, queries, startDelivery.match(action))
 }
 

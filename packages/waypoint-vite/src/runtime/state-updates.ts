@@ -1,7 +1,7 @@
 import type { Deferred } from './deferred'
 import type { DocumentState, DocumentStore, StateChanges } from './model'
 
-import { deliverQueries, finishDelivery, restoreSlices, stateChanges } from '@reduxjs/waypoint/internal/hydration'
+import { deliverQueries, finishDelivery, updateDelivery, stateChanges } from '@reduxjs/waypoint/internal/hydration'
 
 import { deferred } from './deferred'
 
@@ -92,7 +92,7 @@ export class StateUpdates {
 }
 
 /** Apply one update frame. The browser delivers RTK Query results through their APIs, while SSR only dispatches. */
-export type DeliverUpdate = (update: ReturnType<typeof restoreSlices>) => void
+export type DeliverUpdate = (update: ReturnType<typeof updateDelivery>) => void
 
 export interface ReceivedUpdates {
   /**
@@ -262,7 +262,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
       return attachOwner(
         {
           owns: ownsDelivery,
-          deliver: (frame) => deliver(restoreSlices(deliveryId, frame)),
+          deliver: (frame) => deliver(updateDelivery(deliveryId, frame)),
           finish: () => {
             if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
           },

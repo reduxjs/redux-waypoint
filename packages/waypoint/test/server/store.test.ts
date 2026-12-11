@@ -9,7 +9,7 @@ import { expect, test, vi } from 'vitest'
 
 import { expectConsoleError } from '../../../../test/expected-console-error'
 import { createContextKey, defineRoutes, index, layout, route } from '../../src/index'
-import { finishDelivery, restoreSlices, startDelivery } from '../../src/internal/hydration'
+import { finishDelivery, updateDelivery, startDelivery } from '../../src/internal/hydration'
 import { queryApisOf } from '../../src/internal/query-cache'
 import { createRequestContext } from '../../src/request-context'
 import { prepareStore } from '../../src/store'
@@ -252,7 +252,7 @@ test('a restored store resumes its delivery and preserves previous local edits',
   store.dispatch(visits.actions.increment())
 
   const restored = createStore(route, structuredClone(store.getState()))
-  restored.dispatch(restoreSlices(delivery.meta, { slices: { visits: 10, serverCount: 2 } }))
+  restored.dispatch(updateDelivery(delivery.meta, { slices: { visits: 10, serverCount: 2 } }))
   restored.dispatch(finishDelivery(delivery.meta))
 
   expect(restored.getState()).toEqual({
