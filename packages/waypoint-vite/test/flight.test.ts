@@ -13,7 +13,7 @@ import { createLogger, createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord } from '../../waypoint/src/modules/promise-reader'
-import { ModuleSelection } from '../../waypoint/src/server/module-selection'
+import { ModuleSelection } from '../../waypoint/src/server/selection-readiness'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'

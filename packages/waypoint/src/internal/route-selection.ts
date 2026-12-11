@@ -2,17 +2,17 @@ import type { Store } from '@reduxjs/toolkit'
 
 import type { ParsedInputs } from '../modules/module-types'
 import type { TrackedPromise } from '../modules/promise-reader'
-import type { ModuleSelector, ReadRouteData, SelectionContext } from '../modules/selection'
+import type { ModuleSelector, ReadRouteData, SelectionContext } from '../modules/selection-observer'
 import type { RenderedData, RouteEntry, RouteView } from '../navigation/route-data'
 import type { DocumentState, RouteState } from '../store'
 
 import { createPromiseReader, observeRecord } from '../modules/promise-reader'
-import { equalFields, SelectionObserver } from '../modules/selection'
+import { equalFields, SelectionObserver } from '../modules/selection-observer'
 import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
 import { withoutQuerySlices } from './query-cache'
 
 export type { InputSchemas, ParsedInputs } from '../modules/module-types'
-export type { ModuleSelector } from '../modules/selection'
+export type { ModuleSelector } from '../modules/selection-observer'
 
 export { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
 export {

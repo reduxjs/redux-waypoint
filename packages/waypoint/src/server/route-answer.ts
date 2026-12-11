@@ -1,11 +1,11 @@
 import type { LoaderArgs } from '../modules/module-types'
 import type { ReportFailure } from './error-reporting'
-import type { PageOptions, RouteOutcome } from './load-module'
+import type { PageOptions, RouteOutcome } from './loader-execution'
 import type { MatchedModule, RouteOccurrence } from './matched-route'
 import type { DocumentStore } from './module-binding'
 
 import { createPromiseReader } from '../modules/promise-reader'
-import { discardResponse, startRouteLoader } from './load-module'
+import { discardResponse, startRouteLoader } from './loader-execution'
 import { copyResponse } from './middleware'
 import { varyOn } from './response-headers'
 

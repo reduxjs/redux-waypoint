@@ -2,20 +2,20 @@ import type { Store } from '@reduxjs/toolkit'
 
 import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
-import type { ReadRouteData, RouteRecord } from '../modules/selection'
+import type { ReadRouteData, RouteRecord } from '../modules/selection-observer'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
 import type { MatchedRoute, RouteOccurrence } from './matched-route'
 import type { BoundModule, DocumentState } from './module-binding'
-import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
 import type { ActivePage } from './request-lifetime'
 import type { LoadedModule } from './route-answer'
+import type { FailedSelection, ModuleReadiness, SettledSelection } from './selection-readiness'
 
 import { TrackedPromise } from '../modules/promise-reader'
 import { parsePath } from '../routing/path'
 import { findMatchedRoute, serverOnlyRouteError } from '../routing/route-lookup'
-import { ModuleSelection } from './module-selection'
+import { ModuleSelection } from './selection-readiness'
 
 /**
  * Render the ErrorBoundary component with the inputs and location of the route that declared it. It can show in a

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { PresentationScope } from '../../src/server/module-runtime'
+import type { PresentationScope } from '../../src/server/route-presentation'
 
 import { createElement } from 'react'
 import { expect, test } from 'vitest'

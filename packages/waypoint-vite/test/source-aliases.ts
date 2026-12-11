@@ -8,7 +8,7 @@ export const sourceAliases = [
   })),
   {
     find: '@reduxjs/waypoint/internal/selection',
-    replacement: fileURLToPath(new URL('../../waypoint/src/internal/selection.ts', import.meta.url)),
+    replacement: fileURLToPath(new URL('../../waypoint/src/internal/route-selection.ts', import.meta.url)),
   },
   {
     find: '@reduxjs/waypoint/internal/navigation',
