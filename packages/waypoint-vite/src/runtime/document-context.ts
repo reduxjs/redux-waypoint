@@ -1,35 +1,47 @@
 import type { DocumentAttributes } from '@reduxjs/waypoint'
 import type { DeliveryAction } from '@reduxjs/waypoint/internal/hydration'
-import type { DocumentReader } from '@reduxjs/waypoint/internal/selection'
 
-import type { ComponentLoads, DocumentStore, FlightDocument, FlightRecord, ServerSlots, StoreFactory } from './model'
-import type { ReceivedUpdates } from './state-updates'
+import type { Delivery, DeliveryContent } from './delivery'
+import type { ComponentLoads, DocumentStore, FlightDocument, LoadedComponent, ServerSlots, StoreFactory } from './model'
 
 import { deliverChanges, startDelivery } from '@reduxjs/waypoint/internal/hydration'
-import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 
-import { readComponentFrames } from './component-frames'
-import { createFlightRecordDecoder } from './model'
+import { readDeliveryContent } from './delivery'
 import { readStateUpdates } from './state-updates'
 
-export interface DocumentContextValue {
-  attributes?: DocumentAttributes | undefined
-  /** Shared only across refreshes of the same committed page. */
-  pageIdentity?: object | undefined
-  discoveringComponents?: true
-  readComponent?: ReturnType<typeof readComponentFrames>['read'] | undefined
-  reachComponent?: ServerSlots['reachComponent'] | undefined
-  /** The browser loads the components that this delivery's server render didn't reach. */
-  components?: ComponentLoads | undefined
-  /** Count a loadable component as shown, so a refresh renders it too. Returns the call that stops counting it. */
-  showComponent?: ((file: string, caller: string) => () => void) | undefined
-  reader: DocumentReader
+/** SSR can request slots before the first presentable view supplies the store's initial snapshot. */
+interface ServerDocumentContext {
+  mode: 'document'
+  attributes: DocumentAttributes | undefined
   store: Promise<DocumentStore>
-  /** Presented views wait for the update frames that preceded them. SSR renders from snapshots and never waits. */
-  updates?: Pick<ReceivedUpdates, 'reached'> | undefined
-  decodeRecord(encoded: FlightRecord): Record<string, unknown>
-  slots?: ServerSlots | undefined
+  slots: ServerSlots
+  delivery: DeliveryContent
 }
+
+/** Discovery renders against the live request store and reports the components the tree reaches. */
+interface DiscoveryContext {
+  mode: 'discovery'
+  store: DocumentStore
+  reachComponent: ServerSlots['reachComponent']
+  delivery: DeliveryContent
+}
+
+export interface BrowserDocumentContext {
+  mode: 'browser'
+  attributes: DocumentAttributes | undefined
+  store: DocumentStore
+  /** Navigation replaces this identity. A refresh keeps it so mounted views can retain their selections. */
+  pageIdentity: object
+  delivery: DeliveryContent & {
+    /** A component response can supply its own update stream within the page's tree. */
+    updates: LoadedComponent['updates']
+    /** Independent component requests end with the delivery that started them. */
+    components: ComponentLoads
+  }
+  showComponent(file: string, caller: string): () => void
+}
+
+export type DocumentContextValue = ServerDocumentContext | DiscoveryContext | BrowserDocumentContext
 
 /**
  * Stop decoding Flight when navigation leaves the document. The browser can still receive inline scripts from
@@ -51,47 +63,47 @@ export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: Ab
  * The store is allocated once, after the first route (or its fallback) becomes presentable.
  * RouteSlot can therefore make progress while the first server snapshot is still pending.
  */
-export function createDocumentContext(
-  createStore: StoreFactory,
-  { snapshot, updates, components, attributes }: FlightDocument,
-  onError: (error: unknown) => void,
-  signal: AbortSignal,
-  slots?: ServerSlots,
-): DocumentContextValue {
-  const received = readStateUpdates(updates, signal)
+export function receiveDocument(
+  model: FlightDocument,
+  {
+    mode,
+    createStore,
+    signal,
+    onError,
+  }: {
+    mode: 'document' | 'browser'
+    createStore: StoreFactory
+    signal: AbortSignal
+    onError(error: unknown): void
+  },
+) {
+  const updates = readStateUpdates(model.updates, signal)
+  const delivery: Delivery = { ...readDeliveryContent(model, { signal, onError }), updates }
 
   // Initial Redux dispatches belong to the document, outside React's render phase.
-  const store = Promise.resolve(snapshot).then(({ state: initialState, queries }) => {
+  const store = Promise.resolve(model.snapshot).then(({ state: initialState, queries }) => {
     signal.throwIfAborted()
 
     const restored = createStore(initialState.waypoint, initialState)
 
     // A store has a single initial document. SSR and hydration must agree on its application slices. SSR renders
     // query entries from each view's snapshot, so only the browser delivers them through RTK Query.
-    const deliver = slots
-      ? (action: DeliveryAction) => restored.dispatch(action)
-      : (action: DeliveryAction) => deliverChanges(restored, action)
+    const deliver =
+      mode === 'document'
+        ? (action: DeliveryAction) => restored.dispatch(action)
+        : (action: DeliveryAction) => deliverChanges(restored, action)
 
     const route = initialState.waypoint
-    const delivery = startDelivery(route, { slices: {}, ...(queries && { queries }) }, 'document', route.serverSlices)
-    deliver(delivery)
+    const initial = startDelivery(route, { slices: {}, ...(queries && { queries }) }, 'document', route.serverSlices)
+    deliver(initial)
 
     // Unlike a navigation, a document doesn't reload when its update stream fails, since the server may fail the same
     // way again. Views waiting for the missing frames keep their server HTML or show the nearest Suspense fallback.
-    void received.attach(restored, delivery.meta, deliver, onError)
+    void updates.attach(restored, initial.meta, deliver, onError)
     return restored
   })
 
   void store.catch(onError)
 
-  return {
-    attributes,
-    reader: createDocumentReader(),
-    readComponent: components && readComponentFrames(components, signal, onError).read,
-    reachComponent: slots?.reachComponent,
-    slots,
-    store,
-    updates: slots ? undefined : received,
-    decodeRecord: createFlightRecordDecoder(),
-  }
+  return { store, delivery }
 }

@@ -91,7 +91,7 @@ export function ShownFrame({ frameKey }: { frameKey: string }) {
 }
 
 function FrameContent({ frameKey }: { frameKey: string }) {
-  return useDocument().readComponent?.(frameKey, true)
+  return useDocument().delivery.frames?.read(frameKey, true)
 }
 
 /** A response's views wait for its own update frames. */
@@ -144,10 +144,11 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
     const inputs = useRouteInputs(scope.inputs)
     const callerProps = useCallerInputs(caller)
 
-    context.reachComponent?.(frameKey, file, caller)
+    if (context.mode === 'document') context.slots.reachComponent(frameKey, file, caller)
+    else if (context.mode === 'discovery') context.reachComponent(frameKey, file, caller)
 
     const waitForFrame = hydrating || (!scope.document && hasLoader)
-    const serverContent = context.readComponent?.(frameKey, waitForFrame)
+    const serverContent = context.delivery.frames?.read(frameKey, waitForFrame)
 
     // The server rendered this content as part of the page, so its error boundaries retry by refreshing the page, even
     // inside a component that the browser loaded.
@@ -155,8 +156,8 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
       return <ComponentRetry.Provider value={undefined}>{serverContent}</ComponentRetry.Provider>
     }
 
-    if (loading === 'browser' && context.components) {
-      return <Requested caller={caller} scope={scope} components={context.components} />
+    if (loading === 'browser' && context.mode === 'browser') {
+      return <Requested caller={caller} scope={scope} components={context.delivery.components} />
     }
 
     // Only the server can start this loader. This delivery didn't render these inputs.
@@ -195,7 +196,8 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
     const scope = useContext(ComponentScope)
     if (!scope) throw new Error('Managed components require a Waypoint document.')
 
-    const { showComponent } = useDocument()
+    const context = useDocument()
+    const showComponent = context.mode === 'browser' ? context.showComponent : undefined
 
     // Only hydration replays the same render tree. A navigation can retain a different
     // layout tree in the browser, so look up the server result by its loader inputs.

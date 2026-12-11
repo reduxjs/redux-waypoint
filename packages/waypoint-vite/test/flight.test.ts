@@ -3,14 +3,14 @@ import type * as FlightServer from '@vitejs/plugin-rsc/rsc/server'
 import type { ViteDevServer } from 'vite'
 
 import type * as SsrCodec from '../src/runtime/flight-ssr'
-import type { FlightRecord, ServerSlots, StateChanges, StoreFactory } from '../src/runtime/model'
+import type { ComponentFrame, DocumentSnapshot, FlightRecord, StateChanges, StoreFactory } from '../src/runtime/model'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
 import { deliverChanges, startDelivery, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { fileURLToPath } from 'node:url'
 import { createServer, isRunnableDevEnvironment } from 'vite'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord } from '../../waypoint/src/modules/promise-reader'
 import { ModuleSelection } from '../../waypoint/src/server/module-selection'
@@ -19,7 +19,7 @@ import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { runtimeModulePath } from '../src/module-ids'
-import { createDocumentContext, inlineFlightInput } from '../src/runtime/document-context'
+import { inlineFlightInput, receiveDocument } from '../src/runtime/document-context'
 import {
   createFlightRecordDecoder,
   createFlightRecordEncoder,
@@ -272,16 +272,50 @@ test('retiring inline Flight detaches the decoder and drains later document scri
   await writer.close()
 })
 
+test('retiring a delivery before its snapshot arrives cancels both streams without creating a document store', async () => {
+  const snapshot = deferred<DocumentSnapshot>()
+  const lifetime = new AbortController()
+  const createStore = vi.fn(createDefaultStore)
+  const cancelUpdates = vi.fn()
+  const cancelComponents = vi.fn()
+
+  const model = {
+    root: null,
+    snapshot: snapshot.promise,
+    updates: new ReadableStream<StateChanges>({ cancel: cancelUpdates }),
+    components: new ReadableStream<ComponentFrame>({ cancel: cancelComponents }),
+  }
+  const { store } = receiveDocument(model, {
+    mode: 'browser',
+    createStore,
+    onError: vi.fn(),
+    signal: lifetime.signal,
+  })
+
+  lifetime.abort()
+  expect(cancelUpdates).toHaveBeenCalledExactlyOnceWith(lifetime.signal.reason)
+  expect(cancelComponents).toHaveBeenCalledExactlyOnceWith(lifetime.signal.reason)
+
+  snapshot.resolve({ state: { waypoint: { pathname: '/', pattern: '/' } } })
+  await expect(store).rejects.toBe(lifetime.signal.reason)
+  expect(createStore).not.toHaveBeenCalled()
+})
+
 test('SSR and hydration begin with identical Redux state while document updates are pending', async () => {
   const snapshot = Promise.resolve({ state: { waypoint: { pathname: '/', pattern: '/' } } })
   const lifetime = new AbortController()
-  function restore() {
+  function restore(mode: 'document' | 'browser') {
     const model = { root: null, snapshot, updates: new ReadableStream<StateChanges>() }
-    return createDocumentContext(createDefaultStore, model, console.error, lifetime.signal).store
+    return receiveDocument(model, {
+      mode,
+      createStore: createDefaultStore,
+      onError: console.error,
+      signal: lifetime.signal,
+    }).store
   }
 
   try {
-    const [ssr, browser] = await Promise.all([restore(), restore()])
+    const [ssr, browser] = await Promise.all([restore('document'), restore('browser')])
     expect(browser.getState()).toEqual(ssr.getState())
   } finally {
     lifetime.abort()
@@ -309,14 +343,13 @@ test('SSR and hydration begin with identical application slices, and only the br
     },
   }
   const snapshot = Promise.resolve({ state: { waypoint: route, visits: 2 }, queries })
-  const slots: ServerSlots = { reachComponent() {}, request() {}, acknowledge() {} }
   const lifetime = new AbortController()
 
   const initial = createStore(route).getState()
 
   // Return the factory's own store, which RTK Query selectors accept. The factory's snapshot type lists every slice,
   // so fill the API slice a document snapshot omits with its initial state.
-  async function restore(serverSlots?: ServerSlots) {
+  async function restore(mode: 'document' | 'browser') {
     const restored = deferred<ReturnType<typeof createStore>>()
     const createDocumentStore: StoreFactory = (location, state) => {
       const store = createStore(location, { ...initial, ...state })
@@ -325,12 +358,17 @@ test('SSR and hydration begin with identical application slices, and only the br
     }
 
     const model = { root: null, snapshot, updates: new ReadableStream<StateChanges>() }
-    await createDocumentContext(createDocumentStore, model, console.error, lifetime.signal, serverSlots).store
+    await receiveDocument(model, {
+      mode,
+      createStore: createDocumentStore,
+      onError: console.error,
+      signal: lifetime.signal,
+    }).store
     return restored.promise
   }
 
   try {
-    const [ssr, browser] = await Promise.all([restore(slots), restore()])
+    const [ssr, browser] = await Promise.all([restore('document'), restore('browser')])
     const selectAlphaTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
 
     expect(withoutQuerySlices(browser.getState())).toEqual(withoutQuerySlices(ssr.getState()))

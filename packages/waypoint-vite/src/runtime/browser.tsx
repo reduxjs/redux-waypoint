@@ -1,18 +1,16 @@
 /// <reference types="vite/client" />
 
-import type { ReactNode } from 'react'
-
-import type { DocumentContextValue } from './document-context'
+import type { Delivery } from './delivery'
+import type { BrowserDocumentContext } from './document-context'
 import type { DocumentContent, StoreFactory } from './model'
 
 import { NavigationProvider } from '@reduxjs/waypoint/internal/navigation'
-import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { rscStream } from 'rsc-html-stream/client'
 
 import { createComponentLoads, createShownComponents } from './component-loading'
-import { createDocumentContext, inlineFlightInput } from './document-context'
+import { inlineFlightInput, receiveDocument } from './document-context'
 import { decodeDelivery, decodeFlight } from './flight-browser'
 import { watchModuleLoads } from './module-loads'
 import { createNavigationController } from './navigation'
@@ -22,29 +20,29 @@ import { isNavigating } from './route-actions'
 /** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
 export async function hydrateDocument(createStore: StoreFactory) {
   watchModuleLoads()
-  const initialDelivery = new AbortController()
+  const initialRequest = new AbortController()
 
   try {
-    const { content, updates } = await decodeDelivery(inlineFlightInput(rscStream, initialDelivery.signal))
+    const { content, updates } = await decodeDelivery(inlineFlightInput(rscStream, initialRequest.signal))
 
     const model = await decodeFlight<DocumentContent>(content)
-    const initialContext = createDocumentContext(
-      createStore,
+    const initial = receiveDocument(
       { ...model, updates },
-      reportError,
-      initialDelivery.signal,
+      {
+        mode: 'browser',
+        createStore,
+        signal: initialRequest.signal,
+        onError: reportError,
+      },
     )
-    let pageIdentity = {}
-    initialContext.pageIdentity = pageIdentity
-    const store = await initialContext.store
+    const store = await initial.store
 
+    const { attributes } = model
     const shown = createShownComponents()
-    const navigation = createNavigationController(store, render, initialDelivery, shown.refreshHeader)
-    initialContext.components = createComponentLoads(store, initialDelivery.signal, navigation.controller)
-    initialContext.showComponent = shown.show
+    const navigation = createNavigationController(store, render, initialRequest, shown.refreshHeader)
 
     /** Keep the navigation controller and document store mounted when the destination changes. */
-    function Application({ root, context }: { root: ReactNode; context: DocumentContextValue }) {
+    function Application({ context }: { context: BrowserDocumentContext }) {
       useEffect(() => {
         const unmount = navigation.mount()
         const hot = import.meta.hot
@@ -67,38 +65,30 @@ export async function hydrateDocument(createStore: StoreFactory) {
 
       return (
         <NavigationProvider controller={navigation.controller}>
-          <DocumentProvider context={context} browserStore={store}>
-            {root}
-          </DocumentProvider>
+          <DocumentProvider context={context} />
         </NavigationProvider>
       )
     }
 
-    /** Navigation reuses the React root created during hydration. The delivery's signal ends its component requests. */
-    function render(
-      root: ReactNode,
-      readComponent: DocumentContextValue['readComponent'],
-      revalidating: boolean,
-      updates: DocumentContextValue['updates'],
-      signal: AbortSignal,
-    ) {
-      if (!revalidating) pageIdentity = {}
-      const components = createComponentLoads(store, signal, navigation.controller)
-      const context = {
-        ...initialContext,
+    function pageContext(delivery: Delivery, pageIdentity: object): BrowserDocumentContext {
+      return {
+        mode: 'browser',
+        attributes,
+        store,
+        showComponent: shown.show,
         pageIdentity,
-        reader: createDocumentReader(),
-        readComponent,
-        updates,
-        components,
+        delivery: { ...delivery, components: createComponentLoads(store, delivery.signal, navigation.controller) },
       }
-
-      reactRoot.render(<Application root={root} context={context} />)
     }
 
-    const reactRoot = hydrateRoot(document, <Application root={model.root} context={initialContext} />)
+    function render(delivery: Delivery, pageIdentity: object) {
+      reactRoot.render(<Application context={pageContext(delivery, pageIdentity)} />)
+    }
+
+    const context = pageContext(initial.delivery, navigation.controller.currentVisit())
+    const reactRoot = hydrateRoot(document, <Application context={context} />)
   } catch (error) {
-    initialDelivery.abort(error)
+    initialRequest.abort(error)
     throw error
   }
 }

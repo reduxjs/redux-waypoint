@@ -9,15 +9,13 @@ import type {
 } from './model'
 
 import { isUnknownRouteAncestry } from '@reduxjs/waypoint/internal/navigation'
-import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
 import { use } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { injectRSCPayload } from 'rsc-html-stream/server'
 
-import { readComponentFrames } from './component-frames'
-import { createDocumentContext } from './document-context'
+import { readDeliveryContent } from './delivery'
+import { receiveDocument } from './document-context'
 import { decodeDelivery, decodeFlight, getClientEntryUrl } from './flight-ssr'
-import { createFlightRecordDecoder } from './model'
 import { DocumentProvider } from './presentation'
 import { DiscoveryFailure } from './selection-boundary'
 
@@ -46,31 +44,30 @@ async function renderDiscovery(flight: ReadableStream<Uint8Array>, options: Comp
   const { store, reachComponent, signal, onError, onAllReady, reportPresentationFailure } = options
   signal.throwIfAborted()
 
-  const reader = createDocumentReader()
-  signal.addEventListener('abort', reader.observeStore(store), { once: true })
-
   let destination: Promise<FlightDestination> | undefined
   let context: DocumentContextValue | undefined
 
   function Destination() {
     const model = use((destination ??= decodeFlight<FlightDestination>(flight)))
 
-    context ??= {
-      discoveringComponents: true,
-      store: Promise.resolve(store),
-      reader,
-      decodeRecord: createFlightRecordDecoder(),
-      reachComponent,
-      readComponent:
-        model.components && readComponentFrames(model.components, signal, onError, options.usedComponentFrame).read,
+    if (!context) {
+      signal.throwIfAborted()
+
+      const root = (
+        <>
+          {model.root}
+          {model.shown}
+        </>
+      )
+      const delivery = readDeliveryContent({ ...model, root }, { signal, onError, onRead: options.usedComponentFrame })
+      signal.addEventListener('abort', delivery.reader.observeStore(store), { once: true })
+
+      context = { mode: 'discovery', store, reachComponent, delivery }
     }
 
     return (
       <DiscoveryFailure.Provider value={reportPresentationFailure}>
-        <DocumentProvider context={context}>
-          {model.root}
-          {model.shown}
-        </DocumentProvider>
+        <DocumentProvider context={context} />
       </DiscoveryFailure.Provider>
     )
   }
@@ -89,7 +86,7 @@ async function renderDiscovery(flight: ReadableStream<Uint8Array>, options: Comp
 /** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */
 export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
   return async (flight, options) => {
-    if ('reachComponent' in options) return renderDiscovery(flight, options)
+    if (options.mode === 'discovery') return renderDiscovery(flight, options)
 
     const { slots, signal, onError, onAllReady, complete, nonce } = options
     const [ssrFlight, inlineFlight] = flight.tee()
@@ -102,9 +99,14 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
       const { content, updates } = use((delivery ??= decodeDelivery(ssrFlight)))
       const model = use((documentContent ??= decodeFlight<DocumentContent>(content)))
 
-      context ??= createDocumentContext(createStore, { ...model, updates }, onError, signal, slots)
+      context ??= {
+        mode: 'document',
+        slots,
+        attributes: model.attributes,
+        ...receiveDocument({ ...model, updates }, { mode: 'document', createStore, onError, signal }),
+      }
 
-      return <DocumentProvider context={context}>{model.root}</DocumentProvider>
+      return <DocumentProvider context={context} />
     }
 
     const stream = await renderToReadableStream(<Document />, {

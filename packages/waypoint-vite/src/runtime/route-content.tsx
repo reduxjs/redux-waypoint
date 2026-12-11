@@ -2,7 +2,7 @@ import type { MatchedDocument } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
 import type { DocumentSlots } from './document-slots'
-import type { ClientViews } from './model'
+import type { ClientViews, DocumentState } from './model'
 import type { RouteActions } from './route-actions'
 import type { StateUpdates } from './state-updates'
 
@@ -15,6 +15,11 @@ import { BoundaryView, PendingSlot, Presented, RouteSlot, ModuleView } from './p
 import { NavigationFailure } from './selection-boundary'
 
 type MatchedRoute = MatchedDocument['routes'][number]
+
+type RouteRendering = { views: ClientViews; updates: StateUpdates } & (
+  | { mode: 'document'; slots: DocumentSlots }
+  | { mode: 'navigation' }
+)
 
 /**
  * The browser calls a route's actions at the page URL and uses the server's name for the route that declares them. A
@@ -57,19 +62,18 @@ function NavigationView({ render }: { render: () => ReactNode }) {
  */
 export function renderRouteChain(
   { routes, store, waitForChange, submission, rendering }: MatchedDocument,
-  views: ClientViews,
-  updates: StateUpdates,
-  slots?: DocumentSlots,
+  context: RouteRendering,
 ) {
+  const { views, updates } = context
   const encodeRecord = createFlightRecordEncoder()
 
   // A boundary owner in a streamed document waits only for the routes React reveals with it. A complete document has
   // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
-  const presentationScope = !slots ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
+  const presentationScope = context.mode === 'navigation' ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
 
   /** Use the server's Redux snapshot for hydration. After navigation, the view uses the live browser store. */
-  function documentSnapshot() {
-    return slots ? store.getState() : undefined
+  function documentSnapshot(selected?: DocumentState) {
+    return context.mode === 'document' ? (selected ?? store.getState()) : undefined
   }
 
   /**
@@ -124,7 +128,7 @@ export function renderRouteChain(
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
       // shouldn't replace the layout. A document has already sent the owner's view, so its ErrorBoundary shows here.
-      if (!slots && !route.module.ErrorBoundary) return <NavigationFailure fallback={fallback} />
+      if (context.mode === 'navigation' && !route.module.ErrorBoundary) return <NavigationFailure fallback={fallback} />
 
       return fallback
     }
@@ -148,7 +152,7 @@ export function renderRouteChain(
     }
 
     // Use the snapshot the selector read so selected props and Redux hooks agree during hydration.
-    const snapshot = slots && route.module.select ? outcome.state : documentSnapshot()
+    const snapshot = documentSnapshot(route.module.select ? outcome.state : undefined)
 
     return (
       <ModuleView
@@ -202,11 +206,15 @@ export function renderRouteChain(
     // For a server-only route, include the rendered fallback in the navigation response. A client-capable route
     // can still render its own Pending view after the stream closes.
     const fallback =
-      !slots && !hasClientView ? (
+      context.mode === 'navigation' && !hasClientView ? (
         <NavigationView render={renderPending} />
       ) : (
         <PendingSlot
-          initial={slots && <RouteSlot {...slots.register(id, 'pending', renderPending)} />}
+          initial={
+            context.mode === 'document' ? (
+              <RouteSlot {...context.slots.register(id, 'pending', renderPending)} />
+            ) : undefined
+          }
           component={hasClientView ? Pending : undefined}
           inputs={encodeRouteInputs(route.inputs, encodeRecord)}
         />
@@ -220,7 +228,7 @@ export function renderRouteChain(
    * it appears.
    */
   function viewSlot(id: number, renderView: () => ReactNode) {
-    if (slots) return <RouteSlot {...slots.register(id, 'view', renderView)} />
+    if (context.mode === 'document') return <RouteSlot {...context.slots.register(id, 'view', renderView)} />
 
     return (
       <RouteSlot>

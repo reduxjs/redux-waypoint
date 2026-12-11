@@ -95,7 +95,7 @@ test.each([true, false])('route-only refresh waits for SSR and reports successfu
     createStore(route),
     new AbortController().signal,
     async (_input, options) => {
-      if (!('reachComponent' in options)) throw new Error('Expected discovery')
+      if (options.mode !== 'discovery') throw new Error('Expected discovery')
       await allowRender.promise
       if (!successful) options.reportPresentationFailure()
       options.onAllReady()

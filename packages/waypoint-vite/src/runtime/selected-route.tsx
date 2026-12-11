@@ -28,7 +28,7 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   snapshot: DocumentState | undefined
   pageIdentity?: object | undefined
   reader: DocumentReader
-  discoveringComponents?: true | undefined
+  discoveringComponents: boolean
 }
 
 /** Let the components below a route's view read the data it renders. A managed component's view has no route. */
@@ -116,7 +116,7 @@ export function SelectedRoute({
 
   // The components below read what this view renders without suspending, and follow its selection.
   const view = useMemo(
-    () => route && selectedRouteView(selection, loaderData, keptFields, !!discoveringComponents),
+    () => route && selectedRouteView(selection, loaderData, keptFields, discoveringComponents),
     [route, selection, loaderData, keptFields, discoveringComponents],
   )
 
