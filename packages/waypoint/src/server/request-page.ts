@@ -120,7 +120,7 @@ export async function renderPage(
 ): Promise<Response> {
   const { actionOwnerIds, browserFiles, render } = app
   const { store, selectionSignal, context, lifetime } = page
-  const { chain, rawInputs, firstOccurrences } = route
+  const { rawInputs, firstOccurrences } = route
   const initialState = store.getState()
 
   const loaderArgs = { request: page.request, params: rawInputs.params, store, context }
@@ -155,16 +155,14 @@ export async function renderPage(
     return withPageOptions(new Response(null, { headers: htmlHeaders }), answer)
   }
 
-  const routeModules = presentRouteModules(
-    chain,
-    answer.modules,
-    loaderArgs,
-    preparation.reader,
-    selectionSignal,
-    await actionOwnerIds,
+  const routeModules = presentRouteModules({
+    route,
+    modules: answer.modules,
+    page,
+    reader: preparation.reader,
+    actionOwnerIds: await actionOwnerIds,
     browserFiles,
-    lifetime.report,
-  )
+  })
   const document: MatchedDocument = {
     ...routeModules,
     reader: preparation.reader,
