@@ -9,7 +9,7 @@ import { normalizePath } from 'vite'
 import { applicationEntries } from './application'
 import { entries } from './application-entries'
 import { clientReferences } from './client-references'
-import { isComponentData } from './module-ids'
+import { parseModuleId } from './module-ids'
 import { routeModules } from './route-modules'
 
 export type WaypointOptions = {
@@ -61,7 +61,9 @@ export function waypoint(options: WaypointOptions = {}): PluginOption[] {
     rsc({
       entries,
       // The client view imports its own CSS. Applying the RSC CSS transform here would change what a loader returns.
-      rscCssTransform: { filter: (file) => !isComponentData(file) && !splitModules.has(normalizePath(file)) },
+      rscCssTransform: {
+        filter: (file) => !parseModuleId(file).isComponentData && !splitModules.has(normalizePath(file)),
+      },
     }),
   ]
 }

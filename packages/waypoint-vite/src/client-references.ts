@@ -3,7 +3,7 @@ import type { Plugin, ResolvedConfig } from 'vite'
 import MagicString from 'magic-string'
 import { isAbsolute } from 'node:path'
 
-import { isClientView, runtimeModulePath } from './module-ids'
+import { parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath } from './route-paths'
 
 /** Resolve these client components relative to the runtime module that imports them. */
@@ -85,9 +85,10 @@ export function clientReferences(splitModules: ReadonlySet<string>): Plugin {
     },
 
     transform(code, id) {
+      const { file, isClientView } = parseModuleId(id)
       if (
         !boundaries.has(id) &&
-        !isClientView(id, splitModules) &&
+        !(isClientView && splitModules.has(file)) &&
         !isApplicationJsx(id, this.environment.config, splitModules)
       ) {
         return

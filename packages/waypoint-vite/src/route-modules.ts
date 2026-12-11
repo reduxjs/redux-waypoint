@@ -11,13 +11,7 @@ import { normalizePath, parseSync } from 'vite'
 
 import { componentExports, isComponentSource } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
-import {
-  clientViewSpecifier,
-  componentDataSpecifier,
-  isClientView,
-  isComponentData,
-  runtimeModulePath,
-} from './module-ids'
+import { clientViewSpecifier, componentDataSpecifier, parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
 
@@ -26,9 +20,6 @@ const schemaFile = /\.schema\.[cm]?[jt]sx?$/
 export const serverFile = /\.server\.[cm]?[jt]sx?$/
 
 export const serverHelperFile = /\.server\.[cm]?[jt]s$/
-
-/** These Vite queries can expose the original module before Waypoint splits its exports. */
-const assetQuery = /(?:^|&)(?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/
 
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
@@ -216,7 +207,7 @@ function clientImports(): Plugin {
     resolveId: resolveClientImports(true),
 
     load(id) {
-      const [file = ''] = id.split('?')
+      const { file } = parseModuleId(id)
       if (serverFile.test(file)) this.error(`Server-only module imported in the client environment: ${file}`)
     },
   }
@@ -244,7 +235,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
 
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
-      const [file = '', query] = id.split('?')
+      const { file, isComponentData, isAsset } = parseModuleId(id)
       const environment = this.environment.name
       const isRsc = environment === 'rsc'
       const isDevClientGraph = !isRsc && this.environment.mode === 'dev'
@@ -253,7 +244,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
         this.error(`Waiting for Waypoint to register managed component "${file}".`)
       }
 
-      if (!isRsc && registry.files.has(file) && isComponentData(id)) {
+      if (!isRsc && registry.files.has(file) && isComponentData) {
         this.error('Managed component data is only available on the server.')
       }
 
@@ -265,7 +256,7 @@ function moduleBoundaries(splitModules: ReadonlySet<string>, registry: Component
       }
 
       // Vite's asset loaders can otherwise publish the original file before JS transforms run.
-      if (query && splitModules.has(file) && assetQuery.test(query)) {
+      if (isAsset && splitModules.has(file)) {
         this.error(`Cannot import Waypoint ${registry.files.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
       }
     },
@@ -286,7 +277,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
 
     /** Check re-exports before generating the module so an indirect import can't expose a server export. */
     async transform(code, id) {
-      const [file = ''] = id.split('?')
+      const { file, isClientView, isComponentData } = parseModuleId(id)
       if (!splitModules.has(file)) return
 
       const component = components.get(file)
@@ -318,20 +309,19 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         return unsupported(reason, analysis.exportPositions.get(name)!)
       }
 
-      const isView = isClientView(id, splitModules)
       const isRsc = this.environment.name === 'rsc'
 
       // Relative paths and Vite aliases can refer to the same file. Compare resolved IDs when checking
       // re-exports against imports the client view uses.
       const sources = new Set(analysis.forwards.map(({ source }) => source))
-      if (isView) {
+      if (isClientView) {
         for (const read of analysis.viewImports) sources.add(read.source)
       }
 
       const resolvedSources = new Map<string, string>()
       for (const source of sources) {
         const resolved = await this.resolve(source, file)
-        if (resolved) resolvedSources.set(source, resolved.id.split('?', 1)[0]!)
+        if (resolved) resolvedSources.set(source, parseModuleId(resolved.id).file)
       }
 
       for (const forward of analysis.forwards) {
@@ -346,7 +336,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
         )
       }
 
-      if (isView) {
+      if (isClientView) {
         const view = analysis.project('view', resolvedSources)
 
         // Vite's dev server fills missing sourcesContent from disk. A copied route must
@@ -378,7 +368,7 @@ function routeExports(splitModules: ReadonlySet<string>, components: ReadonlyMap
           invalidExport('props', 'A props schema requires a loader. Export a loader or remove the schema.')
         }
 
-        if (isComponentData(id)) return analysis.project('data')
+        if (isComponentData) return analysis.project('data')
 
         return { code: componentFacade(file, component, analysis, isRsc), map: { mappings: '' } }
       }

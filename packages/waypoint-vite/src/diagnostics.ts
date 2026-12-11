@@ -6,6 +6,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizePath } from 'vite'
 
+import { parseModuleId } from './module-ids'
+
 /** Parser offsets and source map columns count UTF-16 code units. Lines in Vite diagnostics start at one. */
 function positionAt(code: string, start: number) {
   const lines = code.slice(0, start).split('\n')
@@ -28,7 +30,7 @@ export function moduleDiagnostic(message: string, file: string, code: string, st
     const trace = new TraceMap(map)
     const original = originalPositionFor(trace, generated)
     if (original.source !== null) {
-      const source = original.source.split('?', 1)[0]!
+      const source = parseModuleId(original.source).file
       const sourceFile = normalizePath(
         source.startsWith('file:') ? fileURLToPath(source) : resolve(dirname(file), source),
       )

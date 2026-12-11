@@ -19,19 +19,27 @@ export function clientViewSpecifier(file: string) {
   return `${file}?${clientViewQuery}`
 }
 
-/** Only registered modules can have a Waypoint client view. */
-export function isClientView(id: string, splitModules: ReadonlySet<string>) {
-  const [file = '', query] = id.split('?')
-
-  return splitModules.has(file) && new URLSearchParams(query).has(clientViewQuery)
-}
-
 export function componentDataSpecifier(file: string) {
   return `${file}?${componentDataQuery}`
 }
 
-export function isComponentData(id: string) {
-  const [, query] = id.split('?')
+/** Vite recognizes asset flags by their literal spelling in the module ID. */
+const assetQuery = /[?&](?:raw|url|inline|worker|sharedworker)(?:[=&]|$)/
 
-  return new URLSearchParams(query).has(componentDataQuery)
+/**
+ * A resolved module ID can be a filesystem path or a virtual ID. Keep its spelling for graph lookups.
+ * Waypoint parts are search parameters. Asset flags follow Vite's matching on the original query string.
+ */
+export function parseModuleId(id: string) {
+  const separator = id.indexOf('?')
+  const file = separator < 0 ? id : id.slice(0, separator)
+  const query = id.slice(file.length)
+  const params = query ? new URLSearchParams(query) : undefined
+
+  return {
+    file,
+    isClientView: params?.has(clientViewQuery) ?? false,
+    isComponentData: params?.has(componentDataQuery) ?? false,
+    isAsset: assetQuery.test(query),
+  }
 }
