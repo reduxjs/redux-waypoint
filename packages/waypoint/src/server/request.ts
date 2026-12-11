@@ -4,9 +4,10 @@ import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { ActionCall, FormSubmission } from './actions'
 import type { ComponentCall } from './component-requests'
-import type { DocumentStore, ModuleTable } from './module-binding'
+import type { MatchedRoute } from './matched-route'
+import type { BoundModule, DocumentStore, ModuleTable } from './module-binding'
 import type { ActiveRequest } from './request-lifetime'
-import type { ComponentEndpoint, MatchedRoute, PageApplication, RenderDocument } from './request-page'
+import type { ComponentEndpoint, PageApplication, RenderDocument } from './request-page'
 
 import { actionHeader } from '../actions/protocol'
 import { componentHeader } from '../modules/component-protocol'
@@ -15,13 +16,14 @@ import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { readComponentCall } from './component-requests'
 import { requestReporter } from './error-reporting'
+import { resolveMatchedRoute } from './matched-route'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { startRequest } from './request-lifetime'
 import { renderComponent, renderPage } from './request-page'
 import { waitForRequestWork } from './request-work'
 import { bodyHeaders } from './response-headers'
-import { InvalidRouteInput, readSearch, resolveRouteInputs } from './route-inputs'
+import { InvalidRouteInput } from './route-inputs'
 import { statusDocument } from './status-document'
 
 export type { RenderLifetime } from './request-lifetime'
@@ -30,6 +32,7 @@ export type { ComponentDocument, ComponentEndpoint, MatchedDocument, RenderDocum
 type StoreFactory = (route: RouteState, snapshot?: undefined, context?: RequestContext) => DocumentStore
 
 interface Application extends PageApplication {
+  bindings: ReadonlyMap<string, BoundModule>
   matchRoutes: ReturnType<typeof createRouteMatcher>
   createStore: StoreFactory
   middleware: readonly RequestMiddleware[]
@@ -83,15 +86,13 @@ async function matchRoute(
   if (!match) return statusDocument(404)
 
   try {
-    const rawInputs = { params: match.params, search: readSearch(url.search) }
-    const validation = resolveRouteInputs(match.chain, app.bindings, rawInputs, (error, file) => {
+    const validation = resolveMatchedRoute(match, url, app.bindings, (error, file) => {
       if (!disconnectSignal.aborted) report(error, { phase: 'inputs', file })
     })
-    const inputs = validation instanceof Promise ? await waitForRequestWork(validation, disconnectSignal) : validation
+    const route = await waitForRequestWork(validation, disconnectSignal)
     disconnectSignal.throwIfAborted()
 
-    const state = { pathname: url.pathname, pattern: match.chain.at(-1)!.pattern }
-    return { match, rawInputs, inputs, state }
+    return route
   } catch (error) {
     disconnectSignal.throwIfAborted()
     return statusDocument(error instanceof InvalidRouteInput ? 400 : 500)
@@ -113,10 +114,10 @@ async function serveMatchedRoute(
   route: MatchedRoute,
   call: Call,
 ): Promise<Response> {
-  const files = new Set(route.match.chain.map((node) => node.file))
-  const steps = [...files].flatMap((file) => {
-    const args = { request: pass.request, context: pass.context.middleware, ...route.inputs.get(file)! }
-    const middleware = app.bindings.get(file)!.middleware ?? []
+  const steps = route.firstOccurrences.flatMap(({ module }) => {
+    const { file, binding, inputs } = module
+    const args = { request: pass.request, context: pass.context.middleware, ...inputs }
+    const middleware = binding.middleware ?? []
 
     return middleware.map((run) => bindMiddleware(run, args, file))
   })
@@ -143,10 +144,8 @@ async function serveMatchedRoute(
       const outcome = await runAction(call.action, {
         requireNoStore: work.requireNoStore,
         report: work.report,
-        chain: route.match.chain,
+        chain: route.chain,
         owners: await app.actionOwners,
-        bindings: app.bindings,
-        inputsByFile: route.inputs,
         args: { request: pass.request, context },
         createStore,
         signal: work.disconnectSignal,

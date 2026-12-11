@@ -1,4 +1,3 @@
-import type { Store } from '@reduxjs/toolkit'
 import type { ComponentType } from 'react'
 
 import type {
@@ -8,10 +7,10 @@ import type {
   PendingProps,
   RequestMiddleware,
   RouteProps,
-  SelectArgs,
 } from '../modules/module-types'
+import type { ModuleSelector } from '../modules/selection'
 import type { RouteNode } from '../routing/route-tree'
-import type { DocumentStore } from '../store'
+import type { DocumentState, DocumentStore } from '../store'
 import type { BoundAction } from './actions'
 
 import { isStandardSchema } from '../modules/standard-schema'
@@ -20,56 +19,24 @@ import { readMiddleware } from './middleware'
 
 export type { DocumentState, DocumentStore } from '../store'
 
-/** The shared runtime knows the loader returns a record even when it doesn't know the individual field types. */
-type RawLoader = { loader: () => Record<string, unknown> }
-type LocalLoader<Result> = unknown extends Result ? RawLoader : { loader: () => Result }
-type LocalSelector<Selector> = Selector extends (...args: never[]) => unknown ? { select: Selector } : {}
-
 /** An absent or undefined route schema leaves that URL input raw. */
 type OptionalInputSchemas = { [Name in keyof InputSchemas]?: InputSchemas[Name] | undefined }
-
-/** Check each component using the loader, selector, and input schemas from its own file. */
-type ModuleExports<AppStore extends Store<unknown>, Result, Selector, Schemas = unknown> = OptionalInputSchemas & {
-  middleware?: readonly RequestMiddleware<Schemas>[]
-  actions?: unknown
-  loader?: (args: LoaderArgs<Schemas, AppStore>) => Result
-  select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<Schemas & LocalLoader<Result>>) => unknown
-  default: ComponentType<RouteProps<Schemas & LocalLoader<Result> & LocalSelector<Selector>>>
-  Pending?: ComponentType<PendingProps<Schemas>>
-  ErrorBoundary?: ComponentType<ErrorBoundaryProps<Schemas>>
-}
-
-/** Use this file's named schema if it implements Standard Schema. */
-type SchemaExport<Name extends keyof InputSchemas, SchemasByFile, File> = File extends keyof SchemasByFile
-  ? SchemasByFile[File] extends InputSchemas[Name]
-    ? Record<Name, SchemasByFile[File]>
-    : {}
-  : {}
-
-/** Infer each kind of export separately, then let `DocumentModules` match them up by filename. */
-type SelectorExports<Selectors> = { readonly [File in keyof Selectors]: { select?: Selectors[File] } }
-type ParamsExports<Params> = { readonly [File in keyof Params]: { params?: Params[File] } }
-type SearchExports<Search> = { readonly [File in keyof Search]: { search?: Search[File] } }
-
-/** Infer each file's exports independently, so a component is checked against its own loader and schemas. */
-export type DocumentModules<Results, Selectors, AppStore extends Store<unknown>, Params, Search> = {
-  readonly [File in keyof Results]: ModuleExports<
-    AppStore,
-    Results[File],
-    File extends keyof Selectors ? Selectors[File] : unknown,
-    SchemaExport<'params', Params, File> & SchemaExport<'search', Search, File>
-  >
-} & SelectorExports<Selectors> &
-  ParamsExports<Params> &
-  SearchExports<Search>
 
 export type ModuleTable = Readonly<
   Record<string, OptionalInputSchemas & { default: unknown; middleware?: unknown; actions?: unknown }>
 >
 
-/** After filename lookup, only the common shape of a module's exports is known. Actions are looked up by name. */
-export type BoundModule = Omit<ModuleExports<DocumentStore, unknown, unknown, InputSchemas>, 'actions'> & {
+/** After filename lookup, the runtime knows the loader's field names only when its record settles. */
+type BoundRouteProps = RouteProps<InputSchemas & { loader: () => Record<string, unknown> }>
+
+export type BoundModule = OptionalInputSchemas & {
+  middleware?: readonly RequestMiddleware<InputSchemas>[]
   actions?: ReadonlyMap<string, BoundAction>
+  loader?: (args: LoaderArgs<InputSchemas, DocumentStore>) => unknown
+  select?: ModuleSelector<DocumentState>
+  default: ComponentType<BoundRouteProps>
+  Pending?: ComponentType<PendingProps<InputSchemas>>
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps<InputSchemas>>
 }
 
 /** Look up each route's module once and check that it exports a default component, valid schemas, middleware and actions. */
