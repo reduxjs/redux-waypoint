@@ -570,6 +570,18 @@ describe('action identity', () => {
     expect(await indexAction.json()).toEqual({ data: 'index' })
   })
 
+  test('an action of a reused file belongs to the occurrence that named it', async () => {
+    const routes = defineRoutes([layout('shared', [index('shared'), route('settings', 'shared')])])
+    const handle = createDocumentHandler(routes, {
+      shared: { actions: archive('saved'), default: () => null },
+    })
+    const indexNode = routes.find((node) => node.kind === 'index')!
+    const identity = actionIdentity(await actionOwner(routes, indexNode), 'archive')
+
+    expect(await (await handle(post('/', identity))).json()).toEqual({ data: 'saved' })
+    expect((await handle(post('/settings', identity))).status).toBe(404)
+  })
+
   test.each([
     ['an undeclared name', 'overview', 'missing'],
     ['an inherited property', 'overview', 'toString'],

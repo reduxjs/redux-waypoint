@@ -189,6 +189,25 @@ describe('response()', () => {
     expect(await page.text()).toContain('Processing')
   })
 
+  test('a reused file contributes its response metadata only at its first occurrence', async () => {
+    const routes = defineRoutes([layout('shared', [layout('section', [index('shared')])])])
+    const handle = createDocumentHandler(routes, {
+      shared: {
+        loader: () => response({}, { status: 202, headers: { 'Set-Cookie': 'shared=1' } }),
+        default: shell.default,
+      },
+      section: {
+        loader: () => response({}, { status: 203, headers: { 'Set-Cookie': 'section=1' } }),
+        default: shell.default,
+      },
+    })
+
+    const page = await handle(get('/'))
+    expect(page.status).toBe(203)
+    expect(page.headers.getSetCookie()).toEqual(['shared=1', 'section=1'])
+    await page.body?.cancel()
+  })
+
   test('applies a child route’s answer even when its layout doesn’t render the child', async () => {
     const handle = createDocumentHandler(defineRoutes([layout('shell', [route('archive', 'archive')])]), {
       shell: {
@@ -606,6 +625,27 @@ test('a failed loader adds nothing, and an ErrorBoundary can still show it', asy
 })
 
 describe('a loader failure that an ErrorBoundary shows', () => {
+  test.each(['GET', 'HEAD'])(
+    '%s keeps a shared loader failure unowned when only its inner occurrence has a boundary',
+    async (method) => {
+      const failure = new Error('Shared loader failed')
+      const loader = vi.fn(() => {
+        throw failure
+      })
+      const routes = defineRoutes([layout('shared', [layout('section', [index('shared')])])])
+      const handle = createDocumentHandler(routes, {
+        shared: { loader, default: shell.default },
+        section: { ErrorBoundary: () => createElement('p', null, 'Section unavailable'), default: shell.default },
+      })
+
+      const page = await handle(get('/', { method }))
+      expect(page.status).toBe(500)
+      expect(await page.text()).not.toContain('Section unavailable')
+      expect(loader).toHaveBeenCalledOnce()
+      expect(report).toHaveBeenCalledExactlyOnceWith('Module "shared" failed.', failure)
+    },
+  )
+
   /**
    * The layout chooses a cache policy for browsers and CDNs, renews the session and sets a security header. Each
    * route's loader fails at one URL, and each route has an ErrorBoundary that shows its failure.
