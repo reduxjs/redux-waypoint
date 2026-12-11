@@ -3,17 +3,17 @@
 import type { ReactNode } from 'react'
 
 import type { DocumentContextValue } from './document-context'
-import type { DocumentContent, FlightDelivery, StoreFactory } from './model'
+import type { DocumentContent, StoreFactory } from './model'
 
 import { NavigationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
-import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { rscStream } from 'rsc-html-stream/client'
 
 import { createComponentLoads, createShownComponents } from './component-loading'
 import { createDocumentContext, inlineFlightInput } from './document-context'
+import { decodeDelivery, decodeFlight } from './flight-browser'
 import { watchModuleLoads } from './module-loads'
 import { createNavigationController } from './navigation'
 import { DocumentProvider } from './presentation'
@@ -25,11 +25,9 @@ export async function hydrateDocument(createStore: StoreFactory) {
   const initialDelivery = new AbortController()
 
   try {
-    const { content, updates } = await createFromReadableStream<FlightDelivery>(
-      inlineFlightInput(rscStream, initialDelivery.signal),
-    )
+    const { content, updates } = await decodeDelivery(inlineFlightInput(rscStream, initialDelivery.signal))
 
-    const model = await createFromReadableStream<DocumentContent>(content)
+    const model = await decodeFlight<DocumentContent>(content)
     const initialContext = createDocumentContext(
       createStore,
       { ...model, updates },

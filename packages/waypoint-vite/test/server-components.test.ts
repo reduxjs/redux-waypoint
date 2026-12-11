@@ -143,6 +143,7 @@ describe('a reusable Server Component', () => {
     const read = readDocument(await request('/projects/atlas'))
 
     let html = markup(await read('id="activity-pending"'))
+    expect(html).toContain('rel="modulepreload"')
     expect(html).toContain('id="project-heading"')
     expect(html).not.toContain('Atlas shipped the search redesign')
 

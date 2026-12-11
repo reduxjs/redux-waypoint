@@ -1,8 +1,8 @@
 import type { QueryChanges } from '@reduxjs/waypoint/internal/hydration'
 import type * as FlightServer from '@vitejs/plugin-rsc/rsc/server'
-import type * as FlightConsumer from '@vitejs/plugin-rsc/ssr'
 import type { ViteDevServer } from 'vite'
 
+import type * as SsrCodec from '../src/runtime/flight-ssr'
 import type { FlightRecord, ServerSlots, StateChanges, StoreFactory } from '../src/runtime/model'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
@@ -18,6 +18,7 @@ import { createDefaultStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { runtimeModulePath } from '../src/module-ids'
 import { createDocumentContext, inlineFlightInput } from '../src/runtime/document-context'
 import {
   createFlightRecordDecoder,
@@ -30,7 +31,8 @@ import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
 let encode: typeof FlightServer.renderToReadableStream
-let decode: typeof FlightConsumer.createFromReadableStream
+let decode: typeof SsrCodec.decodeFlight
+let decodeDelivery: typeof SsrCodec.decodeDelivery
 
 beforeAll(async () => {
   server = await createServer({
@@ -48,11 +50,40 @@ beforeAll(async () => {
   }
 
   encode = (await producer.runner.import<typeof FlightServer>('@vitejs/plugin-rsc/rsc/server')).renderToReadableStream
-  decode = (await consumer.runner.import<typeof FlightConsumer>('@vitejs/plugin-rsc/ssr')).createFromReadableStream
+
+  const codec = await consumer.runner.import<typeof SsrCodec>(runtimeModulePath('flight-ssr.ts'))
+  decode = codec.decodeFlight
+  decodeDelivery = codec.decodeDelivery
 })
 
 afterAll(async () => {
   await server?.close()
+})
+
+test('decodes the envelope while both delivery streams are still open', async () => {
+  const content = new TransformStream<Uint8Array, Uint8Array>()
+  const updates = new TransformStream<StateChanges, StateChanges>()
+  const flight = encode({ content: content.readable, updates: updates.readable })
+
+  const delivery = await decodeDelivery(flight)
+  const reader = delivery.updates.getReader()
+  const writer = updates.writable.getWriter()
+  const frame = { slices: { visits: 1 } }
+
+  const [first] = await Promise.all([reader.read(), writer.write(frame)])
+  expect(first).toEqual({ done: false, value: frame })
+  expect(delivery.content.locked).toBe(false)
+
+  await writer.close()
+  await content.writable.close()
+})
+
+test.each([
+  ['a missing envelope', null],
+  ['a missing content stream', { updates: ReadableStream.from([]) }],
+  ['an invalid update stream', { content: ReadableStream.from([]), updates: { getReader: true } }],
+])('rejects %s before starting either reader', async (_description, model) => {
+  await expect(decodeDelivery(encode(model))).rejects.toThrow('Unexpected Waypoint streams.')
 })
 
 test('shared Flight records retain identity within each decoded document', async () => {

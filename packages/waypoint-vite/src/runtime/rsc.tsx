@@ -16,8 +16,6 @@ import type {
   ClientViews,
   ComponentContent,
   DestinationShell,
-  DocumentContent,
-  FlightDelivery,
   FlightDestination,
   RefreshCheckpoint,
   RenderHtml,
@@ -34,7 +32,6 @@ import {
   varyOn,
   withVisibleRedirect,
 } from '@reduxjs/waypoint/internal/server'
-import { renderToReadableStream } from '@vitejs/plugin-rsc/rsc/server'
 
 import { ComponentFrameWriter } from './component-frames'
 import { componentRequest } from './component-request'
@@ -42,68 +39,10 @@ import { ShownFrame } from './component-view'
 import { deferred } from './deferred'
 import { DocumentSlots } from './document-slots'
 import { flightType, flightVary, pageFlightKind } from './flight-protocol'
+import { encodeDelivery, encodeFlight, isReportedFlightError } from './flight-rsc'
 import { discoverNavigationComponents } from './navigation-discovery'
 import { renderRouteChain } from './route-content'
 import { StateUpdates } from './state-updates'
-
-// Flight sends this digest in place of a server exception. SSR may observe that same failure while decoding the stream.
-const flightErrorDigest = 'waypoint-document'
-
-function isReportedFlightError(error: unknown) {
-  return error instanceof Error && 'digest' in error && error.digest === flightErrorDigest
-}
-
-function encodeFlight(
-  model: DocumentContent | FlightDestination | FlightDelivery | ComponentContent,
-  signal: AbortSignal,
-  report: ReportFailure,
-  onClientReference?: (reference: { id: string }) => void,
-) {
-  // Each serialized error reaches the client with this digest. `onClientReference` is an experimental plugin-rsc option
-  // that reports each client reference as Flight sends it.
-  return renderToReadableStream(
-    model,
-    {
-      signal,
-      onError(error: unknown) {
-        if (!signal.aborted) report(error, { phase: 'render' })
-        return flightErrorDigest
-      },
-    },
-    onClientReference && { onClientReference },
-  )
-}
-
-/**
- * Send content and Redux updates as two streams in one Flight response. Keep sending updates until Flight
- * finishes encoding the last loader field, since deferred work can still dispatch.
- */
-function encodeDelivery(
-  renderContent: () => ReadableStream<Uint8Array>,
-  updates: StateUpdates,
-  lifetime: RenderLifetime,
-  onContentEnd?: () => void,
-) {
-  const { signal, report } = lifetime
-  const content = new TransformStream<Uint8Array, Uint8Array>()
-
-  function finish() {
-    signal.removeEventListener('abort', finish)
-    updates.close()
-    onContentEnd?.()
-  }
-
-  signal.addEventListener('abort', finish, { once: true })
-
-  try {
-    void renderContent().pipeTo(content.writable, { signal }).then(finish, finish)
-
-    return encodeFlight({ content: content.readable, updates: updates.stream }, signal, report)
-  } catch (error) {
-    finish()
-    throw error
-  }
-}
 
 /**
  * Discovery renders the frames a refresh names beside the route tree. Give them the tree's component scope, so a

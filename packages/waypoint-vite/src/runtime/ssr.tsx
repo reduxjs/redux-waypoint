@@ -10,13 +10,13 @@ import type {
 
 import { isUnknownRouteAncestry } from '@reduxjs/waypoint/internal/navigation'
 import { createDocumentReader } from '@reduxjs/waypoint/internal/selection'
-import { createFromReadableStream, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
 import { use } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { injectRSCPayload } from 'rsc-html-stream/server'
 
 import { readComponentFrames } from './component-frames'
 import { createDocumentContext } from './document-context'
+import { decodeDelivery, decodeFlight, getClientEntryUrl } from './flight-ssr'
 import { createFlightRecordDecoder } from './model'
 import { DocumentProvider } from './presentation'
 import { DiscoveryFailure } from './selection-boundary'
@@ -53,7 +53,7 @@ async function renderDiscovery(flight: ReadableStream<Uint8Array>, options: Comp
   let context: DocumentContextValue | undefined
 
   function Destination() {
-    const model = use((destination ??= createFromReadableStream<FlightDestination>(flight)))
+    const model = use((destination ??= decodeFlight<FlightDestination>(flight)))
 
     context ??= {
       discoveringComponents: true,
@@ -99,8 +99,8 @@ export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
 
     function Document() {
       // Start the Flight decoder with React DOM's resource preload dispatcher installed.
-      const { content, updates } = use((delivery ??= createFromReadableStream<FlightDelivery>(ssrFlight)))
-      const model = use((documentContent ??= createFromReadableStream<DocumentContent>(content)))
+      const { content, updates } = use((delivery ??= decodeDelivery(ssrFlight)))
+      const model = use((documentContent ??= decodeFlight<DocumentContent>(content)))
 
       context ??= createDocumentContext(createStore, { ...model, updates }, onError, signal, slots)
 

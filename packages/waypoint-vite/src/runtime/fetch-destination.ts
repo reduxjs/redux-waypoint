@@ -1,11 +1,11 @@
-import type { DestinationShell, FlightDestination, FlightDelivery, RefreshCheckpoint } from './model'
+import type { DestinationShell, FlightDestination, RefreshCheckpoint } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
 import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
-import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
 import { readComponentFrames } from './component-frames'
+import { decodeDelivery, decodeFlight } from './flight-browser'
 import { flightType, hasFlightBody, revalidateHeader } from './flight-protocol'
 import { DocumentRequired } from './model'
 import { clientModulesLoaded } from './module-loads'
@@ -145,12 +145,11 @@ async function readDestination(
     throw new Error('Expected a Waypoint navigation response.')
   }
 
-  const { content, updates: stream } = await createFromReadableStream<FlightDelivery>(response.body)
-  if (!content?.getReader || !stream?.getReader) throw new Error('Unexpected Waypoint streams.')
+  const { content, updates: stream } = await decodeDelivery(response.body)
 
   const updates = readStateUpdates(stream, signal)
 
-  const model = await createFromReadableStream<FlightDestination>(content)
+  const model = await decodeFlight<FlightDestination>(content)
   if (!isDestinationFor(model, finalUrl)) throw new Error('Unexpected Waypoint destination.')
 
   const frames = model.components && readComponentFrames(model.components, signal, reportError)
