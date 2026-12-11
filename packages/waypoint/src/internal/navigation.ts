@@ -13,6 +13,7 @@ export {
   jsonType,
   redirectHeader,
 } from '../actions/protocol'
+export { discardResponse } from '../modules/response'
 export { registerFormTarget } from '../navigation/form'
 export { idleNavigation, NavigationContext, NavigationProvider } from '../navigation/navigation-context'
 export {

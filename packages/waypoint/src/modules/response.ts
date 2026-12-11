@@ -12,6 +12,14 @@ type HostResponseInit = typeof globalThis extends {
   ? NonNullable<Init>
   : never
 
+/** Release an unused response body without waiting for its producer or propagating cancellation errors. */
+export function discardResponse(
+  response: { body: { cancel(reason?: unknown): Promise<void> } | null },
+  reason?: unknown,
+) {
+  void response.body?.cancel(reason).catch(() => {})
+}
+
 /** Where a `ResponseRecord` keeps its record. Only Waypoint reads it. */
 const loaderRecord: unique symbol = Symbol('Waypoint loader record')
 

@@ -23,7 +23,7 @@ import {
 import { releaseQueries } from '../internal/query-cache'
 import { isAction } from '../modules/action'
 import { isPlainRecord } from '../modules/promise-reader'
-import { discardResponse } from './loader-execution'
+import { discardResponse } from '../modules/response'
 import { copyResponse } from './middleware'
 import { waitForRequestWork } from './request-work'
 import { setNoStore } from './response-headers'
@@ -345,7 +345,7 @@ export function withSeeOther(response: Response): Response {
   const location = response.headers.get('Location')
   if (response.status < 300 || response.status >= 400 || response.status === 303 || location === null) return response
 
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   const headers = new Headers(response.headers)
   for (const name of ['Content-Type', 'Content-Length']) headers.delete(name)
@@ -361,7 +361,7 @@ export function withVisibleRedirect(response: Response): Response {
   const location = response.headers.get('Location')
   if (response.status < 300 || response.status >= 400 || location === null) return response
 
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   const headers = new Headers(response.headers)
   // A redirect carries its own result, even if middleware set action result headers.

@@ -6,6 +6,7 @@ import {
   actionIdentity,
   actionResultHeader,
   actionRevalidateHeader,
+  discardResponse,
   invalidStatus,
   isJsonType,
   jsonType,
@@ -147,7 +148,7 @@ export async function callAction(
   // The handler ran, but its native answer can't supply action data. Record the mutation before rejecting the call.
   if (result === 'native' && response.ok) void controller.revalidateAfterAction()
 
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   if (response.status >= 400) return { status: 'failed', code: response.status }
 
