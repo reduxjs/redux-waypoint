@@ -102,7 +102,7 @@ function runApplicationMiddleware(app: Application, work: ActiveRequest, pass: P
   const args = { request: pass.request, context: pass.context.middleware }
   const steps = app.middleware.map((middleware) => bindMiddleware(middleware, args))
 
-  return runMiddleware(steps, next, work.disconnectSignal, pass.request.signal, work.report)
+  return runMiddleware(steps, next, work.disconnectSignal, pass.request.signal, work.report, work.applyCachePolicy)
 }
 
 /** Each matched file checks its own parsed inputs once, including on the GET that redisplays an invalid form. */
@@ -121,13 +121,13 @@ async function serveMatchedRoute(
     return middleware.map((run) => bindMiddleware(run, args, file))
   })
 
-  // next() must see the restriction on the merged response before route middleware starts unwinding.
   return runMiddleware(
     steps,
-    () => afterMiddleware().then(work.applyCachePolicy),
+    afterMiddleware,
     work.disconnectSignal,
     pass.request.signal,
     work.report,
+    work.applyCachePolicy,
   )
 
   async function afterMiddleware() {

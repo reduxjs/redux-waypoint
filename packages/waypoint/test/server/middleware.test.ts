@@ -14,6 +14,7 @@ import { serializeComponentInputs } from '../../src/modules/component-inputs'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { runMiddleware } from '../../src/server/middleware'
 import { createRequestHandler } from '../../src/server/request'
+import { startRequest } from '../../src/server/request-lifetime'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -1265,6 +1266,78 @@ describe('middleware that chooses a cache policy after next()', () => {
       if (protectedPage) expectUnstored(answer)
       else expect(answer.headers.get('Cache-Control')).toBe('public, max-age=600')
       expect(await answer.text()).toBe('Representation')
+    },
+  )
+
+  test('enforces the policy synchronously for a synchronous continuation', () => {
+    const work = startRequest(request('/'), vi.fn())
+    work.requireNoStore()
+
+    const run = (response: Response) =>
+      runMiddleware([], () => response, work.disconnectSignal, work.request.signal, work.report, work.applyCachePolicy)
+
+    const mutable = new Response(null)
+    expect(run(mutable)).toBe(mutable)
+    expectUnstored(mutable)
+
+    const redirect = Response.redirect('https://example.com/sign-in')
+    const answer = run(redirect)
+    if (!(answer instanceof Response)) throw new Error('Expected a synchronous redirect')
+
+    expectUnstored(answer)
+    expect(answer.headers.get('Location')).toBe(redirect.headers.get('Location'))
+    expect(redirect.headers.has('Cache-Control')).toBe(false)
+  })
+
+  test.each([true, false])(
+    'each outer next() sees the request’s cache policy (no-store required: %s)',
+    async (protectedPage) => {
+      const seen: { layer: string; headers: Headers; response: Response }[] = []
+
+      function rewrite(layer: string, replace = false): RequestMiddleware {
+        return async (_args, next) => {
+          const response = await next()
+          seen.push({ layer, headers: new Headers(response.headers), response })
+
+          if (replace) return publish(new Response(response.body, response))
+          publish(response)
+        }
+      }
+
+      const handle = createRequestHandler(
+        defineRoutes([index('page')]),
+        { page: { default: () => null, middleware: [rewrite('outer route'), rewrite('inner route', true)] } },
+        createDefaultStore,
+        async (_page, lifetime) => {
+          if (protectedPage) lifetime.requireNoStore()
+          return new Response('Page', { headers: { 'Cache-Control': 'private' } })
+        },
+        [rewrite('outer application'), rewrite('inner application')],
+      )
+
+      const answer = await handle(request('/'))
+      expect(seen.map((entry) => entry.layer)).toEqual([
+        'inner route',
+        'outer route',
+        'inner application',
+        'outer application',
+      ])
+      for (const { layer, headers } of seen) {
+        const published = !protectedPage && layer !== 'inner route'
+        expect(headers.get('Cache-Control'), layer).toBe(
+          protectedPage ? 'no-store' : published ? 'public, max-age=600' : 'private',
+        )
+        expect(headers.get('CDN-Cache-Control'), layer).toBe(published ? 'max-age=3600' : null)
+        expect(headers.get('Surrogate-Control'), layer).toBe(published ? 'max-age=3600' : null)
+        expect(headers.has('Expires'), layer).toBe(published)
+      }
+
+      // Both outer layers edited the downstream response in place.
+      expect(seen[2]!.response).toBe(seen[1]!.response)
+      expect(seen[3]!.response).toBe(seen[2]!.response)
+      if (protectedPage) expectUnstored(answer)
+      else expect(answer.headers.get('Cache-Control')).toBe('public, max-age=600')
+      expect(await answer.text()).toBe('Page')
     },
   )
 

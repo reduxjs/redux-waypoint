@@ -3,6 +3,7 @@ import type { ReportFailure } from './error-reporting'
 import type { DocumentStore } from './module-binding'
 
 import { releaseQueries } from '../internal/query-cache'
+import { copyResponse } from './middleware'
 import { bodyHeaders, setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
 
@@ -120,13 +121,19 @@ export function startRequest(incoming: Request, report: ReportFailure) {
     noStore = true
   }
 
-  /** Apply after route headers merge and again at delivery, since middleware may wrap the body and replace its headers. */
+  /** Restore the required headers as middleware unwinds and once more at final delivery. */
   function applyCachePolicy(response: Response): Response {
     if (!noStore) return response
 
-    const headers = new Headers(response.headers)
-    setNoStore(headers)
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+    try {
+      setNoStore(response.headers)
+    } catch {
+      // A native response can have immutable headers. Reuse its stream in a writable response.
+      response = copyResponse(response, (error) => report(error, { phase: 'request' }))
+      setNoStore(response.headers)
+    }
+
+    return response
   }
 
   const responseWork = new AbortController()
