@@ -13,7 +13,7 @@ import type { PageAnswer, RouteAnswer } from './route-answer'
 import { createPromiseReader } from '../modules/promise-reader'
 import { documentNonce, documentRendering } from '../request-context'
 import { presentRouteModules } from './module-runtime'
-import { replaceFailedBody, withoutStorage } from './request-lifetime'
+import { replaceFailedBody } from './request-lifetime'
 import { waitForRequestWork } from './request-work'
 import { prepareRouteAnswer, withPageOptions } from './route-answer'
 import { htmlHeaders, statusDocument } from './status-document'
@@ -68,7 +68,8 @@ export interface ComponentEndpoint {
 /**
  * A page that fails before it responds keeps the headers its routes chose, as one that fails after it responds does.
  */
-function failurePage(answer: PageAnswer) {
+function failurePage(page: ActivePage, answer: PageAnswer) {
+  page.lifetime.requireNoStore()
   return replaceFailedBody(new Response(null, { headers: answer.headers }))
 }
 
@@ -91,19 +92,6 @@ export interface PageApplication {
   actionOwners: Promise<ReadonlyMap<number, string>>
   browserFiles: ReadonlySet<string>
   render: RenderDocument
-}
-
-/** Middleware sees the same cache restriction on next() that the final document must carry. */
-function protectDocument(page: ActivePage, rendered: Response) {
-  if (
-    page.context.get(documentNonce) !== undefined &&
-    rendered.headers.get('Content-Type')?.split(';')[0] === 'text/html'
-  ) {
-    page.nonceDocument = true
-    return withoutStorage(rendered)
-  }
-
-  return rendered
 }
 
 /** Component requests render against the route's inputs without running its loaders. */
@@ -165,14 +153,15 @@ export async function renderPage(
   // until it ends. A Response without a body, such as a redirect, ends that work now.
   if (answer.kind === 'response') return page.respond(answer.response)
 
-  page.loaderFailed = answer.failed
+  if (answer.failed) lifetime.requireNoStore()
 
   // The loaders' deferred work stops with the page's, and preparation already observed their deferred fields.
   if (page.request.method === 'HEAD') {
     page.end()
-    if (answer.unshownFailure) return failurePage(answer)
+    if (answer.unshownFailure) return failurePage(page, answer)
 
-    return withPageOptions(protectDocument(page, new Response(null, { headers: htmlHeaders })), answer)
+    if (context.get(documentNonce) !== undefined) lifetime.requireNoStore()
+    return withPageOptions(new Response(null, { headers: htmlHeaders }), answer)
   }
 
   const routeModules = presentRouteModules(
@@ -207,17 +196,17 @@ export async function renderPage(
     if (page.disconnectSignal.aborted) throw error
 
     lifetime.onError(error)
-    return failurePage(answer)
+    return failurePage(page, answer)
   }
 
   // No route can present the failure. End the loaders' work now instead of when the 500 page is sent.
   if (!response) {
     page.end()
-    return failurePage(answer)
+    return failurePage(page, answer)
   }
 
   // An invalid submission's page keeps the renderer's status, which becomes 422, with the routes' headers.
-  const answered = withPageOptions(protectDocument(page, response), submission ? { headers: answer.headers } : answer)
+  const answered = withPageOptions(response, submission ? { headers: answer.headers } : answer)
 
-  return page.respond(submission ? asInvalidSubmission(answered) : answered, () => failurePage(answer))
+  return page.respond(submission ? asInvalidSubmission(answered) : answered, () => failurePage(page, answer))
 }

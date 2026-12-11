@@ -9,7 +9,7 @@ import { createElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { action, defineRoutes, index, layout, route } from '../../src'
+import { action, defineRoutes, index, layout, response as routeResponse, route } from '../../src'
 import { serializeComponentInputs } from '../../src/modules/component-inputs'
 import { componentLoaders } from '../../src/server/component-loaders'
 import { runMiddleware } from '../../src/server/middleware'
@@ -821,58 +821,36 @@ const failLoading = () => {
 }
 
 const earlyFailures = [
-  [
-    'the page shell throws',
-    { default: failRendering },
-    // Middleware saw the 500 page, so its response is delivered as it left it.
-    [
-      ['cache-control', 'private'],
-      ['cdn-cache-control', 'max-age=60'],
-      ['content-security-policy', "default-src 'self'"],
-      ['content-type', 'text/html; charset=utf-8'],
-      ['set-cookie', 'session=ada; HttpOnly'],
-      ['set-cookie', 'theme=dark'],
-      ['surrogate-control', 'max-age=60'],
-      ['vary', 'Cookie'],
-    ],
-  ],
-  [
-    'no route can present a loader failure',
-    { loader: failLoading, default: () => null },
-    // No cache may keep a page that a loader's failure decided, so only the cache policy changes.
-    [
+  ['the page shell throws', { default: failRendering }],
+  ['no route can present a loader failure', { loader: failLoading, default: () => null }],
+] as const
+
+test.each(earlyFailures)('when %s, the 500 page keeps middleware headers and stays out of caches', async (_, page) => {
+  const report = captureErrorLog()
+
+  try {
+    const handle = createDocumentHandler(defineRoutes([index('page')]), { page }, createDefaultStore, [
+      setResponsePolicy,
+    ])
+
+    const response = await handle(request('/'))
+
+    expect(response.status).toBe(500)
+    expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
+    expect(report).toHaveBeenCalledOnce()
+
+    expect([...response.headers]).toEqual([
       ['cache-control', 'no-store'],
       ['content-security-policy', "default-src 'self'"],
       ['content-type', 'text/html; charset=utf-8'],
       ['set-cookie', 'session=ada; HttpOnly'],
       ['set-cookie', 'theme=dark'],
       ['vary', 'Cookie'],
-    ],
-  ],
-] as const
-
-test.each(earlyFailures)(
-  'when %s, application middleware sets the 500 page’s headers after next()',
-  async (_, page, headers) => {
-    const report = captureErrorLog()
-
-    try {
-      const handle = createDocumentHandler(defineRoutes([index('page')]), { page }, createDefaultStore, [
-        setResponsePolicy,
-      ])
-
-      const response = await handle(request('/'))
-
-      expect(response.status).toBe(500)
-      expect(await response.text()).toContain('<h1>Internal Server Error</h1>')
-      expect(report).toHaveBeenCalledOnce()
-
-      expect([...response.headers]).toEqual(headers)
-    } finally {
-      report.mockRestore()
-    }
-  },
-)
+    ])
+  } finally {
+    report.mockRestore()
+  }
+})
 
 test('a rendering failure while middleware unwinds answers with a logged 500 page that keeps the middleware’s headers', async () => {
   const report = captureErrorLog()
@@ -949,7 +927,8 @@ test('a rendering failure before the page responds shows middleware the 500 page
 
     expect(statuses).toEqual([500])
     expect(response.status).toBe(500)
-    expect(response.headers.get('Cache-Control')).toBe('private')
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.get('CDN-Cache-Control')).toBeNull()
     expect(report).toHaveBeenCalledOnce()
   } finally {
     report.mockRestore()
@@ -1245,6 +1224,49 @@ describe('middleware that chooses a cache policy after next()', () => {
     expect(response.headers.get('Cache-Control')).toBe('public, max-age=60')
     expect(await response.text()).toBe('Back soon')
   })
+
+  test.each([true, false])(
+    'applies the renderer’s explicit no-store requirement (%s) while merging and at delivery',
+    async (protectedPage) => {
+      const observed: Headers[] = []
+      const modules = {
+        page: {
+          loader: () =>
+            routeResponse(
+              {},
+              {
+                headers: { 'Cache-Control': 'public, max-age=10', 'Surrogate-Control': 'max-age=300' },
+              },
+            ),
+          default: () => null,
+        },
+      }
+      const handle = createRequestHandler(
+        defineRoutes([index('page')]),
+        modules,
+        createDefaultStore,
+        async (_page, lifetime) => {
+          if (protectedPage) lifetime.requireNoStore()
+          // A renderer header alone is an HTTP default that route metadata can override.
+          return new Response('Representation', { headers: { 'Cache-Control': 'no-store' } })
+        },
+        [
+          async (_args, next) => {
+            const response = await next()
+            observed.push(new Headers(response.headers))
+            return publish(new Response(response.body, response))
+          },
+        ],
+      )
+
+      const answer = await handle(request('/'))
+      expect(observed[0]?.get('Cache-Control')).toBe(protectedPage ? 'no-store' : 'public, max-age=10')
+      expect(observed[0]?.get('Surrogate-Control')).toBe(protectedPage ? null : 'max-age=300')
+      if (protectedPage) expectUnstored(answer)
+      else expect(answer.headers.get('Cache-Control')).toBe('public, max-age=600')
+      expect(await answer.text()).toBe('Representation')
+    },
+  )
 
   test('decides the cache policy of an HTML page', async () => {
     const handle = createRequestHandler(

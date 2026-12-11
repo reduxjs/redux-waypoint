@@ -7,14 +7,14 @@ import type { BoundModule, DocumentStore } from './module-binding'
 import { createPromiseReader } from '../modules/promise-reader'
 import { discardResponse, startRouteLoader } from './load-module'
 import { copyResponse } from './middleware'
-import { hasNoStore, isCachePolicy, setNoStore, varyOn } from './response-headers'
+import { varyOn } from './response-headers'
 
 /** A route loader's outcome when the page renders: its record, or the failure that its ErrorBoundary shows. */
 export type RenderedOutcome = Exclude<RouteOutcome, { kind: 'response' }>
 
 /**
- * The deepest route's status and the merged headers that the routes chose for the page they render. A page that shows
- * a loader's failure has `Cache-Control: no-store` in place of their cache policy.
+ * The deepest route's status and the merged headers the routes chose. A loader failure requires no-store
+ * when the request delivers the page.
  */
 export type PageAnswer = PageOptions & {
   kind: 'page'
@@ -39,10 +39,8 @@ type StartedRoute = { file: string; outcome: RouteOutcome | Promise<RouteOutcome
  * Add a deeper route's headers to the headers of the routes above it. Its value of a header replaces theirs, but
  * every `Set-Cookie` value is sent, and `Vary` lists every field that any route varies on.
  */
-function mergeHeaders(target: Headers, source: Headers, skip: (name: string) => boolean = () => false) {
+function mergeHeaders(target: Headers, source: Headers) {
   for (const [name, value] of source) {
-    if (skip(name)) continue
-
     if (name === 'set-cookie') target.append(name, value)
     else if (name === 'vary') varyOn(target, value)
     else target.set(name, value)
@@ -116,11 +114,6 @@ async function answerRoutes(
     mergeHeaders(page.headers, outcome.headers)
   }
 
-  // The routes chose their cache policy for a successful page. A cache that kept this one would keep showing the
-  // failure after its cause is gone. The headers are sent before rendering starts, so a failure that only rendering
-  // reveals, such as a deferred field's, keeps the routes' policy.
-  if (page.failed) setNoStore(page.headers)
-
   return page
 }
 
@@ -163,15 +156,10 @@ export function prepareRouteAnswer(
   return { reader, answer, discard }
 }
 
-/**
- * Give the rendered page its routes' status and headers. A renderer marks a Flight response `no-store`, and it stays
- * that way: no cache may keep it, whatever the routes chose for the document.
- */
+/** Merge route metadata before applying the framework's required cache restriction. */
 export function withPageOptions(rendered: Response, options: PageOptions): Response {
   const headers = new Headers(rendered.headers)
-  const noStore = hasNoStore(rendered.headers)
-
-  mergeHeaders(headers, options.headers, (name) => noStore && (name === 'cache-control' || isCachePolicy(name)))
+  mergeHeaders(headers, options.headers)
 
   const status = options.status ?? { status: rendered.status, statusText: rendered.statusText }
 

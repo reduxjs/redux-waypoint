@@ -17,7 +17,7 @@ import { readComponentCall } from './component-requests'
 import { requestReporter } from './error-reporting'
 import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
-import { startRequest, withoutStorage } from './request-lifetime'
+import { startRequest } from './request-lifetime'
 import { renderComponent, renderPage } from './request-page'
 import { waitForRequestWork } from './request-work'
 import { bodyHeaders } from './response-headers'
@@ -67,7 +67,7 @@ function asPageRequest(request: Request) {
 }
 
 /** A native form identifies itself only after middleware continues and its body passes validation. */
-type Caller = 'http' | 'action-fetch' | 'component-fetch' | 'native-form'
+type Caller = 'http' | 'waypoint-fetch' | 'native-form'
 
 type Call =
   | { kind: 'page'; submission?: FormSubmission }
@@ -121,7 +121,14 @@ async function serveMatchedRoute(
     return middleware.map((run) => bindMiddleware(run, args, file))
   })
 
-  return runMiddleware(steps, afterMiddleware, work.disconnectSignal, pass.request.signal, work.report)
+  // next() must see the restriction on the merged response before route middleware starts unwinding.
+  return runMiddleware(
+    steps,
+    () => afterMiddleware().then(work.applyCachePolicy),
+    work.disconnectSignal,
+    pass.request.signal,
+    work.report,
+  )
 
   async function afterMiddleware() {
     // Middleware may have finished a replacement response while this pass waited to continue.
@@ -134,6 +141,7 @@ async function serveMatchedRoute(
 
     if (call.kind === 'action') {
       const outcome = await runAction(call.action, {
+        requireNoStore: work.requireNoStore,
         report: work.report,
         chain: route.match.chain,
         owners: await app.actionOwners,
@@ -168,12 +176,10 @@ async function serveMatchedRoute(
 
 function responseForCaller(response: Response, caller: Caller) {
   switch (caller) {
-    case 'action-fetch':
+    case 'waypoint-fetch':
       return withVisibleRedirect(response)
-    case 'component-fetch':
-      return withoutStorage(withVisibleRedirect(response))
     case 'native-form':
-      return withoutStorage(withSeeOther(response))
+      return withSeeOther(response)
     case 'http':
       return response
   }
@@ -188,13 +194,16 @@ async function handleRequest(
   incoming.signal.throwIfAborted()
 
   const url = new URL(incoming.url)
+  const work = startRequest(incoming, requestReporter(incoming, reportError))
   const componentRequested = incoming.headers.has(componentHeader)
   let caller: Caller = 'http'
-  if (componentRequested && incoming.method === 'GET') caller = 'component-fetch'
-  else if (!componentRequested && incoming.method === 'POST' && incoming.headers.has(actionHeader))
-    caller = 'action-fetch'
+  if (componentRequested && incoming.method === 'GET') {
+    caller = 'waypoint-fetch'
+    work.requireNoStore()
+  } else if (!componentRequested && incoming.method === 'POST' && incoming.headers.has(actionHeader)) {
+    caller = 'waypoint-fetch'
+  }
 
-  const work = startRequest(incoming, requestReporter(incoming, reportError))
   const pass = startPass(work.request, 'streaming')
   const response = await runApplicationMiddleware(app, work, pass, async () => {
     const { request } = pass
@@ -216,7 +225,10 @@ async function handleRequest(
     // Check the original protocol headers even if middleware changed its own request headers.
     const action = await readActionCall(incoming, request)
     if (action instanceof Response) return action
-    if (action.answer === 'document') caller = 'native-form'
+    if (action.answer === 'document') {
+      caller = 'native-form'
+      work.requireNoStore()
+    }
 
     // Restore the bounded body consumed by validation for route middleware and the handler.
     const submission = new Request(request, {

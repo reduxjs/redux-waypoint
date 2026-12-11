@@ -25,6 +25,7 @@ import { isPlainRecord } from '../modules/promise-reader'
 import { discardResponse } from './load-module'
 import { copyResponse } from './middleware'
 import { waitForRequestWork } from './request-work'
+import { setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
 
 export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionArgs<InputSchemas, DocumentStore>>
@@ -40,8 +41,6 @@ export type ActionCall = { owner: string; name: string; input: unknown; body: st
  * the action preserves.
  */
 export type FormSubmission = { owner: string; name: string; issues: readonly ActionIssue[]; values: FormFields }
-
-const noStore = { 'Cache-Control': 'no-store' }
 
 /**
  * Check an `actions` export when the handler is created. Only its own fields that `action()` returned can run, so a
@@ -234,6 +233,7 @@ function publicIssue({ message, path }: StandardSchemaV1.Issue): ActionIssue {
 export type ActionOutcome = Response | { invalidSubmission: FormSubmission }
 
 type ActionContext = {
+  requireNoStore(): void
   report: ReportFailure
   chain: readonly RouteNode[]
   owners: ReadonlyMap<number, string>
@@ -251,7 +251,7 @@ type ActionContext = {
 function seeOther(request: Request) {
   const { pathname, search } = new URL(request.url)
 
-  return new Response(null, { status: 303, headers: { Location: pathname + search, ...noStore } })
+  return new Response(null, { status: 303, headers: { Location: pathname + search } })
 }
 
 /** Empty forms and omitted call arguments both deliver undefined to a handler without an input schema. */
@@ -275,7 +275,7 @@ function nativeActionResponse(response: Response, answer: ActionCall['answer'], 
  */
 export async function runAction(
   call: ActionCall,
-  { chain, owners, bindings, inputsByFile, args, createStore, signal, report }: ActionContext,
+  { chain, owners, bindings, inputsByFile, args, createStore, signal, report, requireNoStore }: ActionContext,
 ): Promise<ActionOutcome> {
   const owner = chain.find((node) => owners.get(node.id) === call.owner)
   const action = owner && bindings.get(owner.file)!.actions?.get(call.name)
@@ -291,10 +291,8 @@ export async function runAction(
         return { invalidSubmission: { owner: call.owner, name: call.name, issues, values } }
       }
 
-      return Response.json(
-        { issues },
-        { status: invalidStatus, headers: { ...noStore, [actionResultHeader]: 'invalid' } },
-      )
+      requireNoStore()
+      return Response.json({ issues }, { status: invalidStatus, headers: { [actionResultHeader]: 'invalid' } })
     }
 
     // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
@@ -322,9 +320,10 @@ export async function runAction(
     if (call.answer === 'document') return seeOther(args.request)
 
     // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.
-    const headers = new Headers({ ...noStore, [actionResultHeader]: 'success' })
+    const headers = new Headers({ [actionResultHeader]: 'success' })
     if (action.revalidate === false) headers.set(actionRevalidateHeader, 'none')
 
+    requireNoStore()
     return Response.json({ data }, { headers })
   } catch (error) {
     if (signal.aborted || error instanceof Response) throw error
@@ -365,7 +364,7 @@ export function withVisibleRedirect(response: Response): Response {
   for (const name of ['Location', 'Content-Type', 'Content-Length', actionResultHeader, actionRevalidateHeader])
     headers.delete(name)
   headers.set(redirectHeader, location)
-  headers.set('Cache-Control', 'no-store')
+  setNoStore(headers)
 
   return new Response(null, { status: 204, headers })
 }

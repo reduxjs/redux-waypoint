@@ -8,6 +8,7 @@ import {
   actionRevalidateHeader,
   invalidStatus,
   isJsonType,
+  jsonType,
   NavigationContext,
   redirectHeader,
   registerFormTarget,
@@ -102,7 +103,7 @@ export async function callAction(
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', [actionHeader]: actionIdentity(owner, name) },
+    headers: { 'Content-Type': jsonType, [actionHeader]: actionIdentity(owner, name) },
     body: input === undefined ? '' : JSON.stringify(input),
     // Waypoint names an action's redirect in a header. Any other redirect isn't an answer Waypoint sent.
     redirect: 'manual',

@@ -23,9 +23,11 @@ function mediaType(contentType: string | null) {
   return contentType?.split(';')[0]?.trim().toLowerCase()
 }
 
+export const jsonType = 'application/json'
+
 /** Action requests and Waypoint's action answers send JSON. */
 export function isJsonType(contentType: string | null) {
-  return mediaType(contentType) === 'application/json'
+  return mediaType(contentType) === jsonType
 }
 
 /** A native form submission sends its fields URL-encoded. */

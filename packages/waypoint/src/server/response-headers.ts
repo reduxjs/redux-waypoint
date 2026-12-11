@@ -30,15 +30,10 @@ export const bodyHeaders = new Set([
 ])
 
 /** Headers that choose how long a cache keeps a response, besides `Cache-Control`. CDNs prefer their own headers. */
-export function isCachePolicy(name: string) {
+function isCachePolicy(name: string) {
   return (
     name === 'expires' || name === 'surrogate-control' || name === 'edge-control' || name.endsWith('cdn-cache-control')
   )
-}
-
-/** Whether `Cache-Control` forbids every cache from storing the response. */
-export function hasNoStore(headers: Headers) {
-  return /\bno-store\b/i.test(headers.get('Cache-Control') ?? '')
 }
 
 /** Replace every cache policy, including the CDNs' own headers, with `Cache-Control: no-store`. */

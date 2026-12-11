@@ -7,6 +7,11 @@ import { bodyHeaders, setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
 
 export interface RenderLifetime {
+  /**
+   * Let routes and middleware choose cache headers by default. Call before returning a representation that must
+   * stay out of caches, even if middleware later relabels the response or forwards its bytes in another stream.
+   */
+  requireNoStore(): void
   /** Report a failure without ending the page's remaining work. */
   report: ReportFailure
   /**
@@ -104,23 +109,25 @@ function withSignal(request: Request, signal: AbortSignal): Request {
 }
 
 /**
- * No cache keeps the response, whatever middleware chose for the page. The page for an invalid submission has the
- * visitor's input, and a page that shows a loader's failure would keep showing it after its cause is gone.
- */
-export function withoutStorage(response: Response): Response {
-  const headers = new Headers(response.headers)
-  setNoStore(headers)
-
-  // The copy keeps the same body stream, so the page still recognizes its own body.
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
-}
-
-/**
  * Middleware uses the response's request, whose signal aborts when the delivered body ends or the caller disconnects.
  * Middleware can still be producing its response after the page ends, for example by proxying a fetch.
  */
 export function startRequest(incoming: Request, report: ReportFailure) {
   let page: ReturnType<typeof startPage> | undefined
+  let noStore = false
+
+  function requireNoStore() {
+    noStore = true
+  }
+
+  /** Apply after route headers merge and again at delivery, since middleware may wrap the body and replace its headers. */
+  function applyCachePolicy(response: Response): Response {
+    if (!noStore) return response
+
+    const headers = new Headers(response.headers)
+    setNoStore(headers)
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
 
   const responseWork = new AbortController()
   const signal = AbortSignal.any([incoming.signal, responseWork.signal])
@@ -143,10 +150,7 @@ export function startRequest(incoming: Request, report: ReportFailure) {
   function deliver(response: Response): Response {
     const isHead = incoming.method === 'HEAD'
 
-    // Middleware may wrap the body or change its headers after next(). Enforce page protections at delivery.
-    if (page?.loaderFailed || (page?.nonceDocument && (isHead || response.body))) {
-      response = withoutStorage(response)
-    }
+    response = applyCachePolicy(response)
     if (page?.sendsFailedBody(response)) response = replaceFailedBody(response)
 
     if (incoming.signal.aborted) {
@@ -175,7 +179,7 @@ export function startRequest(incoming: Request, report: ReportFailure) {
     createStore: () => DocumentStore,
     componentFile?: string,
   ) {
-    const rendering = startPageLifetime(request, report, componentFile)
+    const rendering = startPageLifetime(request, report, requireNoStore, componentFile)
     const store = createStore()
     rendering.lifetime.signal.addEventListener('abort', () => releaseQueries(store), { once: true })
 
@@ -184,9 +188,6 @@ export function startRequest(incoming: Request, report: ReportFailure) {
       store,
       context,
       disconnectSignal: incoming.signal,
-      // Page-derived cache restrictions survive middleware unwinding.
-      loaderFailed: false,
-      nonceDocument: false,
     }
     page = started
 
@@ -195,7 +196,7 @@ export function startRequest(incoming: Request, report: ReportFailure) {
 
   // A middleware response can finish while downstream work is still waiting for next(). Race waits only
   // against a client disconnect. The pass checks the response lifetime before starting any work.
-  return { request, disconnectSignal: incoming.signal, report, startPage, deliver }
+  return { request, disconnectSignal: incoming.signal, report, requireNoStore, applyCachePolicy, startPage, deliver }
 }
 
 /**
@@ -204,7 +205,12 @@ export function startRequest(incoming: Request, report: ReportFailure) {
  * producing Flight data after React finishes choosing views, so selections have a separate signal that can end
  * earlier.
  */
-function startPageLifetime(request: Request, report: ReportFailure, componentFile?: string) {
+function startPageLifetime(
+  request: Request,
+  report: ReportFailure,
+  requireNoStore: () => void,
+  componentFile?: string,
+) {
   const pageWork = new AbortController()
   const selectionWork = new AbortController()
   const signal = AbortSignal.any([request.signal, pageWork.signal])
@@ -219,6 +225,7 @@ function startPageLifetime(request: Request, report: ReportFailure, componentFil
   }
 
   const lifetime: RenderLifetime = {
+    requireNoStore,
     report,
     failRender,
     signal,
