@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { createLogger, createServer } from 'vite'
 
 import { withProjectService } from '../../../../test/project-service.ts'
 import { holdPage, hydrated, openPage, showing, workspacePlugins, workspaceRoot } from './workspace.ts'
@@ -31,10 +31,29 @@ async function withDevelopmentWorkspace(run: (workspace: Workspace, server: Vite
     await withProjectService(async (service, hold) => {
       process.env.PROJECT_SERVICE_ORIGIN = service
 
+      const logger = createLogger('error')
+      const { error: report } = logger
+
+      // Replacing the held refresh disconnects its browser request before Vite finishes serving it.
+      logger.error = (message, options) => {
+        const error = options?.error
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'ECONNRESET' &&
+          error.message === 'aborted' &&
+          error.stack?.includes('abortIncoming (node:_http_server:') &&
+          message.includes('Internal server error: aborted')
+        )
+          return
+
+        report(message, options)
+      }
+
       const server = await createServer({
         root,
         configFile: false,
-        logLevel: 'error',
+        customLogger: logger,
         cacheDir: join(root, 'node_modules/.vite'),
         plugins: [workspacePlugins()],
         server: { host: '127.0.0.1', port: 0 },

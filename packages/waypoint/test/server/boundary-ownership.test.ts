@@ -1,14 +1,11 @@
 import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred, readDocument } from '../helpers/async'
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 test('a synchronously available module renders without its pending presentation', async () => {
   const pending = vi.fn(() => createElement('p', null, 'Pending page'))
@@ -53,6 +50,9 @@ test('a child with its own ErrorBoundary can still suspend to a parent Pending',
 })
 
 test('streams a safe local error after a late field failure', async () => {
+  const failure = new Error('private database failure')
+  expectConsoleError('Module "child" failed.', failure)
+
   const work = deferred<string>()
   const page = vi.fn(() => createElement('h1', null, 'Default page'))
 
@@ -76,7 +76,7 @@ test('streams a safe local error after a late field failure', async () => {
   const read = readDocument(response)
   expect(await read('Loading child')).toContain('<h1>Shell</h1>')
 
-  work.reject(new Error('private database failure'))
+  work.reject(failure)
   const later = await read()
 
   expect(later).toContain('Unavailable messages:')
@@ -85,7 +85,9 @@ test('streams a safe local error after a late field failure', async () => {
 })
 
 test('a late top-level loader failure shows a safe local error in the first HTML, never the Pending view', async () => {
-  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const failure = new Error('private database failure')
+  expectConsoleError('Module "child" failed.', failure)
+
   const work = deferred<string>()
   const pending = vi.fn(() => createElement('p', null, 'Loading child'))
   const page = vi.fn(() => createElement('h1', null, 'Default page'))
@@ -109,7 +111,6 @@ test('a late top-level loader failure shows a safe local error in the first HTML
   const answer = handle(new Request('https://example.com/messages'))
   await setImmediate()
 
-  const failure = new Error('private database failure')
   work.reject(failure)
 
   const response = await answer
@@ -121,10 +122,12 @@ test('a late top-level loader failure shows a safe local error in the first HTML
   expect(html).not.toContain('private database failure')
   expect(pending).not.toHaveBeenCalled()
   expect(page).not.toHaveBeenCalled()
-  expect(report).toHaveBeenCalledExactlyOnceWith('Module "child" failed.', failure)
 })
 
 test('a child without presentations uses the nearest enclosing Pending and ErrorBoundary', async () => {
+  const failure = new Error('private service failure')
+  expectConsoleError('Module "page" failed.', failure)
+
   const field = deferred<string>()
 
   const handle = createDocumentHandler(defineRoutes([layout('outer', [layout('inner', [index('page')])])]), {
@@ -150,7 +153,7 @@ test('a child without presentations uses the nearest enclosing Pending and Error
   expect(shell).not.toContain('Inner layout')
   expect(shell).not.toContain('Outer pending')
 
-  field.reject(new Error('private service failure'))
+  field.reject(failure)
   const later = await read()
 
   expect(later).toContain('<p>Inner error</p>')
@@ -158,10 +161,13 @@ test('a child without presentations uses the nearest enclosing Pending and Error
 })
 
 test('an unowned loader failure produces a safe root document with status 500', async () => {
+  const failure = new Error('secret token from upstream')
+  expectConsoleError('Module "home" failed.', failure)
+
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
       loader: () => {
-        throw new Error('secret token from upstream')
+        throw failure
       },
       default: () => createElement('p', null, 'Success'),
     },
@@ -178,6 +184,9 @@ test('an unowned loader failure produces a safe root document with status 500', 
 })
 
 test('a Pending-only module retains the streamed shell and receives a safe fallback on late failure', async () => {
+  const failure = new Error('private failure after shell')
+  expectConsoleError('Module "page" failed.', failure)
+
   const field = deferred<string>()
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('page')])]), {
     shell: { default: ({ children }) => createElement('main', null, 'Enclosing layout', children) },
@@ -193,7 +202,7 @@ test('a Pending-only module retains the streamed shell and receives a safe fallb
   expect(response.status).toBe(200)
   expect(await read('Waiting for page')).toContain('Enclosing layout')
 
-  field.reject(new Error('private failure after shell'))
+  field.reject(failure)
   const tail = await read()
 
   expect(tail).toContain('<h1>Internal Server Error</h1>')
@@ -201,11 +210,14 @@ test('a Pending-only module retains the streamed shell and receives a safe fallb
 })
 
 test('observes a child field rejection even when its parent error presentation omits the child', async () => {
+  const failure = new Error('parent failed')
+  expectConsoleError('Module "shell" failed.', failure)
+
   const child = deferred<string>()
   const renderChild = vi.fn(() => null)
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('page')])]), {
     shell: {
-      loader: () => Promise.reject(new Error('parent failed')),
+      loader: () => Promise.reject(failure),
       default: ({ children }) => children,
       ErrorBoundary: () => createElement('p', null, 'Layout unavailable'),
     },
@@ -223,6 +235,9 @@ test('observes a child field rejection even when its parent error presentation o
 })
 
 test('a late unowned failure wakes an enclosing module still waiting for its own loader', async () => {
+  const failure = new Error('Private child error')
+  expectConsoleError('Module "child" failed.', failure)
+
   const child = deferred<string>()
   const parent = deferred<string>()
   const handle = createDocumentHandler(defineRoutes([layout('parent', [index('child')])]), {
@@ -236,7 +251,7 @@ test('a late unowned failure wakes an enclosing module still waiting for its own
   })
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Waiting for parent')
-  child.reject(new Error('Private child error'))
+  child.reject(failure)
 
   try {
     expect(await read()).toContain('<h1>Internal Server Error</h1>')
@@ -249,6 +264,8 @@ test.each(['throw', 'read', 'return'] as const)(
   'handles a selector %s failure with the nearest safe ErrorBoundary presentation',
   async (mode) => {
     const reason = new Error('private selection details')
+    expectConsoleError('Module "home" failed.', reason)
+
     const handle = createDocumentHandler(defineRoutes([layout('outer', [index('home')])]), {
       outer: {
         ErrorBoundary: () => createElement('p', null, 'Outer failure'),

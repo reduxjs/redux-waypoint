@@ -22,7 +22,7 @@ export async function loader({ store, params, request }: LoaderArgs<Module, AppS
   store.dispatch({ type: 'revised' })
 
   const raw = {
-    ignored: Promise.reject(new Error('private unused field')),
+    ignored: params.id === 'rejected' ? Promise.reject(new Error('private unused field')) : undefined,
     ['__proto__']: 'captured',
     empty: undefined,
   }

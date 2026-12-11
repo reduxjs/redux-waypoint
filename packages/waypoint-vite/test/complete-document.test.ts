@@ -3,11 +3,12 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 import { defineRoutes, route } from '../../waypoint/src/index'
 import { readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { expectServerError } from './expected-server-error'
 import { sourceAliases } from './source-aliases'
 import { createUpstream } from './upstream'
 
@@ -57,7 +58,6 @@ beforeAll(async () => {
 }, 60_000)
 
 afterEach(() => {
-  vi.restoreAllMocks()
   upstream.reset()
 })
 
@@ -118,6 +118,7 @@ describe('a complete document', () => {
   })
 
   test('shows a route’s ErrorBoundary in place of a failed loader', async () => {
+    expectServerError('Private upstream failure for /title', 'Module "./page.tsx" failed.')
     const title = hold('/title')
 
     const responding = handle(new Request(`${origin}/page?complete`))
@@ -134,6 +135,7 @@ describe('a complete document', () => {
   })
 
   test('shows a managed component’s ErrorBoundary in place of its failed loader', async () => {
+    expectServerError('Private upstream failure for /stamp', 'Component "components/Stamp.tsx" failed.')
     const stamp = hold('/stamp')
 
     const responding = handle(new Request(`${origin}/page?complete`))
@@ -151,7 +153,7 @@ describe('a complete document', () => {
   })
 
   test('answers with a 500 page when no ErrorBoundary presents a loader’s failure', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expectServerError('Private upstream failure for /title', 'Module "./unowned.tsx" failed.')
     const title = hold('/title')
 
     const responding = handle(new Request(`${origin}/unowned?complete`))
@@ -167,7 +169,7 @@ describe('a complete document', () => {
   })
 
   test('answers with a 500 page when content fails to render after the page’s first part', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expectServerError('Private upstream failure for /note')
     const note = hold('/note')
 
     const responding = handle(new Request(`${origin}/page?complete`))
@@ -341,9 +343,8 @@ test.each([
 })
 
 test('rejects a malformed nonce before embedding it in HTML', async () => {
-  const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+  expectServerError('documentNonce must be a nonempty base64 or base64url string.')
   const answer = await handle(new Request(origin + '/page', { headers: { 'X-Test-Nonce': 'invalid"value' } }))
   expect(answer.status).toBe(500)
   expect(await answer.text()).not.toContain('invalid"value')
-  expect(report).toHaveBeenCalled()
 })

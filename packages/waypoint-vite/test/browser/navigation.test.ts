@@ -6,6 +6,7 @@ import { defineRoutes, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
 import { withBrowserFixture } from './fixture.ts'
@@ -20,7 +21,8 @@ async function withNavigationFixture(run: (page: Page, origin: string, hold: Hol
   ])
 
   await withProjectService(async (service, hold) => {
-    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+    const environment = withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, ['Detail unavailable'])
+    await withBrowserFixture(routes, environment, async (origin, browser) => {
       const page = await browser.newPage()
       page.setDefaultTimeout(10_000)
 

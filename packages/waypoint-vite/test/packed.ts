@@ -55,7 +55,10 @@ try {
   await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, dependencies }))
   const pnpm = process.env.npm_execpath
   assert.ok(pnpm, 'Run this test through pnpm pack:check')
-  execFileSync(pnpm, ['install', '--prefer-offline', '--strict-peer-dependencies'], { cwd: app, stdio: 'inherit' })
+  execFileSync(pnpm, ['install', '--prefer-offline', '--strict-peer-dependencies', '--loglevel', 'warn'], {
+    cwd: app,
+    stdio: 'inherit',
+  })
 
   const core = JSON.parse(await readFile(join(modules, '@reduxjs/waypoint/package.json'), 'utf8'))
   const plugin = JSON.parse(await readFile(join(modules, '@reduxjs/waypoint-vite/package.json'), 'utf8'))

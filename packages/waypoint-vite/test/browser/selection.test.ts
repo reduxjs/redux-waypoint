@@ -6,6 +6,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withBrowserFixture } from './fixture.ts'
 
@@ -24,7 +25,8 @@ test(
       const first = hold('selection', 'detail')
       const second = hold('selection', 'update')
 
-      await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+      const environment = withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, ['Private upstream failure'])
+      await withBrowserFixture(routes, environment, async (origin, browser) => {
         const page = await browser.newPage()
         page.setDefaultTimeout(10_000)
 
@@ -161,7 +163,8 @@ async function withPendingChild(run: (origin: string, browser: Browser, first: R
     const first = hold('selection', 'detail')
     hold('selection', 'update').succeed()
 
-    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+    const environment = withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, ['Private upstream failure'])
+    await withBrowserFixture(routes, environment, async (origin, browser) => {
       await run(origin, browser, first)
     })
   })
@@ -256,7 +259,11 @@ test('an inherited Pending releases a child that its layout now omits', { timeou
 test('a managed component owns its default error presentation and recovers after a selection change', async () => {
   const routes = defineRoutes([layout('./selection-layout.tsx', [index('./component-page.tsx')])])
 
-  await withBrowserFixture(routes, {}, async (origin, browser) => {
+  const environment = withExpectedServerErrors({}, [
+    ['Component "components/ProjectBadge.tsx" failed.', 'Private badge error'],
+  ])
+
+  await withBrowserFixture(routes, environment, async (origin, browser) => {
     const page = await browser.newPage()
     page.setDefaultTimeout(5_000)
 
@@ -292,7 +299,8 @@ test('a late refresh rejection reaches its ErrorBoundary and can retry the loade
     hold('selection', 'detail').succeed()
     hold('selection', 'update').succeed()
 
-    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+    const environment = withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, ['Private upstream failure'])
+    await withBrowserFixture(routes, environment, async (origin, browser) => {
       const page = await browser.newPage()
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const value = page.locator('#value')

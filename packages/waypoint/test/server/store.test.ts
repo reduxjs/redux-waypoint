@@ -7,6 +7,7 @@ import { createElement } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { createContextKey, defineRoutes, index, layout, route } from '../../src/index'
 import { finishDelivery, restoreSlices, startDelivery } from '../../src/internal/hydration'
 import { queryApisOf } from '../../src/internal/query-cache'
@@ -143,6 +144,9 @@ test('overlapping documents retain independent state even when their loaders res
 })
 
 test('a failed loader leaves the next request with fresh application state', async () => {
+  const failure = new Error('Failed after dispatch')
+  expectConsoleError('Module "page" failed.', failure)
+
   const handle = createDocumentHandler(
     defineRoutes([route(':name', 'page')]),
     {
@@ -150,7 +154,7 @@ test('a failed loader leaves the next request with fresh application state', asy
         loader({ params, store }) {
           if (params.name === 'fail') {
             store.dispatch(visits.actions.increment())
-            throw new Error('Failed after dispatch')
+            throw failure
           }
 
           return {}

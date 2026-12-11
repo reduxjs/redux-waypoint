@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createBuilder } from 'vite'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 import { routes } from '../fixtures/server-queries/routes.ts'
 
@@ -32,15 +33,24 @@ async function withLibraryApp(run: (origin: string, browser: Browser) => Promise
     const runner = findPackageJSON('@reduxjs/waypoint-server', import.meta.url)
     assert.ok(runner)
 
-    await withWaypointServer(runner, deployment, async (origin) => {
-      const browser = await chromium.launch({ channel: 'chrome' })
+    const environment = withExpectedServerErrors({}, [
+      'Unable to connect to postgres://library:hunter2@db.internal/server-query-implementation-only',
+    ])
 
-      try {
-        await run(origin, browser)
-      } finally {
-        await browser.close()
-      }
-    })
+    await withWaypointServer(
+      runner,
+      deployment,
+      async (origin) => {
+        const browser = await chromium.launch({ channel: 'chrome' })
+
+        try {
+          await run(origin, browser)
+        } finally {
+          await browser.close()
+        }
+      },
+      environment,
+    )
   } finally {
     await rm(deployment, { recursive: true, force: true, maxRetries: 3 })
   }

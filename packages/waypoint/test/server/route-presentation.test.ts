@@ -7,6 +7,7 @@ import { createElement, Suspense, use } from 'react'
 import { useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../fixtures/document'
 import { visits } from '../fixtures/visits'
@@ -51,6 +52,9 @@ test('a reused module shares its loader while each matched node presents the cur
 })
 
 test('overlapping streams keep the loader store through Pending, ErrorBoundary and default rendering', async () => {
+  const failure = new Error('second failed')
+  expectConsoleError('Module "page" failed.', failure)
+
   const first = deferred<string>()
   const second = deferred<string>()
   const stores = new Map<string, unknown>()
@@ -86,7 +90,7 @@ test('overlapping streams keep the loader store through Pending, ErrorBoundary a
   const readSecond = readDocument(await handle(new Request('https://example.com/second')))
   await readSecond('Pending /second')
 
-  second.reject(new Error('second failed'))
+  second.reject(failure)
   expect(await readSecond()).toContain('<p>Failed /second</p>')
 
   first.resolve('Ready')
@@ -296,6 +300,9 @@ test('an initially ready child can suspend at its own Pending before its first r
 })
 
 test('a newly rejected child selection reaches its inherited ErrorBoundary before the owner reveals', async () => {
+  const reason = new Error('private title failure')
+  expectConsoleError('Module "page" failed.', reason)
+
   const parent = deferred<string>()
   const failure = deferred<string>()
   const store = createVisitsStore()
@@ -328,7 +335,7 @@ test('a newly rejected child selection reaches its inherited ErrorBoundary befor
   const read = readDocument(await handle(new Request('https://example.com/')))
   await read('Preparing shell')
 
-  failure.reject(new Error('private title failure'))
+  failure.reject(reason)
   await setImmediate()
   store.dispatch(visits.actions.increment())
 
@@ -343,6 +350,9 @@ test('a newly rejected child selection reaches its inherited ErrorBoundary befor
 })
 
 test('a child first reached behind native Suspense uses its inherited ErrorBoundary inside the streamed layout', async () => {
+  const failure = new Error('private failure at presentation')
+  expectConsoleError('Module "page" failed.', failure)
+
   const reveal = deferred<string>()
   const store = createVisitsStore()
 
@@ -368,7 +378,7 @@ test('a child first reached behind native Suspense uses its inherited ErrorBound
 
       page: {
         select(state: ReturnType<typeof store.getState>) {
-          if (state.visits) throw new Error('private failure at presentation')
+          if (state.visits) throw failure
           return { label: 'Original' }
         },
 

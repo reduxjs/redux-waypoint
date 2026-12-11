@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises'
 import { createElement, Suspense, use } from 'react'
 import { expect, test, vi } from 'vitest'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../fixtures/document'
 import { visits } from '../fixtures/visits'
@@ -144,10 +145,13 @@ test.each(['response body', 'incoming request'] as const)(
 )
 
 test('a render exception in the document shell produces a safe root failure', async () => {
+  const failure = new Error('private render failure')
+  expectConsoleError(failure)
+
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
       default() {
-        throw new Error('private render failure')
+        throw failure
       },
 
       ErrorBoundary: () => createElement('p', null, 'Loader failed'),
@@ -163,6 +167,9 @@ test('a render exception in the document shell produces a safe root failure', as
 })
 
 test('an unexpected render exception after the shell terminates delivery safely', async () => {
+  const failure = new Error('private component exception')
+  expectConsoleError(failure)
+
   const field = deferred<string>()
   const handle = createDocumentHandler(defineRoutes([index('page')]), {
     page: {
@@ -170,7 +177,7 @@ test('an unexpected render exception after the shell terminates delivery safely'
       Pending: () => createElement('p', null, 'Waiting'),
       ErrorBoundary: () => createElement('p', null, 'Loader failed'),
       default() {
-        throw new Error('private component exception')
+        throw failure
       },
     },
   })

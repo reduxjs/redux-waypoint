@@ -4,6 +4,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withBrowserFixture } from './fixture.ts'
 
 /**
@@ -64,7 +65,30 @@ async function textOf(page: Page, selector: string) {
 }
 
 test('components and selectors find the routes above them by pattern', { timeout: 180_000 }, async (t) => {
-  await withBrowserFixture(routes, {}, async (origin, browser) => {
+  const missingSelection =
+    'No enclosing route has the pattern "/teams/:team/elsewhere". Enclosing routes: ' +
+    '"/" (./identity-layout.tsx), "/teams/:team" (./identity-team.tsx).'
+  const missingView =
+    'No enclosing route has the pattern "/teams/:team/elsewhere". Enclosing routes: ' +
+    '"/" (./identity-layout.tsx), "/teams/:team" (./identity-team.tsx), "/teams/:team/missing-view" (./identity-missing-view.tsx).'
+  const ambiguous =
+    'The pattern "/groups/:group" names more than one enclosing route: ' +
+    '"/groups/:group" (./identity-group.tsx), "/groups/:group" (./identity-pathless.tsx). ' +
+    'Read a pathless layout’s data through its own props, or give it a path of its own.'
+  const serverOnly =
+    'The route "/teams/:team/vault/:vault" renders only on the server, ' +
+    'so code that runs in the browser can’t read its data. ' +
+    'Read it in the select of a server-only route, or pass what the browser needs down as props.'
+  const environment = withExpectedServerErrors({}, [
+    ['Module "./identity-missing.tsx" failed.', missingSelection],
+    ['Module "./identity-ambiguous.tsx" failed.', ambiguous],
+    ['Module "./identity-vault-selector.tsx" failed.', serverOnly],
+    missingView,
+    ambiguous,
+    serverOnly,
+  ])
+
+  await withBrowserFixture(routes, environment, async (origin, browser) => {
     await t.test('a view reads its parent and the root layout, and follows the parent’s selection', async () => {
       const errors: string[] = []
 

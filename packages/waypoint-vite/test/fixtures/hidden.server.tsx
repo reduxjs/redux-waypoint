@@ -10,8 +10,9 @@ export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>
   return { title: read(loaderData.title) }
 }
 
-export function Pending(): never {
-  throw new Error('An unreachable Server Component pending view ran')
+export function Pending() {
+  // Flight can prepare this fallback without inserting it into the page.
+  return <p>Hidden Server Component pending</p>
 }
 
 export function ErrorBoundary(): never {
