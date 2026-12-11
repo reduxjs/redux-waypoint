@@ -15,16 +15,19 @@ concurrency:
 jobs:
   check:
     name: ${{ matrix.os }} / Node ${{ matrix.node || '24' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
+            runner: [self-hosted, Linux, X64, home-server]
             node: ''
           - os: ubuntu-latest
+            runner: [self-hosted, Linux, X64, home-server]
             node: '26'
           - os: windows-latest
+            runner: windows-latest
             node: ''
     steps:
       # Check out the commit under test.
@@ -56,7 +59,7 @@ jobs:
 
   browser:
     name: Browser
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, home-server]
     steps:
       # Check out the commit under test.
       - uses: actions/checkout@v7
