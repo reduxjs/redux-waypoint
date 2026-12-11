@@ -84,7 +84,7 @@ async function renderDiscovery(flight: ReadableStream<Uint8Array>, options: Comp
 }
 
 /** Render HTML from Flight and include the same bytes in the page so the browser can hydrate what SSR rendered. */
-export function createDocumentRenderer(createStore: StoreFactory): RenderHtml {
+export function createDocumentRenderer({ createStore }: { createStore: StoreFactory }): RenderHtml {
   return async (flight, options) => {
     if (options.mode === 'discovery') return renderDiscovery(flight, options)
 

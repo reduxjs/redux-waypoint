@@ -269,20 +269,32 @@ async function componentResponse(
   return new Response(body, { headers: { 'Content-Type': flightType } })
 }
 
+/** Bindings supplied by the generated RSC entry for this application. */
+interface FlightHandlerOptions {
+  routes: readonly RouteNode[]
+  modules: ModuleTable
+  views: ClientViews
+  createStore: StoreFactory
+  renderHtml: RenderHtml
+  componentModules: ComponentModules
+  middleware: readonly RequestMiddleware[]
+  reportError: RequestErrorReporter | undefined
+}
+
 /**
  * Return HTML for a document request and Flight for a client navigation. Set `Vary: Accept` so caches can
  * distinguish the two responses at the same URL.
  */
-export function createFlightHandler(
-  routes: readonly RouteNode[],
-  modules: ModuleTable,
-  views: ClientViews,
-  createStore: StoreFactory,
-  renderHtml: RenderHtml,
-  componentModules: ComponentModules = new Map(),
-  middleware: readonly RequestMiddleware[] = [],
-  reportError?: RequestErrorReporter,
-) {
+export function createFlightHandler({
+  routes,
+  modules,
+  views,
+  createStore,
+  renderHtml,
+  componentModules,
+  middleware,
+  reportError,
+}: FlightHandlerOptions) {
   // Only a client route view receives the `actions` prop. A server-only route's component never runs in the browser.
   for (const [file, module] of Object.entries(modules)) {
     if (!views.has(file) && Object.hasOwn(module, 'actions')) {

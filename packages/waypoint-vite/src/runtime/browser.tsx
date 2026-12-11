@@ -18,7 +18,7 @@ import { DocumentProvider } from './presentation'
 import { isNavigating } from './route-actions'
 
 /** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
-export async function hydrateDocument(createStore: StoreFactory) {
+export async function hydrateDocument({ createStore }: { createStore: StoreFactory }) {
   watchModuleLoads()
   const initialRequest = new AbortController()
 
