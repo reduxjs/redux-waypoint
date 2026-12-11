@@ -43,17 +43,14 @@ export interface BrowserDocumentContext {
 
 export type DocumentContextValue = ServerDocumentContext | DiscoveryContext | BrowserDocumentContext
 
-/**
- * Stop decoding Flight when navigation leaves the document. The browser can still receive inline scripts from
- * the original HTML response.
- */
-export function inlineFlightInput(source: ReadableStream<Uint8Array>, signal: AbortSignal) {
+/** Retire the initial delivery's decoder even if the browser is still receiving inline scripts for the document. */
+export function inlineFlightInput(source: ReadableStream<Uint8Array>, deliverySignal: AbortSignal) {
   const input = new TransformStream<Uint8Array, Uint8Array>()
 
   // Inline scripts continue pushing bytes until the browser finishes parsing the original HTML.
   // Retire the decoder separately and drain those late bytes without retaining the old model.
   void source
-    .pipeTo(input.writable, { signal, preventCancel: true })
+    .pipeTo(input.writable, { signal: deliverySignal, preventCancel: true })
     .catch(() => source.pipeTo(new WritableStream()).catch(() => {}))
 
   return input.readable

@@ -8,7 +8,7 @@ export interface HistoryEntry {
 /** The controller owns the visit that the browser delays between a traversal's two phases. */
 interface TraversalHandlers {
   intercept(target: HistoryEntry): {
-    signal: AbortSignal
+    visitSignal: AbortSignal
     prepare(): Promise<void>
     commit(): void
     cancel(): void
@@ -102,7 +102,7 @@ export function navigationHistory() {
     if (saved) window.scrollTo({ ...saved, behavior: 'instant' })
   }
 
-  function listenForTraversals(signal: AbortSignal, handlers: TraversalHandlers) {
+  function listenForTraversals(mountSignal: AbortSignal, handlers: TraversalHandlers) {
     // Between precommit and commit, popstate can announce the entry the Navigation API is about to show.
     let intercepted: HistoryEntry | undefined
 
@@ -125,14 +125,14 @@ export function navigationHistory() {
         traversal.cancel()
       }
 
-      event.signal.addEventListener('abort', abort, { once: true, signal })
+      event.signal.addEventListener('abort', abort, { once: true, signal: mountSignal })
 
       event.intercept({
         scroll: 'manual',
         focusReset: 'manual',
         async precommitHandler() {
           await traversal.prepare()
-          traversal.signal.throwIfAborted()
+          traversal.visitSignal.throwIfAborted()
           intercepted = target
         },
         async handler() {
@@ -153,8 +153,8 @@ export function navigationHistory() {
       else handlers.traverse(target)
     }
 
-    window.navigation?.addEventListener('navigate', beforeTraversal, { signal })
-    window.addEventListener('popstate', popstate, { signal })
+    window.navigation?.addEventListener('navigate', beforeTraversal, { signal: mountSignal })
+    window.addEventListener('popstate', popstate, { signal: mountSignal })
   }
 
   return {

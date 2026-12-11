@@ -23,17 +23,17 @@ type DiscoveryResults = {
 export function discoverNavigationComponents(
   flight: ReadableStream<Uint8Array>,
   store: DocumentStore,
-  requestSignal: AbortSignal,
+  pageSignal: AbortSignal,
   renderHtml: RenderHtml,
   { finishShell, frames, finishRefresh, reportError }: DiscoveryResults,
 ) {
   const [browser, discovery] = flight.tee()
   const finished = new AbortController()
-  const signal = AbortSignal.any([requestSignal, finished.signal])
+  const discoverySignal = AbortSignal.any([pageSignal, finished.signal])
 
   // The decoder locks its input. A separate pipe lets us release this copy on completion or error,
   // including when the SSR entry fails to load before it starts reading.
-  const input = discovery.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal })
+  const input = discovery.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal: discoverySignal })
 
   let successful = true
   function reportPresentationFailure() {
@@ -60,20 +60,20 @@ export function discoverNavigationComponents(
   function finish() {
     reportShell()
     frames?.close()
-    finishRefresh?.(successful && !signal.aborted)
+    finishRefresh?.(successful && !discoverySignal.aborted)
     finishRefresh = undefined
   }
 
   function report(error: unknown) {
     reportPresentationFailure()
-    if (!signal.aborted) reportError(error)
+    if (!discoverySignal.aborted) reportError(error)
   }
 
   async function render() {
-    signal.addEventListener('abort', finish, { once: true })
+    discoverySignal.addEventListener('abort', finish, { once: true })
 
     try {
-      signal.throwIfAborted()
+      discoverySignal.throwIfAborted()
 
       const html = await renderHtml(input, {
         mode: 'discovery',
@@ -83,16 +83,16 @@ export function discoverNavigationComponents(
           if (!shellFinished) componentFrames.add(key)
         },
         reportPresentationFailure,
-        signal,
+        signal: discoverySignal,
         onError: report,
         onAllReady: finish,
       })
 
-      await html.pipeTo(new WritableStream({ write: shellRendered }), { signal })
+      await html.pipeTo(new WritableStream({ write: shellRendered }), { signal: discoverySignal })
     } catch (error) {
       report(error)
     } finally {
-      signal.removeEventListener('abort', finish)
+      discoverySignal.removeEventListener('abort', finish)
       finish()
       finished.abort()
     }

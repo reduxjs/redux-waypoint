@@ -22,7 +22,7 @@ interface Visit {
   /** The existing history entry for a Back or Forward visit. */
   target: HistoryEntry | undefined
   /** Abort the pending Flight fetch and stop reading its updates, including after the visit commits. */
-  request: AbortController
+  abortController: AbortController
   /**
    * How many action answers that refresh the page had arrived when the visit started. The server rendered it after
    * each of their changes.
@@ -31,13 +31,13 @@ interface Visit {
 }
 
 /**
- * Pending requests own no visible content. The committed stream stays live until
+ * A pending visit owns no visible content. The committed stream stays live until
  * its replacement commits, including while the browser prepares a history traversal.
  */
 export function createNavigationController(
   store: DocumentStore,
   show: (delivery: Delivery, pageIdentity: object) => void,
-  initialRequest: AbortController,
+  initialDeliveryController: AbortController,
   shownComponents: () => string | undefined = () => undefined,
 ) {
   const history = navigationHistory()
@@ -45,7 +45,7 @@ export function createNavigationController(
 
   let state = idleNavigation
   let pending: Visit | undefined
-  let activeRequest = initialRequest
+  let activeDeliveryController = initialDeliveryController
   let fragmentWait: AbortController | undefined
 
   // The document's first page has no Visit. Each navigation that commits replaces it, and a refresh keeps it.
@@ -64,9 +64,15 @@ export function createNavigationController(
   /** Cancel the previous pending fetch as soon as a newer visit starts. The current page stays visible. */
   function beginVisit(url: URL, action: Visit['action'], target?: HistoryEntry): Visit {
     fragmentWait?.abort()
-    pending?.request.abort()
+    pending?.abortController.abort()
 
-    const visit = { url, action, target, request: new AbortController(), actionCheckpoint: actionLedger.checkpoint }
+    const visit = {
+      url,
+      action,
+      target,
+      abortController: new AbortController(),
+      actionCheckpoint: actionLedger.checkpoint,
+    }
     pending = visit
     publish({ state: 'loading', destination: url.pathname + url.search + url.hash, action })
 
@@ -77,7 +83,7 @@ export function createNavigationController(
   function cancelPending(visit = pending) {
     if (!visit || visit !== pending) return
 
-    visit.request.abort()
+    visit.abortController.abort()
     pending = undefined
     publish(idleNavigation)
     actionLedger.scheduleRefresh()
@@ -121,8 +127,8 @@ export function createNavigationController(
     { url, route, changes, delivery, refreshCheckpoint }: Destination,
     scroll?: boolean,
   ) {
-    const { action, target, request } = visit
-    if (pending !== visit || request.signal.aborted) return
+    const { action, target, abortController: visitController } = visit
+    if (pending !== visit || visitController.signal.aborted) return
 
     const revalidating = action === 'revalidate'
     let storeAction: ReturnType<typeof startDelivery | typeof refreshDelivery>
@@ -143,7 +149,7 @@ export function createNavigationController(
       storeAction = startDelivery(route, changes)
     }
 
-    const previousRequest = activeRequest
+    const previousDeliveryController = activeDeliveryController
     const previousUrl = history.current.url
     const previousFocus = document.activeElement
     let historyCommitted = false
@@ -155,7 +161,7 @@ export function createNavigationController(
           historyCommitted = true
           committedVisit = visit
         }
-        activeRequest = request
+        activeDeliveryController = visitController
         pending = undefined
 
         // Query results apply before this check so the delivery sends one store notification. If the store rejects
@@ -186,21 +192,24 @@ export function createNavigationController(
       return
     }
 
-    previousRequest.abort()
+    previousDeliveryController.abort()
 
     actionLedger.settleThrough(visit.actionCheckpoint)
     actionLedger.scheduleRefresh()
 
     /** If the commit failed partway through, cancel its stream before falling back to a full page load. */
     function recoverFailedCommit() {
-      const superseded = request.signal.aborted || (pending !== undefined && pending !== visit)
+      const superseded = visitController.signal.aborted || (pending !== undefined && pending !== visit)
 
-      request.abort()
+      visitController.abort()
       if (pending === visit) pending = undefined
 
       // Middleware can throw after forwarding a refresh. The Redux delivery ID tells us whether it took effect.
-      if (historyCommitted || store.getState().waypoint.delivery?.id === storeAction.meta) previousRequest.abort()
-      else if (revalidating) activeRequest = previousRequest
+      if (historyCommitted || store.getState().waypoint.delivery?.id === storeAction.meta) {
+        previousDeliveryController.abort()
+      } else if (revalidating) {
+        activeDeliveryController = previousDeliveryController
+      }
 
       // The aborted reader releases the stream and finishes an accepted delivery. Attaching it again has no effect.
       attachUpdates()
@@ -213,7 +222,7 @@ export function createNavigationController(
       }
     }
 
-    /** Apply this visit's updates while its request is live. */
+    /** Apply streamed updates while this delivery is active. */
     function attachUpdates() {
       void delivery.updates.attach(
         store,
@@ -224,12 +233,12 @@ export function createNavigationController(
     }
 
     /**
-     * Ignore a failure reported after the request ends. If the live delivery fails, the store misses the server's later
+     * Ignore failures from retired deliveries. If the active delivery fails, the store misses the server's later
      * changes and views may wait for frames that will never arrive, so reload the page unless a navigation that
      * replaces it is already loading or an earlier failure already reloaded it.
      */
     function recoverFailedDelivery(error: unknown) {
-      if (request.signal.aborted) return
+      if (visitController.signal.aborted) return
 
       reportError(error)
       if ((pending && pending.action !== 'revalidate') || !history.claimReload()) return
@@ -278,7 +287,7 @@ export function createNavigationController(
       const revalidating = action === 'revalidate'
       const destination = await fetchDestination(
         url,
-        visit.request.signal,
+        visit.abortController.signal,
         revalidating,
         revalidating ? shownComponents() : undefined,
       )
@@ -351,12 +360,12 @@ export function createNavigationController(
     let loadError: unknown
 
     return {
-      signal: visit.request.signal,
+      visitSignal: visit.abortController.signal,
       async prepare() {
         try {
-          prepared = await fetchDestination(visit.url, visit.request.signal)
+          prepared = await fetchDestination(visit.url, visit.abortController.signal)
         } catch (error) {
-          if (visit.request.signal.aborted) throw error
+          if (visit.abortController.signal.aborted) throw error
           loadError = error
         }
       },
@@ -390,7 +399,7 @@ export function createNavigationController(
       fragmentWait?.abort()
       actionLedger.settleAll()
       cancelPending()
-      activeRequest.abort()
+      activeDeliveryController.abort()
     }
 
     /**

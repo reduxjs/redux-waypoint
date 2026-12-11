@@ -20,10 +20,10 @@ import { isNavigating } from './route-actions'
 /** Use the Flight data embedded in the HTML to hydrate the page and enable navigation. */
 export async function hydrateDocument({ createStore }: { createStore: StoreFactory }) {
   watchModuleLoads()
-  const initialRequest = new AbortController()
+  const initialDeliveryController = new AbortController()
 
   try {
-    const { content, updates } = await decodeDelivery(inlineFlightInput(rscStream, initialRequest.signal))
+    const { content, updates } = await decodeDelivery(inlineFlightInput(rscStream, initialDeliveryController.signal))
 
     const model = await decodeFlight<DocumentContent>(content)
     const initial = receiveDocument(
@@ -31,7 +31,7 @@ export async function hydrateDocument({ createStore }: { createStore: StoreFacto
       {
         mode: 'browser',
         createStore,
-        signal: initialRequest.signal,
+        signal: initialDeliveryController.signal,
         onError: reportError,
       },
     )
@@ -39,7 +39,7 @@ export async function hydrateDocument({ createStore }: { createStore: StoreFacto
 
     const { attributes } = model
     const shown = createShownComponents()
-    const navigation = createNavigationController(store, render, initialRequest, shown.refreshHeader)
+    const navigation = createNavigationController(store, render, initialDeliveryController, shown.refreshHeader)
 
     /** Keep the navigation controller and document store mounted when the destination changes. */
     function Application({ context }: { context: BrowserDocumentContext }) {
@@ -88,7 +88,7 @@ export async function hydrateDocument({ createStore }: { createStore: StoreFacto
     const context = pageContext(initial.delivery, navigation.controller.currentVisit())
     const reactRoot = hydrateRoot(document, <Application context={context} />)
   } catch (error) {
-    initialRequest.abort(error)
+    initialDeliveryController.abort(error)
     throw error
   }
 }
