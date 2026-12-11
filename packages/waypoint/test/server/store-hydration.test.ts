@@ -18,7 +18,7 @@ import {
   withDocumentHydration,
   withoutQuerySlices,
 } from '../../src/internal/hydration'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 
 const route = { pathname: '/projects/42', pattern: '/projects/:id' }
 
@@ -50,7 +50,7 @@ function createReducer(apiSlice: { projectsApi?: typeof projectsApi.reducer }) {
 }
 
 function createQueryStore(...middleware: Middleware[]) {
-  return prepareStore({
+  return defineStore({
     reducer: { ...wholeSlices, [projectsApi.reducerPath]: projectsApi.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware, ...middleware),
     apis: [projectsApi],

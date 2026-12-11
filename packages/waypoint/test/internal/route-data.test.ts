@@ -20,10 +20,10 @@ import {
   selectedRouteView,
 } from '../../src/internal/selection'
 import { RouteDataProvider, useEnclosingRoutes } from '../../src/navigation/route-data'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
-const createStore = prepareStore({
+const createStore = defineStore({
   reducer: {
     title: (state = 'Waypoint', action: { type: string; title?: string }) =>
       action.type === 'rename' && action.title ? action.title : state,

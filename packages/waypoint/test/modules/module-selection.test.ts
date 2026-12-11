@@ -6,11 +6,11 @@ import { expect, test, vi } from 'vitest'
 import { createPromiseReader, observeRecord, originalFields } from '../../src/modules/promise-reader'
 import { startModuleLoader } from '../../src/server/load-module'
 import { ModuleSelection } from '../../src/server/module-selection'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
 const request = new Request('https://example.com/projects')
-const makeStore = prepareStore({
+const makeStore = defineStore({
   reducer: { revision: (state = 0, action: { type: string }) => (action.type === 'refresh' ? state + 1 : state) },
 })
 

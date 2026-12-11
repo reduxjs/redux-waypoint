@@ -23,7 +23,7 @@ import {
   registerQueryApis,
 } from './internal/query-cache'
 
-/** The original pathname and the winning destination's composed URL pattern for this document. */
+/** The matched route's pathname and composed URL pattern. */
 export type RouteState = { pathname: string; pattern: string }
 
 /** The live browser store tracks local edits until the next navigation, even after a response finishes. */
@@ -102,7 +102,7 @@ const combineRequestReducers = combineReducers as <State extends Record<string, 
 ) => Reducer<State>
 
 /**
- * Prepare the application's Redux configuration once. Each invocation creates a fresh store.
+ * Define the application's Redux store factory. Each call to the factory creates a fresh store.
  * SSR and hydration seed the application reducers from the document's state snapshot.
  * RTK handles middleware and enhancers just as it does for an application-configured store.
  *
@@ -111,7 +111,7 @@ const combineRequestReducers = combineReducers as <State extends Record<string, 
  * as a list also protects the list. Keep the filter in a separate UI slice so loaders can refresh the list,
  * or store the list in RTK Query, where Waypoint delivers each cache entry independently.
  */
-export function prepareStore<
+export function defineStore<
   Reducers extends AppReducers = {},
   Middlewares extends MiddlewareTuple<RequestState<Reducers, Apis>> = never,
   // Existing callers can specify just Reducers and Middlewares when their reducers already include the APIs.
@@ -176,6 +176,6 @@ export function prepareStore<
 }
 
 /** Apps without custom Redux configuration get the route reducer and RTK's default middleware. */
-export const createDefaultStore = prepareStore()
+export const createDefaultStore = defineStore()
 
 export type DefaultStore = ReturnType<typeof createDefaultStore>

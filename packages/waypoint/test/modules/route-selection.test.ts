@@ -7,11 +7,11 @@ import { expect, test, vi } from 'vitest'
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
 import { createDocumentReader, createRouteSelection } from '../../src/internal/selection'
 import { createPromiseReader } from '../../src/modules/promise-reader'
-import { prepareStore } from '../../src/store'
+import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
 test('keeps an initial projection only for the inputs that produced it', async () => {
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { other: (state = false, action: { type: string }) => action.type === 'switch' || state },
   })
 
@@ -59,7 +59,7 @@ test('keeps an initial projection only for the inputs that produced it', async (
 })
 
 test('separate occurrences of a module select from their own params and raw record', () => {
-  const store = prepareStore()({ pathname: '/', pattern: '/' })
+  const store = defineStore()({ pathname: '/', pattern: '/' })
   const common = { reader: createPromiseReader(), store, snapshot: store.getState(), file: 'shared' }
   const select: ModuleSelector<ReturnType<typeof store.getState>, { params: { id: string }; search: unknown }> = (
     _state,
@@ -89,7 +89,7 @@ test('separate occurrences of a module select from their own params and raw reco
 })
 
 test('a Suspense retry observes only required fields from the current Redux state', async () => {
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { revision: (state = 0, action: { type: string }) => (action.type === 'revise' ? state + 1 : state) },
   })
   const store = createStore({ pathname: '/', pattern: '/' })
@@ -138,7 +138,7 @@ const projectsApi = createApi({
   }),
 })
 
-const createQueryStore = prepareStore({
+const createQueryStore = defineStore({
   reducer: { [projectsApi.reducerPath]: projectsApi.reducer },
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
   apis: [projectsApi],

@@ -10,7 +10,7 @@ import { finishDelivery, refreshDelivery, updateDelivery } from '@reduxjs/waypoi
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { prepareStore } from '../../waypoint/src/store'
+import { defineStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { createComponentLoads } from '../src/runtime/component-loading'
@@ -31,7 +31,7 @@ afterEach(() => {
 })
 
 const home = { pathname: '/', pattern: '/' }
-const createStore = prepareStore({ reducer: { visits: visits.reducer } })
+const createStore = defineStore({ reducer: { visits: visits.reducer } })
 
 function browser(
   store = createStore(home, { waypoint: home, visits: 0 }),
@@ -421,7 +421,7 @@ test('a refresh retires the previous delivery when middleware throws after forwa
 
     return result
   }
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { visits: visits.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(failAfterRefresh),
   })
@@ -708,7 +708,7 @@ const projectsApi = createApi({
   }),
 })
 
-const createQueryStore = prepareStore({
+const createQueryStore = defineStore({
   reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware),
   apis: [projectsApi],
@@ -763,7 +763,7 @@ test('a refresh applies the query results in its checkpoint and early updates th
 
 test('a refresh that the store rejects keeps the page, and the query results it applied stay cached', async () => {
   const dropRefresh: Middleware = () => (next) => (action) => (refreshDelivery.match(action) ? undefined : next(action))
-  const createRejectingStore = prepareStore({
+  const createRejectingStore = defineStore({
     reducer: { visits: visits.reducer, [projectsApi.reducerPath]: projectsApi.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(projectsApi.middleware, dropRefresh),
     apis: [projectsApi],

@@ -7,7 +7,7 @@ import { expect, test, vi } from 'vitest'
 import { defineRoutes, index } from '../../src'
 import { stateChanges } from '../../src/internal/hydration'
 import { createRequestHandler } from '../../src/server/request'
-import { createDefaultStore, prepareStore } from '../../src/store'
+import { createDefaultStore, defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 
 test.each(['complete', 'error'] as const)('releases loader work when the response ends via %s', async (ending) => {
@@ -146,7 +146,7 @@ function serveSummaryPage(loadPage: (requestSummary: RequestSummary) => object =
     }),
   })
 
-  const createStore = prepareStore({
+  const createStore = defineStore({
     reducer: { [api.reducerPath]: api.reducer },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
     apis: [api],
