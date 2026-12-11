@@ -87,7 +87,13 @@ function createFormHandler<
     return new Response(stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
   }
 
-  return createRequestHandler(routes, modules as ModuleTable, createDefaultStore, render, middleware)
+  return createRequestHandler({
+    routes,
+    modules: modules as ModuleTable,
+    createStore: createDefaultStore,
+    render,
+    middleware,
+  })
 }
 
 function submissionIn(html: string) {

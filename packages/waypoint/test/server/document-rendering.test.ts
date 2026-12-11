@@ -40,7 +40,13 @@ function createApp(middleware: RequestMiddleware[] = [], settingsMiddleware: Req
     return new Response(document.rendering)
   }
 
-  const handle = createRequestHandler(routes, modules as ModuleTable, createDefaultStore, render, middleware)
+  const handle = createRequestHandler({
+    routes,
+    modules: modules as ModuleTable,
+    createStore: createDefaultStore,
+    render,
+    middleware,
+  })
 
   return { handle, reads }
 }

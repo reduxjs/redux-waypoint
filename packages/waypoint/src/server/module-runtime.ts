@@ -6,10 +6,10 @@ import type { ReadRouteData, RouteRecord } from '../modules/selection'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
 import type { RouteNode } from '../routing/route-tree'
-import type { ReportFailure } from './error-reporting'
-import type { RouteOccurrence } from './matched-route'
-import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
+import type { MatchedRoute, RouteOccurrence } from './matched-route'
+import type { BoundModule, DocumentState } from './module-binding'
 import type { FailedSelection, ModuleReadiness, SettledSelection } from './module-selection'
+import type { ActivePage } from './request-lifetime'
 import type { LoadedModule } from './route-answer'
 
 import { TrackedPromise } from '../modules/promise-reader'
@@ -113,24 +113,47 @@ class ErrorRegion {
   }
 }
 
+type PresentationModule = {
+  record: RouteRecord
+  selection: Pick<ModuleSelection<DocumentState>, 'current'>
+}
+
+type RoutePresentationOptions = ReturnType<typeof locateRoute> & {
+  actionOwnerId: string | undefined
+  errorRegion: ErrorRegion
+  revealedWithBoundary: boolean
+  selection: PresentationModule['selection']
+}
+
 /** Each occurrence of a file takes its own snapshot when its default or error presentation begins. */
 export class RoutePresentation {
   private presented?: SettledSelection<DocumentState>
 
-  constructor(
-    /** The action owner ID the browser sends for this route occurrence. */
-    readonly actionOwnerId: string | undefined,
-    readonly node: Pick<RouteNode, 'kind' | 'pattern'>,
-    readonly file: string,
-    readonly key: string,
-    readonly location: RouteLocation,
-    readonly module: BoundModule,
-    readonly inputs: ParsedInputs,
-    readonly errorRegion: ErrorRegion,
-    /** Whether React reveals this route with the declaring route's view, or with the document in the root region. */
-    readonly revealedWithBoundary: boolean,
-    private readonly selection: Pick<ModuleSelection<DocumentState>, 'current'>,
-  ) {}
+  /** The action owner ID the browser sends for this route occurrence. */
+  readonly actionOwnerId: string | undefined
+  readonly node: Pick<RouteNode, 'kind' | 'pattern'>
+  readonly file: string
+  readonly key: string
+  readonly location: RouteLocation
+  readonly module: BoundModule
+  readonly inputs: ParsedInputs
+  readonly errorRegion: ErrorRegion
+  /** Whether React reveals this route with the declaring route's view, or with the document in the root region. */
+  readonly revealedWithBoundary: boolean
+  private readonly selection: PresentationModule['selection']
+
+  constructor({ node, module }: RouteOccurrence, options: RoutePresentationOptions) {
+    this.actionOwnerId = options.actionOwnerId
+    this.node = node
+    this.file = node.file
+    this.key = options.key
+    this.location = options.location
+    this.module = module.binding
+    this.inputs = module.inputs
+    this.errorRegion = options.errorRegion
+    this.revealedWithBoundary = options.revealedWithBoundary
+    this.selection = options.selection
+  }
 
   /** Once this node has rendered, reuse its result. Until then, read the current selection. */
   current(): ModuleReadiness<DocumentState> {
@@ -218,9 +241,13 @@ function routeRecord({ inputs, outcome }: LoadedModule): RouteRecord {
   }
 }
 
-type PresentationModule = {
-  record: RouteRecord
-  selection: Pick<ModuleSelection<DocumentState>, 'current'>
+type PresentRouteModulesOptions = {
+  route: MatchedRoute
+  modules: readonly LoadedModule[]
+  page: ActivePage
+  reader: PromiseReader
+  actionOwnerIds: ReadonlyMap<number, string>
+  browserFiles: ReadonlySet<string>
 }
 
 /**
@@ -230,19 +257,21 @@ type PresentationModule = {
  *
  * `browserFiles` names the route files whose views and selectors also run in the browser.
  */
-export function presentRouteModules(
-  occurrences: readonly RouteOccurrence[],
-  modules: readonly LoadedModule[],
-  args: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store'>,
-  reader: PromiseReader,
-  selectionSignal: AbortSignal,
-  actionOwnerIds: ReadonlyMap<number, string>,
-  browserFiles: ReadonlySet<string>,
-  report: ReportFailure,
-) {
+export function presentRouteModules({
+  route,
+  modules,
+  page,
+  reader,
+  actionOwnerIds,
+  browserFiles,
+}: PresentRouteModulesOptions) {
+  const { chain: occurrences, rawInputs } = route
+  const { store, request, selectionSignal } = page
+  const { report } = page.lifetime
+
   // A Redux dispatch can change a route's selected props only if the route has a selector.
   const hasSelectors = modules.some(({ binding }) => binding.select)
-  const changes = presentationChanges(hasSelectors ? args.store : undefined, selectionSignal)
+  const changes = presentationChanges(hasSelectors ? store : undefined, selectionSignal)
 
   const rootRegion = new ErrorRegion()
   let reportRootFailure!: (value: null) => void
@@ -283,49 +312,43 @@ export function presentRouteModules(
       const failure: FailedSelection = { status: 'failed', error: outcome.error, producer: file }
       selection = { current: () => failure }
     } else {
-      const context = { file, reader, store: args.store, inputs, signal: selectionSignal, routeData }
+      const context = { file, reader, store, inputs, signal: selectionSignal, routeData }
       selection = new ModuleSelection(outcome.record, binding.select, context, (result) => onSettle(file, result))
     }
 
     byFile.set(file, { record: routeRecord(module), selection })
   }
 
-  const { pathname, search } = new URL(args.request.url)
+  const { pathname, search } = new URL(request.url)
   const urlSegments = pathname.slice(1).split('/')
   let parent: RouteLocation = { pathname, search, bases: [] }
   const routes: RoutePresentation[] = []
 
-  for (const [depth, { node, module: matched, boundary }] of occurrences.entries()) {
-    const { binding: module, inputs } = matched
+  for (const [depth, occurrence] of occurrences.entries()) {
+    const { node, module, boundary } = occurrence
     const { selection } = byFile.get(node.file)!
-    const { key, location } = locateRoute(node, parent, urlSegments, args.params)
-    parent = location
+    const position = locateRoute(node, parent, urlSegments, rawInputs.params)
+    parent = position.location
 
     // Matching identifies the boundary before loaders start. Rendering supplies its location and region members.
     let errorRegion = rootRegion
     if (boundary) {
       errorRegion =
         boundary.depth === depth
-          ? new ErrorRegion({ ...boundary, file: node.file, inputs, location })
+          ? new ErrorRegion({ ...boundary, file: node.file, inputs: module.inputs, location: position.location })
           : routes[boundary.depth]!.errorRegion
     }
 
     const revealedWithBoundary =
-      boundary?.depth === depth || (!module.Pending && (routes.at(-1)?.revealedWithBoundary ?? true))
+      boundary?.depth === depth || (!module.binding.Pending && (routes.at(-1)?.revealedWithBoundary ?? true))
 
-    const actionOwnerId = actionOwnerIds.get(node.id)
-    const presentation = new RoutePresentation(
-      actionOwnerId,
-      node,
-      node.file,
-      key,
-      location,
-      module,
-      inputs,
+    const presentation = new RoutePresentation(occurrence, {
+      ...position,
+      actionOwnerId: actionOwnerIds.get(node.id),
       errorRegion,
       revealedWithBoundary,
       selection,
-    )
+    })
     errorRegion.members.push(presentation)
     routes.push(presentation)
   }

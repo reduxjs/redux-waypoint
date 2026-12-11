@@ -26,19 +26,16 @@ test.each(['complete', 'error'] as const)('releases loader work when the respons
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
   const report = vi.fn()
-  const handle = createRequestHandler(
+  const handle = createRequestHandler({
     routes,
     modules,
-    createDefaultStore,
-    (_document, lifetime) => {
+    createStore: createDefaultStore,
+    render: (_document, lifetime) => {
       lifetime.finishSelections()
       return Promise.resolve(new Response(readable))
     },
-    [],
-    undefined,
-    undefined,
-    report,
-  )
+    reportError: report,
+  })
   const incoming = new Request('https://example.org/')
   const response = await handle(incoming)
   const signal = await loaderSignal.promise
@@ -74,15 +71,15 @@ test('cancels a body returned by the renderer after the request disconnects', as
   const disconnect = new AbortController()
   const canceled: unknown[] = []
 
-  const handle = createRequestHandler(
-    defineRoutes([index('page')]),
-    { page: { default: () => null } },
-    createDefaultStore,
-    () => {
+  const handle = createRequestHandler({
+    routes: defineRoutes([index('page')]),
+    modules: { page: { default: () => null } },
+    createStore: createDefaultStore,
+    render: () => {
       started.resolve()
       return rendered.promise
     },
-  )
+  })
 
   const pending = handle(new Request('https://example.org/', { signal: disconnect.signal }))
   await started.promise
@@ -173,11 +170,16 @@ function serveSummaryPage(loadPage: (requestSummary: RequestSummary) => object =
     },
   }
 
-  const handle = createRequestHandler(defineRoutes([index('page')]), modules, createStore, (_document, lifetime) => {
-    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-    documents.push({ lifetime, body: writable.getWriter() })
+  const handle = createRequestHandler({
+    routes: defineRoutes([index('page')]),
+    modules,
+    createStore,
+    render: (_document, lifetime) => {
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+      documents.push({ lifetime, body: writable.getWriter() })
 
-    return Promise.resolve(new Response(readable))
+      return Promise.resolve(new Response(readable))
+    },
   })
 
   return {
@@ -361,12 +363,12 @@ test('ending a response leaves a store without RTK Query APIs untouched', async 
   }
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-  const handle = createRequestHandler(
-    defineRoutes([index('page')]),
-    { page: { default: () => null } },
+  const handle = createRequestHandler({
+    routes: defineRoutes([index('page')]),
+    modules: { page: { default: () => null } },
     createStore,
-    () => Promise.resolve(new Response(readable)),
-  )
+    render: () => Promise.resolve(new Response(readable)),
+  })
   const response = await handle(new Request('https://example.org/'))
   const store = stores[0]!
   const state = store.getState()

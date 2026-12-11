@@ -156,10 +156,15 @@ test('the renderer starts after the loaders’ dispatches, with the state from b
     },
   }
 
-  const handle = createRequestHandler(defineRoutes([index('home')]), modules, createVisitsStore, async (document) => {
-    states = { initial: document.initialState, rendered: document.store.getState() }
+  const handle = createRequestHandler({
+    routes: defineRoutes([index('home')]),
+    modules,
+    createStore: createVisitsStore,
+    render: async (document) => {
+      states = { initial: document.initialState, rendered: document.store.getState() }
 
-    return new Response(null)
+      return new Response(null)
+    },
   })
 
   await handle(get('/'))

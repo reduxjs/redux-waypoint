@@ -103,7 +103,12 @@ function runApplicationMiddleware(app: Application, work: ActiveRequest, pass: P
   const args = { request: pass.request, context: pass.context.middleware }
   const steps = app.middleware.map((middleware) => bindMiddleware(middleware, args))
 
-  return runMiddleware(steps, next, work.disconnectSignal, pass.request.signal, work.report, work.applyCachePolicy)
+  return runMiddleware(steps, next, {
+    disconnectSignal: work.disconnectSignal,
+    passSignal: pass.request.signal,
+    report: work.report,
+    applyCachePolicy: work.applyCachePolicy,
+  })
 }
 
 /** Each matched file checks its own parsed inputs once, including on the GET that redisplays an invalid form. */
@@ -122,14 +127,12 @@ async function serveMatchedRoute(
     return middleware.map((run) => bindMiddleware(run, args, file))
   })
 
-  return runMiddleware(
-    steps,
-    afterMiddleware,
-    work.disconnectSignal,
-    pass.request.signal,
-    work.report,
-    work.applyCachePolicy,
-  )
+  return runMiddleware(steps, afterMiddleware, {
+    disconnectSignal: work.disconnectSignal,
+    passSignal: pass.request.signal,
+    report: work.report,
+    applyCachePolicy: work.applyCachePolicy,
+  })
 
   async function afterMiddleware() {
     // Middleware may have finished a replacement response while this pass waited to continue.
@@ -248,23 +251,34 @@ async function handleRequest(
   }
 }
 
+interface RequestHandlerOptions {
+  routes: readonly RouteNode[]
+  modules: ModuleTable
+  createStore: StoreFactory
+  render: RenderDocument
+  middleware?: readonly RequestMiddleware[] | undefined
+  components?: ComponentEndpoint | undefined
+  /** Route files whose selectors also run in the browser. */
+  browserFiles?: ReadonlySet<string> | undefined
+  reportError?: RequestErrorReporter | undefined
+}
+
 /**
  * Serve GET and HEAD requests with a page, and POST requests with an action. A GET that names a managed component
  * loads only that component, under the page's route. Application middleware runs first, then route matching and input
  * validation, then the middleware of each matched route. The store and loaders, the action, or the component start
  * only after every middleware continues. Renderers share module execution, failure ownership and request cleanup.
- * `browserFiles` names the route files whose selectors also run in the browser.
  */
-export function createRequestHandler(
-  routes: readonly RouteNode[],
-  modules: ModuleTable,
-  createStore: StoreFactory,
-  render: RenderDocument,
-  applicationMiddleware: readonly RequestMiddleware[] = [],
-  components?: ComponentEndpoint,
-  browserFiles: ReadonlySet<string> = new Set(),
-  reportError?: RequestErrorReporter,
-) {
+export function createRequestHandler({
+  routes,
+  modules,
+  createStore,
+  render,
+  middleware: applicationMiddleware = [],
+  components,
+  browserFiles = new Set<string>(),
+  reportError,
+}: RequestHandlerOptions) {
   if (reportError !== undefined && typeof reportError !== 'function')
     throw new TypeError('The application reportError export must be a function.')
 

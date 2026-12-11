@@ -176,7 +176,12 @@ test.each(answers)(
     const loader = vi.fn(() => ({}))
     const renderPage = vi.fn(render)
     const modules = { members: { middleware: [middleware], loader, default: () => null } }
-    const handle = createRequestHandler(defineRoutes([route('members', 'members')]), modules, createStore, renderPage)
+    const handle = createRequestHandler({
+      routes: defineRoutes([route('members', 'members')]),
+      modules,
+      createStore,
+      render: renderPage,
+    })
 
     const response = await handle(request('/members'))
 
@@ -268,7 +273,12 @@ test.each(failures)('middleware that $name answers with a logged 500 page', asyn
   try {
     const loader = vi.fn(() => ({}))
     const modules = { page: { middleware: [middleware], loader, default: () => null } }
-    const handle = createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render)
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules,
+      createStore: createDefaultStore,
+      render,
+    })
 
     const response = await handle(request('/'))
     const html = await response.text()
@@ -327,13 +337,19 @@ test('returning the downstream response after reading its body answers with a lo
       return {}
     })
     const modules = { page: { loader, default: () => null } }
-    const handle = createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render, [
-      async (_args, next) => {
-        const response = await next()
-        await response.text()
-        return response
-      },
-    ])
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules,
+      createStore: createDefaultStore,
+      render,
+      middleware: [
+        async (_args, next) => {
+          const response = await next()
+          await response.text()
+          return response
+        },
+      ],
+    })
 
     const response = await handle(request('/'))
     expect(response.status).toBe(500)
@@ -611,14 +627,20 @@ test('downstream that middleware abandoned starts no store, loaders or render af
     const renderPage = vi.fn(render)
 
     const modules = { page: { middleware: [() => signIn.promise], loader, default: () => null } }
-    const handle = createRequestHandler(defineRoutes([index('page')]), modules, createStore, renderPage, [
-      (_args, next) => {
-        const downstream = next()
-        abandoned.resolve(downstream)
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules,
+      createStore,
+      render: renderPage,
+      middleware: [
+        (_args, next) => {
+          const downstream = next()
+          abandoned.resolve(downstream)
 
-        return Promise.race([downstream, setImmediate(new Response('Timed out', { status: 503 }))])
-      },
-    ])
+          return Promise.race([downstream, setImmediate(new Response('Timed out', { status: 503 }))])
+        },
+      ],
+    })
 
     const response = await handle(request('/'))
     expect(response.status).toBe(503)
@@ -670,13 +692,13 @@ function streamedMembersPage(applicationMiddleware: RequestMiddleware[], routeMi
     },
   }
 
-  const handle = createRequestHandler(
-    defineRoutes([route('members', 'members')]),
+  const handle = createRequestHandler({
+    routes: defineRoutes([route('members', 'members')]),
     modules,
-    createDefaultStore,
-    async () => new Response(body.stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
-    applicationMiddleware,
-  )
+    createStore: createDefaultStore,
+    render: async () => new Response(body.stream, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+    middleware: applicationMiddleware,
+  })
 
   return { ...body, respond: () => handle(request('/members')), loaderSignal: () => loaderSignals[0]! }
 }
@@ -858,11 +880,11 @@ test('a rendering failure while middleware unwinds answers with a logged 500 pag
 
   try {
     const lifetimes: RenderLifetime[] = []
-    const handle = createRequestHandler(
-      defineRoutes([index('page')]),
-      { page: { default: () => null } },
-      createDefaultStore,
-      async (_document, lifetime) => {
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules: { page: { default: () => null } },
+      createStore: createDefaultStore,
+      render: async (_document, lifetime) => {
         lifetimes.push(lifetime)
 
         return new Response('<h1>Members</h1>', {
@@ -874,14 +896,14 @@ test('a rendering failure while middleware unwinds answers with a logged 500 pag
           },
         })
       },
-      [
+      middleware: [
         setResponsePolicy,
         async (_args, next) => {
           await next()
           lifetimes[0]!.onError(new Error('Rendering failed'))
         },
       ],
-    )
+    })
 
     const response = await handle(request('/'))
 
@@ -908,21 +930,21 @@ test('a rendering failure before the page responds shows middleware the 500 page
 
   try {
     const statuses: number[] = []
-    const handle = createRequestHandler(
-      defineRoutes([index('page')]),
-      { page: { default: () => null } },
-      createDefaultStore,
-      async (_document, lifetime) => {
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules: { page: { default: () => null } },
+      createStore: createDefaultStore,
+      render: async (_document, lifetime) => {
         lifetime.onError(new Error('Rendering failed'))
         return new Response('Rendered')
       },
-      [
+      middleware: [
         setResponsePolicy,
         async (_args, next) => {
           statuses.push((await next()).status)
         },
       ],
-    )
+    })
 
     const response = await handle(request('/'))
 
@@ -941,15 +963,15 @@ test('a response that middleware returns in place of a failed page is delivered 
 
   try {
     const lifetimes: RenderLifetime[] = []
-    const handle = createRequestHandler(
-      defineRoutes([index('page')]),
-      { page: { default: () => null } },
-      createDefaultStore,
-      async (_document, lifetime) => {
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules: { page: { default: () => null } },
+      createStore: createDefaultStore,
+      render: async (_document, lifetime) => {
         lifetimes.push(lifetime)
         return new Response('Rendered')
       },
-      [
+      middleware: [
         async (_args, next) => {
           await next()
           lifetimes[0]!.onError(new Error('Rendering failed'))
@@ -957,7 +979,7 @@ test('a response that middleware returns in place of a failed page is delivered 
           return new Response('Down for maintenance', { status: 503, headers: { 'Retry-After': '60' } })
         },
       ],
-    )
+    })
 
     const response = await handle(request('/'))
 
@@ -979,19 +1001,19 @@ test('a disconnect after next() cancels a downstream response that is never sent
   const modules = {
     members: { middleware: [() => new Response(denial.stream, { status: 403 })], default: () => null },
   }
-  const handle = createRequestHandler(
-    defineRoutes([route('members', 'members')]),
+  const handle = createRequestHandler({
+    routes: defineRoutes([route('members', 'members')]),
     modules,
-    createDefaultStore,
+    createStore: createDefaultStore,
     render,
-    [
+    middleware: [
       async (_args, next) => {
         await next()
         answered.resolve()
         await audit.promise
       },
     ],
-  )
+  })
 
   const pending = handle(request('/members', { signal: disconnect.signal }))
   await answered.promise
@@ -1032,15 +1054,15 @@ test('a rendering failure while middleware transforms the page body answers with
   try {
     const lifetimes: RenderLifetime[] = []
     const page = streamedBody()
-    const handle = createRequestHandler(
-      defineRoutes([index('page')]),
-      { page: { default: () => null } },
-      createDefaultStore,
-      async (_document, lifetime) => {
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules: { page: { default: () => null } },
+      createStore: createDefaultStore,
+      render: async (_document, lifetime) => {
         lifetimes.push(lifetime)
         return new Response(page.stream)
       },
-      [
+      middleware: [
         async (_args, next) => {
           const response = await next()
 
@@ -1053,7 +1075,7 @@ test('a rendering failure while middleware transforms the page body answers with
         },
         shout,
       ],
-    )
+    })
 
     const response = await handle(request('/'))
 
@@ -1242,23 +1264,23 @@ describe('middleware that chooses a cache policy after next()', () => {
           default: () => null,
         },
       }
-      const handle = createRequestHandler(
-        defineRoutes([index('page')]),
+      const handle = createRequestHandler({
+        routes: defineRoutes([index('page')]),
         modules,
-        createDefaultStore,
-        async (_page, lifetime) => {
+        createStore: createDefaultStore,
+        render: async (_page, lifetime) => {
           if (protectedPage) lifetime.requireNoStore()
           // A renderer header alone is an HTTP default that route metadata can override.
           return new Response('Representation', { headers: { 'Cache-Control': 'no-store' } })
         },
-        [
+        middleware: [
           async (_args, next) => {
             const response = await next()
             observed.push(new Headers(response.headers))
             return publish(new Response(response.body, response))
           },
         ],
-      )
+      })
 
       const answer = await handle(request('/'))
       expect(observed[0]?.get('Cache-Control')).toBe(protectedPage ? 'no-store' : 'public, max-age=10')
@@ -1274,7 +1296,12 @@ describe('middleware that chooses a cache policy after next()', () => {
     work.requireNoStore()
 
     const run = (response: Response) =>
-      runMiddleware([], () => response, work.disconnectSignal, work.request.signal, work.report, work.applyCachePolicy)
+      runMiddleware([], () => response, {
+        disconnectSignal: work.disconnectSignal,
+        passSignal: work.request.signal,
+        report: work.report,
+        applyCachePolicy: work.applyCachePolicy,
+      })
 
     const mutable = new Response(null)
     expect(run(mutable)).toBe(mutable)
@@ -1304,16 +1331,16 @@ describe('middleware that chooses a cache policy after next()', () => {
         }
       }
 
-      const handle = createRequestHandler(
-        defineRoutes([index('page')]),
-        { page: { default: () => null, middleware: [rewrite('outer route'), rewrite('inner route', true)] } },
-        createDefaultStore,
-        async (_page, lifetime) => {
+      const handle = createRequestHandler({
+        routes: defineRoutes([index('page')]),
+        modules: { page: { default: () => null, middleware: [rewrite('outer route'), rewrite('inner route', true)] } },
+        createStore: createDefaultStore,
+        render: async (_page, lifetime) => {
           if (protectedPage) lifetime.requireNoStore()
           return new Response('Page', { headers: { 'Cache-Control': 'private' } })
         },
-        [rewrite('outer application'), rewrite('inner application')],
-      )
+        middleware: [rewrite('outer application'), rewrite('inner application')],
+      })
 
       const answer = await handle(request('/'))
       expect(seen.map((entry) => entry.layer)).toEqual([
@@ -1342,13 +1369,13 @@ describe('middleware that chooses a cache policy after next()', () => {
   )
 
   test('decides the cache policy of an HTML page', async () => {
-    const handle = createRequestHandler(
-      defineRoutes([index('page')]),
-      { page: { default: () => null } },
-      createDefaultStore,
+    const handle = createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules: { page: { default: () => null } },
+      createStore: createDefaultStore,
       render,
-      [publishPage],
-    )
+      middleware: [publishPage],
+    })
 
     const response = await handle(request('/'))
 
@@ -1516,11 +1543,11 @@ test('route and component loaders share the page’s copy of the request that mi
   }
 
   const modules = { home: { loader: recordRequest, default: () => null } }
-  const handle = createRequestHandler(
-    defineRoutes([index('home')]),
+  const handle = createRequestHandler({
+    routes: defineRoutes([index('home')]),
     modules,
-    createDefaultStore,
-    async (document, lifetime, request) => {
+    createStore: createDefaultStore,
+    render: async (document, lifetime, request) => {
       // Start a managed component's loader the way the RSC renderer does when rendering reaches it.
       const { store, context, rawInputs, selectionSignal } = document
       const loadComponent = componentLoaders({ request, store, context }, rawInputs, selectionSignal)
@@ -1529,12 +1556,12 @@ test('route and component loaders share the page’s copy of the request that mi
 
       return new Response('Rendered')
     },
-    [
+    middleware: [
       ({ request }) => {
         requests.push(request)
       },
     ],
-  )
+  })
 
   const incoming = request('/', { headers: { Cookie: 'session=ada' }, referrer: 'https://example.com/projects' })
   await (await handle(incoming)).text()
@@ -1557,20 +1584,26 @@ test.each([
 ])('rejects a route module whose middleware export is %s', (_, middleware) => {
   const modules = { page: { middleware, default: () => null } }
 
-  expect(() => createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render)).toThrow(
-    'Route module "page" must export middleware as an array of functions.',
-  )
+  expect(() =>
+    createRequestHandler({ routes: defineRoutes([index('page')]), modules, createStore: createDefaultStore, render }),
+  ).toThrow('Route module "page" must export middleware as an array of functions.')
 })
 
 test('rejects application middleware with an entry that is not a function', () => {
   const modules = { page: { default: () => null } }
 
   expect(() =>
-    createRequestHandler(defineRoutes([index('page')]), modules, createDefaultStore, render, [
-      () => {},
-      // @ts-expect-error Every entry must be a middleware function.
-      'audit',
-    ]),
+    createRequestHandler({
+      routes: defineRoutes([index('page')]),
+      modules,
+      createStore: createDefaultStore,
+      render,
+      middleware: [
+        () => {},
+        // @ts-expect-error Every entry must be a middleware function.
+        'audit',
+      ],
+    }),
   ).toThrow('The application middleware module must export middleware as an array of functions.')
 })
 
@@ -1585,13 +1618,13 @@ function membersHandler(owner: MiddlewareOwner, middleware: RequestMiddleware[],
   const modules = { members: { middleware: owner === 'route' ? middleware : [], loader, default: () => null } }
   const applicationMiddleware = owner === 'application' ? middleware : []
 
-  return createRequestHandler(
-    defineRoutes([route('members', 'members')]),
+  return createRequestHandler({
+    routes: defineRoutes([route('members', 'members')]),
     modules,
-    createDefaultStore,
+    createStore: createDefaultStore,
     render,
-    applicationMiddleware,
-  )
+    middleware: applicationMiddleware,
+  })
 }
 
 test.each([
@@ -1666,7 +1699,10 @@ test('a missing step in a running chain answers a logged 500 page instead of ski
     steps[0] = () => {}
     steps[2] = authorizeStep
 
-    const response = await runMiddleware(steps, page, new AbortController().signal, new AbortController().signal)
+    const response = await runMiddleware(steps, page, {
+      disconnectSignal: new AbortController().signal,
+      passSignal: new AbortController().signal,
+    })
 
     expect(response.status).toBe(500)
     expect(report).toHaveBeenCalledOnce()
