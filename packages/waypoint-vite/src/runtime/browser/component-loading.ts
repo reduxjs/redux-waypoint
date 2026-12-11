@@ -10,7 +10,12 @@ import type {
 import type { ReceivedUpdates } from '../shared/state-updates'
 
 import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
-import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from '@reduxjs/waypoint/internal/selection'
+import {
+  componentHeader,
+  componentPropsHeader,
+  componentResultKey,
+  maxComponentHeaderLength,
+} from '@reduxjs/waypoint/internal/selection'
 
 import { flightType, hasFlightBody } from '../shared/flight-protocol'
 import { isNavigating, isWebAddress } from '../shared/route-actions'
@@ -156,7 +161,7 @@ export function createComponentLoads(
 
   /** Start one request per component and props. Once the delivery ends, start none and show nothing new. */
   function load(file: string, caller: string): ComponentEntry {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
 
     const cached = requests.get(key)
     if (cached) return cached.entry
@@ -189,7 +194,7 @@ export function createComponentLoads(
    * its later frames reach the store. Every occurrence then reads anew.
    */
   function retry(file: string, caller: string, failed: ComponentEntry) {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
     const cached = requests.get(key)
     if (cached?.entry === failed) {
       requests.delete(key)
@@ -221,7 +226,7 @@ export function createShownComponents() {
   const shown = new Map<string, { file: string; caller: string; count: number }>()
 
   function show(file: string, caller: string) {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
     const entry = shown.get(key) ?? { file, caller, count: 0 }
     entry.count++
     shown.set(key, entry)

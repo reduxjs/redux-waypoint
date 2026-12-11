@@ -8,7 +8,7 @@ import type { BrowserSelector, ComponentEntry, ComponentLoads, FlightInputs, Fli
 import type { ViewFields } from './selected-route'
 
 import { UnknownAncestry } from '@reduxjs/waypoint/internal/navigation'
-import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
+import { componentResultKey, documentFrameKey, serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import {
   Component,
   createContext,
@@ -199,13 +199,12 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
     const context = useDocument()
     const showComponent = context.mode === 'browser' ? context.showComponent : undefined
 
-    // Only hydration replays the same render tree. A navigation can retain a different
-    // layout tree in the browser, so look up the server result by its loader inputs.
     const caller = serializeComponentInputs(inputs)
+    const frameKey = scope.document ? documentFrameKey(id, file, caller) : componentResultKey(file, caller)
 
     // A refresh renders every loadable component the page shows, so they don't load again after it commits.
     useEffect(() => (loading === 'browser' ? showComponent?.(file, caller) : undefined), [showComponent, caller])
-    const frameKey = JSON.stringify(scope.document ? [id, file, caller] : [file, caller])
+
     const content = (
       <ComponentChildrenProvider value={children}>
         <Content key={caller} frameKey={frameKey} caller={caller} scope={scope} />
