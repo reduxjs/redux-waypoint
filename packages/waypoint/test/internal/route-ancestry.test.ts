@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 
 import { useRouteData } from '../../src'
-import { createDocumentReader, createRouteEntry, fixedRouteView } from '../../src/internal/selection'
+import { createSelectionReader, createRouteEntry, fixedRouteView } from '../../src/internal/selection'
 import {
   isUnknownRouteAncestry,
   RouteAncestry,
@@ -57,7 +57,7 @@ function unknown(children: ReactNode) {
  * shares the project's pattern.
  */
 function projectPage() {
-  const reader = createDocumentReader()
+  const reader = createSelectionReader()
   const root = createRouteEntry({ kind: 'layout', pattern: '/' }, 'root.tsx', noInputs, { user: 'Ada' }, reader)
   const project = createRouteEntry(
     { kind: 'route', pattern: '/projects/:id' },
@@ -136,7 +136,7 @@ describe('RouteAncestry', () => {
   })
 
   test('a file reused at two depths reads the routes above the occurrence the depth names', () => {
-    const reader = createDocumentReader()
+    const reader = createSelectionReader()
     const outer = createRouteEntry({ kind: 'layout', pattern: '/' }, 'frame.tsx', noInputs, { depth: 'outer' }, reader)
     const project = createRouteEntry(
       { kind: 'route', pattern: '/projects/:id' },

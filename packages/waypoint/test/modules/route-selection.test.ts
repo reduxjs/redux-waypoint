@@ -5,7 +5,7 @@ import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
-import { createDocumentReader, createRouteSelection } from '../../src/internal/selection'
+import { createSelectionReader, createRouteSelection } from '../../src/internal/selection'
 import { createPromiseReader } from '../../src/modules/promise-reader'
 import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
@@ -93,7 +93,7 @@ test('a Suspense retry observes only required fields from the current Redux stat
     reducer: { revision: (state = 0, action: { type: string }) => (action.type === 'revise' ? state + 1 : state) },
   })
   const store = createStore({ pathname: '/', pattern: '/' })
-  const reader = createDocumentReader()
+  const reader = createSelectionReader()
 
   const old = deferred<string>()
   const next = deferred<string>()

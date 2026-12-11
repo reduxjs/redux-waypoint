@@ -35,11 +35,11 @@ function createRetry(): Retry {
 }
 
 /**
- * A route can suspend before React subscribes to it. Give those renders a shared promise and wake them when a
- * dependency settles or the store changes. A parent may now omit the suspended child. Track pending reads weakly
- * so they can be collected. Mounted routes subscribe to their own dependencies.
+ * Selections in one delivered tree share this reader. A route can suspend before React subscribes to it, so wake
+ * those renders when a dependency settles or the store changes. A parent may now omit the suspended child.
+ * Track pending reads weakly so they can be collected. Mounted routes subscribe to their own dependencies.
  */
-export function createDocumentReader() {
+export function createSelectionReader() {
   let retry: Retry | undefined
 
   function wake() {
@@ -59,7 +59,7 @@ export function createDocumentReader() {
     return retry.promise
   }
 
-  /** Wake suspended renders when Redux state changes. The caller can unsubscribe when the document unmounts. */
+  /** Wake suspended renders when Redux state changes. Unsubscribe when the delivery retires. */
   function observeStore(store: Store<unknown>) {
     let previous = store.getState()
     const unsubscribe = store.subscribe(() => {
@@ -70,7 +70,7 @@ export function createDocumentReader() {
       wake()
     })
 
-    // A render can suspend before the document's subscription commits.
+    // A render can suspend before its delivery starts observing the store.
     wake()
 
     return () => {
@@ -82,7 +82,7 @@ export function createDocumentReader() {
   return { ...reader, waitFor, observeStore }
 }
 
-export type DocumentReader = ReturnType<typeof createDocumentReader>
+export type SelectionReader = ReturnType<typeof createSelectionReader>
 
 type Fields = Record<string, unknown>
 type ReadySnapshot = { status: 'ready'; data: Fields }
@@ -144,7 +144,7 @@ export function createRouteEntry(
   file: string,
   inputs: ParsedInputs,
   loaderData: Record<string, unknown>,
-  reader: DocumentReader,
+  reader: SelectionReader,
 ): RouteEntry {
   observeRecord(loaderData, reader, file)
 

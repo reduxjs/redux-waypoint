@@ -1,6 +1,6 @@
 import type { RouteProps } from '@reduxjs/waypoint'
 import type { RouteEntry, RouteView } from '@reduxjs/waypoint/internal/navigation'
-import type { DocumentReader, InputSchemas, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
+import type { SelectionReader, InputSchemas, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
 import type { BrowserSelector, DocumentState, DocumentStore } from './model'
@@ -27,7 +27,7 @@ type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
   store: DocumentStore
   snapshot: DocumentState | undefined
   pageIdentity?: object | undefined
-  reader: DocumentReader
+  reader: SelectionReader
   discoveringComponents: boolean
 }
 
@@ -98,7 +98,7 @@ export function SelectedRoute({
   // Keep the projection and raw record together until this delivery can replace them.
   const committed = useRef<{
     page: object
-    reader: DocumentReader
+    reader: SelectionReader
     file: string
     fields: Pick<ViewFields, 'data' | 'loaderData'>
   } | null>(null)

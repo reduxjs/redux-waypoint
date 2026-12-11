@@ -200,11 +200,11 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   // A read error waits for attach, which reports it only while the delivery is current.
   void reading.catch(() => {})
 
-  /** Who applies the frames: whether they still own the store, how to apply one, and what ends their ownership. */
-  type Owner = { owns(): boolean; deliver(frame: StateChanges): void; finish(): void }
+  /** A page accepts frames while its delivery ID is current. Component requests apply individual query entries. */
+  type UpdateTarget = { acceptsUpdates(): boolean; deliver(frame: StateChanges): void; finish(): void }
 
-  async function apply({ owns, deliver, finish }: Owner) {
-    const isCurrent = () => owns() && !signal?.aborted
+  async function apply({ acceptsUpdates, deliver, finish }: UpdateTarget) {
+    const isCurrent = () => acceptsUpdates() && !signal?.aborted
 
     // Later frames skip the buffer. A frame for a replaced or aborted delivery stops reading.
     receive = (frame) => {
@@ -232,7 +232,7 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     } finally {
       cancel()
 
-      // Decide this before finishing the delivery, which ends the store's ownership. A retired delivery's views are
+      // Decide this before finish() clears the active delivery ID. A retired delivery's views are
       // leaving, so they render with the state they have. A failed delivery's views keep waiting.
       if (!isCurrent()) status = 'retired'
       release()
@@ -246,10 +246,10 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
   let attached: Promise<void> | undefined
   let recoverDelivery: ((error: unknown) => void) | undefined
 
-  function attachOwner(owner: Owner, recover: (error: unknown) => void) {
+  function attachTarget(target: UpdateTarget, recover: (error: unknown) => void) {
     if (!attached) {
       recoverDelivery = recover
-      attached = apply(owner).catch(recover)
+      attached = apply(target).catch(recover)
     }
 
     return attached
@@ -257,14 +257,14 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
 
   return {
     attach(store, deliveryId, deliver, recover) {
-      const ownsDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
+      const isCurrentDelivery = () => store.getState().waypoint.delivery?.id === deliveryId
 
-      return attachOwner(
+      return attachTarget(
         {
-          owns: ownsDelivery,
+          acceptsUpdates: isCurrentDelivery,
           deliver: (frame) => deliver(updateDelivery(deliveryId, frame)),
           finish: () => {
-            if (ownsDelivery()) store.dispatch(finishDelivery(deliveryId))
+            if (isCurrentDelivery()) store.dispatch(finishDelivery(deliveryId))
           },
         },
         recover,
@@ -272,8 +272,8 @@ export function readStateUpdates(stream: ReadableStream<StateChanges>, signal?: 
     },
 
     attachQueries(store, response, recover) {
-      return attachOwner(
-        { owns: () => true, deliver: (frame) => deliverQueries(store, frame.queries, response), finish() {} },
+      return attachTarget(
+        { acceptsUpdates: () => true, deliver: (frame) => deliverQueries(store, frame.queries, response), finish() {} },
         recover,
       )
     },
