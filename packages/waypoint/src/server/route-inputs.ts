@@ -7,12 +7,6 @@ import type { BoundModule } from './module-binding'
 /** Return HTTP 400 for a malformed query field or inputs that fail a route schema. */
 export class InvalidRouteInput extends Error {}
 
-type FileSchemas = {
-  file: string
-  params: StandardSchemaV1 | undefined
-  search: StandardSchemaV1 | undefined
-}
-
 /** Decode `+` as a space and reject malformed percent escapes or UTF-8. */
 function decodeFormField(field: string) {
   try {
@@ -71,43 +65,32 @@ async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearc
   return result
 }
 
-/**
- * Validate each matched file's params and search against its own schemas. Files without schemas get the raw
- * inputs. If no file needs validation, return the map synchronously.
- */
-export function resolveRouteInputs(
+/** Validate each file once. Start all its validators before waiting, and keep the files in first-match order. */
+export async function resolveRouteInputs(
   chain: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
   raw: { params: RawParams; search: RawSearch },
   reportFailure: (error: unknown, file: string) => void,
-): Map<string, ParsedInputs> | Promise<Map<string, ParsedInputs>> {
-  const inputsByFile = new Map<string, ParsedInputs>()
-  const schemasToValidate: FileSchemas[] = []
+): Promise<Map<string, ParsedInputs>> {
+  const files = new Set(chain.map(({ file }) => file))
+  const parsed = await Promise.all(
+    Array.from(files, async (file) => {
+      const { params, search } = bindings.get(file)!
+      if (params === undefined && search === undefined) return [file, raw] as const
 
-  // A file can occur more than once in the matched chain. Validate it only once.
-  for (const { file } of chain) {
-    if (inputsByFile.has(file)) continue
-    inputsByFile.set(file, raw)
+      try {
+        const [parsedParams, parsedSearch] = await Promise.all([
+          validateInput(params, raw.params),
+          validateInput(search, raw.search),
+        ])
 
-    const { params, search } = bindings.get(file)!
-    if (params !== undefined || search !== undefined) schemasToValidate.push({ file, params, search })
-  }
+        return [file, { params: parsedParams.value, search: parsedSearch.value }] as const
+      } catch (error) {
+        if (!(error instanceof InvalidRouteInput)) reportFailure(error, file)
+        throw error
+      }
+    }),
+  )
 
-  if (!schemasToValidate.length) return inputsByFile
-
-  const validations = schemasToValidate.map(async ({ file, params, search }) => {
-    try {
-      const [parsedParams, parsedSearch] = await Promise.all([
-        validateInput(params, raw.params),
-        validateInput(search, raw.search),
-      ])
-
-      inputsByFile.set(file, { params: parsedParams.value, search: parsedSearch.value })
-    } catch (error) {
-      if (!(error instanceof InvalidRouteInput)) reportFailure(error, file)
-      throw error
-    }
-  })
-
-  return Promise.all(validations).then(() => inputsByFile)
+  return new Map(parsed)
 }

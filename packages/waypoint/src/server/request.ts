@@ -87,7 +87,7 @@ async function matchRoute(
     const validation = resolveRouteInputs(match.chain, app.bindings, rawInputs, (error, file) => {
       if (!disconnectSignal.aborted) report(error, { phase: 'inputs', file })
     })
-    const inputs = validation instanceof Promise ? await waitForRequestWork(validation, disconnectSignal) : validation
+    const inputs = await waitForRequestWork(validation, disconnectSignal)
     disconnectSignal.throwIfAborted()
 
     const state = { pathname: url.pathname, pattern: match.chain.at(-1)!.pattern }
