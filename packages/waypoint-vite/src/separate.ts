@@ -123,6 +123,13 @@ function resolveServerExport(
   const aliasChain = new Set<Binding>()
   const value = followAliases(binding, locals, aliasChain)
 
+  // An explicit undefined URL schema means raw inputs. The global has no local binding to resolve.
+  if (!value && (exported === 'params' || exported === 'search') && !locals.has('undefined')) {
+    for (const alias of aliasChain) {
+      if (alias.alias === 'undefined') return { exported, aliasChain }
+    }
+  }
+
   // For example, `export { loader } from './data.server'` names the source export directly.
   if (value?.imported && value.imported.name !== '*') {
     return { exported, aliasChain, forward: { exported, ...value.imported, nested: false } }

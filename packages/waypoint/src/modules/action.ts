@@ -3,6 +3,8 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { JsonValue } from './component-inputs'
 import type { ActionArgs, HostInstance } from './module-types'
 
+import { isStandardSchema } from './standard-schema'
+
 /**
  * The names of an input object's fields, for each object in a union. A form names a numeric key such as `0` with a
  * string. A schema whose input is `unknown` can receive any field.
@@ -95,11 +97,6 @@ function isFieldList(value: unknown) {
 /** Only values that `action()` returned can run, so another value in `actions` never becomes callable. */
 const declaredActions = new WeakSet<object>()
 
-function isStandardSchema(value: unknown): value is StandardSchemaV1 {
-  const standard = (value as Partial<StandardSchemaV1> | null)?.['~standard']
-  return standard?.version === 1 && typeof standard.validate === 'function'
-}
-
 /**
  * Declare a server action. The handler receives the validated input and, as its second argument, the route's parsed
  * `params` and `search`, the request, the request context and the request's store. Annotate that argument with
@@ -143,7 +140,7 @@ export function action(
 ): Action<StandardSchemaV1 | undefined, unknown, never> {
   if (typeof declaration?.handler !== 'function') throw new TypeError('An action handler must be a function.')
   if ('input' in declaration && !isStandardSchema(declaration.input)) {
-    throw new TypeError('An action input must be a Standard Schema.')
+    throw new TypeError('An action input must be a Standard Schema V1 validator. Supply a schema or omit input.')
   }
 
   const preserve = declaration.preserve ?? []

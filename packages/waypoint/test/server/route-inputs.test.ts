@@ -16,23 +16,27 @@ import { deferred } from '../helpers/async'
 
 const request = (path: string, init?: RequestInit) => new Request(new URL(path, 'https://example.test'), init)
 
-test('schema-free modules receive strict form decoding and dictionaries of own keys', async () => {
-  const handle = createDocumentHandler(defineRoutes([route(':id', 'page')]), {
-    page: {
-      loader({ params, search }) {
-        expect(params.id).toBe('a/b')
-        expect(Object.getPrototypeOf(search)).toBeNull()
-        expect(search.constructor).toBeUndefined()
-        expect(search.missing).toBeUndefined()
-        expect(search).toEqual({ tag: ['a b', 'c+d'], bare: '', '': 'empty key', café: '%2F', ['__proto__']: 'mine' })
-        return {}
+test.each([{}, { params: undefined, search: undefined }])(
+  'schema-free modules receive raw URL inputs (%j)',
+  async (schemas) => {
+    const handle = createDocumentHandler(defineRoutes([route(':id', 'page')]), {
+      page: {
+        ...schemas,
+        loader({ params, search }) {
+          expect(params.id).toBe('a/b')
+          expect(Object.getPrototypeOf(search)).toBeNull()
+          expect(search.constructor).toBeUndefined()
+          expect(search.missing).toBeUndefined()
+          expect(search).toEqual({ tag: ['a b', 'c+d'], bare: '', '': 'empty key', café: '%2F', ['__proto__']: 'mine' })
+          return {}
+        },
+        default: () => 'ready',
       },
-      default: () => 'ready',
-    },
-  })
-  const response = await handle(request('/a%2Fb?tag=a+b&&tag=c%2Bd&bare&=empty+key&caf%C3%A9=%252F&__proto__=mine'))
-  expect(await response.text()).toContain('ready')
-})
+    })
+    const response = await handle(request('/a%2Fb?tag=a+b&&tag=c%2Bd&bare&=empty+key&caf%C3%A9=%252F&__proto__=mine'))
+    expect(await response.text()).toContain('ready')
+  },
+)
 
 test('all matched schemas finish before any loader starts; each module consumes its own outputs', async () => {
   const validating = deferred<void>()
@@ -222,4 +226,15 @@ test('validator exceptions are safe internal errors and a disconnected request s
   expect(await failed.text()).not.toContain('private')
   expect(store).not.toHaveBeenCalled()
   expect(render).not.toHaveBeenCalled()
+})
+
+test('callable params and search schemas parse inputs through their Standard Schema validators', async () => {
+  const params = Object.assign(() => {}, { '~standard': z.object({ id: z.coerce.number() })['~standard'] })
+  const search = Object.assign(() => {}, { '~standard': z.object({ page: z.coerce.number() })['~standard'] })
+  const handle = createDocumentHandler(defineRoutes([route(':id', 'project')]), {
+    project: { params, search, default: ({ params, search }) => createElement('p', null, params.id + search.page) },
+  })
+
+  const page = await handle(request('/42?page=2'))
+  expect(await page.text()).toContain('<p>44</p>')
 })

@@ -64,13 +64,8 @@ function copyRawInput(raw: RawSearch) {
 async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearch) {
   if (schema === undefined) return { value: raw }
 
-  const standard = schema['~standard']
-  if (standard?.version !== 1 || typeof standard.validate !== 'function') {
-    throw new TypeError('Expected a Standard Schema V1 route input validator.')
-  }
-
   const input = copyRawInput(raw)
-  const result = await standard.validate(input)
+  const result = await schema['~standard'].validate(input)
   if (result.issues) throw new InvalidRouteInput()
 
   return result

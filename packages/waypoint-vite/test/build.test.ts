@@ -341,6 +341,14 @@ async function buildRegisteredRoute(code: string) {
   }
 }
 
+test('a route can explicitly leave params and search undefined', async () => {
+  const { main } = await buildRegisteredRoute(
+    'export const params = undefined, search = undefined; export default () => null',
+  )
+
+  expect(main.exports).toEqual(['default'])
+})
+
 test('forwarding a registered schema keeps its implementation out of a view using another export', async () => {
   const { loaded, chunks } = await buildRegisteredRoute(`
     import * as other from '../index'
