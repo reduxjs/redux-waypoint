@@ -67,8 +67,8 @@ export function renderRouteChain(
   const { views, updates } = context
   const encodeRecord = createFlightRecordEncoder()
 
-  // A boundary owner in a streamed document waits only for the routes React reveals with it. A complete document has
-  // nothing to reveal early, so it waits for the whole region. Navigation checks each module as React reaches it.
+  // A route with an ErrorBoundary waits for the routes React reveals with it in a stream, or for the whole region
+  // in a complete document. Navigation checks each module as React reaches it.
   const presentationScope = context.mode === 'navigation' ? 'module' : rendering === 'complete' ? 'region' : 'boundary'
 
   /** Use the server's Redux snapshot for hydration. After navigation, the view uses the live browser store. */
@@ -82,7 +82,7 @@ export function renderRouteChain(
    * only the routes above that route.
    */
   function renderFailure(id: number, route: MatchedRoute, retryable: boolean, through: number) {
-    const { boundary } = route.owner
+    const { boundary } = route.errorRegion
     const snapshot = documentSnapshot()
 
     if (!boundary) {
@@ -127,7 +127,7 @@ export function renderRouteChain(
       const fallback = renderFailure(id, route, outcome.producer !== undefined, through)
 
       // On navigation, report an inherited error when the layout actually renders this child. An omitted child
-      // shouldn't replace the layout. A document has already sent the owner's view, so its ErrorBoundary shows here.
+      // shouldn't replace the layout. A document has already sent the declaring route's view, so the error shows here.
       if (context.mode === 'navigation' && !route.module.ErrorBoundary) return <NavigationFailure fallback={fallback} />
 
       return fallback

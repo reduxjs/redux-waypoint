@@ -83,7 +83,7 @@ async function navigationResponse(
   }
 
   lifetime.signal.throwIfAborted()
-  if (outerOutcome.status === 'failed' && !outerRoute.owner.boundary) return null
+  if (outerOutcome.status === 'failed' && !outerRoute.errorRegion.boundary) return null
 
   const { store } = document
   const state = store.getState()
