@@ -4,11 +4,12 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, expect, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../waypoint/src/index'
 import { deferred, readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { expectServerError } from './expected-server-error'
 import { sourceAliases } from './source-aliases'
 
 type Handler = (request: Request) => Promise<Response>
@@ -63,10 +64,6 @@ beforeAll(async () => {
     './fixtures/component-requests/',
   )
 }, 60_000)
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 afterAll(async () => {
   await Promise.all(directories.map((directory) => rm(directory, { recursive: true, force: true, maxRetries: 3 })))
@@ -187,6 +184,8 @@ test.each([
   ['updated', '<p>Selected 1, hook 1</p>'],
   ['failed', '<p>Child unavailable</p>'],
 ])('checks an initially ready child again when its streamed layout reveals it (%s)', async (mode, expected) => {
+  if (mode === 'failed') expectServerError('private selection details', 'Module "./delayed-index.tsx" failed.')
+
   const release = deferred<void>()
   const upstream = createServer(async (_request, response) => {
     await release.promise
@@ -337,6 +336,7 @@ test('a navigation shell names the update frames and client modules sent before 
 test.each(['document', 'navigation'] as const)(
   'in a %s, a route ErrorBoundary waits for the dispatch its deferred field made before failing',
   async (delivery) => {
+    expectServerError('private revision failure', 'Module "./revision.server.tsx" failed.')
     const flight = await revisionFlight(delivery, 'failed')
 
     expect(updateFrames(flight)).toEqual([{ slices: { revision: 1, title: 'loaded' } }, { slices: { revision: 2 } }])
@@ -345,7 +345,8 @@ test.each(['document', 'navigation'] as const)(
 )
 
 test('an ignored rejected field and an unreachable pending RSC child let the document finish', async () => {
-  const html = await (await handle(new Request('http://localhost/quiet/seed'))).text()
+  expectServerError('private unused field')
+  const html = await (await handle(new Request('http://localhost/quiet/rejected'))).text()
 
   expect(html).toContain('<p>Selected 1, hook 1, store 1</p>')
   expect(html).not.toContain('private unused field')
@@ -359,6 +360,7 @@ test('Flight preserves top-level raw record keys and null-prototype dictionaries
 })
 
 test('HEAD and GET answer a loader failure that no ErrorBoundary can show with a safe 500', async () => {
+  expectServerError('private root loader failure', 'Module "./quiet-layout.tsx" failed.', 2)
   const url = 'http://localhost/quiet/failure'
   const head = await handle(new Request(url, { method: 'HEAD' }))
 
@@ -393,6 +395,8 @@ test('a navigation returns a complete Flight representation without an HTML rend
 })
 
 test('an unowned loader failure before the first presentation still chooses the HTTP status', async () => {
+  expectServerError('private root loader failure', 'Module "./quiet-layout.tsx" failed.')
+
   const started = deferred<void>()
   const release = deferred<void>()
   const upstream = createServer(async (_request, response) => {
@@ -546,8 +550,7 @@ test('a component request answers with the component and the RTK Query entry its
 })
 
 test('a component request whose loader fails answers with a retryable failure and no server details', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {})
-
+  expectServerError('private summary failure', 'Component "components/ProjectSummary.tsx" failed.')
   const response = await requestSummary('{"projectId":"private"}')
   const flight = await response.text()
 
@@ -559,8 +562,10 @@ test('a component request whose loader fails answers with a retryable failure an
 })
 
 test('a component request with props its schema rejects fails without a retry, and its loader never runs', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {})
-
+  expectServerError(
+    'Managed component "components/ProjectSummary.tsx" received props its schema rejects.',
+    'Component "components/ProjectSummary.tsx" failed.',
+  )
   const response = await requestSummary('{"projectId":""}')
   const flight = await response.text()
 

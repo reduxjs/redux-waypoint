@@ -8,6 +8,7 @@ import * as v from 'valibot'
 import { expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { defineRoutes, index, layout, route } from '../../src'
 import { createRequestHandler } from '../../src/server/request'
 import { createDefaultStore } from '../../src/store'
@@ -129,6 +130,9 @@ test('a validator that edits its input cannot rewrite another module’s raw que
 })
 
 test('a reused module validates once and inherited failures render with the owning module’s inputs', async () => {
+  const failure = new Error('private')
+  expectConsoleError('Module "bad" failed.', failure)
+
   const parse = vi.fn((value: string) => Number(value))
   const group = {
     params: z.object({ id: z.string().transform(parse) }),
@@ -148,7 +152,7 @@ test('a reused module validates once and inherited failures render with the owni
         v.transform((x) => x.id),
       ),
       loader() {
-        throw new Error('private')
+        throw failure
       },
       default: () => null,
     },
@@ -204,6 +208,9 @@ test.each(['/', '/?size=private-value', '/?size=1&size=2', '/?size=%', '/?bad%FF
 )
 
 test('validator exceptions are safe internal errors and a disconnected request stops waiting for validation', async () => {
+  const failure = new Error('private validator exception')
+  expectConsoleError(failure)
+
   const gate = deferred<StandardSchemaV1.Result<unknown>>()
   const schema: StandardSchemaV1 = { '~standard': { version: 1, vendor: 'test', validate: () => gate.promise } }
   const store = vi.fn(createDefaultStore)
@@ -220,7 +227,7 @@ test('validator exceptions are safe internal errors and a disconnected request s
   abort.abort(new Error('Disconnected'))
   await expect(abandoned).rejects.toBe(abort.signal.reason)
   const live = handle(request('/'))
-  gate.reject(new Error('private validator exception'))
+  gate.reject(failure)
   const failed = await live
   expect(failed.status).toBe(500)
   expect(await failed.text()).not.toContain('private')

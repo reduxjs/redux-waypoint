@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createBuilder } from 'vite'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 
@@ -62,7 +63,14 @@ async function withTeamApp(run: (origin: string, browser: Browser, hold: HoldRea
             await browser.close()
           }
         },
-        { PROJECT_SERVICE_ORIGIN: service },
+        withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, [
+          ['Module "./section.tsx" failed.', 'The summary of section-red is unavailable'],
+          ['Module "./section.tsx" failed.', 'The summary of section-blue is unavailable'],
+          ['Module "./board.tsx" failed.', 'The summary of board-green is unavailable'],
+          ['Module "./board.tsx" failed.', 'The summary of board-teal is unavailable'],
+          ['Module "./tasks.tsx" failed.', 'The summary of tasks-apollo is unavailable'],
+          ['Module "./project.tsx" failed.', 'The summary of project-zephyr is unavailable'],
+        ]),
       )
     })
   } finally {

@@ -1,5 +1,7 @@
 import type { Locator, Page } from 'playwright-core'
 
+import type { ExpectedServerError } from '../../../../test/fixture-server-errors.ts'
+
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -23,6 +25,10 @@ test(
   'managed components keep their state through streaming, refreshes and navigations',
   { timeout: 120_000 },
   async (t) => {
+    const expectedServerErrors: ExpectedServerError[] = [
+      ['Component "components/ProjectNote.tsx" failed.', 'The project service failed to read the update (503)'],
+    ]
+
     await withBuiltWorkspace(async (workspace) => {
       const { origin, hold } = workspace
 
@@ -207,6 +213,6 @@ test(
           assert.deepEqual(errors, [])
         },
       )
-    })
+    }, expectedServerErrors)
   },
 )

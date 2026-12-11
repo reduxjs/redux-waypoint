@@ -9,13 +9,28 @@ import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
-async function listeningUrl(stdout: Readable): Promise<string> {
-  for await (const line of createInterface({ input: stdout })) {
-    const url = /^Listening at (http:\/\/127\.0\.0\.1:\d+)$/.exec(line)?.[1]
-    if (url) return url
-  }
+import { expectedErrorsKey } from './fixture-server-errors.ts'
 
-  throw new Error('The server exited before reporting its listening address.')
+/** Consume the CLI's readiness line and keep showing any other output from the application. */
+function listeningUrl(stdout: Readable): Promise<string> {
+  const lines = createInterface({ input: stdout, crlfDelay: Infinity })
+
+  return new Promise((resolve, reject) => {
+    let ready = false
+
+    lines.on('line', (line) => {
+      const url = !ready && /^Listening at (http:\/\/127\.0\.0\.1:\d+)$/.exec(line)?.[1]
+      if (url) {
+        ready = true
+        resolve(url)
+      } else {
+        process.stdout.write(line + '\n')
+      }
+    })
+    lines.once('close', () => {
+      if (!ready) reject(new Error('The server exited before reporting its listening address.'))
+    })
+  })
 }
 
 /** Start the installed bin directly so the test owns the server process on Windows and Unix. */
@@ -27,8 +42,11 @@ export async function withWaypointServer(
 ): Promise<void> {
   const { bin } = JSON.parse(await readFile(manifestPath, 'utf8'))
   const cliPath = resolve(dirname(manifestPath), bin['waypoint-server'])
+  const imports = environment[expectedErrorsKey]
+    ? ['--import', new URL('./fixture-server-errors.ts', import.meta.url).href]
+    : []
 
-  const server = spawn(process.execPath, [cliPath], {
+  const server = spawn(process.execPath, [...imports, cliPath], {
     cwd: applicationDir,
     env: { ...process.env, ...environment, HOST: '127.0.0.1', PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],

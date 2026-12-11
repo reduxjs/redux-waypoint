@@ -9,7 +9,7 @@ import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
 import { deliverChanges, startDelivery, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { fileURLToPath } from 'node:url'
-import { createServer, isRunnableDevEnvironment } from 'vite'
+import { createLogger, createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord } from '../../waypoint/src/modules/promise-reader'
@@ -35,10 +35,26 @@ let decode: typeof SsrCodec.decodeFlight
 let decodeDelivery: typeof SsrCodec.decodeDelivery
 
 beforeAll(async () => {
+  const logger = createLogger()
+  const { info } = logger
+
+  // Prebundling progress depends on the cache state and how quickly dependencies build.
+  logger.info = (message, options) => {
+    if (
+      message === '[optimizer] bundling dependencies...' ||
+      message === 'Re-optimizing dependencies because vite config has changed' ||
+      message === 'Re-optimizing dependencies because lockfile has changed'
+    )
+      return
+
+    info(message, options)
+  }
+
   server = await createServer({
     root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
     configFile: false,
     cacheDir: '.artifacts/flight-cache',
+    customLogger: logger,
     resolve: { alias: sourceAliases },
     plugins: [waypoint({ routes: [] })],
     server: { middlewareMode: true, hmr: false, watch: null },

@@ -5,6 +5,7 @@ import type { PresentationScope } from '../../src/server/module-runtime'
 import { createElement } from 'react'
 import { expect, test } from 'vitest'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { defineRoutes, index, layout } from '../../src/index'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
@@ -77,6 +78,9 @@ test('in the region scope that complete documents use, a boundary owner waits fo
 })
 
 test('a boundary owner still waits for a child that React reveals with it, and shows its failure in its place', async () => {
+  const failure = new Error('private page failure')
+  expectConsoleError('Module "page" failed.', failure)
+
   const title = deferred<string>()
   const read = readDocument(
     await shellApp('boundary', { page: { pending: false, title: title.promise } })(new Request('https://example.com/')),
@@ -84,7 +88,7 @@ test('a boundary owner still waits for a child that React reveals with it, and s
 
   expect(await read('Loading shell')).not.toContain('<h1>Shell</h1>')
 
-  title.reject(new Error('private page failure'))
+  title.reject(failure)
   const later = await read()
   expect(later).toContain('<p>Shell unavailable</p>')
   expect(later).not.toContain('<h1>Shell</h1>')
@@ -92,6 +96,9 @@ test('a boundary owner still waits for a child that React reveals with it, and s
 })
 
 test('a failure behind its own Pending after the owner appeared shows the owner’s ErrorBoundary where the child would be', async () => {
+  const failure = new Error('private page failure')
+  expectConsoleError('Module "page" failed.', failure)
+
   const title = deferred<string>()
   const read = readDocument(
     await shellApp('boundary', { page: { pending: true, title: title.promise } })(new Request('https://example.com/')),
@@ -99,7 +106,7 @@ test('a failure behind its own Pending after the owner appeared shows the owner�
 
   expect(await read('Loading page')).toContain('<h1>Shell</h1>')
 
-  title.reject(new Error('private page failure'))
+  title.reject(failure)
   const later = await read()
   expect(later).toContain('<p>Shell unavailable</p>')
   expect(later).not.toContain('private page failure')
@@ -124,6 +131,9 @@ test('an intermediate route’s Pending lets the owner appear before the routes 
 })
 
 test('a pending boundary owner shows a failure behind a Pending at once, without waiting for its own data', async () => {
+  const failure = new Error('private page failure')
+  expectConsoleError('Module "page" failed.', failure)
+
   const shell = deferred<string>()
   const title = deferred<string>()
   const read = readDocument(
@@ -134,7 +144,7 @@ test('a pending boundary owner shows a failure behind a Pending at once, without
 
   await read('Loading shell')
 
-  title.reject(new Error('private page failure'))
+  title.reject(failure)
   const later = await read('Shell unavailable')
   expect(later).not.toContain('<h1>')
   expect(later).not.toContain('private page failure')

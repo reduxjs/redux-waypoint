@@ -2,6 +2,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withBrowserFixture, withFixture } from './fixture.ts'
 
@@ -49,6 +50,7 @@ test(
         await page.getByText(/^Selected \d+, hook \d+, store \d+$/).waitFor()
 
         assert.equal(page.url(), origin + '/quiet/seed')
+        assert.equal(await page.getByText('Hidden Server Component pending').count(), 0)
 
         for (const [link, fallback, path] of [
           ['Managed child', 'Page pending', '/managed?wait'],
@@ -77,6 +79,12 @@ test(
   },
 )
 
+function failedChildEnvironment(service: string) {
+  return withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, [
+    ['Module "./required-child.server.tsx" failed.', 'Private child loader failure'],
+  ])
+}
+
 const failingChild = index('./required-child.server.tsx')
 const failureRoutes = defineRoutes([
   index('./navigation-menu.tsx'),
@@ -91,7 +99,7 @@ test('an unowned child failure ends a navigation whose outer selection is pendin
     hold('selection', 'update').succeed()
     const child = hold('child', 'detail')
 
-    await withFixture(failureRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin) => {
+    await withFixture(failureRoutes, failedChildEnvironment(service), async (origin) => {
       try {
         const [failure] = await Promise.all([
           fetch(origin + '/waiting?wait', {
@@ -126,7 +134,7 @@ for (const pending of [true, false]) {
       hold('selection', 'update').succeed()
       const child = hold('child', 'detail')
 
-      await withBrowserFixture(failureRoutes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+      await withBrowserFixture(failureRoutes, failedChildEnvironment(service), async (origin, browser) => {
         try {
           const page = await browser.newPage()
           page.setDefaultTimeout(8_000)

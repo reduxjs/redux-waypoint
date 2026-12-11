@@ -1,5 +1,6 @@
 import type { Browser, Page } from 'playwright-core'
 
+import type { ExpectedServerError } from '../../../../test/fixture-server-errors.ts'
 import type { HoldRead } from '../../../../test/project-service.ts'
 
 import { waypoint } from '@reduxjs/waypoint-vite'
@@ -12,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createBuilder } from 'vite'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
@@ -34,7 +36,10 @@ export type Workspace = {
 }
 
 /** Build the workspace app once, and serve it with a project service whose reads each test can hold. */
-export async function withBuiltWorkspace(run: (workspace: Workspace) => Promise<void>) {
+export async function withBuiltWorkspace(
+  run: (workspace: Workspace) => Promise<void>,
+  expectedErrors: readonly ExpectedServerError[] = [],
+) {
   const deployment = await mkdtemp(join(tmpdir(), 'waypoint-workspace-'))
 
   try {
@@ -64,7 +69,7 @@ export async function withBuiltWorkspace(run: (workspace: Workspace) => Promise<
             await browser.close()
           }
         },
-        { PROJECT_SERVICE_ORIGIN: service },
+        withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, expectedErrors),
       )
     })
   } finally {

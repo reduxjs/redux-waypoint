@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { expect, onTestFinished, test } from 'vitest'
 
+import { expectConsoleError } from '../../../test/expected-console-error'
 import { createNodeHandler } from '../src/index'
 
 async function listen(handle: Parameters<typeof createNodeHandler>[0], host = '127.0.0.1'): Promise<string> {
@@ -108,8 +109,11 @@ test('cancels the unused body for HEAD while preserving response metadata', asyn
 })
 
 test('serves an internal error when the handler rejects before sending headers', async () => {
+  const failure = new Error('private failure details')
+  expectConsoleError(failure)
+
   const origin = await listen(async () => {
-    throw new Error('private failure details')
+    throw failure
   })
   const response = await fetch(origin)
 

@@ -4,6 +4,7 @@ import { defineRoutes, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withBrowserFixture } from './fixture.ts'
 
@@ -69,7 +70,13 @@ for (const owner of ['client', 'server'] as const) {
     { timeout: 90_000 },
     async () => {
       await withProjectService(async (service, hold) => {
-        await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+        const ownerModule = owner === 'client' ? './client-owner.tsx' : './server-owner.server.tsx'
+        const environment = withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, [
+          [`Module "${ownerModule}" failed.`, 'Private upstream failure'],
+          ['Module "./linked-child.tsx" failed.', 'Private upstream failure'],
+        ])
+
+        await withBrowserFixture(routes, environment, async (origin, browser) => {
           const errors: string[] = []
 
           // In place of the route that declared it. The owner's first read fails, and its child's read isn't held.

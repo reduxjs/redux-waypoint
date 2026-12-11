@@ -1,5 +1,7 @@
 import type { Page } from 'playwright-core'
 
+import type { ExpectedServerError } from '../../../../test/fixture-server-errors.ts'
+
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -45,6 +47,10 @@ test(
   'RTK Query entries that the server delivers serve every reader in the browser',
   { timeout: 120_000 },
   async (t) => {
+    const expectedServerErrors: ExpectedServerError[] = [
+      ['Component "components/OpenTasks.tsx" failed.', { status: 503 }],
+    ]
+
     await withBuiltWorkspace(async (workspace) => {
       const { hold } = workspace
 
@@ -179,7 +185,7 @@ test(
         assert.equal(retried.browserRequests, 0)
         assert.deepEqual(errors, [])
       })
-    })
+    }, expectedServerErrors)
   },
 )
 
@@ -203,6 +209,11 @@ test(
   'a member’s RTK Query requests carry their credential from the request context',
   { timeout: 120_000 },
   async (t) => {
+    const expectedServerErrors: ExpectedServerError[] = [
+      ['Component "components/ProjectMembers.tsx" failed.', 'Only members of gamma can see its members.'],
+      ['Component "components/ProjectMembers.tsx" failed.', { status: 503 }],
+    ]
+
     await withBuiltWorkspace(async (workspace) => {
       const { origin, hold } = workspace
 
@@ -391,6 +402,6 @@ test(
           assert.deepEqual(errors, [])
         },
       )
-    })
+    }, expectedServerErrors)
   },
 )

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createBuilder } from 'vite'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 
@@ -56,7 +57,7 @@ async function withProjectApp(run: (origin: string, browser: Browser, hold: Hold
             await browser.close()
           }
         },
-        { PROJECT_SERVICE_ORIGIN: service },
+        withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, ['The project’s detail is unavailable']),
       )
     })
   } finally {

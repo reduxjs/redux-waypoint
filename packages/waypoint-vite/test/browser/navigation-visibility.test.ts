@@ -4,6 +4,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withBrowserFixture } from './fixture.ts'
 
@@ -148,7 +149,12 @@ function isFlight(request: Request) {
 
 test('a navigation keeps a page on screen until its destination can show', { timeout: 120_000 }, async (t) => {
   await withProjectService(async (service, hold) => {
-    await withBrowserFixture(routes, { PROJECT_SERVICE_ORIGIN: service }, async (origin, browser) => {
+    const environment = withExpectedServerErrors({ PROJECT_SERVICE_ORIGIN: service }, [
+      ['Module "./visibility/failing.tsx" failed.', 'Private upstream failure'],
+      ['Component "components/ProjectDetail.tsx" failed.', 'Project detail unavailable'],
+    ])
+
+    await withBrowserFixture(routes, environment, async (origin, browser) => {
       const page = await browser.newPage()
       page.setDefaultTimeout(10_000)
       await page.addInitScript(recordPage)

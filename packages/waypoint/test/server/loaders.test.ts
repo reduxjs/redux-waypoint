@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -320,6 +321,8 @@ test('resolves top-level fields concurrently and waits for unread fields before 
 
 test('propagates the first rejected field and observes later sibling rejections', async () => {
   const failure = new Error('Title failed')
+  expectConsoleError('Module "home" failed.', failure)
+
   const render = vi.fn(() => null)
 
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
@@ -345,6 +348,7 @@ test('propagates the first rejected field and observes later sibling rejections'
 
 test('observes later fields even if an earlier getter throws', async () => {
   const failure = new Error('Field access failed')
+  expectConsoleError('Module "home" failed.', failure)
 
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: {
@@ -368,6 +372,7 @@ test('observes later fields even if an earlier getter throws', async () => {
 
 test('propagates a rejected outer loader promise', async () => {
   const failure = new Error('The index could not load')
+  expectConsoleError('Module "home" failed.', failure)
 
   const handle = createDocumentHandler(defineRoutes([index('home')]), {
     home: { loader: () => Promise.reject(failure), default: () => null },
@@ -380,6 +385,8 @@ test('propagates a rejected outer loader promise', async () => {
 
 test('observes a later field rejection after a sibling loader throws', async () => {
   const failure = new Error('The layout could not load')
+  expectConsoleError('Module "shell" failed.', failure)
+
   const indexLoader = vi.fn(async () => {
     await setImmediate()
 
