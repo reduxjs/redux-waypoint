@@ -1,5 +1,4 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
-import type { MouseEvent } from 'react'
 
 import type { Delivery } from './delivery'
 import type { Destination } from './fetch-destination'
@@ -12,6 +11,7 @@ import { flushSync } from 'react-dom'
 
 import { createActionLedger } from './action-ledger'
 import { fetchDestination } from './fetch-destination'
+import { isFragmentOf, linkNavigation, loadsDocument, usesNativeNavigation } from './link-policy'
 import { DocumentRequired } from './model'
 import { navigationHistory } from './navigation-history'
 import { presentPage } from './navigation-presentation'
@@ -32,42 +32,6 @@ interface Visit {
 
 function pathAndSearch(url: URL) {
   return url.pathname + url.search
-}
-
-function isFragmentOf(url: URL, href: string) {
-  return url.href.includes('#') && url.href.split('#', 1)[0] === href.split('#', 1)[0]
-}
-
-/** Other schemes and fragments of the current address keep this document. */
-function loadsDocument(url: URL) {
-  return /^https?:$/.test(url.protocol) && !isFragmentOf(url, location.href)
-}
-
-/** During a fallback traversal the address bar can move before Flight replaces the visible page. */
-function usesNativeNavigation(url: URL, visible: URL) {
-  return (
-    url.origin !== location.origin ||
-    !/^https?:$/.test(url.protocol) ||
-    !!(url.username || url.password) ||
-    (isFragmentOf(url, location.href) && isFragmentOf(url, visible.href))
-  )
-}
-
-/** Let the browser handle shortcuts such as Ctrl-click to open a new tab. */
-function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>) {
-  return event.cancelable && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-}
-
-/**
- * Use native navigation for anchor attributes the Flight fetch wouldn't honor, including referrer policy and
- * link auditing.
- */
-function hasNativeLinkBehavior(link: HTMLAnchorElement) {
-  return (
-    ['ping', 'referrerpolicy', 'attributionsrc'].some((name) => link.hasAttribute(name)) ||
-    link.relList.contains('external') ||
-    link.relList.contains('noreferrer')
-  )
 }
 
 /**
@@ -365,18 +329,11 @@ export function createNavigationController(
 
     /** Intercept an eligible Link click only after the app's click handler has run. */
     follow(event, replace, scroll) {
-      if (!isPlainPrimaryClick(event)) return
+      const destination = linkNavigation(event, history.current.url)
+      if (!destination) return
 
-      const link = event.currentTarget
-      const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target')
-
-      // A download or a link targeting another window leaves the current page open.
-      if (link.hasAttribute('download') || (target && target.toLowerCase() !== '_self')) return
-
-      const url = new URL(link.href)
-
-      // The browser handles explicit targets and links that rely on native anchor behavior.
-      if (target != null || usesNativeNavigation(url, history.current.url) || hasNativeLinkBehavior(link)) {
+      const { url, native } = destination
+      if (native) {
         history.rememberScroll()
         cancelPending()
 

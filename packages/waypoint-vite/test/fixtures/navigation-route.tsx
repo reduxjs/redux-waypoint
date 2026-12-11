@@ -179,6 +179,9 @@ export default function Route({ data, loaderData, children }: RouteProps<Module>
       <Link to="/two/shared" download="project.html">
         Download
       </Link>
+      <Link to="/one/shared" referrerPolicy="no-referrer">
+        Link without referrer
+      </Link>
       <Link to="https://external.example/project">External</Link>
       <button disabled={!mounted} onClick={() => setCount(count + 1)}>
         Layout count {count}

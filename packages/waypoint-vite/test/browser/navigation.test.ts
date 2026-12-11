@@ -149,6 +149,15 @@ test('links preserve anchor defaults and fall back to the document handler', { t
     assert.equal(native.url(), origin + '/two/shared')
     assert.equal(flights.length, 0)
 
+    await page.getByRole('button', { name: 'Layout count 0', disabled: false }).waitFor()
+    const [privateRequest] = await Promise.all([
+      page.waitForRequest(origin + '/one/shared'),
+      link('Link without referrer').click(),
+    ])
+
+    assert.equal(privateRequest.isNavigationRequest(), true)
+    assert.equal(await privateRequest.headerValue('referer'), null)
+
     await page.route('https://external.example/**', (r) =>
       r.fulfill({ contentType: 'text/html', body: 'External destination' }),
     )
