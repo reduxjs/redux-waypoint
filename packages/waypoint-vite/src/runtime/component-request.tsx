@@ -36,18 +36,20 @@ export function serverComponent(file: string) {
   }
 }
 
+type ComponentRequestOptions = {
+  document: ComponentDocument
+  request: Request
+  modules: ComponentModules
+  updates: StateUpdates
+  isDocument: boolean
+  report: ReportFailure
+}
+
 /**
  * Bind managed components to this request's Redux store and route inputs. The root provides the renderer, and
  * each component starts loading when rendering reaches its JSX.
  */
-export function componentRequest(
-  document: ComponentDocument,
-  request: Request,
-  modules: ComponentModules,
-  updates: StateUpdates,
-  isDocument: boolean,
-  report: ReportFailure,
-) {
+export function componentRequest({ document, request, modules, updates, isDocument, report }: ComponentRequestOptions) {
   const { store, rawInputs, selectionSignal, context } = document
   const loadComponent = componentLoaders({ request, store, context }, rawInputs, selectionSignal, document.reader)
   const encodeRecord = createFlightRecordEncoder()

@@ -62,17 +62,22 @@ function shownContent(components: ComponentRequest, document: MatchedDocument, k
   )
 }
 
+type PageResponseOptions = Pick<FlightHandlerOptions, 'views' | 'renderHtml'> & {
+  document: MatchedDocument
+  lifetime: RenderLifetime
+  updates: StateUpdates
+  components?: ComponentRequest | undefined
+}
+
+type NavigationResponseOptions = PageResponseOptions & {
+  revalidate: boolean
+  shown?: readonly ComponentCall[] | undefined
+}
+
 /** Wait for the outer route or a failure it can present. Descendants suspend where React reaches them. */
-async function navigationResponse(
-  document: MatchedDocument,
-  views: ClientViews,
-  lifetime: RenderLifetime,
-  updates: StateUpdates,
-  renderHtml: RenderHtml,
-  revalidate: boolean,
-  components?: ComponentRequest,
-  shown: readonly ComponentCall[] = [],
-): Promise<Response | null> {
+async function navigationResponse(options: NavigationResponseOptions): Promise<Response | null> {
+  const { document, views, lifetime, updates, renderHtml, components, revalidate, shown = [] } = options
+
   // A matched destination always has at least one node in its ancestor chain.
   const outerRoute = document.routes[0]!
 
@@ -161,15 +166,10 @@ async function navigationResponse(
  * what to render. If a failure has no error boundary and the HTML shell hasn't started, the handler can still
  * return a 500.
  */
-async function documentResponse(
-  document: MatchedDocument,
-  views: ClientViews,
-  lifetime: RenderLifetime,
-  updates: StateUpdates,
-  renderHtml: RenderHtml,
-  components?: ComponentRequest,
-): Promise<Response | null> {
+async function documentResponse(options: PageResponseOptions): Promise<Response | null> {
+  const { document, views, lifetime, updates, renderHtml, components } = options
   const { signal } = lifetime
+
   function onError(error: unknown) {
     if (isReportedFlightError(error)) lifetime.failRender()
     else lifetime.onError(error)
@@ -257,7 +257,14 @@ async function componentResponse(
   const updates = new StateUpdates(document.store, reportDroppedSlices(file, lifetime.report))
   updates.follow()
 
-  const components = componentRequest(document, request, modules, updates, false, lifetime.report)
+  const components = componentRequest({
+    document,
+    request,
+    modules,
+    updates,
+    isDocument: false,
+    report: lifetime.report,
+  })
   const model: ComponentContent = { component: components.render(file, caller) }
 
   const body = encodeDelivery(
@@ -308,17 +315,25 @@ export function createFlightHandler({
     const kind = pageFlightKind(request)
     const updates = new StateUpdates(document.store)
     const components = componentModules.size
-      ? componentRequest(document, request, componentModules, updates, kind === undefined, lifetime.report)
+      ? componentRequest({
+          document,
+          request,
+          modules: componentModules,
+          updates,
+          isDocument: kind === undefined,
+          report: lifetime.report,
+        })
       : undefined
+    const page = { document, views, lifetime, updates, renderHtml, components }
 
     if (kind !== undefined) {
       lifetime.requireNoStore()
       const revalidate = kind === 'revalidation'
-      const shown = revalidate ? readRefreshComponents(request, loadable) : []
-      return navigationResponse(document, views, lifetime, updates, renderHtml, revalidate, components, shown)
+      const shown = revalidate ? readRefreshComponents(request, loadable) : undefined
+      return navigationResponse({ ...page, revalidate, shown })
     }
 
-    return documentResponse(document, views, lifetime, updates, renderHtml, components)
+    return documentResponse(page)
   }
 
   const endpoint: ComponentEndpoint | undefined = loadable.size
