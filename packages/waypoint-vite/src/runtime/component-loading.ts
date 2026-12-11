@@ -1,19 +1,12 @@
 import type { NavigationController } from '@reduxjs/waypoint/internal/navigation'
 
-import type {
-  ComponentContent,
-  ComponentEntry,
-  ComponentLoads,
-  DocumentStore,
-  FlightDelivery,
-  LoadedComponent,
-} from './model'
+import type { ComponentContent, ComponentEntry, ComponentLoads, DocumentStore, LoadedComponent } from './model'
 import type { ReceivedUpdates } from './state-updates'
 
 import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from '@reduxjs/waypoint/internal/selection'
-import { createFromReadableStream } from '@vitejs/plugin-rsc/browser'
 
+import { decodeDelivery, decodeFlight } from './flight-browser'
 import { flightType, hasFlightBody } from './flight-protocol'
 import { isNavigating, isWebAddress } from './route-actions'
 import { readStateUpdates } from './state-updates'
@@ -140,8 +133,7 @@ export function createComponentLoads(
       throw new Error(`Managed component "${file}" failed to load (${answer.status}).`)
     }
 
-    const { content, updates } = await createFromReadableStream<FlightDelivery>(answer.body)
-    if (!content?.getReader || !updates?.getReader) throw new Error('Unexpected Waypoint streams.')
+    const { content, updates } = await decodeDelivery(answer.body)
 
     // Apply results as soon as they arrive, so a view never waits for frames nobody is applying.
     const received = readStateUpdates(updates, requestSignal)
@@ -150,7 +142,7 @@ export function createComponentLoads(
       fail(error)
     })
 
-    const model = await createFromReadableStream<ComponentContent>(content)
+    const model = await decodeFlight<ComponentContent>(content)
     if (!model || !('component' in model)) throw new Error('Unexpected Waypoint component.')
 
     return { content: model.component, updates: fenceUpdates(received, failed) }
