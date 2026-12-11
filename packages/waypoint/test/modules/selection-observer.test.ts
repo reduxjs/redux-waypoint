@@ -45,11 +45,11 @@ test('only a change to a selected field publishes a new snapshot', () => {
     expect(notify).toHaveBeenCalledOnce()
 
     const current = observer.getSnapshot()
-    expect(current).toMatchObject({ status: 'ready', value: { data: { [key]: 'subtitle', id: '42' } } })
+    expect(current).toMatchObject({ status: 'ready', fields: { data: { [key]: 'subtitle', id: '42' } } })
     if (current.status !== 'ready') throw new Error('Expected a ready selection')
 
-    expect(current.value.data.stable).toBe(stable)
-    expect(current.value.loaderData).toBe(record.raw)
+    expect(current.fields.data.stable).toBe(stable)
+    expect(current.fields.loaderData).toBe(record.raw)
   } finally {
     stop()
   }
@@ -82,7 +82,7 @@ test.each(['resolve', 'reject'] as const)('detaches superseded dependencies befo
   expect(select).toHaveBeenCalledTimes(calls)
 
   // A fresh subscriber can read work that settled while the view was unmounted.
-  expect(observer.getSnapshot()).toMatchObject({ status: 'ready', value: { data: { text: 'current' } } })
+  expect(observer.getSnapshot()).toMatchObject({ status: 'ready', fields: { data: { text: 'current' } } })
 })
 
 test('unmount during a Redux notification releases the pending field listener', () => {

@@ -89,8 +89,8 @@ export function createSelectionReader() {
 
 export type SelectionReader = ReturnType<typeof createSelectionReader>
 
-type Fields = Record<string, unknown>
-type ReadySnapshot = { status: 'ready'; data: Fields }
+type DataRecord = Record<string, unknown>
+type ReadySnapshot = { status: 'ready'; data: DataRecord }
 type PendingSnapshot = { status: 'pending'; dependencies: ReadonlySet<TrackedPromise> }
 type RouteSnapshot = ReadySnapshot | PendingSnapshot | { status: 'failed'; retryable?: true }
 
@@ -116,9 +116,9 @@ function sameStoreSnapshot(current: DocumentState, server: DocumentState) {
 
 type ReachedRoute<State extends DocumentState, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {
   select: ModuleSelector<State, Inputs>
-  loaderData: Fields
+  loaderData: DataRecord
   /** The selected data used for the server render. */
-  data: Fields
+  data: DataRecord
   /**
    * The Redux snapshot SSR used. While the browser store still matches, we can show the server data even if a
    * dependency is still pending.
@@ -185,12 +185,17 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
   let lastReady: ReadySnapshot | undefined
 
   /** Decide whether the previous data still matches what this pending selection can show. */
-  function readyWhilePending(available: Fields | undefined): ReadySnapshot | undefined {
+  function readyWhilePending(availableData: DataRecord | undefined): ReadySnapshot | undefined {
     // Hydration may receive a projection before its raw dependencies.
     if (snapshot && sameStoreSnapshot(store.getState(), snapshot)) return serverSnapshot
 
     // A background update can add work while all previously displayed fields are still usable.
-    if (lastReady && available && Reflect.ownKeys(available).length > 0 && equalFields(lastReady.data, available)) {
+    if (
+      lastReady &&
+      availableData &&
+      Reflect.ownKeys(availableData).length > 0 &&
+      equalFields(lastReady.data, availableData)
+    ) {
       return lastReady
     }
   }
@@ -201,13 +206,13 @@ export function createRouteSelection<State extends DocumentState, Inputs extends
     switch (selection.status) {
       case 'ready': {
         const previous = lastReady ?? serverSnapshot
-        const selected = selection.value.data
+        const selectedData = selection.fields.data
 
-        lastReady = equalFields(previous.data, selected) ? previous : { status: 'ready', data: selected }
+        lastReady = equalFields(previous.data, selectedData) ? previous : { status: 'ready', data: selectedData }
         return lastReady
       }
       case 'pending':
-        lastReady = readyWhilePending(selection.available)
+        lastReady = readyWhilePending(selection.availableData)
         return lastReady ?? selection
       case 'failed':
         lastReady = undefined
