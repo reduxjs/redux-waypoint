@@ -4,7 +4,7 @@ import type { DocumentRendering, RequestContext } from '../request-context'
 import type { RouteMatch } from '../routing/match-routes'
 import type { RouteState } from '../store'
 import type { FormSubmission } from './actions'
-import type { ComponentCall, IsLoadable } from './component-requests'
+import type { ComponentCall } from './component-requests'
 import type { BoundModule, DocumentState, DocumentStore } from './module-binding'
 import type { RoutePresentation } from './module-runtime'
 import type { ActivePage, RenderLifetime } from './request-lifetime'
@@ -56,7 +56,7 @@ export type ComponentDocument = Pick<MatchedDocument, 'reader' | 'rawInputs' | '
 
 /** The renderer that answers component requests, and the components the browser may ask for. */
 export interface ComponentEndpoint {
-  isLoadable: IsLoadable
+  loadable: ReadonlySet<string>
   render(
     call: ComponentCall,
     component: ComponentDocument,

@@ -192,3 +192,23 @@ test(
     })
   },
 )
+
+test('a client-only occurrence explains why its server loader has no result', { timeout: 120_000 }, async () => {
+  await withDevelopmentWorkspace(async (workspace) => {
+    workspace.hold('alpha', 'update').succeed()
+    workspace.hold('beta', 'update').succeed()
+    const extra = workspace.hold('extra', 'update')
+    const record = await openPage(workspace)
+    const { page } = record
+    await page.goto('/notes/alpha', firstLoad)
+    await hydrated(page)
+
+    await page.getByRole('button', { name: 'Show another note' }).click()
+    const error = page.getByRole('alert').filter({ hasText: 'Note for extra is unavailable' })
+    await error.waitFor()
+
+    assert.match(await error.innerText(), /managed component "components\/ProjectNote\.tsx".*Export a props schema/)
+    assert.deepEqual(record.componentRequests, [])
+    assert.equal(extra.requests, 0)
+  })
+})

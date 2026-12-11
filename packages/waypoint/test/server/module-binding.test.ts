@@ -31,3 +31,19 @@ test('rejects a layout that exports props as well as a page', () => {
 
   expect(() => bindModules(routes, modules)).toThrow('Route module "projects" cannot export props')
 })
+
+test.each(['params', 'search'] as const)('rejects a malformed %s export when binding the route', (name) => {
+  for (const schema of [
+    null,
+    {},
+    { '~standard': null },
+    { '~standard': { version: 2, validate() {} } },
+    { '~standard': { version: 1, validate: true } },
+  ]) {
+    const project = { default: () => null, [name]: schema }
+
+    expect(() => bindModules(routes, { projects: { default: () => null }, project })).toThrow(
+      `Route module "project" must export ${name} as a Standard Schema V1 validator`,
+    )
+  }
+})

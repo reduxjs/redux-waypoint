@@ -229,6 +229,38 @@ test('a component without a loader cannot export props', async () => {
   ).rejects.toThrow('managed component "components/Picker.tsx": A props schema requires a loader.')
 })
 
+test('a malformed managed props schema fails when the built handler starts', async () => {
+  const app = await mkdtemp(join(root, '.component-props-'))
+  const output = join(app, 'dist')
+
+  try {
+    await mkdir(join(app, 'components'))
+    await writeFile(
+      join(app, 'components/Card.tsx'),
+      `
+      export const props = { '~standard': { version: 2, validate(value) { return { value } } } }
+      export function loader() { return {} }
+      export default function Card() { return null }
+    `,
+    )
+    const builder = await createBuilder({
+      root: app,
+      configFile: false,
+      logLevel: 'silent',
+      resolve: { alias: sourceAliases },
+      plugins: [waypoint({ routes: defineRoutes([]) })],
+      build: { outDir: output },
+    })
+    await builder.buildApp()
+
+    await expect(import(pathToFileURL(join(output, 'server.mjs')).href)).rejects.toThrow(
+      'Managed component "components/Card.tsx" must export props as a Standard Schema V1 validator.',
+    )
+  } finally {
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
+
 test('a route cannot export props', async () => {
   await expect(
     buildRegisteredRoute("export { search as props } from '../index.schema'\nexport default () => null"),
@@ -340,6 +372,14 @@ async function buildRegisteredRoute(code: string) {
     await rm(directory, { recursive: true, force: true, maxRetries: 3 })
   }
 }
+
+test('a route can explicitly leave params and search undefined', async () => {
+  const { main } = await buildRegisteredRoute(
+    'export const params = undefined, search = undefined; export default () => null',
+  )
+
+  expect(main.exports).toEqual(['default'])
+})
 
 test('forwarding a registered schema keeps its implementation out of a view using another export', async () => {
   const { loaded, chunks } = await buildRegisteredRoute(`

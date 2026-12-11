@@ -54,7 +54,19 @@ describe('an action’s revalidate option', () => {
 
 test('an action without input rejects preserved field names and malformed explicit schemas', () => {
   expect(() => action({ preserve: ['name'], handler() {} } as never)).toThrow(/no fields to preserve/)
-  for (const input of [null, undefined, {}, false]) {
+  for (const input of [
+    null,
+    undefined,
+    {},
+    false,
+    { '~standard': { version: 2, validate() {} } },
+    { '~standard': { version: 1 } },
+  ]) {
     expect(() => action({ input, handler() {} } as never)).toThrow(/must be a Standard Schema/)
   }
+})
+
+test('an action accepts a callable Standard Schema at declaration', () => {
+  const schema = Object.assign(() => {}, { '~standard': z.string()['~standard'] })
+  expect(action({ input: schema, handler: (value) => value }).input).toBe(schema)
 })

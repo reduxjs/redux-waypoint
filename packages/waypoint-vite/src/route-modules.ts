@@ -43,7 +43,6 @@ function exportView(names: string[], file: string) {
 function componentFacade(file: string, component: ComponentFile, analysis: RouteAnalysis, server: boolean) {
   const localFile = './' + basename(file)
   const componentKey = JSON.stringify(component.file)
-  const loading = !component.loader ? 'none' : component.props ? 'browser' : 'server'
   const names = server ? analysis.referenceExports : analysis.viewExports
   const namedViewExports = exportView(
     names.filter((name) => name !== 'default'),
@@ -58,6 +57,9 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
       namedViewExports,
     ].join('\n')
   }
+
+  // All builds use the discovered export names. Core checks the evaluated data exports before admitting requests.
+  const loading = !component.loader ? 'none' : component.props ? 'browser' : 'server'
 
   return [
     `import { bindComponent } from ${JSON.stringify(runtimeModulePath('component-view.tsx'))}`,
