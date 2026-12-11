@@ -377,6 +377,12 @@ test('a redirect that arrives as its delivery ends moves no page', async () => {
 
 test.each([
   ['an error status', new Response('Server error', { status: 500 })],
+  [
+    'a non-200 Flight response',
+    new Response('Missing', { status: 404, headers: { 'Content-Type': 'text/x-component' } }),
+  ],
+  ['a Flight response without a body', new Response(null, { headers: { 'Content-Type': 'text/x-component' } })],
+  ['a non-web redirect', new Response(null, { status: 204, headers: { 'X-Waypoint-Redirect': 'javascript:void(0)' } })],
   ['a response that is not Flight', new Response('<!DOCTYPE html>', { headers: { 'Content-Type': 'text/html' } })],
 ])('a request fails on %s', async (_, response) => {
   const { answer } = stubFetch()

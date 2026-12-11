@@ -337,13 +337,16 @@ export async function runAction(
   }
 }
 
+function redirectLocation(response: Response) {
+  return response.status >= 300 && response.status < 400 ? response.headers.get('Location') : null
+}
+
 /**
  * A browser repeats a form's POST for a 307 or 308 redirect. An action's redirect shows the next page, so a native
  * submission follows any redirect with a GET, as Waypoint's fetch does. Keep the other headers, such as cookies.
  */
 export function withSeeOther(response: Response): Response {
-  const location = response.headers.get('Location')
-  if (response.status < 300 || response.status >= 400 || response.status === 303 || location === null) return response
+  if (response.status === 303 || redirectLocation(response) === null) return response
 
   discardResponse(response)
 
@@ -358,8 +361,8 @@ export function withSeeOther(response: Response): Response {
  * and keep the other headers, including cookies.
  */
 export function withVisibleRedirect(response: Response): Response {
-  const location = response.headers.get('Location')
-  if (response.status < 300 || response.status >= 400 || location === null) return response
+  const location = redirectLocation(response)
+  if (location === null) return response
 
   discardResponse(response)
 

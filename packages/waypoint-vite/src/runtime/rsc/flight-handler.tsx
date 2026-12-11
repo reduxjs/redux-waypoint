@@ -363,11 +363,7 @@ export function createFlightHandler({
     let response = await handle(request)
 
     // Preserve the exact Location for Flight, before Fetch hides whether the redirect supplied a fragment.
-    if (
-      kind === 'navigation' &&
-      [301, 302, 303, 307, 308].includes(response.status) &&
-      response.headers.has('Location')
-    ) {
+    if (kind === 'navigation' && [301, 302, 303, 307, 308].includes(response.status)) {
       response = withVisibleRedirect(response)
     }
 

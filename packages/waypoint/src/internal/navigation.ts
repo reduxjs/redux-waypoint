@@ -11,6 +11,7 @@ export {
   invalidStatus,
   isJsonType,
   jsonType,
+  mediaType,
   redirectHeader,
 } from '../actions/protocol'
 export { discardResponse } from '../modules/response'

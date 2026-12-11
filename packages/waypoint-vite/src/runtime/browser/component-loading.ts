@@ -9,7 +9,6 @@ import type {
 } from '../shared/flight-model'
 import type { ReceivedUpdates } from '../shared/state-updates'
 
-import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import {
   componentHeader,
   componentPropsHeader,
@@ -17,8 +16,8 @@ import {
   maxComponentHeaderLength,
 } from '@reduxjs/waypoint/internal/selection'
 
-import { flightType, hasFlightBody } from '../shared/flight-protocol'
-import { isNavigating, isWebAddress } from '../shared/route-actions'
+import { flightBody, flightType } from '../shared/flight-protocol'
+import { isNavigating, webRedirect } from '../shared/route-actions'
 import { readStateUpdates } from '../shared/state-updates'
 import { decodeDelivery, decodeFlight } from './flight-decoder'
 
@@ -132,19 +131,20 @@ export function createComponentLoads(
     // Middleware may redirect, for example when the session ended. Like an action's redirect, it moves only the page
     // that asked, never a page that replaced this request's delivery. A navigation that is loading decides where the
     // user goes, so the redirect waits for it. If it ends without leaving the page, the redirect still applies.
-    const redirect = answer.headers.get(redirectHeader)
-    if (redirect !== null && isWebAddress(redirect)) {
+    const redirect = webRedirect(answer)
+    if (redirect !== null) {
       await navigationSettled(navigation, requestSignal)
       if (!requestSignal.aborted && navigation.currentVisit() === visit) navigation.navigate(redirect, false)
 
       return abandoned
     }
 
-    if (answer.status !== 200 || !hasFlightBody(answer) || !answer.body) {
+    const body = answer.status === 200 ? flightBody(answer) : null
+    if (!body) {
       throw new Error(`Managed component "${file}" failed to load (${answer.status}).`)
     }
 
-    const { content, updates } = await decodeDelivery(answer.body)
+    const { content, updates } = await decodeDelivery(body)
 
     // Apply results as soon as they arrive, so a view never waits for frames nobody is applying.
     const received = readStateUpdates(updates, requestSignal)
