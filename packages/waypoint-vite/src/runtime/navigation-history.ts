@@ -5,6 +5,18 @@ export interface HistoryEntry {
   url: URL
 }
 
+/** The controller owns the visit that the browser delays between a traversal's two phases. */
+interface TraversalHandlers {
+  intercept(target: HistoryEntry): {
+    signal: AbortSignal
+    prepare(): Promise<void>
+    commit(): void
+    cancel(): void
+  }
+  traverse(target: HistoryEntry | undefined): void
+  fragment(): void
+}
+
 type ScrollPosition = { left: number; top: number }
 
 const topOfPage: ScrollPosition = { left: 0, top: 0 }
@@ -67,15 +79,17 @@ export function navigationHistory() {
     if (location.href === current.url.href) rememberScroll()
   }
 
+  function isFragmentChange(url: URL) {
+    return url.href !== current.url.href && url.pathname === current.url.pathname && url.search === current.url.search
+  }
+
   /**
    * A fragment gets its own history entry. Restore its saved scroll position if the user has visited that entry
    * before.
    */
   function recordFragment() {
     const url = new URL(location.href)
-    const samePage = url.pathname === current.url.pathname && url.search === current.url.search
-
-    if (url.href === current.url.href || !samePage) return
+    if (!isFragmentChange(url)) return
 
     const nativeKey = window.navigation?.currentEntry?.key
     const key = (nativeKey && keysByNativeEntry.get(nativeKey)) || browserEntryKey() || newKey()
@@ -88,13 +102,68 @@ export function navigationHistory() {
     if (saved) window.scrollTo({ ...saved, behavior: 'instant' })
   }
 
+  function listenForTraversals(signal: AbortSignal, handlers: TraversalHandlers) {
+    // Between precommit and commit, popstate can announce the entry the Navigation API is about to show.
+    let intercepted: HistoryEntry | undefined
+
+    function beforeTraversal(event: NavigateEvent) {
+      if (!canInterceptTraversal(event)) return
+
+      const { destination } = event
+      const key = keysByNativeEntry.get(destination.key)
+      if (!key || !destination.url) return
+
+      const target = { key, url: new URL(destination.url) }
+      const traversal = handlers.intercept(target)
+
+      function clearIntercept() {
+        if (intercepted === target) intercepted = undefined
+      }
+
+      function abort() {
+        clearIntercept()
+        traversal.cancel()
+      }
+
+      event.signal.addEventListener('abort', abort, { once: true, signal })
+
+      event.intercept({
+        scroll: 'manual',
+        focusReset: 'manual',
+        async precommitHandler() {
+          await traversal.prepare()
+          traversal.signal.throwIfAborted()
+          intercepted = target
+        },
+        async handler() {
+          clearIntercept()
+          event.signal.removeEventListener('abort', abort)
+          traversal.commit()
+        },
+      })
+    }
+
+    function popstate() {
+      const key = browserEntryKey()
+      const url = new URL(location.href)
+      const target = key ? { key, url } : undefined
+      if (intercepted || (url.href === current.url.href && target?.key === current.key)) return
+
+      if (isFragmentChange(url)) handlers.fragment()
+      else handlers.traverse(target)
+    }
+
+    window.navigation?.addEventListener('navigate', beforeTraversal, { signal })
+    window.addEventListener('popstate', popstate, { signal })
+  }
+
   return {
     get current() {
       return current
     },
 
     /** Track history and scroll events for as long as this document is mounted. */
-    mount(signal: AbortSignal) {
+    mount(signal: AbortSignal, handlers: TraversalHandlers) {
       tagBrowserEntry(current.key, current.url)
 
       // Disable the browser's automatic restoration while Waypoint restores scroll positions.
@@ -111,6 +180,7 @@ export function navigationHistory() {
 
       window.addEventListener('scroll', recordScroll, { passive: true, signal })
       window.addEventListener('hashchange', recordFragment, { signal })
+      listenForTraversals(signal, handlers)
     },
 
     rememberScroll,
@@ -125,23 +195,6 @@ export function navigationHistory() {
 
       history.replaceState({ ...history.state, waypointReloaded: true }, '')
       return true
-    },
-
-    /** Read the key after popstate fires so Back and Forward can reuse the entry the browser just selected. */
-    traversedEntry(): HistoryEntry | undefined {
-      const key = browserEntryKey()
-
-      if (key) return { key, url: new URL(location.href) }
-    },
-
-    /** Find the destination entry while the browser can still delay the traversal. */
-    interceptableTraversal(event: NavigateEvent): HistoryEntry | undefined {
-      if (!canInterceptTraversal(event)) return
-
-      const { destination } = event
-      const key = keysByNativeEntry.get(destination.key)
-
-      if (key && destination.url) return { key, url: new URL(destination.url) }
     },
 
     commit(url: URL, action: NavigationAction, target?: HistoryEntry) {

@@ -728,6 +728,7 @@ for (const mode of ['navigation', 'popstate']) {
         assert.ok(await markerInView())
         assert.equal(await page.locator('#note').textContent(), 'my note')
 
+        const beforeBack = flights.length
         await page.evaluate('scrollTo(0, 545)')
         await page.goBack()
         await page.locator('#loaded').filter({ hasText: '/one/shared' }).waitFor()
@@ -738,6 +739,12 @@ for (const mode of ['navigation', 'popstate']) {
         await page.locator('#loaded').filter({ hasText: '/two/new' }).waitFor()
         assert.equal(await scroll(), 545)
         assert.equal(await focus(), 'loaded')
+
+        // Back and Forward each fetch one page, including when the browser fires both navigate and popstate.
+        assert.deepEqual(
+          flights.slice(beforeBack).map((url) => new URL(url).pathname),
+          ['/one/shared', '/two/new'],
+        )
 
         const count = flights.length
         await link('Jump to marker').click()

@@ -30,10 +30,6 @@ interface Visit {
   actionCheckpoint: number
 }
 
-function pathAndSearch(url: URL) {
-  return url.pathname + url.search
-}
-
 /**
  * Pending requests own no visible content. The committed stream stays live until
  * its replacement commits, including while the browser prepares a history traversal.
@@ -72,7 +68,7 @@ export function createNavigationController(
 
     const visit = { url, action, target, request: new AbortController(), actionCheckpoint: actionLedger.checkpoint }
     pending = visit
-    publish({ state: 'loading', destination: pathAndSearch(url) + url.hash, action })
+    publish({ state: 'loading', destination: url.pathname + url.search + url.hash, action })
 
     return visit
   }
@@ -347,80 +343,45 @@ export function createNavigationController(
     },
   }
 
+  /** Start the visit before the browser moves. Even a failed load waits for that entry before recovering. */
+  function interceptTraversal(target: HistoryEntry) {
+    const visit = beginVisit(target.url, 'traverse', target)
+    let prepared: Destination | undefined
+    let loadError: unknown
+
+    return {
+      signal: visit.request.signal,
+      async prepare() {
+        try {
+          prepared = await fetchDestination(visit.url, visit.request.signal)
+        } catch (error) {
+          if (visit.request.signal.aborted) throw error
+          loadError = error
+        }
+      },
+      commit() {
+        if (prepared) commitDestination(visit, prepared)
+        else recoverFailedLoad(visit, undefined, loadError)
+      },
+      cancel: () => cancelPending(visit),
+    }
+  }
+
   /** Listen for Back, Forward, and page exit while the document is mounted. */
   function mount() {
     const mounted = new AbortController()
     const { signal } = mounted
-    history.mount(signal)
-
-    // Remember which entry the Navigation API will commit so popstate doesn't start a second visit.
-    let intercepted: HistoryEntry | undefined
-
-    /** Without an intercepted traversal, popstate fires after the browser has already changed the URL. */
-    function popstate() {
-      const target = history.traversedEntry()
-      const url = new URL(location.href)
-      const { current } = history
-
-      const alreadyCurrent = url.href === current.url.href && target?.key === current.key
-      if (intercepted || alreadyCurrent) return
-
-      const fragmentOnly = pathAndSearch(url) === pathAndSearch(current.url) && url.href !== current.url.href
-
-      if (fragmentOnly) {
-        // hashchange runs after the browser has scrolled to its fragment.
-        cancelPending()
-      } else if (target) {
-        void navigateTo(url, 'traverse', { target })
-      } else {
-        cancelPending()
-        reloadDocument()
-      }
-    }
-
-    /**
-     * When the browser supports delaying Back or Forward, fetch Flight before the URL changes. Otherwise handle
-     * the new address in popstate.
-     */
-    function beforeTraversal(event: NavigateEvent) {
-      const target = history.interceptableTraversal(event)
-      if (!target) return
-
-      const visit = beginVisit(target.url, 'traverse', target)
-      let prepared: Destination | undefined
-      let loadError: unknown
-
-      const abort = () => {
-        if (intercepted === target) intercepted = undefined
-        cancelPending(visit)
-      }
-
-      event.signal.addEventListener('abort', abort, { once: true })
-
-      event.intercept({
-        scroll: 'manual',
-        focusReset: 'manual',
-        /** Prepare the destination while the browser still shows the previous entry. */
-        async precommitHandler() {
-          try {
-            prepared = await fetchDestination(visit.url, visit.request.signal)
-            visit.request.signal.throwIfAborted()
-          } catch (error) {
-            if (visit.request.signal.aborted) throw error
-            // Let the browser enter the requested entry first, then handle the failed load.
-            loadError = error
-          }
-          intercepted = target
-        },
-        /** Once the URL changes, show the prepared page or load the document if the fetch failed. */
-        async handler() {
-          intercepted = undefined
-          event.signal.removeEventListener('abort', abort)
-          if (prepared) commitDestination(visit, prepared)
-          else recoverFailedLoad(visit, undefined, loadError)
-        },
-      })
-    }
+    history.mount(signal, {
+      intercept: interceptTraversal,
+      fragment: cancelPending,
+      traverse(target) {
+        if (target) void navigateTo(target.url, 'traverse', { target })
+        else {
+          cancelPending()
+          reloadDocument()
+        }
+      },
+    })
 
     /** Stop both the pending fetch and the current page's stream when the user leaves the document. */
     function leave() {
@@ -439,8 +400,6 @@ export function createNavigationController(
       if (event.persisted) void navigateTo(new URL(location.href), 'revalidate')
     }
 
-    window.navigation?.addEventListener('navigate', beforeTraversal, { signal })
-    window.addEventListener('popstate', popstate, { signal })
     window.addEventListener('pagehide', leave, { signal })
     window.addEventListener('pageshow', restore, { signal })
 
