@@ -5,6 +5,7 @@ export type { ComponentCall } from './component-requests'
 export type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
 export type { ComponentDocument, ComponentEndpoint, MatchedDocument, RenderDocument, RenderLifetime } from './request'
 
+export { copyDocumentAttributes } from '../document-attributes'
 export { withVisibleRedirect } from './actions'
 export { originalFields } from '../modules/promise-reader'
 export { componentLoaders } from './component-loaders'

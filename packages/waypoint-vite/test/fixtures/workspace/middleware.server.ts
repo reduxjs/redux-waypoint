@@ -1,5 +1,7 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
+import { documentAttributes } from '@reduxjs/waypoint'
+
 import { currentUser, readCookie, serviceOrigin, serviceToken, sessionCookie, users } from './session'
 
 /** Identify the user from the session cookie. Anonymous requests set every key too, so readers never fail. */
@@ -13,4 +15,13 @@ const session: RequestMiddleware = ({ request, context }) => {
   context.set(serviceOrigin, process.env.PROJECT_SERVICE_ORIGIN ?? '')
 }
 
-export const middleware: RequestMiddleware[] = [session]
+const shell: RequestMiddleware = ({ request, context }) => {
+  const path = new URL(request.url).pathname
+  context.set(documentAttributes, {
+    html: { lang: 'en', dir: 'ltr', 'data-document': path },
+    head: { id: 'workspace-head' },
+    body: { className: 'workspace', 'aria-label': 'Project workspace' },
+  })
+}
+
+export const middleware: RequestMiddleware[] = [session, shell]

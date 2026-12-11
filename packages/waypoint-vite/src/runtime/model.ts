@@ -1,4 +1,4 @@
-import type { ErrorBoundaryProps, RequestContext } from '@reduxjs/waypoint'
+import type { DocumentAttributes, ErrorBoundaryProps, RequestContext } from '@reduxjs/waypoint'
 import type { DocumentState, DocumentStore, QueryChanges, StateChanges } from '@reduxjs/waypoint/internal/hydration'
 import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
@@ -38,6 +38,7 @@ export class DocumentRequired extends Error {
 export type DocumentSnapshot = { state: DocumentState; queries?: QueryChanges }
 
 export type DocumentContent = {
+  attributes?: DocumentAttributes
   root: ReactNode
   components?: ReadableStream<ComponentFrame>
   snapshot: Promise<DocumentSnapshot>

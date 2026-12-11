@@ -1,3 +1,5 @@
+import type { DocumentAttributes } from './document-attributes'
+
 declare const valueType: unique symbol
 
 /**
@@ -49,6 +51,9 @@ export type DocumentRendering = 'streaming' | 'complete'
  * }
  */
 export const documentRendering = createContextKey<DocumentRendering>('document rendering')
+
+/** Attributes for html, head and body. Set these before next(). The hydrated document keeps them until it unloads. */
+export const documentAttributes = createContextKey<DocumentAttributes>('document attributes')
 
 /** Server-only values that middleware provided for the current request. */
 export interface RequestContext {

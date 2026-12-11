@@ -24,10 +24,12 @@ import type {
   StoreFactory,
 } from './model'
 
+import { documentAttributes } from '@reduxjs/waypoint'
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
 import {
+  copyDocumentAttributes,
   createRequestHandler,
   readRefreshComponents,
   setNoStore,
@@ -238,6 +240,7 @@ async function documentResponse(
   const slots = new DocumentSlots(document.store, document.initialState, updates, components?.render)
   const root = renderRouteChain(document, views, updates, slots)
   const model = slots.content(components ? components.root(root) : root)
+  model.attributes = copyDocumentAttributes(document.context.get(documentAttributes))
 
   /**
    * Once React has chosen the views, release the remaining slots and stop observing selections. Do the same if

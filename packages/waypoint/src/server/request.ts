@@ -21,7 +21,7 @@ import { actionHeader } from '../actions/protocol'
 import { releaseQueries } from '../internal/query-cache'
 import { componentHeader } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
-import { createRequestContext, documentRendering } from '../request-context'
+import { createRequestContext, documentAttributes, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { nameActionOwners, readActionCall, runAction, withSeeOther, withVisibleRedirect } from './actions'
 import { readComponentCall } from './component-requests'
@@ -364,6 +364,7 @@ type Pass = { request: Request; context: ReturnType<typeof createRequestContext>
 function startPass(request: Request, rendering: DocumentRendering): Pass {
   const context = createRequestContext()
   context.middleware.set(documentRendering, rendering)
+  context.middleware.set(documentAttributes, {})
 
   return { request, context }
 }

@@ -1,4 +1,5 @@
 export type { FormFields } from './actions/form-fields'
+export type { DocumentAttributes } from './document-attributes'
 export type { Action } from './modules/action'
 export type {
   ActionArgs,
@@ -32,7 +33,7 @@ export { Link } from './navigation/link'
 export { useNavigate } from './navigation/use-navigate'
 export { useNavigation, useRevalidate } from './navigation/use-navigation'
 export { useRouteData } from './navigation/route-data'
-export { createContextKey, documentRendering } from './request-context'
+export { createContextKey, documentAttributes, documentRendering } from './request-context'
 export { defineRoutes } from './routing/route-tree'
 export { index, layout, route } from './routing/routes'
 export { prepareStore as defineStore } from './store'
