@@ -9,11 +9,15 @@ import type {
 } from '../shared/flight-model'
 import type { ReceivedUpdates } from '../shared/state-updates'
 
-import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
-import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from '@reduxjs/waypoint/internal/selection'
+import {
+  componentHeader,
+  componentPropsHeader,
+  componentResultKey,
+  maxComponentHeaderLength,
+} from '@reduxjs/waypoint/internal/selection'
 
-import { flightType, hasFlightBody } from '../shared/flight-protocol'
-import { isNavigating, isWebAddress } from '../shared/route-actions'
+import { flightBody, flightType } from '../shared/flight-protocol'
+import { isNavigating, webRedirect } from '../shared/route-actions'
 import { readStateUpdates } from '../shared/state-updates'
 import { decodeDelivery, decodeFlight } from './flight-decoder'
 
@@ -127,19 +131,20 @@ export function createComponentLoads(
     // Middleware may redirect, for example when the session ended. Like an action's redirect, it moves only the page
     // that asked, never a page that replaced this request's delivery. A navigation that is loading decides where the
     // user goes, so the redirect waits for it. If it ends without leaving the page, the redirect still applies.
-    const redirect = answer.headers.get(redirectHeader)
-    if (redirect !== null && isWebAddress(redirect)) {
+    const redirect = webRedirect(answer)
+    if (redirect !== null) {
       await navigationSettled(navigation, requestSignal)
       if (!requestSignal.aborted && navigation.currentVisit() === visit) navigation.navigate(redirect, false)
 
       return abandoned
     }
 
-    if (answer.status !== 200 || !hasFlightBody(answer) || !answer.body) {
+    const body = answer.status === 200 ? flightBody(answer) : null
+    if (!body) {
       throw new Error(`Managed component "${file}" failed to load (${answer.status}).`)
     }
 
-    const { content, updates } = await decodeDelivery(answer.body)
+    const { content, updates } = await decodeDelivery(body)
 
     // Apply results as soon as they arrive, so a view never waits for frames nobody is applying.
     const received = readStateUpdates(updates, requestSignal)
@@ -156,7 +161,7 @@ export function createComponentLoads(
 
   /** Start one request per component and props. Once the delivery ends, start none and show nothing new. */
   function load(file: string, caller: string): ComponentEntry {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
 
     const cached = requests.get(key)
     if (cached) return cached.entry
@@ -189,7 +194,7 @@ export function createComponentLoads(
    * its later frames reach the store. Every occurrence then reads anew.
    */
   function retry(file: string, caller: string, failed: ComponentEntry) {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
     const cached = requests.get(key)
     if (cached?.entry === failed) {
       requests.delete(key)
@@ -221,7 +226,7 @@ export function createShownComponents() {
   const shown = new Map<string, { file: string; caller: string; count: number }>()
 
   function show(file: string, caller: string) {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
     const entry = shown.get(key) ?? { file, caller, count: 0 }
     entry.count++
     shown.set(key, entry)

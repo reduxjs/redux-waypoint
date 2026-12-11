@@ -1,6 +1,7 @@
 import type { RequestMiddleware } from '../modules/module-types'
 import type { ReportFailure } from './error-reporting'
 
+import { discardResponse } from '../modules/response'
 import { logFailure } from './error-reporting'
 import { waitForRequestWork } from './request-work'
 import { statusDocument } from './status-document'
@@ -61,7 +62,7 @@ function recover(error: unknown, signal: AbortSignal, report: (error: unknown) =
 /** Stop waiting when the request is aborted. A Response the abandoned middleware returns later is never sent. */
 function waitForStep(output: Promise<unknown>, signal: AbortSignal) {
   const cancelLateResponse = (late: unknown) => {
-    if (late instanceof Response) void late.body?.cancel(signal.reason).catch(() => {})
+    if (late instanceof Response) discardResponse(late, signal.reason)
   }
 
   return waitForRequestWork(output, signal).catch((error: unknown) => {

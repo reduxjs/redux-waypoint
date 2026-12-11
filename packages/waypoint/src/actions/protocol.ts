@@ -19,7 +19,7 @@ export const invalidStatus = 422
 /** Waypoint reads an action's whole body before route middleware runs, so it caps the body's size. */
 export const maxBodyBytes = 1024 * 1024
 
-function mediaType(contentType: string | null) {
+export function mediaType(contentType: string | null) {
   return contentType?.split(';')[0]?.trim().toLowerCase()
 }
 

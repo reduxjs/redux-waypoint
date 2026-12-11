@@ -6,6 +6,7 @@ import {
   actionIdentity,
   actionResultHeader,
   actionRevalidateHeader,
+  discardResponse,
   invalidStatus,
   isJsonType,
   jsonType,
@@ -37,10 +38,13 @@ function isJson(response: Response) {
 }
 
 /** A Location header can only name a web address. A `javascript:` URL here would run in the page. */
-export function isWebAddress(href: string) {
+export function webRedirect(response: Response) {
+  const location = response.headers.get(redirectHeader)
+  if (location === null) return null
+
   // A relative address stays on this site. The base only resolves it.
-  const { protocol } = new URL(href, 'https://relative.invalid')
-  return protocol === 'http:' || protocol === 'https:'
+  const { protocol } = new URL(location, 'https://relative.invalid')
+  return protocol === 'http:' || protocol === 'https:' ? location : null
 }
 
 /** A loading navigation by Link or Back decides where the user goes. A refresh keeps the page, so it doesn't. */
@@ -111,8 +115,8 @@ export async function callAction(
     ...(signal && { signal }),
   })
 
-  const redirect = response.headers.get(redirectHeader)
-  if (redirect !== null && isWebAddress(redirect)) {
+  const redirect = webRedirect(response)
+  if (redirect !== null) {
     // The handler may have changed data before it redirected. Count the answer before following the redirect, so the
     // redirect's own navigation answers it when it commits, and the page refreshes if nothing newer commits, as after a
     // redirect to a fragment of the current page.
@@ -147,7 +151,7 @@ export async function callAction(
   // The handler ran, but its native answer can't supply action data. Record the mutation before rejecting the call.
   if (result === 'native' && response.ok) void controller.revalidateAfterAction()
 
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   if (response.status >= 400) return { status: 'failed', code: response.status }
 

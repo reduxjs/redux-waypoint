@@ -5,6 +5,7 @@ import type { ReadBuildModules } from './build-state'
 import MagicString from 'magic-string'
 import { isAbsolute } from 'node:path'
 
+import { isClientJsx } from './module-filenames'
 import { parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath } from './route-paths'
 
@@ -30,9 +31,7 @@ const runtimeDirectory = runtimeModulePath('')
 
 /** Apply the app's JSX convention only to source modules. Split facades and the framework own their boundaries. */
 function isApplicationJsx(id: string, config: ResolvedConfig, splitModules: ReadonlySet<string>) {
-  if (!/\.[jt]sx$/.test(id) || !isAbsolute(id) || /[?#\0]/.test(id)) return false
-  // Routes can forward a params, search, or props schema from a shared .schema companion, including JSX files.
-  if (/\.(?:server|schema)\.[jt]sx$/.test(id) || splitModules.has(id)) return false
+  if (!isClientJsx(id) || !isAbsolute(id) || /[?#\0]/.test(id) || splitModules.has(id)) return false
 
   return (
     containsPath(config.root, id) &&

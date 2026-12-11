@@ -14,7 +14,12 @@ import { withoutQuerySlices } from './query-cache'
 export type { InputSchemas, ParsedInputs } from '../modules/module-types'
 export type { ModuleSelector } from '../modules/selection-observer'
 
-export { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
+export {
+  componentResultKey,
+  documentFrameKey,
+  parseComponentInputs,
+  serializeComponentInputs,
+} from '../modules/component-inputs'
 export {
   componentHeader,
   componentPropsHeader,

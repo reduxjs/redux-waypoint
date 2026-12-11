@@ -25,6 +25,7 @@ import type { ComponentModules, ComponentRequest } from './component-request'
 import { documentAttributes, documentNonce } from '@reduxjs/waypoint'
 import { stateChanges, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
 import { RouteLocationProvider } from '@reduxjs/waypoint/internal/navigation'
+import { componentResultKey } from '@reduxjs/waypoint/internal/selection'
 import {
   browserLoadableComponents,
   copyDocumentAttributes,
@@ -100,7 +101,7 @@ async function navigationResponse(options: NavigationResponseOptions): Promise<R
   // their content is ready. A navigation frame has the same key.
   const shownFrames: string[] = []
   for (const { file, caller } of frames ? shown : []) {
-    const key = JSON.stringify([file, caller])
+    const key = componentResultKey(file, caller)
     frames?.reach(key, file, caller)
     shownFrames.push(key)
   }
@@ -362,11 +363,7 @@ export function createFlightHandler({
     let response = await handle(request)
 
     // Preserve the exact Location for Flight, before Fetch hides whether the redirect supplied a fragment.
-    if (
-      kind === 'navigation' &&
-      [301, 302, 303, 307, 308].includes(response.status) &&
-      response.headers.has('Location')
-    ) {
+    if (kind === 'navigation' && [301, 302, 303, 307, 308].includes(response.status)) {
       response = withVisibleRedirect(response)
     }
 

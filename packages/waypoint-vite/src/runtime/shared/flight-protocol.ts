@@ -1,3 +1,4 @@
+import { mediaType } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader } from '@reduxjs/waypoint/internal/selection'
 
 /** Navigation asks for Flight with this Accept value. The server uses it as the response Content-Type. */
@@ -22,7 +23,7 @@ export function pageFlightKind(request: Request) {
   return request.headers.get(revalidateHeader) === '1' ? 'revalidation' : 'navigation'
 }
 
-/** Check the representation before passing its body to the Flight decoder. */
-export function hasFlightBody(response: Response) {
-  return response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() === flightType
+/** A page can deliver Flight at its chosen status. Component requests check their own status first. */
+export function flightBody(response: Response) {
+  return mediaType(response.headers.get('Content-Type')) === flightType ? response.body : null
 }

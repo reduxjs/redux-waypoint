@@ -95,3 +95,13 @@ export function serializeComponentInputs(props: Record<string, unknown>) {
 export function parseComponentInputs(encoded: string): Record<string, unknown> {
   return JSON.parse(encoded)
 }
+
+/** Equivalent caller props share a loader result, browser request and navigation frame. */
+export function componentResultKey(file: string, caller: string) {
+  return JSON.stringify([file, caller])
+}
+
+/** Hydration replays each position in the SSR tree. A navigation can retain a different layout. */
+export function documentFrameKey(position: string, file: string, caller: string) {
+  return JSON.stringify([position, file, caller])
+}

@@ -4,6 +4,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
+import { routeModuleName } from './module-filenames'
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
 /** Use the entry type from `defineRoutes()` so discovery accepts the same declarations. */
@@ -15,14 +16,6 @@ interface RouteDirectory {
   /** Look up a module's manifest filename by its name without the extension, such as `index` or `layout`. */
   modules: Map<string, string>
   directories: RouteDirectory[]
-}
-
-/** The route's name without its JSX extension or optional server suffix. Companion files have no route name. */
-export function routeModuleName(filename: string) {
-  const name = filename.replace(/(?:\.server)?\.[jt]sx$/, '')
-  if (name === filename || filename.startsWith('.') || /\.(?:server|client|schema)(?:\.|$)/.test(name)) return
-
-  return name
 }
 
 /** Reject names that would turn a literal filename into a different route pattern. */

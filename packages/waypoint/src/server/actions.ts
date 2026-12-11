@@ -23,7 +23,7 @@ import {
 import { releaseQueries } from '../internal/query-cache'
 import { isAction } from '../modules/action'
 import { isPlainRecord } from '../modules/promise-reader'
-import { discardResponse } from './loader-execution'
+import { discardResponse } from '../modules/response'
 import { copyResponse } from './middleware'
 import { waitForRequestWork } from './request-work'
 import { setNoStore } from './response-headers'
@@ -337,15 +337,18 @@ export async function runAction(
   }
 }
 
+function redirectLocation(response: Response) {
+  return response.status >= 300 && response.status < 400 ? response.headers.get('Location') : null
+}
+
 /**
  * A browser repeats a form's POST for a 307 or 308 redirect. An action's redirect shows the next page, so a native
  * submission follows any redirect with a GET, as Waypoint's fetch does. Keep the other headers, such as cookies.
  */
 export function withSeeOther(response: Response): Response {
-  const location = response.headers.get('Location')
-  if (response.status < 300 || response.status >= 400 || response.status === 303 || location === null) return response
+  if (response.status === 303 || redirectLocation(response) === null) return response
 
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   const headers = new Headers(response.headers)
   for (const name of ['Content-Type', 'Content-Length']) headers.delete(name)
@@ -358,10 +361,10 @@ export function withSeeOther(response: Response): Response {
  * and keep the other headers, including cookies.
  */
 export function withVisibleRedirect(response: Response): Response {
-  const location = response.headers.get('Location')
-  if (response.status < 300 || response.status >= 400 || location === null) return response
+  const location = redirectLocation(response)
+  if (location === null) return response
 
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   const headers = new Headers(response.headers)
   // A redirect carries its own result, even if middleware set action result headers.

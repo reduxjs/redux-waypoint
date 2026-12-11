@@ -278,9 +278,10 @@ describe('a declared action', () => {
   test.each(['returns', 'throws'])(
     'application middleware %s a redirect before the action body is read',
     async (mode) => {
+      const cancel = vi.fn()
       const app = await projectsApp([
         () => {
-          const redirect = new Response(null, {
+          const redirect = new Response(new ReadableStream({ cancel }), {
             status: 307,
             headers: { Location: '/sign-in', 'Set-Cookie': 'session=expired' },
           })
@@ -295,6 +296,8 @@ describe('a declared action', () => {
       expect(response.headers.get('X-Waypoint-Redirect')).toBe('/sign-in')
       expect(response.headers.has('Location')).toBe(false)
       expect(response.headers.get('Set-Cookie')).toBe('session=expired')
+      expect(response.body).toBeNull()
+      expect(cancel).toHaveBeenCalledOnce()
       expect(request.bodyUsed).toBe(false)
       expect(app.events).toEqual([])
       expect(app.names.get('alpha')).toBe('Alpha')

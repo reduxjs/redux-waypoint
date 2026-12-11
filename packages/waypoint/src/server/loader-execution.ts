@@ -2,7 +2,7 @@ import type { ObservedRecord, PromiseReader } from '../modules/promise-reader'
 
 import { observeRecord } from '../modules/promise-reader'
 import { hasQueryHandleControls, queryHandleIssue } from '../modules/query-handle'
-import { readResponseRecord } from '../modules/response'
+import { discardResponse, readResponseRecord } from '../modules/response'
 import { renderedBodyHeaders } from './response-headers'
 
 /** How a loader's top-level result settled. A synchronous result is known without an await. */
@@ -58,11 +58,6 @@ function readOutcome<Result>(
   } catch (error) {
     return Promise.reject(error)
   }
-}
-
-/** A Response that Waypoint won't send still has a body, which may be an open connection to another server. */
-export function discardResponse(response: Response) {
-  void response.body?.cancel().catch(() => {})
 }
 
 /**

@@ -3,6 +3,7 @@ import type { ReportFailure } from './error-reporting'
 import type { DocumentStore } from './module-binding'
 
 import { releaseQueries } from '../internal/query-cache'
+import { discardResponse } from '../modules/response'
 import { copyResponse } from './middleware'
 import { bodyHeaders, setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
@@ -83,7 +84,7 @@ function responseBody(
 
 /** Keep the status and headers. The copy's headers can change even if the original's are immutable. */
 function withoutBody(response: Response) {
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
   return new Response(null, response)
 }
 
@@ -93,7 +94,7 @@ function withoutBody(response: Response) {
  * policy for a successful page, so the 500 page drops that policy and is never stored.
  */
 export function replaceFailedBody(response: Response) {
-  void response.body?.cancel().catch(() => {})
+  discardResponse(response)
 
   const failure = statusDocument(500)
   for (const [name, value] of response.headers) {
@@ -162,7 +163,7 @@ export function startRequest(incoming: Request, report: ReportFailure) {
 
     if (incoming.signal.aborted) {
       // Rendering can return a body after the caller disconnects.
-      void response.body?.cancel(incoming.signal.reason).catch(() => {})
+      discardResponse(response, incoming.signal.reason)
       incoming.signal.throwIfAborted()
     }
 
@@ -258,7 +259,7 @@ function startPageLifetime(
      */
     respond(response: Response, failure = () => statusDocument(500)): Response {
       if (failed) {
-        void response.body?.cancel().catch(() => {})
+        discardResponse(response)
         return failure()
       }
 

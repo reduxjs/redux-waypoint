@@ -5,7 +5,8 @@ import type { MatchedModule, RouteOccurrence } from './matched-route'
 import type { DocumentStore } from './module-binding'
 
 import { createPromiseReader } from '../modules/promise-reader'
-import { discardResponse, startRouteLoader } from './loader-execution'
+import { discardResponse } from '../modules/response'
+import { startRouteLoader } from './loader-execution'
 import { copyResponse } from './middleware'
 import { varyOn } from './response-headers'
 

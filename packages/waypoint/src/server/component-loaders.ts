@@ -5,7 +5,7 @@ import type { ObservedRecord } from '../modules/promise-reader'
 import type { ModuleSelector } from '../modules/selection-observer'
 import type { DocumentState, DocumentStore } from '../store'
 
-import { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
+import { componentResultKey, parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
 import { InvalidComponentProps } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
 import { startModuleLoader } from './loader-execution'
@@ -101,7 +101,7 @@ export function componentLoaders(
   return (file: string, module: ComponentDataModule, caller: string) => {
     selectionSignal.throwIfAborted()
 
-    const recordKey = JSON.stringify([file, caller])
+    const recordKey = componentResultKey(file, caller)
     const props = parseComponentInputs(caller)
     const inputs = { ...rawInputs, props }
 

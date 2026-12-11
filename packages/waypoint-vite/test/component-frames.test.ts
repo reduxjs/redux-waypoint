@@ -1,8 +1,20 @@
 import type { ComponentFrame } from '../src/runtime/shared/flight-model'
 
+import { componentResultKey, documentFrameKey, serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { expect, test, vi } from 'vitest'
 
 import { readComponentFrames } from '../src/runtime/shared/component-frames'
+
+test('two occurrences with equivalent props share a result key and keep distinct document frames', () => {
+  const file = 'components/Badge.tsx'
+  const first = serializeComponentInputs({ project: 'alpha', label: 'In "review"' })
+  const second = serializeComponentInputs({ label: 'In "review"', project: 'alpha' })
+
+  expect(componentResultKey(file, first)).toBe(JSON.stringify([file, first]))
+  expect(componentResultKey(file, second)).toBe(componentResultKey(file, first))
+  expect(documentFrameKey('left', file, first)).toBe(JSON.stringify(['left', file, first]))
+  expect(documentFrameKey('right', file, second)).toBe(JSON.stringify(['right', file, first]))
+})
 
 test('hydration waits for its SSR position, while a new client mount never waits for a loader', async () => {
   const frames = new TransformStream<ComponentFrame, ComponentFrame>()

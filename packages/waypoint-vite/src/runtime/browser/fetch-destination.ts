@@ -6,7 +6,7 @@ import { refreshComponentsHeader } from '@reduxjs/waypoint/internal/selection'
 
 import { readDeliveryContent } from '../shared/delivery'
 import { DocumentRequired } from '../shared/flight-model'
-import { flightType, hasFlightBody, revalidateHeader } from '../shared/flight-protocol'
+import { flightBody, flightType, revalidateHeader } from '../shared/flight-protocol'
 import { readStateUpdates } from '../shared/state-updates'
 import { decodeDelivery, decodeFlight } from './flight-decoder'
 import { clientModulesLoaded } from './module-loads'
@@ -126,7 +126,8 @@ export async function fetchDestination(
   // refresh doesn't follow a redirect, and a 4xx answer that isn't Flight, such as a loader's own 404 Response, can't
   // render in the page, so both need a document request, which runs the loaders again. Anything else is unexpected. A
   // navigation that fails that way also loads its URL as a document, but a refresh doesn't.
-  if (!hasFlightBody(response) || !response.body) {
+  const body = flightBody(response)
+  if (!body) {
     if (response.status >= 400 && response.status < 500) {
       throw new DocumentRequired('Only a document request can present this response.', finalUrl)
     }
@@ -134,7 +135,7 @@ export async function fetchDestination(
     throw new Error('Expected a Waypoint navigation response.')
   }
 
-  const { content, updates: stream } = await decodeDelivery(response.body)
+  const { content, updates: stream } = await decodeDelivery(body)
 
   const updates = readStateUpdates(stream, visitSignal)
 
