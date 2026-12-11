@@ -1,15 +1,21 @@
 import type { NavigationController } from '@reduxjs/waypoint/internal/navigation'
 
-import type { ComponentContent, ComponentEntry, ComponentLoads, DocumentStore, LoadedComponent } from './model'
-import type { ReceivedUpdates } from './state-updates'
+import type {
+  ComponentContent,
+  ComponentEntry,
+  ComponentLoads,
+  DocumentStore,
+  LoadedComponent,
+} from '../shared/flight-model'
+import type { ReceivedUpdates } from '../shared/state-updates'
 
 import { redirectHeader } from '@reduxjs/waypoint/internal/navigation'
 import { componentHeader, componentPropsHeader, maxComponentHeaderLength } from '@reduxjs/waypoint/internal/selection'
 
-import { decodeDelivery, decodeFlight } from './flight-browser'
-import { flightType, hasFlightBody } from './flight-protocol'
-import { isNavigating, isWebAddress } from './route-actions'
-import { readStateUpdates } from './state-updates'
+import { flightType, hasFlightBody } from '../shared/flight-protocol'
+import { isNavigating, isWebAddress } from '../shared/route-actions'
+import { readStateUpdates } from '../shared/state-updates'
+import { decodeDelivery, decodeFlight } from './flight-decoder'
 
 /** A promise for work whose result no page will show. React keeps the waiting render suspended until it's replaced. */
 const abandoned = new Promise<never>(() => {})

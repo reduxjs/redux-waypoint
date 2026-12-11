@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { RouteData, RoutePattern } from '../modules/module-types'
-import type { RouteRecord } from '../modules/selection'
+import type { RouteRecord } from '../modules/selection-observer'
 import type { MatchedRouteIdentity } from '../routing/route-lookup'
 
 import { createContext, createElement, useContext, useMemo, useSyncExternalStore } from 'react'

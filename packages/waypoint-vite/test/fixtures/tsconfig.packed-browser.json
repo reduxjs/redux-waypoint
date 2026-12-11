@@ -19,6 +19,7 @@
     "packed-store.ts",
     "queries/summary.tsx",
     "ui/routes/guarded.tsx",
-    "node_modules/@reduxjs/waypoint-vite/src/runtime/browser.tsx"
+    "node_modules/@reduxjs/waypoint-vite/src/runtime/browser/hydrate-document.tsx",
+    "node_modules/@reduxjs/waypoint-vite/src/runtime/shared/component-view.tsx"
   ]
 }

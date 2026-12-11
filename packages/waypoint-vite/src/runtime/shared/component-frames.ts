@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { ComponentFrame, RenderComponent } from './model'
+import type { ComponentFrame, RenderComponent } from './flight-model'
 
 /**
  * A render may retry a component several times. Send a frame on its first visit

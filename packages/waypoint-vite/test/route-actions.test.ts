@@ -4,7 +4,7 @@ import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
-import { callAction } from '../src/runtime/route-actions'
+import { callAction } from '../src/runtime/shared/route-actions'
 
 const owner = '0123456789abcdef0123456789abcdef'
 const actions = { owner, names: ['rename'], url: '/projects/alpha' }

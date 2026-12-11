@@ -81,7 +81,7 @@ function rscEntry(
   }
 
   return [
-    `import { createFlightHandler } from ${JSON.stringify(runtimeModulePath('rsc.tsx'))}`,
+    `import { createFlightHandler } from ${JSON.stringify(runtimeModulePath('rsc/flight-handler.tsx'))}`,
     storeImport,
     middlewareImport,
     ...imports,
@@ -101,7 +101,7 @@ function rscEntry(
 
 function ssrEntry(storeImport: string) {
   return [
-    `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr.tsx'))}`,
+    `import { createDocumentRenderer } from ${JSON.stringify(runtimeModulePath('ssr/document-renderer.tsx'))}`,
     storeImport,
     'export const renderDocument = createDocumentRenderer({ createStore })',
   ].join('\n')
@@ -109,7 +109,7 @@ function ssrEntry(storeImport: string) {
 
 function browserEntry(storeImport: string) {
   return [
-    `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser.tsx'))}`,
+    `import { hydrateDocument } from ${JSON.stringify(runtimeModulePath('browser/hydrate-document.tsx'))}`,
     storeImport,
     'await hydrateDocument({ createStore })',
   ].join('\n')

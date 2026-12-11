@@ -5,16 +5,16 @@ import type { FormSubmission } from './actions'
 import type { ComponentCall } from './component-requests'
 import type { MatchedRoute } from './matched-route'
 import type { DocumentState, DocumentStore } from './module-binding'
-import type { RoutePresentation } from './module-runtime'
 import type { ActivePage, RenderLifetime } from './request-lifetime'
 import type { PageAnswer, RouteAnswer } from './route-answer'
+import type { RoutePresentation } from './route-presentation'
 
 import { createPromiseReader } from '../modules/promise-reader'
 import { documentNonce, documentRendering } from '../request-context'
-import { presentRouteModules } from './module-runtime'
 import { replaceFailedBody } from './request-lifetime'
 import { waitForRequestWork } from './request-work'
 import { prepareRouteAnswer, withPageOptions } from './route-answer'
+import { presentRouteModules } from './route-presentation'
 import { htmlHeaders, statusDocument } from './status-document'
 
 /** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */

@@ -9,7 +9,7 @@ import { parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath } from './route-paths'
 
 /** Resolve these client components relative to the runtime module that imports them. */
-const runtimeBoundaries = ['./presentation', './selection-boundary', './component-view']
+const runtimeBoundaries = ['../shared/presentation', '../shared/selection-boundary', '../shared/component-view']
 
 /**
  * Every core navigation module that loads React is a client boundary. Resolve these from the installed Waypoint
@@ -51,7 +51,7 @@ function isApplicationJsx(id: string, config: ResolvedConfig, splitModules: Read
  */
 export function clientReferences(readModules: ReadBuildModules): Plugin {
   const frameworkBoundaries = new WeakMap<Environment, ReadonlySet<string>>()
-  const importer = runtimeModulePath('route-content.tsx')
+  const importer = runtimeModulePath('rsc/route-content.tsx')
 
   return {
     name: 'waypoint:client-references',

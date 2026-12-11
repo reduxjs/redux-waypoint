@@ -1,18 +1,18 @@
 import type { NavigationAction, NavigationController, NavigationState } from '@reduxjs/waypoint/internal/navigation'
 
-import type { Delivery } from './delivery'
+import type { Delivery } from '../shared/delivery'
+import type { DocumentStore } from '../shared/flight-model'
 import type { Destination } from './fetch-destination'
-import type { DocumentStore } from './model'
 import type { HistoryEntry } from './navigation-history'
 
 import { deliverChanges, refreshDelivery, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 import { idleNavigation } from '@reduxjs/waypoint/internal/navigation'
 import { flushSync } from 'react-dom'
 
+import { DocumentRequired } from '../shared/flight-model'
 import { createActionLedger } from './action-ledger'
 import { fetchDestination } from './fetch-destination'
 import { isFragmentOf, linkNavigation, loadsDocument, usesNativeNavigation } from './link-policy'
-import { DocumentRequired } from './model'
 import { navigationHistory } from './navigation-history'
 import { presentPage } from './navigation-presentation'
 

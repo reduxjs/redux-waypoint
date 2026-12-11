@@ -1,10 +1,10 @@
 import type { ParsedInputs } from '../modules/module-types'
 import type { ObservedRecord, RecordField } from '../modules/promise-reader'
-import type { ModuleData, ModuleSelector, SelectionContext, SelectionResult } from '../modules/selection'
+import type { ModuleData, ModuleSelector, SelectionContext, SelectionResult } from '../modules/selection-observer'
 
 import { InvalidComponentProps } from '../modules/component-protocol'
 import { TrackedPromise } from '../modules/promise-reader'
-import { SelectionObserver } from '../modules/selection'
+import { SelectionObserver } from '../modules/selection-observer'
 import { waitForRequestWork } from './request-work'
 
 type ProjectionContext<State, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {

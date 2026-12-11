@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { DocumentStore } from '../../src/server/module-binding'
-import type { PresentationScope, RoutePresentation } from '../../src/server/module-runtime'
+import type { PresentationScope, RoutePresentation } from '../../src/server/route-presentation'
 
 import { createElement, Suspense } from 'react'
 import { Provider } from 'react-redux'

@@ -8,7 +8,7 @@ import type {
   RequestMiddleware,
   RouteProps,
 } from '../modules/module-types'
-import type { ModuleSelector } from '../modules/selection'
+import type { ModuleSelector } from '../modules/selection-observer'
 import type { RouteNode } from '../routing/route-tree'
 import type { DocumentState, DocumentStore } from '../store'
 import type { BoundAction } from './actions'

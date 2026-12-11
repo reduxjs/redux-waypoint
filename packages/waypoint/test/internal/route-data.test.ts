@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import type { z } from 'zod'
 
 import type { RouteData } from '../../src'
-import type { SelectionReader } from '../../src/internal/selection'
-import type { ModuleSelector } from '../../src/modules/selection'
+import type { SelectionReader } from '../../src/internal/route-selection'
+import type { ModuleSelector } from '../../src/modules/selection-observer'
 import type { RenderedData, RouteEntry, RouteView } from '../../src/navigation/route-data'
 
 import { setImmediate } from 'node:timers/promises'
@@ -18,7 +18,7 @@ import {
   createRouteSelection,
   fixedRouteView,
   selectedRouteView,
-} from '../../src/internal/selection'
+} from '../../src/internal/route-selection'
 import { RouteDataProvider, useEnclosingRoutes } from '../../src/navigation/route-data'
 import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'

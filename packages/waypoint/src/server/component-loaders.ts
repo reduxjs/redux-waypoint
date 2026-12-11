@@ -2,14 +2,14 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { LoaderArgs, PendingProps } from '../modules/module-types'
 import type { ObservedRecord } from '../modules/promise-reader'
-import type { ModuleSelector } from '../modules/selection'
+import type { ModuleSelector } from '../modules/selection-observer'
 import type { DocumentState, DocumentStore } from '../store'
 
 import { parseComponentInputs, serializeComponentInputs } from '../modules/component-inputs'
 import { InvalidComponentProps } from '../modules/component-protocol'
 import { createPromiseReader } from '../modules/promise-reader'
-import { startModuleLoader } from './load-module'
-import { ModuleSelection } from './module-selection'
+import { startModuleLoader } from './loader-execution'
+import { ModuleSelection } from './selection-readiness'
 
 type Props = Record<string, unknown>
 type ComponentInputs = PendingProps & { props: Props }

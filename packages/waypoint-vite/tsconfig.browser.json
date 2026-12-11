@@ -6,5 +6,5 @@
     "customConditions": ["browser"],
     "skipLibCheck": true
   },
-  "include": ["src/runtime/browser.tsx"]
+  "include": ["src/runtime/browser/hydrate-document.tsx", "src/runtime/shared/component-view.tsx"]
 }

@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.ssr.json",
   "compilerOptions": { "customConditions": ["react-server", "node"] },
-  "include": ["src/runtime/rsc.tsx"]
+  "include": ["src/runtime/rsc/flight-handler.tsx"]
 }

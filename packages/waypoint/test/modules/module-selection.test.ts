@@ -1,11 +1,11 @@
-import type { ModuleSelector } from '../../src/modules/selection'
+import type { ModuleSelector } from '../../src/modules/selection-observer'
 
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord, originalFields } from '../../src/modules/promise-reader'
-import { startModuleLoader } from '../../src/server/load-module'
-import { ModuleSelection } from '../../src/server/module-selection'
+import { startModuleLoader } from '../../src/server/loader-execution'
+import { ModuleSelection } from '../../src/server/selection-readiness'
 import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 

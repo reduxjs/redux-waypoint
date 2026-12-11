@@ -2,8 +2,14 @@ import type { QueryChanges } from '@reduxjs/waypoint/internal/hydration'
 import type * as FlightServer from '@vitejs/plugin-rsc/rsc/server'
 import type { ViteDevServer } from 'vite'
 
-import type * as SsrCodec from '../src/runtime/flight-ssr'
-import type { ComponentFrame, DocumentSnapshot, FlightRecord, StateChanges, StoreFactory } from '../src/runtime/model'
+import type {
+  ComponentFrame,
+  DocumentSnapshot,
+  FlightRecord,
+  StateChanges,
+  StoreFactory,
+} from '../src/runtime/shared/flight-model'
+import type * as SsrCodec from '../src/runtime/ssr/flight-decoder'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
@@ -13,20 +19,20 @@ import { createLogger, createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord } from '../../waypoint/src/modules/promise-reader'
-import { ModuleSelection } from '../../waypoint/src/server/module-selection'
+import { ModuleSelection } from '../../waypoint/src/server/selection-readiness'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { runtimeModulePath } from '../src/module-ids'
-import { inlineFlightInput, receiveDocument } from '../src/runtime/document-context'
+import { inlineFlightInput, receiveDocument } from '../src/runtime/shared/document-context'
 import {
   createFlightRecordDecoder,
   createFlightRecordEncoder,
   decodeRouteInputs,
   encodeRouteInputs,
-} from '../src/runtime/model'
-import { readStateUpdates } from '../src/runtime/state-updates'
+} from '../src/runtime/shared/flight-model'
+import { readStateUpdates } from '../src/runtime/shared/state-updates'
 import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
@@ -67,7 +73,7 @@ beforeAll(async () => {
 
   encode = (await producer.runner.import<typeof FlightServer>('@vitejs/plugin-rsc/rsc/server')).renderToReadableStream
 
-  const codec = await consumer.runner.import<typeof SsrCodec>(runtimeModulePath('flight-ssr.ts'))
+  const codec = await consumer.runner.import<typeof SsrCodec>(runtimeModulePath('ssr/flight-decoder.ts'))
   decode = codec.decodeFlight
   decodeDelivery = codec.decodeDelivery
 })

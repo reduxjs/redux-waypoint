@@ -1,5 +1,5 @@
-import type { ComponentFrameWriter } from './component-frames'
-import type { DocumentStore, RenderHtml } from './model'
+import type { ComponentFrameWriter } from '../shared/component-frames'
+import type { DocumentStore, RenderHtml } from '../shared/flight-model'
 
 /** What the browser waits for SSR to finish. */
 type DiscoveryResults = {

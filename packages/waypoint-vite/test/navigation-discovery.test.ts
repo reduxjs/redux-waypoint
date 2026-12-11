@@ -2,8 +2,8 @@ import { defineStore } from '@reduxjs/waypoint'
 import { expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
-import { ComponentFrameWriter } from '../src/runtime/component-frames'
-import { discoverNavigationComponents } from '../src/runtime/navigation-discovery'
+import { discoverNavigationComponents } from '../src/runtime/rsc/navigation-discovery'
+import { ComponentFrameWriter } from '../src/runtime/shared/component-frames'
 
 const createStore = defineStore()
 const route = { pathname: '/', pattern: '/' }

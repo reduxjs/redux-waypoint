@@ -1,12 +1,12 @@
 import type { SelectionReader } from '@reduxjs/waypoint/internal/selection'
 
-import type { DocumentContent } from './model'
+import type { DocumentContent } from './flight-model'
 import type { ReceivedUpdates } from './state-updates'
 
 import { createSelectionReader } from '@reduxjs/waypoint/internal/selection'
 
 import { readComponentFrames } from './component-frames'
-import { createFlightRecordDecoder } from './model'
+import { createFlightRecordDecoder } from './flight-model'
 
 /** A decoded page tree. Its selections, decoded records and component frames belong to this render alone. */
 export interface DeliveryContent {

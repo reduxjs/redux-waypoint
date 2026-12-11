@@ -1,16 +1,16 @@
 import type { ComponentDataModule, ComponentDocument, ReportFailure } from '@reduxjs/waypoint/internal/server'
 import type { ReactNode } from 'react'
 
-import type { ComponentViews } from './component-view'
-import type { StateUpdates } from './state-updates'
+import type { ComponentViews } from '../shared/component-view'
+import type { StateUpdates } from '../shared/state-updates'
 
 import { serializeComponentInputs } from '@reduxjs/waypoint/internal/selection'
 import { componentLoaders, originalFields } from '@reduxjs/waypoint/internal/server'
 import { cache, Suspense } from 'react'
 
-import { ComponentProvider, DefaultComponentError } from './component-view'
-import { createFlightRecordEncoder, encodeRouteInputs } from './model'
-import { BoundaryView, ComponentChildrenProvider, ModuleView } from './presentation'
+import { ComponentProvider, DefaultComponentError } from '../shared/component-view'
+import { createFlightRecordEncoder, encodeRouteInputs } from '../shared/flight-model'
+import { BoundaryView, ComponentChildrenProvider, ModuleView } from '../shared/presentation'
 
 /** The server data exports and client views for one component file. */
 type ComponentModule = { data: ComponentDataModule; view: ComponentViews }

@@ -1,11 +1,11 @@
-import type { ModuleSelector } from '../../src/modules/selection'
+import type { ModuleSelector } from '../../src/modules/selection-observer'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
-import { createSelectionReader, createRouteSelection } from '../../src/internal/selection'
+import { createSelectionReader, createRouteSelection } from '../../src/internal/route-selection'
 import { createPromiseReader } from '../../src/modules/promise-reader'
 import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'

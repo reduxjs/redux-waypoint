@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, test } from 'vitest'
 
 import { useRouteData } from '../../src'
-import { createSelectionReader, createRouteEntry, fixedRouteView } from '../../src/internal/selection'
+import { createSelectionReader, createRouteEntry, fixedRouteView } from '../../src/internal/route-selection'
 import {
   isUnknownRouteAncestry,
   RouteAncestry,

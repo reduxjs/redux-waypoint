@@ -1,4 +1,4 @@
-import type { DocumentContextValue } from './document-context'
+import type { DocumentContextValue } from '../shared/document-context'
 import type {
   ComponentDiscovery,
   DocumentContent,
@@ -6,18 +6,18 @@ import type {
   FlightDestination,
   RenderHtml,
   StoreFactory,
-} from './model'
+} from '../shared/flight-model'
 
 import { isUnknownRouteAncestry } from '@reduxjs/waypoint/internal/navigation'
 import { use } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { injectRSCPayload } from 'rsc-html-stream/server'
 
-import { readDeliveryContent } from './delivery'
-import { receiveDocument } from './document-context'
-import { decodeDelivery, decodeFlight, getClientEntryUrl } from './flight-ssr'
-import { DocumentProvider } from './presentation'
-import { DiscoveryFailure } from './selection-boundary'
+import { readDeliveryContent } from '../shared/delivery'
+import { receiveDocument } from '../shared/document-context'
+import { DocumentProvider } from '../shared/presentation'
+import { DiscoveryFailure } from '../shared/selection-boundary'
+import { decodeDelivery, decodeFlight, getClientEntryUrl } from './flight-decoder'
 
 /**
  * React can announce an empty root fallback before it has a document preamble.

@@ -4,7 +4,7 @@ import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
-import type { BrowserSelector, ComponentEntry, ComponentLoads, FlightInputs, FlightRecord } from './model'
+import type { BrowserSelector, ComponentEntry, ComponentLoads, FlightInputs, FlightRecord } from './flight-model'
 import type { ViewFields } from './selected-route'
 
 import { UnknownAncestry } from '@reduxjs/waypoint/internal/navigation'
@@ -21,7 +21,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 
-import { publicModuleError } from './model'
+import { publicModuleError } from './flight-model'
 import {
   BoundaryView,
   ComponentChildrenProvider,

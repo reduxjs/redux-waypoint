@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { createActionLedger } from '../src/runtime/action-ledger'
+import { createActionLedger } from '../src/runtime/browser/action-ledger'
 
 beforeEach(() => {
   vi.useFakeTimers()

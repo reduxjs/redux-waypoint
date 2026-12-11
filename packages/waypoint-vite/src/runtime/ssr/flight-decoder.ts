@@ -1,6 +1,6 @@
 import { createFromReadableStream as decodeFlight, getClientEntryUrl } from '@vitejs/plugin-rsc/ssr'
 
-import { createDeliveryDecoder } from './flight-delivery'
+import { createDeliveryDecoder } from '../shared/flight-delivery'
 
 export { decodeFlight, getClientEntryUrl }
 

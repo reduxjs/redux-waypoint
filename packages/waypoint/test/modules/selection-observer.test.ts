@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { expect, test, vi } from 'vitest'
 
 import { createPromiseReader, observeRecord } from '../../src/modules/promise-reader'
-import { SelectionObserver } from '../../src/modules/selection'
+import { SelectionObserver } from '../../src/modules/selection-observer'
 import { defineStore } from '../../src/store'
 import { deferred } from '../helpers/async'
 

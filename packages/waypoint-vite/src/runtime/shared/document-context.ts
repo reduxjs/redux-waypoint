@@ -2,7 +2,14 @@ import type { DocumentAttributes } from '@reduxjs/waypoint'
 import type { DeliveryAction } from '@reduxjs/waypoint/internal/hydration'
 
 import type { Delivery, DeliveryContent } from './delivery'
-import type { ComponentLoads, DocumentStore, FlightDocument, LoadedComponent, ServerSlots, StoreFactory } from './model'
+import type {
+  ComponentLoads,
+  DocumentStore,
+  FlightDocument,
+  LoadedComponent,
+  ServerSlots,
+  StoreFactory,
+} from './flight-model'
 
 import { deliverChanges, startDelivery } from '@reduxjs/waypoint/internal/hydration'
 
