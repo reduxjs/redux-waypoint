@@ -95,7 +95,10 @@ async function matchRoute(
     return route
   } catch (error) {
     disconnectSignal.throwIfAborted()
-    return statusDocument(error instanceof InvalidRouteInput ? 400 : 500)
+    if (!(error instanceof InvalidRouteInput)) return statusDocument(500)
+
+    if (process.env.NODE_ENV === 'development') error.warn(match)
+    return statusDocument(400)
   }
 }
 

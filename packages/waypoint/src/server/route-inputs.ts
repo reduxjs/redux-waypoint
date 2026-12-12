@@ -1,10 +1,75 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
-import type { ParsedInputs, RawParams, RawSearch } from '../modules/module-types'
+import type { InputSchemas, ParsedInputs, RawParams, RawSearch } from '../modules/module-types'
+import type { RouteMatch } from '../routing/match-routes'
 import type { BoundModule } from './module-binding'
 
-/** Return HTTP 400 for a malformed query field or inputs that fail a route schema. */
-export class InvalidRouteInput extends Error {}
+type SchemaRejection = {
+  file: string
+  name: keyof InputSchemas
+  schema: StandardSchemaV1
+  issues: readonly StandardSchemaV1.Issue[]
+}
+
+/** Standard Schema doesn't enumerate fields. These object schemas expose their declarations without another parse. */
+function declaredFields(schema: StandardSchemaV1) {
+  const { vendor } = schema['~standard']
+  let fields: unknown
+  if (vendor === 'zod' && 'shape' in schema) fields = schema.shape
+  else if (vendor === 'valibot' && 'entries' in schema) fields = schema.entries
+
+  return fields && typeof fields === 'object' ? fields : {}
+}
+
+/**
+ * An issue path can contain a value or an arbitrary query key, even when it looks like an identifier. Only name
+ * top-level fields we can verify independently. The matcher gets its keys from the pattern, unlike the query parser.
+ */
+function describeRejection({ file, name, schema, issues }: SchemaRejection, params: RawParams) {
+  const failure = `The ${name} schema in "${file}" failed`
+  const fields = new Set<string>()
+  let missingParam = false
+
+  try {
+    const declared = declaredFields(schema)
+    for (const { path } of issues) {
+      if (!path?.length) continue
+
+      const first = path[0]
+      const key = typeof first === 'object' ? first?.key : first
+      if (typeof key !== 'string' || (key !== '*' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key))) continue
+
+      const captured = name === 'params' && Object.hasOwn(params, key)
+      if (!captured && !Object.hasOwn(declared, key)) continue
+
+      fields.add(key === '*' ? `${name}["*"]` : `${name}.${key}`)
+      if (name === 'params' && !captured && path.length === 1) missingParam = true
+    }
+  } catch {
+    // Optional schema metadata or issue getters must never turn an ordinary rejection into a 500.
+    return `${failure}.`
+  }
+
+  const location = fields.size ? ` at ${[...fields].join(', ')}` : ''
+  const hint = missingParam ? ' Check that the params schema uses the parameter names in the route pattern.' : ''
+  return `${failure}${location}.${hint}`
+}
+
+/** Query decoding fails before a module runs. Keep validator issues private until the request selects its 400. */
+export class InvalidRouteInput extends Error {
+  readonly #rejection: SchemaRejection | undefined
+
+  constructor(rejection?: SchemaRejection) {
+    super()
+    this.#rejection = rejection
+  }
+
+  warn(match: RouteMatch) {
+    const pattern = match.chain.at(-1)!.pattern
+    const reason = this.#rejection ? describeRejection(this.#rejection, match.params) : 'Malformed query encoding.'
+    console.warn(`[Waypoint] Route "${pattern}" rejected a request (400). ${reason}`)
+  }
+}
 
 /** Decode `+` as a space and reject malformed percent escapes or UTF-8. */
 function decodeFormField(field: string) {
@@ -53,27 +118,26 @@ function copyRawInput(raw: RawSearch) {
   return input
 }
 
-/** Run the schema for this input if present. Otherwise use the raw value. */
-async function validateInput(schema: StandardSchemaV1 | undefined, raw: RawSearch) {
-  if (schema === undefined) return { value: raw }
-
-  const input = copyRawInput(raw)
-  const result = await schema['~standard'].validate(input)
-  if (result.issues) throw new InvalidRouteInput()
-
-  return result
-}
-
 /** Validate params and search together. A file without schemas receives the original raw inputs. */
 export async function parseRouteInputs(
+  file: string,
   binding: BoundModule,
   raw: { params: RawParams; search: RawSearch },
 ): Promise<ParsedInputs> {
   if (binding.params === undefined && binding.search === undefined) return raw
 
-  const [params, search] = await Promise.all([
-    validateInput(binding.params, raw.params),
-    validateInput(binding.search, raw.search),
-  ])
+  const [params, search] = await Promise.all([validateInput('params'), validateInput('search')])
   return { params: params.value, search: search.value }
+
+  async function validateInput(name: keyof InputSchemas) {
+    const schema = binding[name]
+    if (schema === undefined) return { value: raw[name] }
+
+    const input = copyRawInput(raw[name])
+    const result = await schema['~standard'].validate(input)
+    const { issues } = result
+    if (issues) throw new InvalidRouteInput({ file, name, schema, issues })
+
+    return result
+  }
 }
