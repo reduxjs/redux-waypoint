@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { JSX, JSXElementConstructor, ReactNode } from 'react'
 
 import type { MiddlewareContext, RequestContext } from '../request-context'
+import type { RegisteredPattern } from '../routing/registration'
 import type { DefaultStore } from '../store'
 import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
@@ -398,7 +399,7 @@ type LoaderFields<Module, Kind extends ModuleKind> = Module extends { loader: (.
  */
 export type RoutePattern<Module> = [Module] extends [never]
   ? "Pass the route module type, for example <typeof import('./project')>."
-  : `/${string}`
+  : RegisteredPattern
 
 /**
  * A route selector reads the routes above it with `routeData`. Their loaders' top-level results settle before any

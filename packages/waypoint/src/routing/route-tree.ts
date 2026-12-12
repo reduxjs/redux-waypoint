@@ -6,17 +6,48 @@ export type RouteDeclaration =
   | { kind: 'layout'; file: string; children: readonly RouteDeclaration[]; path?: never }
   | { kind: 'index'; file: string; path?: never; children?: never }
 
+type AbsolutePath = `/${string}`
+
+/** Mirror composePattern, including its treatment of a parent's trailing slash. */
+type Join<Parent extends AbsolutePath, Path extends string> = Parent extends `${string}/`
+  ? `${Parent}${Path}`
+  : `${Parent}/${Path}`
+
+type PatternOf<Node extends RouteDeclaration, Parent extends AbsolutePath> = Node extends { kind: 'route' }
+  ? Join<Parent, Node['path']>
+  : Parent
+
+type ChildOf<Node extends RouteDeclaration> = 'children' extends keyof Node
+  ? NonNullable<Node['children']>[number]
+  : never
+
+/**
+ * Distribute over siblings before descending so each subtree gets only its own parent pattern.
+ * For an opaque declaration array or a very deep tree, keep the known prefix and allow any suffix.
+ */
+type RoutePatterns<
+  Node extends RouteDeclaration,
+  Parent extends AbsolutePath = '/',
+  Depth extends unknown[] = [],
+> = RouteDeclaration extends Node
+  ? Parent | Join<Parent, string>
+  : Node extends unknown
+    ? Depth['length'] extends 16
+      ? Parent | Join<Parent, string>
+      : PatternOf<Node, Parent> | RoutePatterns<ChildOf<Node>, PatternOf<Node, Parent>, [...Depth, unknown]>
+    : never
+
 /** IDs are positions in one normalized tree. Parents precede their descendants in declaration order. */
-export type RouteNode = {
+export type RouteNode<Pattern extends AbsolutePath = AbsolutePath> = {
   readonly id: number
   readonly parentId: number | null
   readonly kind: RouteDeclaration['kind']
-  readonly pattern: `/${string}`
+  readonly pattern: Pattern
   readonly file: string
 }
 
 /** The normalized output shared by route declarations and the application build. */
-export type RouteManifest = readonly RouteNode[]
+export type RouteManifest<Pattern extends AbsolutePath = AbsolutePath> = readonly RouteNode<Pattern>[]
 
 function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['pattern'] {
   if (typeof path !== 'string' || path === '' || path.startsWith('/')) {
@@ -32,7 +63,13 @@ function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['
  * Build an ordered tree from route declarations. Layouts and indexes inherit their parent's URL.
  * Follow parentId to recover their enclosing modules even when several nodes share a pattern.
  * Filenames are preserved for build-time resolution. Destinations that can tie for the same URL are rejected here.
+ *
+ * The inferred manifest retains the full patterns for optional registration with `Register.routes`.
+ * Beyond the first 16 levels of declarations, TypeScript keeps the known prefix and allows any remaining path.
  */
+export function defineRoutes<const Declarations extends readonly RouteDeclaration[]>(
+  declarations: Declarations,
+): RouteManifest<RoutePatterns<Declarations[number]>>
 export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteManifest {
   if (!Array.isArray(declarations)) throw new TypeError('defineRoutes expects an array of declarations.')
 

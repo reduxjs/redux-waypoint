@@ -124,6 +124,33 @@ const expectedDiagnostics: Record<Mode, number[]> = {
   'declarations built': [2591, 2591],
 }
 
+/** Check the suggestions inside the string literal, before the developer has typed a destination. */
+async function checkRouteCompletions(root: string, editor: Awaited<ReturnType<typeof startEditor>>) {
+  const file = join(root, 'registered', 'links.tsx')
+  const textDocument = { uri: pathToFileURL(file).href }
+  const text = readFileSync(file, 'utf8')
+  const lines = text.split('\n')
+
+  editor.send('textDocument/didOpen', {
+    textDocument: { ...textDocument, languageId: 'typescriptreact', version: 1, text },
+  })
+
+  for (const prefix of ['<Link to="', "navigate('", "routeData<Project>('", "useRouteData<Project>('"]) {
+    const line = lines.findIndex((source) => source.includes(prefix + '/projects/:projectId'))
+    assert.ok(line >= 0, `Missing completion probe for ${prefix}`)
+
+    const position = { line, character: lines[line]!.indexOf(prefix) + prefix.length }
+    const result = await editor.request<{ items: { label: string }[] }>('textDocument/completion', {
+      textDocument,
+      position,
+    })
+    const labels = result.items.map(({ label }) => label)
+
+    assert.ok(labels.includes('/about'), `Missing static route for ${prefix}`)
+    assert.ok(labels.includes('/projects/:projectId/files/*'), `Missing nested route for ${prefix}`)
+  }
+}
+
 async function inspect(root: string, tsc: string, mode: Mode) {
   const rootUri = pathToFileURL(root).href
   const browser = join(root, 'browser', 'project.tsx')
@@ -148,7 +175,7 @@ async function inspect(root: string, tsc: string, mode: Mode) {
       rootUri,
       workspaceFolders: [{ name: 'consumer', uri: rootUri }],
       capabilities: {
-        textDocument: { diagnostic: {}, hover: { contentFormat: ['markdown'] } },
+        textDocument: { diagnostic: {}, hover: { contentFormat: ['markdown'] }, completion: {} },
         // Watch files for the server, as editors do. Without this, TypeScript 7.0 starts its own watcher on Windows and
         // macOS, and closing it during shutdown can hang or panic. Nothing on disk changes while a session is open.
         workspace: { didChangeWatchedFiles: { dynamicRegistration: true } },
@@ -182,6 +209,8 @@ async function inspect(root: string, tsc: string, mode: Mode) {
     }
 
     assert.match(hover.contents.value, /revision: number/)
+
+    if (mode === 'live') await checkRouteCompletions(root, editor)
 
     // Source redirects on a clean checkout and declaration maps after a build both navigate to the loader.
     assert.ok(

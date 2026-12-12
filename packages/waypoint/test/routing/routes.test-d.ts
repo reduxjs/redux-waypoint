@@ -1,3 +1,5 @@
+import type { RouteManifest } from '../../src/index'
+
 import { expectTypeOf, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
@@ -13,6 +15,7 @@ test('helpers retain literal fragments, filenames, kinds and child declarations'
   expectTypeOf(shell.children[0].children?.[0].file).toEqualTypeOf<'./index.tsx' | undefined>()
 
   const nodes = defineRoutes([shell])
+  expectTypeOf(nodes).items.toHaveProperty('pattern').toEqualTypeOf<'/' | '/:projectId'>()
   expectTypeOf(nodes).items.toExtend<{
     pattern: `/${string}`
     parentId: number | null
@@ -20,15 +23,49 @@ test('helpers retain literal fragments, filenames, kinds and child declarations'
   }>()
 })
 
-test('accepts dynamic relative fragments and readonly declaration data', () => {
-  const config = [{ kind: 'index', file: './root.tsx' }] as const
-  defineRoutes(config)
+test('composes each branch independently, keeping trailing slashes and inherited patterns', () => {
+  const children = [index('overview'), route('files/*', 'files')]
+  const nodes = defineRoutes([
+    layout('shell', [
+      index('home'),
+      route('projects/', 'list', [layout('section', [route(':id', 'project', children)])]),
+      route('teams/:teamId', 'team', [route('members/:userId/', 'member')]),
+    ]),
+  ])
 
-  function declare(path: string) {
-    return route(path, './dynamic.tsx')
+  type Pattern =
+    | '/'
+    | '/projects/'
+    | '/projects/:id'
+    | '/projects/:id/files/*'
+    | '/teams/:teamId'
+    | '/teams/:teamId/members/:userId/'
+
+  expectTypeOf(nodes).toEqualTypeOf<RouteManifest<Pattern>>()
+})
+
+test('leaves and readonly declaration data retain only their declared patterns', () => {
+  const config = [{ kind: 'route', path: 'about', file: './about.tsx' }] as const
+  const leaf = defineRoutes([route('about', './about.tsx', undefined)])
+
+  expectTypeOf(defineRoutes(config)).toEqualTypeOf<RouteManifest<'/about'>>()
+  expectTypeOf(leaf).toEqualTypeOf<RouteManifest<'/about'>>()
+  expectTypeOf(defineRoutes([index('home')])).toEqualTypeOf<RouteManifest<'/'>>()
+  expectTypeOf(defineRoutes([])).toEqualTypeOf<RouteManifest<never>>()
+})
+
+test('dynamic declarations widen only the affected branch', () => {
+  function declare(path: string, declarations: Parameters<typeof defineRoutes>[0]) {
+    const dynamic = route(path, './dynamic.tsx')
+    const nested = defineRoutes([route('plugins', 'list', [dynamic]), route('about', 'about')])
+
+    expectTypeOf(dynamic.path).toEqualTypeOf<string>()
+    expectTypeOf(defineRoutes([dynamic])).toEqualTypeOf<RouteManifest>()
+    expectTypeOf(defineRoutes(declarations)).toEqualTypeOf<RouteManifest>()
+    expectTypeOf(nested).toEqualTypeOf<RouteManifest<'/about' | '/plugins' | `/plugins/${string}`>>()
   }
 
-  expectTypeOf(declare).returns.toExtend<{ path: string }>()
+  expectTypeOf(declare).toBeFunction()
 })
 
 test('catches invalid literal fragments and structural errors', () => {

@@ -1,4 +1,5 @@
 import type { Params } from '../routing/params'
+import type { RegisteredPattern } from '../routing/registration'
 
 import { interpolatePath } from '../routing/path'
 
@@ -25,12 +26,24 @@ type RouteParams<Path extends string> = Path extends `//${string}`
     ? Params<Path>
     : undefined
 
-/** Keep concrete URLs intact. Check each literal template in a union with the routing package's pattern grammar. */
-export type Destination<To extends string> = To extends unknown
-  ? [RouteParams<Pathname<To>>] extends [never]
-    ? `Invalid route template "${Pathname<To>}". Use whole parameter segments like :userId and a whole final * for a splat.`
-    : To
-  : never
+/** Keep literal completions alongside arbitrary concrete URL strings. */
+type DestinationString = `/${string}` extends RegisteredPattern ? string : RegisteredPattern | (string & {})
+
+/** Only absolute templates require registration. Concrete URLs and relative links pass through unchanged. */
+type CheckedDestination<To extends string, Path extends string> = [RouteParams<Path>] extends [never]
+  ? `Invalid route template "${Path}". Use whole parameter segments like :userId and a whole final * for a splat.`
+  : RouteParams<Path> extends undefined
+    ? To
+    : Path extends RegisteredPattern
+      ? To
+      : `Unknown route template "${Path}". Use the full pattern from defineRoutes.`
+
+/** Suggest registered patterns before inference, then check each literal in a union separately. */
+export type Destination<To extends string> = string extends To
+  ? DestinationString
+  : To extends unknown
+    ? CheckedDestination<To, Pathname<To>>
+    : never
 
 type Search = Readonly<Record<string, string | number | boolean>>
 type Options = {
