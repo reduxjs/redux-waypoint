@@ -49,27 +49,44 @@ type RequestState<Reducers, Apis extends readonly QueryApi[]> = StateFromReducer
   StateFromReducersMapObject<Omit<ApiReducers<Apis>, keyof Reducers>> & { waypoint: RouteState }
 type MiddlewareTuple<State> = Tuple<ReadonlyArray<Middleware<{}, State>>>
 
-/** With no middleware callback RTK installs its default thunk, typed against the full state. */
+type DefaultMiddleware<State> = Tuple<[ThunkMiddleware<State, UnknownAction, RequestContext | undefined>]>
+
 type InstalledMiddleware<State, Configured> =
   | Configured
-  | ([Configured] extends [never] ? Tuple<[ThunkMiddleware<State, UnknownAction>]> : never)
+  | ([Configured] extends [never] ? DefaultMiddleware<State> : never)
 
 // RTK declares GetDefaultMiddleware without exporting it.
 type GetDefaultMiddleware<State> = Parameters<NonNullable<ConfigureStoreOptions<State>['middleware']>>[0]
+type MiddlewareOptions = NonNullable<Parameters<GetDefaultMiddleware<unknown>>[0]>
+
+/** Keep RTK's tuple inference for applications that disable thunks or supply their own extra argument. */
+function requestDefaults<State>(defaults: GetDefaultMiddleware<State>, context: RequestContext | undefined) {
+  function getDefaultMiddleware<Options extends MiddlewareOptions = {}>(
+    options?: Options,
+  ): Options extends { thunk: false | { extraArgument: unknown } }
+    ? ReturnType<typeof defaults<Options>>
+    : DefaultMiddleware<State>
+  function getDefaultMiddleware(options?: MiddlewareOptions): MiddlewareTuple<State> {
+    const thunk = options?.thunk
+    if (!context || thunk === false || (typeof thunk === 'object' && 'extraArgument' in thunk)) {
+      return defaults(options)
+    }
+
+    return defaults({ ...options, thunk: { extraArgument: context } })
+  }
+
+  return getDefaultMiddleware
+}
 
 type StoreOptions<Reducers, Apis extends readonly QueryApi[], Middlewares> = {
   reducer?: Reducers & Partial<ApiReducers<NoInfer<Apis>>>
   /**
-   * RTK's middleware callback. A server request store also receives the request context. SSR and browser stores
-   * receive undefined. To give RTK Query a server-only value that middleware set, such as a credential or a database
-   * client, pass it as the thunk's `extraArgument`. RTK Query passes it to `prepareHeaders` and `queryFn` as `extra`,
-   * so loaders and actions can run queries with it. A browser store has none: an endpoint that needs one returns an
-   * error there, and the browser reads the entries that loaders delivered with `select` or `useQueryState`. A query
-   * hook runs the query again for a failed entry, as RTK does for any entry without data. Never put a credential in
-   * state or query arguments: Waypoint sends both to the browser.
+   * By default, thunks receive the request's read-only context as their extra argument. SSR presentation and
+   * browser stores receive undefined. The callback also receives the context so it can supply a custom extra
+   * argument instead. Keep credentials out of state and query arguments, which Waypoint sends to the browser.
    */
   middleware?: (
-    getDefaultMiddleware: GetDefaultMiddleware<RequestState<Reducers, Apis>>,
+    getDefaultMiddleware: ReturnType<typeof requestDefaults<RequestState<Reducers, Apis>>>,
     context: RequestContext | undefined,
   ) => InstalledMiddleware<RequestState<Reducers, Apis>, Middlewares>
   /**
@@ -145,7 +162,8 @@ export function defineStore<
     const reducerMap = reducers as ReducersMapObject<State>
 
     const store = configureStore<State, UnknownAction, Installed>({
-      middleware(getDefaultMiddleware) {
+      middleware(defaults) {
+        const getDefaultMiddleware = requestDefaults(defaults, context)
         const configured: MiddlewareTuple<State> = middleware
           ? middleware(getDefaultMiddleware, context)
           : getDefaultMiddleware()

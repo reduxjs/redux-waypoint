@@ -390,6 +390,56 @@ test('the request store factory receives a read-only context with the values tha
   expect(context).not.toHaveProperty('set')
 })
 
+test('default thunks receive the read-only request context outside Redux state', () => {
+  const request = createRequestContext()
+  request.middleware.set(serviceToken, 'demo-token')
+  request.seal()
+
+  const route = { pathname: '/', pattern: '/' }
+  const store = defineStore()(route, undefined, request.loaders)
+  const extra = store.dispatch((_dispatch, _getState, extra) => extra)
+
+  expect(extra).toBe(request.loaders)
+  expect(extra).not.toHaveProperty('set')
+  expect(store.getState()).toStrictEqual({ waypoint: route })
+})
+
+test('customizing the default middleware preserves the request reader and the application middleware', () => {
+  const { loaders } = createRequestContext()
+  const createStore = defineStore({
+    reducer: { visits: visits.reducer },
+    middleware: (defaults) => defaults({ serializableCheck: false }).concat(readVisits),
+  })
+  const store = createStore({ pathname: '/', pattern: '/' }, undefined, loaders)
+
+  expect(store.dispatch((_dispatch, _getState, extra) => extra)).toBe(loaders)
+  expect(store.dispatch('readVisits')).toBe(0)
+})
+
+test.each([undefined, null, false, { custom: 'value' }])(
+  'an explicit thunk extra %j replaces the context',
+  (extraArgument) => {
+    const createStore = defineStore({
+      middleware: (defaults) => defaults({ thunk: { extraArgument } }),
+    })
+    const store = createStore({ pathname: '/', pattern: '/' }, undefined, createRequestContext().loaders)
+
+    expect(store.dispatch((_dispatch, _getState, extra) => extra)).toBe(extraArgument)
+  },
+)
+
+test('disabling thunks still allows application middleware to extend dispatch', () => {
+  const createStore = defineStore({
+    reducer: { visits: visits.reducer },
+    middleware: (defaults) => defaults({ thunk: false }).concat(readVisits),
+  })
+  const store = createStore({ pathname: '/', pattern: '/' }, undefined, createRequestContext().loaders)
+
+  expect(store.dispatch('readVisits')).toBe(0)
+  // @ts-expect-error Without thunk middleware, Redux rejects functions.
+  expect(() => store.dispatch(() => 1)).toThrow(/plain objects/)
+})
+
 test('the middleware callback receives the request context on the server and undefined when restoring', () => {
   const contexts: (RequestContext | undefined)[] = []
   const createStore = defineStore({
@@ -403,8 +453,10 @@ test('the middleware callback receives the request context on the server and und
   const { loaders: serverContext } = createRequestContext()
 
   const server = createStore(route, undefined, serverContext)
-  createStore(route, server.getState())
+  const restored = createStore(route, server.getState())
 
+  expect(server.dispatch((_dispatch, _getState, extra) => extra)).toBe(serverContext)
+  expect(restored.dispatch((_dispatch, _getState, extra) => extra)).toBeUndefined()
   expect(contexts).toHaveLength(2)
   expect(contexts[0]).toBe(serverContext)
   expect(contexts[1]).toBeUndefined()

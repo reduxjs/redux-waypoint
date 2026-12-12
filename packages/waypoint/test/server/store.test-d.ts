@@ -20,7 +20,8 @@ test('the request store infers both reducer states, thunks, and middleware dispa
   expectTypeOf(store.getState().waypoint.pathname).toEqualTypeOf<string>()
   expectTypeOf(store.dispatch('readVisits')).toEqualTypeOf<number>()
 
-  const count = store.dispatch((dispatch, getState) => {
+  const count = store.dispatch((dispatch, getState, extra) => {
+    expectTypeOf(extra).toEqualTypeOf<RequestContext | undefined>()
     dispatch(visits.actions.increment())
 
     return getState().visits
@@ -53,9 +54,31 @@ test('the default request store exposes framework state and ordinary thunk dispa
   const pathname = store.dispatch((_dispatch, getState) => getState().waypoint.pathname)
 
   expectTypeOf<LoaderArgs<{}>['store']>().toEqualTypeOf<typeof store>()
+  expectTypeOf(store.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<RequestContext | undefined>()
   expectTypeOf(pathname).toEqualTypeOf<string>()
   // @ts-expect-error Application state requires a configured reducer.
   expectTypeOf(store.getState().visits)
+})
+
+test('middleware options distinguish default, customized and disabled thunks', () => {
+  const route = { pathname: '/', pattern: '/' }
+  const customized = defineStore({
+    middleware: (defaults) => defaults({ serializableCheck: false, immutableCheck: { warnAfter: 100 } }),
+  })(route)
+  const enabled = defineStore({ middleware: (defaults) => defaults({ thunk: true }) })(route)
+  const explicit = defineStore({ middleware: (defaults) => defaults({ thunk: { extraArgument: undefined } }) })(route)
+
+  expectTypeOf(customized.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<RequestContext | undefined>()
+  expectTypeOf(enabled.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<RequestContext | undefined>()
+  expectTypeOf(explicit.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<undefined>()
+
+  const disabled = defineStore({
+    reducer: { visits: visits.reducer },
+    middleware: (defaults) => defaults({ thunk: false }).concat(readVisits),
+  })(route)
+  expectTypeOf(disabled.dispatch('readVisits')).toEqualTypeOf<number>()
+  // @ts-expect-error The application explicitly removed thunk dispatch.
+  disabled.dispatch(() => 1)
 })
 
 test('application store factories infer the state accepted during document restoration', () => {
@@ -183,6 +206,7 @@ test('apis accepts core, React, and injected RTK Query APIs at their reducer pat
   })
   const store = createStore({ pathname: '/', pattern: '/' })
 
+  expectTypeOf(store.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<RequestContext | undefined>()
   const title = store.dispatch(reactApi.endpoints.getTitle.initiate({ id: 1 }))
   expectTypeOf(title.unwrap()).toEqualTypeOf<Promise<string>>()
 

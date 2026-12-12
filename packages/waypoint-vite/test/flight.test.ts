@@ -373,8 +373,8 @@ test('SSR and hydration begin with identical application slices, and only the br
   // so fill the API slice a document snapshot omits with its initial state.
   async function restore(mode: 'document' | 'browser') {
     const restored = deferred<ReturnType<typeof createStore>>()
-    const createDocumentStore: StoreFactory = (location, state) => {
-      const store = createStore(location, { ...initial, ...state })
+    const createDocumentStore: StoreFactory = (location, state, context) => {
+      const store = createStore(location, { ...initial, ...state }, context)
       restored.resolve(store)
       return store
     }
@@ -392,6 +392,9 @@ test('SSR and hydration begin with identical application slices, and only the br
   try {
     const [ssr, browser] = await Promise.all([restore('document'), restore('browser')])
     const selectAlphaTasks = projectsApi.endpoints.getOpenTasks.select('alpha')
+
+    expect(ssr.dispatch((_dispatch, _getState, extra) => extra)).toBeUndefined()
+    expect(browser.dispatch((_dispatch, _getState, extra) => extra)).toBeUndefined()
 
     expect(withoutQuerySlices(browser.getState())).toEqual(withoutQuerySlices(ssr.getState()))
     expect(selectAlphaTasks(browser.getState())).toMatchObject({ status: 'fulfilled', data: 3 })
