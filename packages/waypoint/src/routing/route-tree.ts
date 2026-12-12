@@ -22,32 +22,42 @@ type ChildOf<Node extends RouteDeclaration> = 'children' extends keyof Node
   : never
 
 /**
- * Distribute over siblings before descending so each subtree gets only its own parent pattern.
+ * Distribute over siblings before descending so each filename stays paired with its own composed pattern.
  * For an opaque declaration array or a very deep tree, keep the known prefix and allow any suffix.
+ * Keep the pairs structural so an exported manifest can name them without importing private Waypoint types.
  */
-type RoutePatterns<
+type RouteEntries<
   Node extends RouteDeclaration,
   Parent extends AbsolutePath = '/',
   Depth extends unknown[] = [],
 > = RouteDeclaration extends Node
-  ? Parent | Join<Parent, string>
+  ? { readonly file: string; readonly pattern: Parent | Join<Parent, string> }
   : Node extends unknown
     ? Depth['length'] extends 16
-      ? Parent | Join<Parent, string>
-      : PatternOf<Node, Parent> | RoutePatterns<ChildOf<Node>, PatternOf<Node, Parent>, [...Depth, unknown]>
+      ? { readonly file: string; readonly pattern: Parent | Join<Parent, string> }
+      : | { readonly file: Node['file']; readonly pattern: PatternOf<Node, Parent> }
+        | RouteEntries<ChildOf<Node>, PatternOf<Node, Parent>, [...Depth, unknown]>
     : never
 
 /** IDs are positions in one normalized tree. Parents precede their descendants in declaration order. */
-export type RouteNode<Pattern extends AbsolutePath = AbsolutePath> = {
+type RoutePosition = {
   readonly id: number
   readonly parentId: number | null
   readonly kind: RouteDeclaration['kind']
+}
+
+/** A normalized node whose filename can be supplied by any route declaration. */
+export type RouteNode<Pattern extends AbsolutePath = AbsolutePath> = RoutePosition & {
   readonly pattern: Pattern
   readonly file: string
 }
 
-/** The normalized output shared by route declarations and the application build. */
-export type RouteManifest<Pattern extends AbsolutePath = AbsolutePath> = readonly RouteNode<Pattern>[]
+/**
+ * The normalized output shared by route declarations and the application build. A pattern alone leaves the
+ * filename open. Inferred manifests carry one file and pattern pair per declaration.
+ */
+export type RouteManifest<Entry extends AbsolutePath | Pick<RouteNode, 'file' | 'pattern'> = AbsolutePath> =
+  readonly (Entry extends AbsolutePath ? RouteNode<Entry> : RoutePosition & Entry)[]
 
 function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['pattern'] {
   if (typeof path !== 'string' || path === '' || path.startsWith('/')) {
@@ -64,12 +74,12 @@ function composePattern(parent: RouteNode['pattern'], path: string): RouteNode['
  * Follow parentId to recover their enclosing modules even when several nodes share a pattern.
  * Filenames are preserved for build-time resolution. Destinations that can tie for the same URL are rejected here.
  *
- * The inferred manifest retains the full patterns for optional registration with `Register.routes`.
+ * The inferred manifest pairs each filename with its full pattern for optional registration with `Register.routes`.
  * Beyond the first 16 levels of declarations, TypeScript keeps the known prefix and allows any remaining path.
  */
 export function defineRoutes<const Declarations extends readonly RouteDeclaration[]>(
   declarations: Declarations,
-): RouteManifest<RoutePatterns<Declarations[number]>>
+): RouteManifest<RouteEntries<Declarations[number]>>
 export function defineRoutes(declarations: readonly RouteDeclaration[]): RouteManifest {
   if (!Array.isArray(declarations)) throw new TypeError('defineRoutes expects an array of declarations.')
 

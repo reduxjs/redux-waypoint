@@ -24,6 +24,14 @@ type Pattern =
 export type EmittedPatterns = Expect<Equal<(typeof routes)[number]['pattern'], Pattern>>
 export type LookupPatterns = Expect<Equal<Parameters<typeof useRouteData<Project>>[0], Pattern>>
 
+type PatternFor<File extends string> = Extract<(typeof routes)[number], { file: File }>['pattern']
+
+export type LayoutPattern = Expect<Equal<PatternFor<'./section.tsx'>, '/projects/'>>
+export type ProjectPattern = Expect<Equal<PatternFor<'./project.tsx'>, '/projects/:projectId'>>
+export type OverviewPatterns = Expect<Equal<PatternFor<'./overview.tsx'>, '/projects/:projectId' | '/about'>>
+export type FilesPattern = Expect<Equal<PatternFor<'./files.tsx'>, '/projects/:projectId/files/*'>>
+export type PluginPattern = Expect<Equal<PatternFor<'./plugin.tsx'>, `/plugins/${string}`>>
+
 export function select(_state: unknown, { routeData }: SelectArgs<{}>) {
   const project = routeData<Project>('/projects/:projectId')
 
