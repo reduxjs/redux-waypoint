@@ -65,7 +65,7 @@ export async function resolveMatchedRoute(
     const binding = bindings.get(file)!
 
     try {
-      const inputs = await parseRouteInputs(binding, rawInputs)
+      const inputs = await parseRouteInputs(file, binding, rawInputs)
       return { file, binding, inputs, firstDepth }
     } catch (error) {
       if (!(error instanceof InvalidRouteInput)) reportFailure(error, file)
