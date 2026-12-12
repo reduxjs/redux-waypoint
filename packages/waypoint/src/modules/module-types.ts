@@ -34,14 +34,19 @@ type InputOf<Module, Key extends 'params' | 'search', Raw> =
       : Invalid<`Export ${Key} as a Standard Schema or omit it to use raw URL inputs.`>
     : Raw
 
-type ModuleInputs<Module> = {
-  params: InputOf<Module, 'params', RawParams>
-  search: InputOf<Module, 'search', RawSearch>
-}
+type ModuleKind = 'route' | 'component'
+
+type ByModuleKind<Props, Cases extends Record<ModuleKind, unknown> = { [K in ModuleKind]: K }> = [Props] extends [never]
+  ? Cases['route']
+  : Cases['component']
+
+type ModuleInputs<Module, Kind extends ModuleKind> = Kind extends 'component'
+  ? { params: RawParams; search: RawSearch }
+  : { params: InputOf<Module, 'params', RawParams>; search: InputOf<Module, 'search', RawSearch> }
 
 /** Used at the runtime binding boundary, where each file can declare different schemas. */
 export type InputSchemas = { params: StandardSchemaV1; search: StandardSchemaV1 }
-export type ParsedInputs = ModuleInputs<InputSchemas>
+export type ParsedInputs = ModuleInputs<InputSchemas, 'route'>
 
 /** A route receives only URL inputs. A component also receives its caller fields, spread directly onto the fallback. */
 type FallbackInputs<Inputs> = ByModuleKind<Inputs, { route: {}; component: Inputs }>
@@ -54,11 +59,14 @@ type ErrorInputs<Inputs> = Inputs extends unknown
   : never
 
 /** Props available while a route or component is pending. A component names its caller inputs explicitly. */
-export type PendingProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
+export type PendingProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module, ByModuleKind<Inputs>> &
   FallbackInputs<Inputs>
 
 /** An inherited ErrorBoundary receives the inputs of the module that exports it. */
-export type ErrorBoundaryProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module> &
+export type ErrorBoundaryProps<Module = unknown, Inputs extends object = never> = ModuleInputs<
+  Module,
+  ByModuleKind<Inputs>
+> &
   FallbackInputs<ErrorInputs<Inputs>> & {
     /**
      * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
@@ -109,7 +117,7 @@ type ServerArgs<Context> = {
  * `search` against what middleware put in `context`.
  */
 export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
-  ModuleInputs<Module> &
+  ModuleInputs<Module, ByModuleKind<Inputs>> &
   ServerArgs<RequestContext> & { store: AppStore }
 
 /** An action declared on its own has no route from which to infer parsed URL inputs. */
@@ -129,7 +137,7 @@ type UnboundActionInputs = {
  */
 export type ActionArgs<Module = unknown, AppStore = DefaultStore> = ([Module] extends [never]
   ? UnboundActionInputs
-  : ModuleInputs<Module>) &
+  : ModuleInputs<Module, 'route'>) &
   ServerArgs<RequestContext> & { store: AppStore }
 
 /**
@@ -202,7 +210,7 @@ type CallerInput<Schema> = Schema extends StandardSchemaV1
 /** Check the handler against its declaring route after the module's action declarations have been inferred. */
 type RouteAction<Declared, Module> =
   Declared extends Action<infer Schema, infer Result, infer Args, infer Field>
-    ? ModuleInputs<Module> extends HandlerInputs<Args>
+    ? ModuleInputs<Module, 'route'> extends HandlerInputs<Args>
       ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>, Field>
       : Invalid<"Annotate the handler with this route's ActionArgs<Module> or accept its parsed params and search.">
     : never
@@ -351,16 +359,8 @@ type WithUnionKeys<Union, All = Union> = Union extends object
 
 /**
  * A route loader decides the response for the page, so it can answer with `response()` or a native Response. A
- * managed component's loader returns data for its own view, and one that answers this way fails, so its result is not
- * a record.
+ * managed component's loader can only return a record for its own view. Check an `any` result as it is.
  */
-type ModuleKind = 'route' | 'component'
-
-type ByModuleKind<Props, Cases extends Record<ModuleKind, unknown> = { [K in ModuleKind]: K }> = [Props] extends [never]
-  ? Cases['route']
-  : Cases['component']
-
-/** Unwrap what a route loader answers with. An `any` result has nothing to unwrap, so it's checked as it is. */
 type LoaderRecord<Result, Kind extends ModuleKind> = Kind extends 'component'
   ? Result
   : 0 extends 1 & Result
@@ -418,7 +418,7 @@ type RouteLookup = {
  * the loader's raw fields.
  */
 export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Inputs> &
-  ModuleInputs<Module> &
+  ModuleInputs<Module, ByModuleKind<Inputs>> &
   LoaderFields<Module, ByModuleKind<Inputs>> &
   ByModuleKind<Inputs, { route: RouteLookup; component: {} }> & {
     read<Value>(value: Value): Awaited<Value>
@@ -439,7 +439,7 @@ type InvalidSelectorResult<Result> = [Extract<Result, { then: CallableFunction }
 
 /** Infer props for the given module kind. Only a route's loader can answer with `response()`. */
 type ModuleProps<Module, Kind extends ModuleKind> = Module extends unknown
-  ? ModuleInputs<Module> &
+  ? ModuleInputs<Module, Kind> &
       LoaderFields<Module, Kind> &
       ActionProps<Module> & {
         children: ReactNode

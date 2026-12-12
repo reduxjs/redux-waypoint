@@ -22,6 +22,23 @@ export const panel = (
   </ProjectPanel>
 )
 
+type ProjectSchemas = Pick<typeof import('../server/project'), 'params' | 'search'>
+
+export function ProjectLink({ params, search, projectId }: ComponentProps<ProjectSchemas, { projectId: number }>) {
+  // The route parses both inputs as numbers. Only the explicitly supplied ID is numeric here.
+  const limit = typeof search.limit === 'string' ? search.limit : search.limit?.[0]
+
+  return (
+    <a href={`/projects/${projectId.toFixed()}`} title={params.projectId?.trim()}>
+      {limit}
+    </a>
+  )
+}
+
+void (<ProjectLink projectId={42} />)
+// @ts-expect-error The caller supplies a number even though the component sees raw URL values.
+void (<ProjectLink projectId="42" />)
+
 type Module = typeof import('./project-card')
 
 type Reason<Problem> = Problem[keyof Problem]

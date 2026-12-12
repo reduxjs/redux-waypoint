@@ -76,6 +76,28 @@ test('the same caller inputs reach the loader, selector, view and fallbacks', ()
   expectTypeOf<ErrorBoundaryProps<Module, Inputs>['retry']>().toEqualTypeOf<(() => void) | undefined>()
 })
 
+test('managed components always receive raw URL inputs, even with schema-shaped module types', () => {
+  type Fields = 'params' | 'search'
+  type Schemas = Pick<typeof import('../fixtures/module-types/filtered'), Fields>
+  type Raw = {
+    params: Readonly<Record<string, string | undefined>>
+    search: Readonly<Record<string, string | readonly string[] | undefined>>
+  }
+
+  expectTypeOf<Pick<LoaderArgs<Schemas, AppStore, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<SelectArgs<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ComponentProps<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<PendingProps<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ErrorBoundaryProps<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+
+  // An explicit empty caller record still selects the component form of every helper.
+  expectTypeOf<Pick<LoaderArgs<Schemas, AppStore, {}>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<SelectArgs<Schemas, {}>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ComponentProps<Schemas, {}>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<PendingProps<Schemas, {}>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ErrorBoundaryProps<Schemas, {}>, Fields>>().toEqualTypeOf<Raw>()
+})
+
 test('an ErrorBoundary can still narrow its caller fields after receiving the framework error', () => {
   type Inputs = { kind: 'project'; id: number; error: string } | { kind: 'team'; slug: string }
   type Fallback = ErrorBoundaryProps<Module, Inputs>

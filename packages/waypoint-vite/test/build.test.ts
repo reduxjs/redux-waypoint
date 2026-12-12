@@ -137,18 +137,21 @@ test.each(['raw', 'url', 'waypoint-component-data'])(
   },
 )
 
-test.each(['middleware', 'actions'])('a managed component cannot export %s', async (name) => {
+test.each(['middleware', 'actions', 'params', 'search'])('a managed component cannot export %s', async (name) => {
   const app = await mkdtemp(join(root, `.component-${name}-`))
 
   try {
     await mkdir(join(app, 'components'))
+    const isSchema = name === 'params' || name === 'search'
+    const loader = isSchema ? 'export function loader() { return {} }' : ''
     await writeFile(
       join(app, 'components', 'Guarded.tsx'),
-      `export const ${name} = []\nexport default function Guarded() { return null }`,
+      `${loader}\nexport const ${name} = []\nexport default function Guarded() { return null }`,
     )
 
+    const message = isSchema ? 'Managed components receive the current URL inputs' : `Declare ${name}`
     await expect(buildClient("export { default } from '/components/Guarded.tsx'", [], app)).rejects.toThrow(
-      `managed component "components/Guarded.tsx": Declare ${name}`,
+      `managed component "components/Guarded.tsx": ${message}`,
     )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })

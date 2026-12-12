@@ -320,7 +320,13 @@ describe('a component request to the request handler', () => {
     const modules = {
       shell: { middleware: [signIn, observe('shell')], default: () => null },
       project: {
-        params: z.object({ id: z.string().regex(/^[a-z]+$/) }),
+        params: z.object({
+          id: z
+            .string()
+            .regex(/^[a-z]+$/)
+            .toUpperCase(),
+        }),
+        search: z.object({ limit: z.coerce.number().default(10) }),
         middleware: [observe('project')],
         loader: routeLoader,
         default: () => null,
@@ -347,13 +353,15 @@ describe('a component request to the request handler', () => {
   test('loads only the component, after application and route middleware, with the route’s raw inputs', async () => {
     const app = projectsApp()
 
-    const response = await app.handle(asViewer('/projects/alpha?tab=members', 'Ada', { props: '{"role":"owner"}' }))
+    const response = await app.handle(
+      asViewer('/projects/alpha?limit=5&tab=members&tab=notes', 'Ada', { props: '{"role":"owner"}' }),
+    )
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       viewer: 'Ada',
       params: { id: 'alpha' },
-      search: { tab: 'members' },
+      search: { limit: '5', tab: ['members', 'notes'] },
       props: { role: 'owner' },
     })
     expect(app.events).toEqual([
