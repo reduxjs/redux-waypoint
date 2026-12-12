@@ -561,20 +561,15 @@ test('a component request whose loader fails answers with a retryable failure an
   expect(flight).not.toContain('private summary failure')
 })
 
-test('a component request with props its schema rejects fails without a retry, and its loader never runs', async () => {
-  expectServerError(
-    'Managed component "components/ProjectSummary.tsx" received props its schema rejects.',
-    'Component "components/ProjectSummary.tsx" failed.',
-  )
-  const response = await requestSummary('{"projectId":""}')
+test('a loader can reject untrusted component props before starting a query', async () => {
+  expectServerError('Invalid project ID', 'Component "components/ProjectSummary.tsx" failed.')
+  const response = await requestSummary('{"projectId":42}')
   const flight = await response.text()
 
   expect(response.status).toBe(200)
-  expect(flight).toContain('"retryable":false,"failed":true')
-
-  // The loader would have requested a summary, and the schema's own message stays on the server.
+  expect(flight).toContain('"retryable":true,"failed":true')
   expect(flight).not.toContain('getSummary')
-  expect(flight).not.toContain('waypoint-props-only')
+  expect(flight).not.toContain('Invalid project ID')
 })
 
 test('a refresh discovers the managed components inside a component it names', async () => {

@@ -59,8 +59,7 @@ for (const example of examples) {
       const root = await mkdtemp(join(fixtures, '.diagnostic-'))
       const file = normalizePath(join(root, 'Project.tsx'))
       const components = new Map<string, ComponentFile>()
-      if (example.moduleKind === 'managed component')
-        components.set(file, { file: 'Project.tsx', loader: false, props: false })
+      if (example.moduleKind === 'managed component') components.set(file, { file: 'Project.tsx', loader: false })
 
       const config = {
         root,
@@ -118,8 +117,10 @@ test('component discovery points to invalid syntax in the authored file', async 
   const root = await mkdtemp(join(fixtures, '.diagnostic-'))
   const file = join(root, 'Invalid.tsx')
   try {
-    await writeFile(file, 'type Props = {}\nexport const props = ;')
-    expect(() => componentExports(file)).toThrow(`${file}:2:22\n2 | export const props = ;\n  |                      ^`)
+    await writeFile(file, 'type Props = {}\nexport const loader = ;')
+    expect(() => componentExports(file)).toThrow(
+      `${file}:2:23\n2 | export const loader = ;\n  |                       ^`,
+    )
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }

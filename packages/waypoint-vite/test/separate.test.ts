@@ -132,7 +132,7 @@ test('route input schemas and their imports stay with the callable server export
   expect(route.project('data').code).toContain('./filters.schema')
 })
 
-test.each(['params', 'search', 'props'])('the view cannot reach the implementation behind %s aliases', (name) => {
+test.each(['params', 'search'])('the view cannot reach the implementation behind %s aliases', (name) => {
   const route = parseRoute(
     `
     const rules = makeSchema()
@@ -148,41 +148,25 @@ test.each(['params', 'search', 'props'])('the view cannot reach the implementati
   expect(route.project('data').code).toContain('makeSchema()')
 })
 
-test('a component props schema and its imports stay with the loader', () => {
+test('props is an ordinary view export and loader input checks stay on the server', () => {
   const component = parseRoute(
     `
-    import { strictObject, string } from './validation.server'
-    export const props = strictObject({ projectId: string() })
-    export const loader = ({ props }) => ({ id: props.projectId })
+    import { validate } from './validation.server'
+    export const props = { className: 'card' }
+    export const loader = ({ props }) => ({ id: validate(props.projectId) })
     export const select = (_, { props }) => ({ id: props.projectId })
     export default ({ projectId }) => projectId
   `,
     'components/ProjectSummary.tsx',
   )
 
-  expect(component.hasProps).toBe(true)
-  expect(component.hasLoader).toBe(true)
-  expect(component.viewExports).toEqual(['select', 'default'])
-  expect(component.referenceExports).toEqual(['default'])
-  expect(component.project('view').code).not.toMatch(/strictObject|validation\.server/)
+  expect(component.viewExports).toEqual(['props', 'select', 'default'])
+  expect(component.referenceExports).toEqual(['props', 'default'])
+  expect(component.project('view').code).not.toMatch(/validate|validation\.server/)
 
   const data = component.project('data').code
-  expect(data).toContain("import { strictObject, string } from './validation.server'")
-  expect(data).toContain('export { props, loader, select }')
-})
-
-test('records a props schema forwarded from a shared schema module', () => {
-  const component = parseRoute(
-    "export { summaryProps as props } from './summary.schema'; export default () => null",
-    'components/ProjectSummary.tsx',
-  )
-
-  expect(component.hasProps).toBe(true)
-  expect(component.hasLoader).toBe(false)
-  expect(component.forwards).toEqual([
-    { exported: 'props', source: './summary.schema', name: 'summaryProps', nested: false },
-  ])
-  expect(component.project('view').code).not.toContain('summary.schema')
+  expect(data).toContain("import { validate } from './validation.server'")
+  expect(data).toContain('export { loader, select }')
 })
 
 test.each([
@@ -211,14 +195,9 @@ test.each([
     "export { filter as params } from './filters.schema'",
     "import * as rules from './filters.schema'; export { rules }; export default () => null",
   ],
-  [
-    'static namespace read of component props',
-    "export { summaryProps as props } from './summary.schema'",
-    "import * as rules from './summary.schema'; export default () => rules.summaryProps",
-  ],
 ])('a %s cannot expose a forwarded schema', (_label, schema, view) => {
   const route = parseRoute(schema + ';' + view, 'project.tsx')
-  expect(() => route.project('view')).toThrow(/(?:params|search|props) schema/)
+  expect(() => route.project('view')).toThrow(/(?:params|search) schema/)
 })
 
 test('a namespace can supply a separate utility and a factory can share dependencies with a view', () => {
@@ -263,15 +242,6 @@ test('a computed namespace forward requires a statically known schema export', (
       'project.tsx',
     ),
   ).toThrow(/search schema.*re-export it by name/)
-})
-
-test('a computed namespace forward requires a statically known props export', () => {
-  expect(() =>
-    parseRoute(
-      "import * as schemas from './summary.schema'; export const props = schemas[pickName()]; export default () => null",
-      'components/ProjectSummary.tsx',
-    ),
-  ).toThrow(/cannot identify the props schema.*re-export it by name/)
 })
 
 test('route middleware and its server imports stay with the data exports', () => {

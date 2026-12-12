@@ -1,13 +1,12 @@
-import type { ComponentProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps } from '@reduxjs/waypoint'
 
 import type { Equal, Expect } from '../assert'
 
 import { Component, lazy, memo } from 'react'
-import { z } from 'zod'
 
 import ProjectCard from './project-card'
 import ProjectPanel from './project-panel'
-import SchemaCard from './schema-card'
+import SummaryCard from './summary-card'
 
 type Implementation = Parameters<typeof ProjectCard>[0]
 
@@ -51,6 +50,9 @@ void (<ProjectCard />)
 // @ts-expect-error Caller inputs retain their declared types.
 void (<ProjectCard projectId={42} />)
 
+// @ts-expect-error Optional nested fields retain their declared types.
+void (<ProjectCard projectId="42" options={{ labels: [3] }} />)
+
 // @ts-expect-error The caller cannot supply selected data, even via a spread.
 void (<ProjectCard {...{ projectId: '42', data: { heading: 'forged', count: 1 } }} />)
 
@@ -92,35 +94,46 @@ void (<MemoCard />)
 // @ts-expect-error A lazy managed component still rejects injected data through a spread.
 void (<LazyCard {...{ projectId: '42', data: { heading: 'forged', count: 1 } }} />)
 
-type SchemaCardModule = typeof import('./schema-card')
-type SchemaCardProps = Parameters<typeof SchemaCard>[0]
+type SummaryCardModule = typeof import('./summary-card')
+type SummaryCardProps = Parameters<typeof SummaryCard>[0]
 export type InferredSelection = Expect<
-  Equal<SchemaCardProps['data'], { heading: string; compact: boolean; note: string | undefined }>
+  Equal<SummaryCardProps['data'], { heading: string; compact: boolean; note: string | undefined }>
 >
-export type ComponentLookup = Expect<Equal<Extract<'routeData', keyof SelectArgs<SchemaCardModule>>, never>>
-export type CallerError = Expect<Equal<Parameters<SchemaCardModule['Pending']>[0]['error'], string | undefined>>
+type Selector = Parameters<SummaryCardModule['select']>[1]
+export type ComponentLookup = Expect<Equal<Extract<'routeData', keyof Selector>, never>>
+export type CallerError = Expect<Equal<Parameters<SummaryCardModule['Pending']>[0]['error'], string | undefined>>
 export type FailureError = Expect<
-  Equal<Parameters<SchemaCardModule['ErrorBoundary']>[0]['error'], { readonly message: string }>
+  Equal<Parameters<SummaryCardModule['ErrorBoundary']>[0]['error'], { readonly message: string }>
 >
 
-void (<SchemaCard title="Overview">Details</SchemaCard>)
-// @ts-expect-error The required title is inferred from the schema.
-void (<SchemaCard />)
-// @ts-expect-error Optional schema inputs retain their types.
-void (<SchemaCard title="Overview" error={3} />)
-// @ts-expect-error The loose schema declares only title and error as caller fields.
-void (<SchemaCard title="Overview" detail="Unknown" />)
+void (<SummaryCard title="Overview">Details</SummaryCard>)
+// @ts-expect-error The caller must supply a title.
+void (<SummaryCard />)
+// @ts-expect-error Optional caller inputs retain their types.
+void (<SummaryCard title="Overview" error={3} />)
+// @ts-expect-error The component declares only title and error as caller fields.
+void (<SummaryCard title="Overview" detail="Unknown" />)
 // @ts-expect-error Caller props do not include the server's data.
-void (<SchemaCard {...{ title: 'Overview', data: {} }} />)
+void (<SummaryCard {...{ title: 'Overview', data: {} }} />)
 
-const empty = z.strictObject({})
-declare function EmptyCard(props: ComponentProps<{ props: typeof empty }>): null
+// @ts-expect-error Even a component with no caller fields must declare its inputs.
+export type MissingInputs = ComponentProps<Module>
+
+declare function EmptyCard(props: ComponentProps<{}, {}>): null
 void (<EmptyCard />)
-// @ts-expect-error An empty schema declares no named caller field.
+// @ts-expect-error An empty input type declares no named caller fields.
 void (<EmptyCard title="Overview" />)
 
-const counts = z.record(z.string(), z.number())
-declare function Counts(props: ComponentProps<{ props: typeof counts }>): null
+type Target = { kind: 'project'; id: string; note?: string } | { kind: 'team'; slug: string }
+declare function TargetCard(props: ComponentProps<{}, Target>): null
+void (<TargetCard kind="project" id="42" note="urgent" />)
+void (<TargetCard kind="team" slug="design" />)
+// @ts-expect-error A team must supply a slug.
+void (<TargetCard kind="team" id="42" />)
+// @ts-expect-error A note belongs only to a project.
+void (<TargetCard kind="team" slug="design" note="urgent" />)
+
+declare function Counts(props: ComponentProps<{}, Record<string, number>>): null
 void (<Counts completed={3} remaining={2} />)
 // @ts-expect-error Each dictionary entry must be a number.
 void (<Counts completed="three" />)

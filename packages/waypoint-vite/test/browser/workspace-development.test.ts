@@ -212,22 +212,26 @@ test(
   },
 )
 
-test('a client-only occurrence explains why its server loader has no result', { timeout: 120_000 }, async () => {
-  await withDevelopmentWorkspace(async (workspace) => {
-    workspace.hold('alpha', 'update').succeed()
-    workspace.hold('beta', 'update').succeed()
-    const extra = workspace.hold('extra', 'update')
-    const record = await openPage(workspace)
-    const { page } = record
-    await page.goto('/notes/alpha', firstLoad)
-    await hydrated(page)
+test(
+  'the development server loads new caller props and renders selector-only children locally',
+  { timeout: 120_000 },
+  async () => {
+    await withDevelopmentWorkspace(async (workspace) => {
+      workspace.hold('alpha', 'members').succeed()
+      workspace.hold('beta', 'members').succeed()
+      const { page, componentRequests, errors } = await openPage(workspace, { user: 'ada' })
+      await page.goto('/projects/alpha/members', firstLoad)
+      await hydrated(page)
 
-    await page.getByRole('button', { name: 'Show another note' }).click()
-    const error = page.getByRole('alert').filter({ hasText: 'Note for extra is unavailable' })
-    await error.waitFor()
+      const comparison = page.getByRole('region', { name: 'Comparison' })
+      for (const project of ['beta', 'alpha']) {
+        await comparison.getByRole('button', { name: project }).click()
+        await comparison.getByText(`${project} has 2 members`).waitFor()
+      }
 
-    assert.match(await error.innerText(), /managed component "components\/ProjectNote\.tsx".*Export a props schema/)
-    assert.deepEqual(record.componentRequests, [])
-    assert.equal(extra.requests, 0)
-  })
-})
+      // The MemberCount selector reads the delivered query without a separate request.
+      assert.deepEqual(componentRequests, ['{"projectId":"beta"}', '{"projectId":"alpha"}'])
+      assert.deepEqual(errors, [])
+    })
+  },
+)

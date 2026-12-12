@@ -68,7 +68,7 @@ function countLoader({ store }: LoaderArgs<{}, ReturnType<typeof createCountStor
 declare const counts: RouteProps<{ loader: typeof countLoader }>
 void counts.data.count
 
-// Omitting Inputs gives a schema-free selector a route context. Its managed view catches the mismatch.
+// Omitting Inputs gives a selector a route context. Its managed view catches the mismatch.
 function cardSelect(_state: unknown, { routeData }: SelectArgs<{}>) {
   return { count: routeData<{ loader: () => { count: number } }>('/projects').loaderData.count }
 }

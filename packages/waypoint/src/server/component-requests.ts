@@ -7,30 +7,23 @@ import {
   maxComponentHeaderLength,
   refreshComponentsHeader,
 } from '../modules/component-protocol'
-import { isStandardSchema } from '../modules/standard-schema'
 import { isSameOriginCall } from './actions'
 import { statusDocument } from './status-document'
 
 /** A component the browser asked for, by its filename, with the caller's props in their normalized form. */
 export type ComponentCall = { file: string; caller: string }
 
-/**
- * Validate the evaluated exports once at startup. Only a declared props schema opts a loader into independent
- * browser requests. A component without that export can still run while the server renders the page.
- */
+/** Every managed loader can run independently. Check the evaluated exports before accepting requests. */
 export function browserLoadableComponents(
   modules: ReadonlyMap<string, { data: ComponentDataModule }>,
 ): ReadonlySet<string> {
   const files = new Set<string>()
 
   for (const [file, { data }] of modules) {
-    if (!Object.hasOwn(data, 'props')) continue
+    if (!Object.hasOwn(data, 'loader')) continue
 
-    if (!isStandardSchema(data.props)) {
-      throw new TypeError(`Managed component "${file}" must export props as a Standard Schema V1 validator.`)
-    }
-    if (!Object.hasOwn(data, 'loader') || typeof data.loader !== 'function') {
-      throw new TypeError(`Managed component "${file}" exports props but has no loader to run with them.`)
+    if (typeof data.loader !== 'function') {
+      throw new TypeError(`Managed component "${file}" must export loader as a function.`)
     }
 
     files.add(file)
@@ -49,7 +42,7 @@ function decode(value: string) {
 
 /**
  * Normalize props the browser sent the way the component's caller would. The result must be a plain record without the
- * names Waypoint supplies. The props are still untrusted: the component's schema checks them before its loader runs.
+ * names Waypoint supplies. The loader is responsible for validating and authorizing these untrusted values.
  */
 function readCaller(encoded: unknown) {
   if (typeof encoded !== 'string') return undefined
@@ -94,7 +87,7 @@ export function readComponentCall(incoming: Request, loadable: ReadonlySet<strin
  */
 export function readRefreshComponents(request: Request, loadable: ReadonlySet<string>): ComponentCall[] {
   const header = request.headers.get(refreshComponentsHeader)
-  if (header === null || header.length > maxComponentHeaderLength) return []
+  if (header === null || header.length > maxComponentHeaderLength || !isSameOriginCall(request)) return []
 
   let entries: unknown
   try {

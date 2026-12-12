@@ -49,11 +49,6 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
     const module = Object.hasOwn(modules, file) ? modules[file] : undefined
     if (!module?.default) throw new Error(`Missing default component for route module "${file}".`)
 
-    // Only a managed component has caller props for a `props` schema to check.
-    if (Object.hasOwn(module, 'props')) {
-      throw new Error(`Route module "${file}" cannot export props; only managed components receive caller props.`)
-    }
-
     const moduleLabel = `Route module "${file}"`
     for (const name of ['params', 'search'] as const) {
       const schema = module[name]

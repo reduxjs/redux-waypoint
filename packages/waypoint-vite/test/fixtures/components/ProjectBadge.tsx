@@ -8,6 +8,8 @@ type Inputs = { projectId: string }
 type AppStore = LoaderArgs<Module>['store']
 
 export function loader({ props, request, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  if (typeof props.projectId !== 'string' || !/^[\w-]+$/.test(props.projectId)) throw new Error('Invalid project ID')
+
   const origin = process.env.PROJECT_SERVICE_ORIGIN
   const background =
     origin &&

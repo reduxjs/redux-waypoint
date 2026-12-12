@@ -2,6 +2,11 @@ import type { AppStore } from './store'
 
 import { serviceConfigured } from './store'
 
+/** A browser-supplied ID must name a single project in the service URL. */
+export function checkProjectId(id: unknown) {
+  if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Invalid project ID')
+}
+
 /** Read a text field from the project service that the tests run. A test can hold each read and answer it later. */
 export async function readProjectText(id: string, field: 'detail' | 'update', request: Request) {
   const resource = new URL(`/projects/${encodeURIComponent(id)}/${field}`, process.env.PROJECT_SERVICE_ORIGIN)

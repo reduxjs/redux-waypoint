@@ -5,7 +5,7 @@ import { serviceToken } from '../keys'
 type Module = typeof import('./ViewerBadge')
 
 /** Request the viewer's badge with their credential. The loader returns the badge, never the credential. */
-export function loader({ request, context }: LoaderArgs<Module>) {
+export function loader({ request, context }: LoaderArgs<Module, unknown, {}>) {
   if (new URL(request.url).searchParams.has('failBadge')) throw new Error('private badge failure')
   const badge = fetch(new URL('/badge', request.url), {
     headers: { authorization: `Bearer ${context.get(serviceToken)}` },

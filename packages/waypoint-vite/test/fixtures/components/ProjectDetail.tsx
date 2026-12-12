@@ -2,7 +2,7 @@ import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./ProjectDetail')
 
-export async function loader({ request }: LoaderArgs<Module>) {
+export async function loader({ request }: LoaderArgs<Module, unknown, {}>) {
   const response = await fetch(new URL('/projects/managed/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   })

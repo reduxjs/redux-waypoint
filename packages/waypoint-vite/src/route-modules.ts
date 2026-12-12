@@ -51,13 +51,10 @@ function componentFacade(file: string, component: ComponentFile, analysis: Route
     ].join('\n')
   }
 
-  // All builds use the discovered export names. Core checks the evaluated data exports before admitting requests.
-  const loading = !component.loader ? 'none' : component.props ? 'browser' : 'server'
-
   return [
     `import { bindComponent } from ${JSON.stringify(runtimeModulePath('shared/component-view.tsx'))}`,
     `import * as view from ${JSON.stringify(clientViewSpecifier(localFile))}`,
-    `export default bindComponent(${componentKey}, view, ${JSON.stringify(loading)})`,
+    `export default bindComponent(${componentKey}, view, ${component.loader})`,
     namedViewExports,
   ].join('\n')
 }
@@ -132,10 +129,6 @@ function isRouteSchema(name: string) {
   return name === 'params' || name === 'search'
 }
 
-function isSchemaExport(exported: ForwardedExport['exported']) {
-  return isRouteSchema(exported) || exported === 'props'
-}
-
 /**
  * A registered route is split by export. Other modules execute as a whole if
  * the client imports them, so only forward across a known server or shared-schema boundary.
@@ -148,14 +141,11 @@ function canForward({ exported, name, nested }: ForwardedExport, target: string,
     return isRouteSchema(exported) ? isRouteSchema(name) : name === exported
   }
 
-  return isSchemaExport(exported) && isSchemaModule(target)
+  return isRouteSchema(exported) && isSchemaModule(target)
 }
 
 function allowedForwardSources(exported: ForwardedExport['exported']) {
-  if (exported === 'props')
-    return 'a .server module, a shared .schema module, or the props of another managed component'
-
-  return isSchemaExport(exported)
+  return isRouteSchema(exported)
     ? 'a .server module, a shared .schema module, or a schema export of another registered route'
     : `a .server module or the ${exported} of another registered route`
 }
@@ -387,19 +377,9 @@ function routeExports(readModules: ReadBuildModules): Plugin {
           invalidExport('actions', 'Declare actions on the route that renders this component.')
         }
 
-        // The schema decides which props may start the loader, so without a loader it has nothing to admit.
-        if (analysis.hasProps && !analysis.hasLoader) {
-          invalidExport('props', 'A props schema requires a loader. Export a loader or remove the schema.')
-        }
-
         if (isComponentData) return analysis.project('data')
 
         return { code: componentFacade(file, component, analysis, isRsc), map: { mappings: '' } }
-      }
-
-      // Only a managed component has caller props for a schema to check.
-      if (analysis.hasProps) {
-        invalidExport('props', 'Only managed components receive caller props. Remove the props export from this route.')
       }
 
       // SSR and browser imports get the route's view exports.

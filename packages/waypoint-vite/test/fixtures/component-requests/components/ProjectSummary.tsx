@@ -7,9 +7,9 @@ import { projectsApi } from '../../query-store'
 type Module = typeof import('./ProjectSummary')
 type Inputs = { projectId: string }
 
-export { summaryProps as props } from './summary.schema'
-
 export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  if (typeof props.projectId !== 'string' || !props.projectId) throw new Error('Invalid project ID')
+
   // A failure's message can hold server details. The browser receives only that the component failed.
   if (props.projectId === 'private') throw new Error('private summary failure')
 

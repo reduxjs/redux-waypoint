@@ -5,17 +5,15 @@ import type { AppState, AppStore } from '../store'
 import { useEffect, useState } from 'react'
 import { useDispatch } from 'react-redux'
 
-import { readProjectText } from '../projects.server'
+import { checkProjectId, readProjectText } from '../projects.server'
 import { noteLoaded, toggleProjectIds } from '../store'
 
 type Module = typeof import('./ProjectNote')
 type Inputs = { projectId: string }
 
-/**
- * The note has no `props` schema, so the browser can't load it for props of its own. Only props that a page rendered
- * on the server have a result.
- */
 export function loader({ props, request, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  checkProjectId(props.projectId)
+
   const text = readProjectText(props.projectId, 'update', request).then((value) => {
     store.dispatch(noteLoaded())
     return value
@@ -35,7 +33,7 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading note for {projectId}…</p>
 }
 
-export function ErrorBoundary({ projectId, error, retry }: Inputs & ErrorBoundaryProps) {
+export function ErrorBoundary({ projectId, error, retry }: ErrorBoundaryProps<Module, Inputs>) {
   return (
     <p role="alert">
       Note for {projectId} is unavailable. {error.message}

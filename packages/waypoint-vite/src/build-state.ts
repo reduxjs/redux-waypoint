@@ -103,8 +103,7 @@ export function sameBuildBindings(next: BuildState, current: BuildState) {
 
   // A component can keep its file and change how its generated facade loads it.
   for (const [id, component] of next.components) {
-    const previous = current.components.get(id)
-    if (!previous || previous.loader !== component.loader || previous.props !== component.props) return false
+    if (current.components.get(id)?.loader !== component.loader) return false
   }
 
   return true

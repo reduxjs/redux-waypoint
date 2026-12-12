@@ -7,6 +7,8 @@ type Module = typeof import('./ProjectStatus')
 type Inputs = { project: string }
 
 export async function loader({ props }: LoaderArgs<Module, unknown, Inputs>) {
+  if (typeof props.project !== 'string' || !/^[\w-]+$/.test(props.project)) throw new Error('Invalid project ID')
+
   return { status: await readProject(props.project, 'status') }
 }
 

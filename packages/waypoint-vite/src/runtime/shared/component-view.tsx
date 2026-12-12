@@ -1,5 +1,3 @@
-/// <reference types="vite/client" />
-
 import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
 import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
@@ -42,12 +40,6 @@ export type ComponentViews = {
 }
 
 type Scope = { inputs: FlightInputs; document: boolean }
-
-/**
- * Where a component's loader can start. Without a loader there is nothing to start. A loader runs while the server
- * renders a page, and a component that declares a `props` schema can also load when the browser asks for it.
- */
-export type ComponentLoading = 'none' | 'server' | 'browser'
 
 const ComponentScope = createContext<Scope | undefined>(undefined)
 export const ComponentProvider = ComponentScope.Provider
@@ -105,9 +97,8 @@ function Loaded({ entry }: { entry: ComponentEntry }) {
  * The generated facade owns the boundary. Each occurrence renders its own component,
  * even when two occurrences get their data from the same navigation frame or browser request.
  */
-export function bindComponent(file: string, view: ComponentViews, loading: ComponentLoading) {
+export function bindComponent(file: string, view: ComponentViews, hasLoader: boolean) {
   const ErrorView = view.ErrorBoundary ?? DefaultComponentError
-  const hasLoader = loading !== 'none'
 
   /**
    * Load the component with a request of its own. A failed request shows the ErrorBoundary, and its retry, like a retry
@@ -134,8 +125,8 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
   }
 
   /**
-   * Reuse the result the server rendered for this position or these props. Otherwise a component with a `props`
-   * schema loads with a request of its own, and a component with only a selector renders in the browser.
+   * Reuse the result the server rendered for this position or these props. If the browser needs a new result,
+   * request one only for a component with a loader. A selector alone can run against the browser store.
    */
   function Content({ caller, frameKey, scope }: { caller: string; frameKey: string; scope: Scope }) {
     const context = useDocument()
@@ -156,19 +147,12 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
       return <ComponentRetry.Provider value={undefined}>{serverContent}</ComponentRetry.Provider>
     }
 
-    if (loading === 'browser' && context.mode === 'browser') {
-      return <Requested caller={caller} scope={scope} components={context.delivery.components} />
-    }
-
-    // Only the server can start this loader. This delivery didn't render these inputs.
     if (hasLoader) {
-      const message =
-        import.meta.env.DEV && loading === 'server'
-          ? `No server result is available for managed component "${file}" with these inputs. ` +
-            'Export a props schema that accepts the caller inputs unchanged to enable independent browser loading.'
-          : 'No server result is available for these component inputs.'
+      if (context.mode === 'browser') {
+        return <Requested caller={caller} scope={scope} components={context.delivery.components} />
+      }
 
-      return <ErrorView {...callerProps} {...inputs} error={{ message }} />
+      return <ErrorView {...callerProps} {...inputs} error={publicModuleError(true)} />
     }
 
     return (
@@ -197,13 +181,13 @@ export function bindComponent(file: string, view: ComponentViews, loading: Compo
     if (!scope) throw new Error('Managed components require a Waypoint document.')
 
     const context = useDocument()
-    const showComponent = context.mode === 'browser' ? context.showComponent : undefined
+    const showComponent = hasLoader && context.mode === 'browser' ? context.showComponent : undefined
 
     const caller = serializeComponentInputs(inputs)
     const frameKey = scope.document ? documentFrameKey(id, file, caller) : componentResultKey(file, caller)
 
     // A refresh renders every loadable component the page shows, so they don't load again after it commits.
-    useEffect(() => (loading === 'browser' ? showComponent?.(file, caller) : undefined), [showComponent, caller])
+    useEffect(() => showComponent?.(file, caller), [showComponent, caller])
 
     const content = (
       <ComponentChildrenProvider value={children}>

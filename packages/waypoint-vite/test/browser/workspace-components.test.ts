@@ -26,6 +26,8 @@ test(
   { timeout: 120_000 },
   async (t) => {
     const expectedServerErrors: ExpectedServerError[] = [
+      'Managed component "components/ProjectNote.tsx" changed Redux slice "notes" while loading for the browser. ' +
+        'Only RTK Query results reach the browser from a component request, so the browser keeps its own value.',
       ['Component "components/ProjectNote.tsx" failed.', 'The project service failed to read the update (503)'],
     ]
 
@@ -39,7 +41,7 @@ test(
           const beta = hold('beta', 'update')
           const extra = hold('extra', 'update')
 
-          const { page, errors, documents } = await openPage(workspace)
+          const { page, errors, documents, componentRequests, refreshedComponents } = await openPage(workspace)
           await page.goto('/notes/alpha', { waitUntil: 'commit' })
           await page.getByRole('heading', { name: 'Project notes' }).waitFor()
           await status(page, 'Loading note for beta').waitFor()
@@ -70,23 +72,31 @@ test(
           beta.fail()
           await alert(page, 'Note for beta is unavailable').waitFor()
 
-          // The note has no props schema, so the browser can't load it for props that no page rendered on the server.
+          // The page never rendered this note. Its request runs the same loader with a fresh store.
           await page.getByRole('button', { name: 'Show another note' }).click()
-          const extraNote = alert(page, 'Note for extra is unavailable')
-          await extraNote.waitFor()
-          assert.match(
-            (await extraNote.textContent()) ?? '',
-            /No server result is available for these component inputs\./,
-          )
-          assert.equal(await extraNote.getByRole('button').count(), 0)
-          assert.equal(extra.requests, 0)
+          await status(page, 'Loading note for extra').waitFor()
+          await extra.started.promise
+          extra.succeed()
+
+          const extraNote = page.getByRole('article', { name: 'Note for extra' })
+          await extraNote.getByText('Update for extra').waitFor()
+
+          // The independent request's notes slice cannot replace the browser's local display preference.
+          await extraNote.getByRole('heading', { name: 'Note for extra' }).waitFor()
+          assert.equal(extra.requests, 1)
+          assert.deepEqual(componentRequests, ['{"projectId":"extra"}'])
 
           // Retrying beta's note refreshes the page, which runs each distinct note's loader once more.
           const refreshedAlpha = hold('alpha', 'update')
           const retriedBeta = hold('beta', 'update')
+          const refreshedExtra = hold('extra', 'update')
           const historyLength = await page.evaluate<number>('history.length')
           await page.getByRole('button', { name: 'Retry note' }).click()
-          await Promise.all([refreshedAlpha.started.promise, retriedBeta.started.promise])
+          await Promise.all([
+            refreshedAlpha.started.promise,
+            retriedBeta.started.promise,
+            refreshedExtra.started.promise,
+          ])
 
           // A Redux update during the refresh survives its commit, as does the local state.
           await page.getByRole('button', { name: 'Refreshing page…' }).waitFor()
@@ -95,16 +105,22 @@ test(
 
           refreshedAlpha.result.resolve({ status: 200, text: 'Revised note' })
           retriedBeta.succeed()
+          refreshedExtra.result.resolve({ status: 200, text: 'Refreshed extra note' })
 
           await alphaNotes.nth(1).getByText('Revised note').waitFor()
           await page.getByRole('article', { name: 'Note for beta' }).waitFor()
+          await extraNote.getByText('Refreshed extra note').waitFor()
           await saveButton(alphaNotes.first(), true).waitFor()
           await alphaNotes.first().getByRole('heading', { name: 'Project note' }).waitFor()
 
           assert.equal(await page.evaluate<number>('history.length'), historyLength)
           assert.equal(refreshedAlpha.requests, 1)
           assert.equal(retriedBeta.requests, 1)
-          assert.equal(extra.requests, 0)
+          assert.equal(refreshedExtra.requests, 1)
+          assert.deepEqual(componentRequests, ['{"projectId":"extra"}'])
+
+          const extraEntry = JSON.stringify(['components/ProjectNote.tsx', '{"projectId":"extra"}'])
+          assert.ok(refreshedComponents[0]?.includes(extraEntry))
 
           // A Flight navigation reaches the managed component that an explicit Server Component renders.
           const latest = hold('beta', 'update')

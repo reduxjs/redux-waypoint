@@ -22,7 +22,10 @@ if (encodedErrors) {
   // Match complete console calls so stack traces need no parsing and every other diagnostic still prints.
   console.error = (...args: unknown[]) => {
     const expected = expectedErrors.some((entry) => {
-      if (typeof entry === 'string') return args.length === 1 && args[0] instanceof Error && args[0].message === entry
+      if (typeof entry === 'string') {
+        const [error] = args
+        return args.length === 1 && (error instanceof Error ? error.message : error) === entry
+      }
 
       const [diagnostic, cause] = entry
       if (args.length !== 2 || args[0] !== diagnostic) return false

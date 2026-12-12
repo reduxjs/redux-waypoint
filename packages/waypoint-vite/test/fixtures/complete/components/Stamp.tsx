@@ -4,7 +4,7 @@ import { readUpstream } from '../upstream'
 
 type Module = typeof import('./Stamp')
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs<Module, unknown, {}>) {
   return { stamp: readUpstream(request, '/stamp') }
 }
 

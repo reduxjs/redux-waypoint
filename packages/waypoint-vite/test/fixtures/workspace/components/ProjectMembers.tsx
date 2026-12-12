@@ -3,22 +3,18 @@ import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from 
 import type { AppState, AppStore } from '../store'
 
 import { Link } from '@reduxjs/waypoint'
-import * as v from 'valibot'
 
 import { projectsApi } from '../projects-api'
+import { checkProjectId } from '../projects.server'
 import { currentUser } from '../session'
 import MemberCount from './MemberCount'
 
 type Module = typeof import('./ProjectMembers')
 type Inputs = { projectId: string }
 
-/**
- * The browser can load this component for props the page didn't render, such as a project the user picks. The schema
- * admits only a project ID, and the loader runs only for props that pass it.
- */
-export const props = v.strictObject({ projectId: v.string() })
-
 export function loader({ props, context, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  checkProjectId(props.projectId)
+
   // The browser chooses the props, so check the user here. The route's middleware only checked the route's own project.
   const user = context.get(currentUser)
   if (!user?.projects.includes(props.projectId)) {
@@ -42,7 +38,7 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading members of {projectId}…</p>
 }
 
-export function ErrorBoundary({ projectId, retry }: Inputs & ErrorBoundaryProps) {
+export function ErrorBoundary({ projectId, retry }: ErrorBoundaryProps<Module, Inputs>) {
   return (
     <p role="alert">
       Members of {projectId} are unavailable.
