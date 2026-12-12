@@ -35,7 +35,7 @@ test.each(['middleware', 'inputs', 'loader', 'selection'] as const)(
     const incoming = request()
     const response = await handle(incoming)
     expect(await response.text()).not.toContain(error.message)
-    expect(response.status).toBe(phase === 'middleware' || phase === 'inputs' ? 500 : 200)
+    expect(response.status).toBe(phase === 'selection' ? 200 : 500)
     expect(report).toHaveBeenCalledExactlyOnceWith(error, { phase, file: 'home', request: incoming })
   },
 )

@@ -77,8 +77,8 @@ function discardOutcome(pending: RouteOutcome | RouteAnswer | Promise<RouteOutco
 /**
  * Wait for each route's loader in chain order. The outermost route that answers with a native Response wins, even if a
  * deeper one settles first, so the answer never depends on timing. The routes below it can't change the answer, so the
- * response doesn't wait for them, and their failures aren't logged. Otherwise, the deepest route's status wins and the
- * headers merge from the root down.
+ * response doesn't wait for them, and their failures aren't logged. Otherwise, the deepest explicit status wins and
+ * the headers merge from the root down.
  */
 async function answerRoutes(
   routes: readonly StartedRoute[],
@@ -114,6 +114,9 @@ async function answerRoutes(
     if (outcome.status) page.status = outcome.status
     mergeHeaders(page.headers, outcome.headers)
   }
+
+  // A boundary provides the failure view. Any matched loader can still choose its status, including 200.
+  if (page.failed && !page.unshownFailure) page.status ??= { status: 500, statusText: '' }
 
   return page
 }

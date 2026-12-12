@@ -1154,11 +1154,12 @@ describe('middleware that chooses a cache policy after next()', () => {
     ],
   ]
 
-  /** A page whose loader fails, with an ErrorBoundary that shows the failure, so the page still answers 200. */
+  /** An explicit 200 keeps the failed page eligible for the middleware's success-only cache policy. */
   function failingPage(applicationMiddleware: RequestMiddleware[], routeMiddleware: RequestMiddleware[] = []) {
     const handle = createDocumentHandler(
-      defineRoutes([index('page')]),
+      defineRoutes([layout('shell', [index('page')])]),
       {
+        shell: { loader: () => routeResponse({}, { status: 200 }), default: ({ children }) => children },
         page: {
           middleware: routeMiddleware,
           loader: failLoading,
