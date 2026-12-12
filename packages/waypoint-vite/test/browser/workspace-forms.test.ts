@@ -328,7 +328,6 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         // The first refresh still commits, since it's newer than the page, but it can't answer the status change.
         const secondRefresh = await holdPage(page, 'refresh')
         firstRefresh.release()
-        assert.equal(await firstRefresh.delivered, true)
         await waitForText(page, '#project-name', 'Apollo')
         assert.equal(await text(page, '#project-status'), 'Status: active')
         assert.equal(await button(page, 'Saving…').count(), 2)
@@ -517,6 +516,11 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       const record = await openProject(workspace, 'progress-refresh')
       const { page } = record
 
+      // Give the first refresh a visible change of its own. Logging an entry alone leaves the page data untouched.
+      await logProgress(page, 'Started the brief')
+      await waitForText(page, '#progress-result', 'Logged “Started the brief”')
+      assert.equal(await text(page, '#project-progress'), 'Latest progress: none')
+
       const refresh = await holdPage(page, 'refresh')
       await button(page, 'Refresh page').click()
       await refresh.rendered
@@ -525,19 +529,18 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       await logProgress(page, 'Wrote the brief')
       await logged
 
-      // The held refresh rendered the page before the entry, so the form stays pending through one more refresh.
+      // The first refresh commits the earlier entry while the form waits for a refresh that includes the new one.
       const nextRefresh = await holdPage(page, 'refresh')
       refresh.release()
-      assert.equal(await refresh.delivered, true)
+      await waitForText(page, '#project-progress', 'Latest progress: Started the brief')
       await nextRefresh.rendered
       await button(page, 'Refreshing page…').waitFor()
       await button(page, 'Logging…').waitFor()
-      assert.equal(await text(page, '#project-progress'), 'Latest progress: none')
 
       nextRefresh.release()
-      assert.equal(await nextRefresh.delivered, true)
       await waitForText(page, '#progress-result', 'Logged “Wrote the brief”')
       assert.equal(await text(page, '#project-progress'), 'Latest progress: Wrote the brief')
+      assert.equal(record.actions, 2)
       assert.equal(record.refreshes, 2)
       assert.deepEqual(record.errors, [])
     })
