@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../dist/registered",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsxImportSource": "@reduxjs/waypoint",
+    "customConditions": ["browser"]
+  },
+  "include": ["*.tsx"],
+  "references": [{ "path": "../server" }]
+}

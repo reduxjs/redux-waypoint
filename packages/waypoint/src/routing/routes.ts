@@ -8,12 +8,22 @@ import type { RouteDeclaration } from './route-tree'
 type RelativePath<Path extends string> = Path extends '' ? never : Params<`/${Path}`> extends never ? never : Path
 
 /** Declare a module at a path relative to its parent, optionally with nested declarations. */
-export function route<Path extends string, File extends string, const Children extends readonly RouteDeclaration[]>(
+export function route<
+  Path extends string,
+  File extends string,
+  const Children extends readonly RouteDeclaration[] | undefined = undefined,
+>(
   path: Path & RelativePath<Path>,
   file: File,
   children?: Children,
-) {
-  return { kind: 'route', path, file, children } as const
+): {
+  readonly kind: 'route'
+  readonly path: Path
+  readonly file: File
+  // Infer children only from the argument. A surrounding declaration array would otherwise give leaves a subtree.
+  readonly children: NoInfer<Children> | undefined
+} {
+  return { kind: 'route', path, file, children }
 }
 
 /** Group child declarations under a module that shares its parent's URL. */

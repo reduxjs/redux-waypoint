@@ -1,3 +1,5 @@
+import type { RouteManifest } from '../../src/index'
+
 import { expectTypeOf, test } from 'vitest'
 
 import { defineRoutes, route } from '../../src/index'
@@ -10,7 +12,7 @@ test('a successful match carries normalized nodes and decoded string parameters'
   expectTypeOf(match).toBeNullable()
 
   if (match !== null) {
-    expectTypeOf(match.chain).items.toEqualTypeOf<(typeof nodes)[number]>()
+    expectTypeOf(match.chain).toEqualTypeOf<RouteManifest>()
     expectTypeOf(match.params).toEqualTypeOf<Record<string, string>>()
   }
 })

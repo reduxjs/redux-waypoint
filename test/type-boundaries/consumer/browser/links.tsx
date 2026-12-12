@@ -1,12 +1,23 @@
-import type { LinkProps } from '@reduxjs/waypoint'
+import type { LinkProps, SelectArgs } from '@reduxjs/waypoint'
 
-import { Link, useNavigate } from '@reduxjs/waypoint'
+import { Link, useNavigate, useRouteData } from '@reduxjs/waypoint'
+
+type Project = typeof import('../server/project')
+
+// The sibling registered project uses :projectId. Its registration must not constrain this application.
+export function select(_state: unknown, { routeData }: SelectArgs<{}>) {
+  return routeData<Project>('/projects/:id').params
+}
 
 export function Destinations({ id, path }: { id: string; path: string }) {
   const navigate = useNavigate()
+  const project = useRouteData<Project>('/projects/:id')
+
   return (
     <>
-      <Link to={`/projects/${id}`}>Project</Link>
+      <Link to={`/projects/${id}`} onClick={() => navigate('/projects/:id', { params: { id } })}>
+        {project.data.heading}
+      </Link>
       <Link to="/projects/:id/files/*?tab=files#top" params={{ id, '*': 'notes/log' }}>
         Files
       </Link>
