@@ -3,8 +3,10 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { findPackageJSON } from 'node:module'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { serverBuiltins } from './server-builtins.ts'
 
 const packages = fileURLToPath(new URL('../../', import.meta.url))
 // Windows can spell TEMP with an 8.3 alias. Install and start Vite from the same canonical path its plugins resolve.
@@ -18,6 +20,31 @@ async function installedPackage(name: string, from = join(app, 'package.json')) 
   const manifest = findPackageJSON(name, from)
   assert.ok(manifest, `Expected ${name} to resolve from ${from}`)
   return realpath(manifest)
+}
+
+/** Audit the generated Fetch application. The separate Node host owns HTTP, filesystem and TLS support. */
+async function checkServerBuiltins(output: string, fixtureBuiltin: string) {
+  // plugin-rsc installs AsyncLocalStorage. Rolldown uses createRequire for React DOM's Node renderer.
+  const allowed = new Map([
+    ['rsc', ['async_hooks', fixtureBuiltin]],
+    ['ssr', ['module', 'async_hooks', 'crypto', 'stream', 'util']],
+  ])
+  const unexpected: string[] = []
+
+  for (const file of await readdir(output, { recursive: true })) {
+    if (!/\.[cm]?js$/.test(file) || file.startsWith('client' + sep)) continue
+
+    // Each server chunk inherits its environment's allowance. The top-level server.mjs needs no built-ins.
+    const environment = file.split(sep)[0]!
+    const code = await readFile(join(output, file), 'utf8')
+    for (const specifier of serverBuiltins(file, code)) {
+      if (!allowed.get(environment)?.includes(specifier.replace(/^node:/, ''))) {
+        unexpected.push(`${file} imports "${specifier}"`)
+      }
+    }
+  }
+
+  assert.equal(unexpected.length, 0, `Unexpected Node built-ins in ${output}\n${unexpected.sort().join('\n')}`)
 }
 
 try {
@@ -273,7 +300,10 @@ try {
       cwd: app,
       stdio: 'inherit',
     })
-    await rename(join(app, 'dist'), join(root, mode))
+    const output = join(root, mode)
+    await rename(join(app, 'dist'), output)
+    // The server-only title and badge helpers in the packed fixture use node:path.
+    await checkServerBuiltins(output, 'path')
   }
 
   // Check the article reader's own projects and Vite config against the packages installed above.
@@ -298,6 +328,8 @@ try {
   )
   execFileSync(process.execPath, [tsc, '-b'], { cwd: readerApp, stdio: 'inherit' })
   execFileSync(process.execPath, [vite, 'build', '--logLevel', 'error'], { cwd: readerApp, stdio: 'inherit' })
+  // The article reader simulates a delayed read with node:timers/promises.
+  await checkServerBuiltins(join(readerApp, 'dist'), 'timers/promises')
 
   // Serve only the built artifacts after removing the sources and npm installation.
   await rm(app, { recursive: true, force: true, maxRetries: 3 })

@@ -256,6 +256,27 @@ test('an inherited Pending releases a child that its layout now omits', { timeou
   })
 })
 
+test('a browser-mounted managed component keeps its Redux provider when its parent rerenders', async () => {
+  await withBrowserFixture(defineRoutes([index('./provider-page.tsx')]), {}, async (origin, browser) => {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.goto(origin)
+
+    // The counter mounts after hydration, so it has no server snapshot. Both parent and child read the revision.
+    const counter = page.getByRole('status')
+    await counter.filter({ hasText: 'Selected 0, hook 0' }).waitFor()
+    await page.evaluate("document.querySelector('output').setAttribute('data-mounted', '')")
+
+    await page.getByRole('button', { name: 'Revise 0' }).click()
+    await page.getByRole('button', { name: 'Revise 1' }).waitFor()
+    await counter.filter({ hasText: 'Selected 1, hook 1' }).waitFor()
+
+    assert.equal(await counter.getAttribute('data-mounted'), '')
+    assert.equal(await counter.getAttribute('data-same-context'), 'true')
+    assert.equal(await counter.getAttribute('data-same-subscription'), 'true')
+  })
+})
+
 test('a managed component owns its default error presentation and recovers after a selection change', async () => {
   const routes = defineRoutes([layout('./selection-layout.tsx', [index('./component-page.tsx')])])
 
