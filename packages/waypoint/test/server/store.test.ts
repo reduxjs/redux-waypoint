@@ -8,7 +8,7 @@ import { useDispatch, useSelector, useStore } from 'react-redux'
 import { expect, test, vi } from 'vitest'
 
 import { expectConsoleError } from '../../../../test/expected-console-error'
-import { createContextKey, defineRoutes, index, layout, route } from '../../src/index'
+import { createContextKey, defineRoutes, index, layout, requestContext, route } from '../../src/index'
 import { finishDelivery, updateDelivery, startDelivery } from '../../src/internal/hydration'
 import { queryApisOf } from '../../src/internal/query-cache'
 import { createRequestContext } from '../../src/request-context'
@@ -367,9 +367,6 @@ test('stores without RTK Query APIs declare none, even with a slice that has que
 
 const serviceToken = createContextKey<string | null>('serviceToken')
 
-/** What the application's store passes to thunks and RTK Query base queries as the extra argument. */
-type ServiceExtra = { serviceToken: string | null }
-
 test('the request store factory receives a read-only context with the values that route middleware set', async () => {
   const factory = vi.fn(createAppStore)
   const handle = createDocumentHandler(
@@ -462,16 +459,28 @@ test('the middleware callback receives the request context on the server and und
   expect(contexts[1]).toBeUndefined()
 })
 
-test('a context value reaches thunks and RTK Query base queries as the extra argument without entering state', async () => {
+test('applications can include the reader in their own extra without changing requestContext lookup', () => {
+  const { loaders } = createRequestContext()
+  const createStore = defineStore({
+    middleware: (defaults, context) => defaults({ thunk: { extraArgument: { context, service: 'library' } } }),
+  })
+  const store = createStore({ pathname: '/', pattern: '/' }, undefined, loaders)
+  const extra = store.dispatch((_dispatch, _getState, extra) => extra)
+
+  expect(extra.context).toBe(loaders)
+  expect(extra.service).toBe('library')
+  expect(requestContext({ extra })).toBeUndefined()
+})
+
+test('prepareHeaders reads a credential without exposing it in Redux state, actions or HTML', async () => {
   const authorization = vi.fn<(header: string | null) => void>()
   const membersApi = createApi({
     reducerPath: 'membersApi',
     baseQuery: fetchBaseQuery({
       baseUrl: 'https://service.example.com',
-      prepareHeaders(headers, { extra }) {
-        // RTK Query types `extra` as unknown. The store's middleware callback below provides it.
-        const { serviceToken } = extra as ServiceExtra
-        if (serviceToken) headers.set('Authorization', `Bearer ${serviceToken}`)
+      prepareHeaders(headers, api) {
+        const token = requestContext(api)?.get(serviceToken)
+        if (token) headers.set('Authorization', `Bearer ${token}`)
       },
       async fetchFn(request) {
         authorization(request.headers.get('Authorization'))
@@ -483,16 +492,18 @@ test('a context value reaches thunks and RTK Query base queries as the extra arg
     }),
   })
 
+  const actions: unknown[] = []
+  const observe: Middleware = () => (next) => (action) => {
+    actions.push(action)
+    return next(action)
+  }
+
   const createStore = defineStore({
-    middleware: (getDefaultMiddleware, context) => {
-      const extraArgument: ServiceExtra = { serviceToken: context?.get(serviceToken) ?? null }
-      return getDefaultMiddleware({ thunk: { extraArgument } })
-    },
+    middleware: (defaults) => defaults().concat(observe),
     apis: [membersApi],
   })
   type MembersStore = ReturnType<typeof createStore>
 
-  let thunkToken: string | null = null
   let loaderState: unknown
 
   const handle = createDocumentHandler(
@@ -500,7 +511,6 @@ test('a context value reaches thunks and RTK Query base queries as the extra arg
     {
       home: {
         loader: async ({ store }: LoaderArgs<{}, MembersStore>) => {
-          thunkToken = store.dispatch((_dispatch, _getState, extra) => extra.serviceToken)
           const { data = [] } = await store.dispatch(membersApi.endpoints.getMembers.initiate('alpha'))
           loaderState = store.getState()
 
@@ -516,8 +526,8 @@ test('a context value reaches thunks and RTK Query base queries as the extra arg
   const html = await (await handle(new Request('https://example.com/'))).text()
 
   expect(html).toContain('<p>Ada, Grace</p>')
-  expect(thunkToken).toBe('demo-token')
   expect(authorization).toHaveBeenCalledWith('Bearer demo-token')
   expect(JSON.stringify(loaderState)).not.toContain('demo-token')
+  expect(JSON.stringify(actions)).not.toContain('demo-token')
   expect(html).not.toContain('demo-token')
 })

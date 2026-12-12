@@ -3,7 +3,7 @@ import type { LoaderArgs, RequestContext, RouteState } from '@reduxjs/waypoint'
 
 import { createApi as createCoreApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { createApi as createReactApi } from '@reduxjs/toolkit/query/react'
-import { createContextKey, defineStore } from '@reduxjs/waypoint'
+import { createContextKey, defineStore, requestContext } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 
 import { createDocumentHandler } from '../fixtures/document'
@@ -121,13 +121,12 @@ test('a middleware callback can read the request context and infers the thunk ex
   createDocumentHandler([], modules, createStore)
 })
 
-test('an endpoint that runs a server-only implementation from the extra argument keeps RTK Query’s types', () => {
+test('an endpoint can read a typed context key without changing RTK Query’s result types', () => {
   type Book = { id: string; title: string }
   interface Shelf {
     find(id: string): Promise<Book | undefined>
   }
 
-  type ShelfExtra = { shelf: Shelf | undefined }
   type ShelfError = { status: 404 } | { status: 'SERVER_ONLY'; error: string }
   const shelf = createContextKey<Shelf>('shelf')
 
@@ -136,25 +135,23 @@ test('an endpoint that runs a server-only implementation from the extra argument
     baseQuery: fakeBaseQuery<ShelfError>(),
     endpoints: (build) => ({
       getBook: build.query<Book, string>({
-        async queryFn(id, { extra, endpoint }) {
-          const { shelf } = extra as ShelfExtra
-          if (!shelf) return { error: { status: 'SERVER_ONLY', error: `"${endpoint}" runs only on the server.` } }
+        async queryFn(id, api) {
+          const context = requestContext(api)
+          expectTypeOf(context).toEqualTypeOf<RequestContext | undefined>()
+          expectTypeOf(context).not.toHaveProperty('set')
 
-          const book = await shelf.find(id)
+          const reading = context?.get(shelf)
+          expectTypeOf(reading).toEqualTypeOf<Shelf | undefined>()
+          if (!reading) return { error: { status: 'SERVER_ONLY', error: `"${api.endpoint}" runs only on the server.` } }
+
+          const book = await reading.find(id)
           return book ? { data: book } : { error: { status: 404 } }
         },
       }),
     }),
   })
 
-  const createStore = defineStore({
-    middleware: (getDefaultMiddleware, context) => {
-      const extraArgument: ShelfExtra = { shelf: context?.get(shelf) }
-
-      return getDefaultMiddleware({ thunk: { extraArgument } })
-    },
-    apis: [booksApi],
-  })
+  const createStore = defineStore({ apis: [booksApi] })
   type AppStore = ReturnType<typeof createStore>
 
   const loader = async ({ store }: LoaderArgs<{}, AppStore>) => ({
@@ -164,7 +161,7 @@ test('an endpoint that runs a server-only implementation from the extra argument
 
   const store = createStore({ pathname: '/', pattern: '/' })
   const state = store.getState()
-  expectTypeOf(store.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<ShelfExtra>()
+  expectTypeOf(store.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<RequestContext | undefined>()
   expectTypeOf<keyof typeof state>().toEqualTypeOf<'booksApi' | 'waypoint'>()
   expectTypeOf(booksApi.endpoints.getBook.select('alpha')(state).data).toEqualTypeOf<Book | undefined>()
 
