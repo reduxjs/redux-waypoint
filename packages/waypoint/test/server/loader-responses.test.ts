@@ -602,7 +602,7 @@ test('a thrown response() fails the loader, because only a native Response answe
   )
 })
 
-test('a failed loader adds nothing, and an ErrorBoundary can still show it', async () => {
+test('a failed loader keeps the explicit 202 chosen by its enclosing layout', async () => {
   const handle = createDocumentHandler(defineRoutes([layout('shell', [index('home')])]), {
     shell: {
       loader: () => response({}, { status: 202, headers: { 'Set-Cookie': 'shell=1' } }),
@@ -620,6 +620,7 @@ test('a failed loader adds nothing, and an ErrorBoundary can still show it', asy
   const page = await handle(get('/'))
 
   expect(page.status).toBe(202)
+  expect(page.headers.get('Cache-Control')).toBe('no-store')
   expect(page.headers.getSetCookie()).toEqual(['shell=1'])
   expect(await page.text()).toContain('Home failed')
 })
@@ -645,6 +646,42 @@ describe('a loader failure that an ErrorBoundary shows', () => {
       expect(report).toHaveBeenCalledExactlyOnceWith('Module "shared" failed.', failure)
     },
   )
+
+  test.each(['GET', 'HEAD'])('%s honors a deeper explicit 200 even below a failed layout', async (method) => {
+    const sectionError = vi.fn(() => createElement('p', null, 'Section unavailable'))
+    const routes = defineRoutes([layout('shell', [layout('section', [index('page')])])])
+    const handle = createDocumentHandler(routes, {
+      shell: {
+        loader: () => response({}, { status: 202, headers: { 'Set-Cookie': 'shell=1' } }),
+        ErrorBoundary: () => createElement('p', null, 'Shell unavailable'),
+        default: shell.default,
+      },
+      section: {
+        loader() {
+          throw new Error('Section failed')
+        },
+        ErrorBoundary: sectionError,
+        default: shell.default,
+      },
+      page: {
+        loader: () => response({}, { status: 200, headers: { 'Set-Cookie': 'page=1' } }),
+        default: () => null,
+      },
+    })
+
+    const answer = await handle(get('/', { method }))
+
+    expect(answer.status).toBe(200)
+    expect(answer.headers.getSetCookie()).toEqual(['shell=1', 'page=1'])
+    expect(answer.headers.get('Cache-Control')).toBe('no-store')
+
+    if (method === 'HEAD') {
+      expect(answer.body).toBeNull()
+      expect(sectionError).not.toHaveBeenCalled()
+    } else {
+      expect(await answer.text()).toContain('<main><p>Section unavailable</p></main>')
+    }
+  })
 
   /**
    * The layout chooses a cache policy for browsers and CDNs, renews the session and sets a security header. Each
@@ -695,12 +732,12 @@ describe('a loader failure that an ErrorBoundary shows', () => {
   }
 
   test.each(['GET', 'HEAD'])(
-    '%s drops the cache policy the routes chose for a successful page, and keeps their other headers',
+    '%s defaults to 500, drops the cache policy and keeps the other headers',
     async (method) => {
       const page = await reportsApp()(get('/reports/broken', { method }))
 
-      // The status stays the one the routes chose.
-      expect(page.status).toBe(200)
+      expect(page.status).toBe(500)
+      if (method === 'HEAD') expect(page.body).toBeNull()
       expect([...page.headers]).toEqual([
         ['cache-control', 'no-store'],
         ['content-type', 'text/html; charset=utf-8'],
@@ -714,7 +751,7 @@ describe('a loader failure that an ErrorBoundary shows', () => {
   test('a layout’s failure drops the cache policy of the routes below it', async () => {
     const page = await reportsApp()(get('/reports/offline'))
 
-    expect(page.status).toBe(200)
+    expect(page.status).toBe(500)
     expect(page.headers.get('Cache-Control')).toBe('no-store')
     expect(page.headers.get('Cloudflare-CDN-Cache-Control')).toBeNull()
     expect(await page.text()).toContain('<body><p>Reports are unavailable.</p></body>')

@@ -1,3 +1,5 @@
+import type { Response } from 'playwright-core'
+
 import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -147,9 +149,9 @@ for (const pending of [true, false]) {
           await page.goto(origin)
           await page.locator('nav[data-hydrated="true"]').waitFor()
 
-          const statuses: number[] = []
+          const flights: Response[] = []
           page.on('response', (response) => {
-            if (response.request().headers().accept === 'text/x-component') statuses.push(response.status())
+            if (response.request().headers().accept === 'text/x-component') flights.push(response)
           })
 
           await page.getByRole('link', { name: pending ? 'Managed child' : 'Quiet layout' }).click()
@@ -159,7 +161,12 @@ for (const pending of [true, false]) {
           const expected = pending ? 'Page error: Unable to load this route.' : 'Cached'
           await page.getByText(expected, { exact: true }).waitFor()
 
-          assert.deepEqual(statuses, [200])
+          assert.equal(flights.length, 1)
+          const flight = flights[0]!
+          assert.equal(flight.status(), 500)
+          assert.equal(flight.headers()['content-type'], 'text/x-component')
+          assert.equal(flight.headers()['cache-control'], 'no-store')
+
           assert.equal(page.url(), origin + (pending ? '/managed?wait' : '/quiet/seed'))
           assert.deepEqual(documents, [origin + '/'])
         } finally {

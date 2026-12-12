@@ -73,6 +73,7 @@ test('streams a safe local error after a late field failure', async () => {
   })
 
   const response = await handle(new Request('https://example.com/messages'))
+  expect(response.status).toBe(200)
   const read = readDocument(response)
   expect(await read('Loading child')).toContain('<h1>Shell</h1>')
 
@@ -116,7 +117,7 @@ test('a late top-level loader failure shows a safe local error in the first HTML
   const response = await answer
   const html = await response.text()
 
-  expect(response.status).toBe(200)
+  expect(response.status).toBe(500)
   expect(html).toContain('<h1>Shell</h1>')
   expect(html).toContain('Unavailable messages:')
   expect(html).not.toContain('private database failure')
