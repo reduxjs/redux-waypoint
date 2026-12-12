@@ -1,20 +1,10 @@
 import type { LoaderArgs } from '@reduxjs/waypoint'
 
-import type { ProductsExtra } from './products-api'
-
 import { defineStore } from '@reduxjs/waypoint'
 
-import { catalog, productsApi } from './products-api'
+import { productsApi } from './products-api'
 
-const createStore = defineStore({
-  middleware(getDefaultMiddleware, context) {
-    // Only the stores of server requests receive the request context, so only their queries can read the catalog.
-    const extraArgument: ProductsExtra = { catalog: context?.get(catalog) }
-
-    return getDefaultMiddleware({ thunk: { extraArgument } })
-  },
-  apis: [productsApi],
-})
+const createStore = defineStore({ apis: [productsApi] })
 
 export default createStore
 

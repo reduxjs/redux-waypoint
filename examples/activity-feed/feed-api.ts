@@ -3,21 +3,19 @@ import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolk
 import type { Activity, ActivityPage, Author } from './feed.server'
 
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
-import { createContextKey } from '@reduxjs/waypoint'
+import { createContextKey, requestContext } from '@reduxjs/waypoint'
 
 /**
  * The origin of the request that the server is answering. On the server, RTK Query needs a full URL to reach the
- * `/api` endpoints, so middleware sets this and the store passes it to the base query. The browser uses relative URLs.
+ * `/api` endpoints, so middleware sets this for the base query. The browser uses relative URLs.
  */
 export const apiOrigin = createContextKey<string>('API origin')
-
-export type FeedExtra = { origin: string }
 
 const fetchFromApi = fetchBaseQuery()
 
 /** Request `/api` paths from the server's own origin on the server, and from the page's origin in the browser. */
 const apiQuery: BaseQueryFn<string, unknown, FetchBaseQueryError> = (path, api, extraOptions) => {
-  const { origin } = api.extra as FeedExtra
+  const origin = requestContext(api)?.get(apiOrigin) ?? ''
   const request: FetchArgs = { url: `${origin}/api${path}` }
 
   return fetchFromApi(request, api, extraOptions)
