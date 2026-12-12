@@ -12,8 +12,6 @@ export type ComponentFile = {
   /** All three builds use this filename relative to the app root to identify the component. */
   file: string
   loader: boolean
-  /** A `props` schema lets the browser load the component with a request of its own. */
-  props: boolean
 }
 
 /**
@@ -21,7 +19,7 @@ export type ComponentFile = {
  * have middleware or actions, but managing a file that exports them reports the mistake instead of shipping the file
  * whole.
  */
-const managedExports = ['loader', 'props', 'middleware', 'actions', 'select', 'Pending', 'ErrorBoundary']
+const managedExports = ['loader', 'middleware', 'actions', 'select', 'Pending', 'ErrorBoundary']
 
 /** Inspect the runtime exports to tell whether Waypoint should manage this component and whether it has a loader. */
 export function componentExports(file: string) {
@@ -49,7 +47,7 @@ export function componentExports(file: string) {
   const isManaged = exportNames.has('default') && managedExports.some((name) => exportNames.has(name))
   if (!isManaged) return
 
-  return { loader: exportNames.has('loader'), props: exportNames.has('props') }
+  return { loader: exportNames.has('loader') }
 }
 
 /**

@@ -134,6 +134,12 @@ const requestHeaders = {
   document: {},
   navigation: { Accept: 'text/x-component' },
   revalidation: { Accept: 'text/x-component', 'X-Waypoint-Revalidate': '1' },
+  component: {
+    Accept: 'text/x-component',
+    'Sec-Fetch-Site': 'same-origin',
+    'X-Waypoint-Component': encodeURIComponent('components/ViewerBadge.tsx'),
+    'X-Waypoint-Component-Props': encodeURIComponent('{}'),
+  },
 }
 
 function requestProject(id: string, kind: keyof typeof requestHeaders, viewer: 'ada' | 'grace' | 'anonymous' = 'ada') {
@@ -172,8 +178,8 @@ test('a document runs each middleware once while its managed component suspends'
   expect(arrivals).toEqual(['/session', '/access/alpha', '/badge'])
 })
 
-test.each(['navigation', 'revalidation'] as const)(
-  'a Flight %s runs each middleware once while discovery reaches the managed component',
+test.each(['navigation', 'revalidation', 'component'] as const)(
+  'a Flight %s request runs each middleware once before the component loader',
   async (kind) => {
     const response = await requestProject('alpha', kind)
 
@@ -183,19 +189,20 @@ test.each(['navigation', 'revalidation'] as const)(
   },
 )
 
-test.each(['document', 'navigation', 'revalidation'] as const)(
+test.each(['document', 'navigation', 'revalidation', 'component'] as const)(
   'an anonymous %s is redirected to sign in before the access check or any loader',
   async (kind) => {
     const response = await requestProject('alpha', kind, 'anonymous')
 
-    expect(response.status).toBe(kind === 'navigation' ? 204 : 303)
-    expect(response.headers.get(kind === 'navigation' ? 'X-Waypoint-Redirect' : 'Location')).toBe(`${origin}/sign-in`)
+    const visibleRedirect = kind === 'navigation' || kind === 'component'
+    expect(response.status).toBe(visibleRedirect ? 204 : 303)
+    expect(response.headers.get(visibleRedirect ? 'X-Waypoint-Redirect' : 'Location')).toBe(`${origin}/sign-in`)
     expect(response.headers.get('Vary')).toBe('Accept, X-Waypoint-Component, X-Waypoint-Revalidate')
     expect(arrivals).toEqual(['/session'])
   },
 )
 
-test.each(['document', 'navigation', 'revalidation'] as const)(
+test.each(['document', 'navigation', 'revalidation', 'component'] as const)(
   'a %s for a project the viewer cannot open is denied before the component loader starts',
   async (kind) => {
     const response = await requestProject('beta', kind)
@@ -244,9 +251,10 @@ test('overlapping Flight requests for the same component input each run its load
 test('the credential in the request context never reaches the browser', async () => {
   const html = await (await requestProject('alpha', 'document')).text()
   const flight = await (await requestProject('alpha', 'navigation')).text()
+  const component = await (await requestProject('alpha', 'component')).text()
 
   // Each delivery has the badge that the component loader requested with the credential.
-  for (const delivered of [html, inlineFlight(html), flight]) {
+  for (const delivered of [html, inlineFlight(html), flight, component]) {
     expect(delivered).toContain('Badge for Ada')
     expect(delivered).not.toContain(serviceToken)
   }

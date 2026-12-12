@@ -2,7 +2,6 @@ import type { ParsedInputs } from '../modules/module-types'
 import type { ObservedRecord, RecordField } from '../modules/promise-reader'
 import type { ModuleSelector, SelectionContext, SelectionFields, SelectionResult } from '../modules/selection-observer'
 
-import { InvalidComponentProps } from '../modules/component-protocol'
 import { TrackedPromise } from '../modules/promise-reader'
 import { SelectionObserver } from '../modules/selection-observer'
 import { waitForRequestWork } from './request-work'
@@ -137,10 +136,7 @@ export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> 
             return this.projectRecord(record)
           },
           (error: unknown) => {
-            // Loading rejected props again can't help, so their failure has no producer to retry.
-            const producer =
-              error instanceof InvalidComponentProps ? undefined : (this.context.producer ?? this.context.file)
-            throw new ProjectionFailure(error, producer)
+            throw new ProjectionFailure(error, this.context.producer ?? this.context.file)
           },
         )
       }

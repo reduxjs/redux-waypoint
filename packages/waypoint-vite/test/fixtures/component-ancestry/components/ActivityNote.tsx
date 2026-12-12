@@ -2,15 +2,13 @@ import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
-import * as v from 'valibot'
-
 type Module = typeof import('./ActivityNote')
 type Inputs = { project: string; visit: number }
 
-export const props = v.strictObject({ project: v.string(), visit: v.number() })
-
 /** Each visit of the project has its own activity, which the project service sends when a test releases it. */
 export async function loader({ props, request }: LoaderArgs<Module, AppStore, Inputs>) {
+  if (typeof props.project !== 'string' || !Number.isSafeInteger(props.visit)) throw new Error('Invalid project visit')
+
   const id = encodeURIComponent(`${props.project}-v${props.visit}`)
   const response = await fetch(new URL(`/projects/${id}/activity`, process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,

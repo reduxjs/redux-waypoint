@@ -3,11 +3,14 @@ import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from 
 import type { AppState, AppStore } from '../store'
 
 import { projectsApi } from '../projects-api'
+import { checkProjectId } from '../projects.server'
 
 type Module = typeof import('./OpenTasks')
 type Inputs = { projectId: string }
 
 export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+  checkProjectId(props.projectId)
+
   const request = store.dispatch(projectsApi.endpoints.getProjectSummary.initiate(props.projectId))
 
   // Unwrapping rejects the field when the query fails, so this component shows its ErrorBoundary with a retry.
@@ -25,7 +28,7 @@ export function Pending() {
   return <p id="open-tasks-pending">Loading open tasks</p>
 }
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module, Inputs>) {
   return (
     <p role="alert" id="open-tasks-error">
       Open tasks unavailable

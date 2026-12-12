@@ -1,11 +1,8 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec'
-
 import type { RequestMiddleware } from '../../src'
 import type { ComponentDataModule } from '../../src/server/component-loaders'
 import type { ComponentDocument, ComponentEndpoint } from '../../src/server/request'
 import type { DocumentStore } from '../../src/store'
 
-import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -18,8 +15,7 @@ import {
   readRefreshComponents,
 } from '../../src/server/component-requests'
 import { createRequestHandler } from '../../src/server/request'
-import { createDefaultStore, defineStore } from '../../src/store'
-import { deferred } from '../helpers/async'
+import { createDefaultStore } from '../../src/store'
 
 vi.mock('../../src/internal/query-cache', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/internal/query-cache')>()
@@ -28,54 +24,35 @@ vi.mock('../../src/internal/query-cache', async (importOriginal) => {
 
 const projectMembers = 'components/ProjectMembers.tsx'
 const projectNotes = 'components/Project Notes.tsx'
-const notesWithoutProps = 'components/RecentNotes.tsx'
+const notesWithoutLoader = 'components/RecentNotes.tsx'
 
-/** Only components that declare a `props` schema can load from the browser. */
-const admitted = { loader: () => ({}), props: z.object({}) }
 const loadable = browserLoadableComponents(
-  new Map([
-    [projectMembers, { data: admitted }],
-    [projectNotes, { data: admitted }],
-    [notesWithoutProps, { data: { loader: admitted.loader } }],
+  new Map<string, { data: ComponentDataModule }>([
+    [projectMembers, { data: { loader: () => ({}) } }],
+    [projectNotes, { data: { loader: () => ({}) } }],
+    [notesWithoutLoader, { data: { select: () => ({}) } }],
   ]),
 )
 
 describe('browser-loadable component registration', () => {
-  test('admits only modules that export a loader and their own props schema', () => {
+  test('registers only components that export a loader, without running it', () => {
     const loader = vi.fn()
-    const schema = Object.assign(vi.fn(), { '~standard': z.object({})['~standard'] })
-    const inheritedProps = Object.assign(Object.create({ props: schema }), { loader })
     const modules = new Map<string, { data: ComponentDataModule }>([
-      ['WithProps', { data: { props: schema, loader } }],
-      ['ServerOnly', { data: { loader } }],
+      ['Card', { data: { loader } }],
       ['SelectOnly', { data: { select: () => ({}) } }],
-      ['InheritedProps', { data: inheritedProps }],
+      ['Inherited', { data: Object.create({ loader }) }],
     ])
 
-    expect([...browserLoadableComponents(modules)]).toEqual(['WithProps'])
+    expect([...browserLoadableComponents(modules)]).toEqual(['Card'])
     expect(loader).not.toHaveBeenCalled()
-    expect(schema).not.toHaveBeenCalled()
   })
 
-  test.each([
-    ['undefined', undefined],
-    ['null', null],
-    ['missing metadata', {}],
-    ['unsupported version', { '~standard': { version: 2, validate() {} } }],
-    ['non-function validator', { '~standard': { version: 1, validate: 'invalid' } }],
-  ] as const)('rejects a malformed props export at registration (%s)', (_case, props) => {
-    const data = { props, loader: () => ({}) }
-    // @ts-expect-error An untyped or forwarded props export may not be a schema.
-    expect(() => browserLoadableComponents(new Map([['Card.tsx', { data }]]))).toThrow(
-      'Managed component "Card.tsx" must export props as a Standard Schema V1 validator.',
-    )
-  })
+  test.each([undefined, null, {}])('rejects an invalid loader export at startup (%s)', (loader) => {
+    const data = { loader }
 
-  test('a valid props schema requires an exported loader function', () => {
-    const data = { props: z.object({}) }
-
+    // @ts-expect-error An untyped or forwarded loader export may not be a function.
     expect(() => browserLoadableComponents(new Map([['Card.tsx', { data }]]))).toThrow(
-      'Managed component "Card.tsx" exports props but has no loader to run with them.',
+      'Managed component "Card.tsx" must export loader as a function.',
     )
   })
 })
@@ -207,7 +184,7 @@ describe('readComponentCall', () => {
 
   test.each([
     { name: 'a file that no component has', file: 'components/Unknown.tsx' },
-    { name: 'a component without a props schema', file: notesWithoutProps },
+    { name: 'a component without a loader', file: notesWithoutLoader },
     { name: 'a route module', file: 'routes/project.tsx' },
   ])('answers a request for $name with 404', ({ file }) => {
     expect(refusalOf(componentRequest('/projects/alpha', { file })).status).toBe(404)
@@ -246,6 +223,13 @@ describe('readRefreshComponents', () => {
     ])
   })
 
+  test('a cross-origin refresh cannot add independently requested components to the page', () => {
+    const request = refreshing([[projectMembers, '{}']])
+    request.headers.set('Sec-Fetch-Site', 'cross-site')
+
+    expect(readRefreshComponents(request, loadable)).toEqual([])
+  })
+
   test.each([
     { name: 'no header', header: null },
     { name: 'malformed URI encoding', header: '%5B%5' },
@@ -262,7 +246,7 @@ describe('readRefreshComponents', () => {
   test('skips entries that are not loadable or well formed, and keeps the rest', () => {
     const request = refreshing([
       ['components/Unknown.tsx', '{}'],
-      [notesWithoutProps, '{}'],
+      [notesWithoutLoader, '{}'],
       [projectMembers, '{"role":"owner"}'],
       [projectMembers],
       [projectMembers, '{}', 'extra'],
@@ -288,7 +272,6 @@ describe('a component request to the request handler', () => {
 
   /** The component reports what its loader received, so a test can see the inputs that reached it. */
   const members: ComponentDataModule = {
-    props: z.object({ role: z.string() }),
     loader: ({ params, search, props, context }) => ({ viewer: context.get(viewer), params, search, props }),
   }
 
@@ -337,7 +320,13 @@ describe('a component request to the request handler', () => {
     const modules = {
       shell: { middleware: [signIn, observe('shell')], default: () => null },
       project: {
-        params: z.object({ id: z.string().regex(/^[a-z]+$/) }),
+        params: z.object({
+          id: z
+            .string()
+            .regex(/^[a-z]+$/)
+            .toUpperCase(),
+        }),
+        search: z.object({ limit: z.coerce.number().default(10) }),
         middleware: [observe('project')],
         loader: routeLoader,
         default: () => null,
@@ -364,13 +353,15 @@ describe('a component request to the request handler', () => {
   test('loads only the component, after application and route middleware, with the route’s raw inputs', async () => {
     const app = projectsApp()
 
-    const response = await app.handle(asViewer('/projects/alpha?tab=members', 'Ada', { props: '{"role":"owner"}' }))
+    const response = await app.handle(
+      asViewer('/projects/alpha?limit=5&tab=members&tab=notes', 'Ada', { props: '{"role":"owner"}' }),
+    )
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       viewer: 'Ada',
       params: { id: 'alpha' },
-      search: { tab: 'members' },
+      search: { limit: '5', tab: ['members', 'notes'] },
       props: { role: 'owner' },
     })
     expect(app.events).toEqual([
@@ -412,117 +403,24 @@ describe('a component request to the request handler', () => {
     expect(releaseQueries).toHaveBeenCalledWith(store)
   })
 
-  /**
-   * A project page whose members component has an asynchronous props schema that the test settles by hand. The
-   * component's loader requests the members with RTK Query. The endpoint renders the component and answers with an
-   * open body, as a Flight stream that waits on the component does.
-   */
-  function slowSchemaApp() {
-    const upstream: string[] = []
-    const api = createApi({
-      reducerPath: 'membersApi',
-      baseQuery: fakeBaseQuery(),
-      endpoints: (build) => ({
-        getMembers: build.query<string[], string>({
-          queryFn(role) {
-            upstream.push(role)
-            return { data: ['Ada'] }
-          },
-        }),
-      }),
-    })
-
-    const createMembersStore = defineStore({
-      reducer: { [api.reducerPath]: api.reducer },
-      middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
-      apis: [api],
-    })
-
-    /** The request's store, with the members API's types, so the loader can dispatch its endpoints. */
-    let store: ReturnType<typeof createMembersStore> | undefined
-    const createStore: typeof createMembersStore = (...args) => {
-      store = createMembersStore(...args)
-      return store
-    }
-
-    const requests: Promise<unknown>[] = []
-    const validation = deferred<StandardSchemaV1.Result<unknown>>()
-    const loader = vi.fn<NonNullable<ComponentDataModule['loader']>>(({ props }) => {
-      requests.push(store!.dispatch(api.endpoints.getMembers.initiate(String(props.role))))
-      return {}
-    })
-    const slowMembers: ComponentDataModule = {
-      props: { '~standard': { version: 1, vendor: 'test', validate: () => validation.promise } },
-      loader,
-    }
-
-    const render = vi.fn<ComponentEndpoint['render']>(async (call, document, _lifetime, request) => {
-      const { store, context, rawInputs, selectionSignal, reader } = document
-      const start = componentLoaders({ request, store, context }, rawInputs, selectionSignal, reader)
-      start(call.file, slowMembers, call.caller).current()
-
-      return new Response(new ReadableStream())
-    })
-
-    const handle = createRequestHandler({
-      routes: defineRoutes([route('projects/:id', 'project')]),
-      modules: { project: { default: () => null } },
-      createStore,
-      render: async () => new Response('The project page'),
-      components: { loadable, render },
-    })
-
-    return {
-      handle,
-      validation,
-      loader,
-      upstream,
-      requests,
-      store: () => store!,
-      runningQueries: () => store!.dispatch(api.util.getRunningQueriesThunk()),
-    }
-  }
-
-  test('starts the loader once an asynchronous props schema admits the props while the response is open', async () => {
-    const app = slowSchemaApp()
-
-    const response = await app.handle(componentRequest('/projects/alpha', { props: '{"role":"owner"}' }))
-    expect(app.loader).not.toHaveBeenCalled()
-
-    app.validation.resolve({ value: { role: 'owner' } })
-    await app.validation.promise
-    await Promise.all(app.requests)
-
-    expect(app.loader).toHaveBeenCalledOnce()
-    expect(app.upstream).toEqual(['owner'])
-
-    await response.body!.cancel()
-  })
-
   type EndResponse = (response: Response, client: AbortController) => unknown
 
   test.each<{ name: string; end: EndResponse }>([
     { name: 'its body is canceled', end: (response) => response.body!.cancel() },
     { name: 'the client disconnects', end: (_response, client) => client.abort() },
-  ])('starts no loader or RTK Query request when $name while the props schema runs', async ({ end }) => {
-    const app = slowSchemaApp()
+  ])('stops component selection and releases the store when $name', async ({ end }) => {
+    const app = projectsApp()
     const client = new AbortController()
-    const request = new Request(componentRequest('/projects/alpha', { props: '{"role":"owner"}' }), {
-      signal: client.signal,
-    })
+    const request = new Request(asViewer('/projects/alpha', 'Ada'), { signal: client.signal })
+    app.render.mockResolvedValueOnce(new Response(new ReadableStream()))
 
     const response = await app.handle(request)
+    const [, document] = app.render.mock.calls[0]!
+    expect(document.selectionSignal.aborted).toBe(false)
+
     await end(response, client)
-    expect(releaseQueries).toHaveBeenCalledWith(app.store())
-
-    app.validation.resolve({ value: { role: 'owner' } })
-    // The check that admits the props was attached to this promise first, so it has run once this await resumes.
-    await app.validation.promise
-
-    expect(app.loader).not.toHaveBeenCalled()
-    expect(app.upstream).toEqual([])
-    expect(app.store().getState().membersApi.queries).toEqual({})
-    expect(app.runningQueries()).toEqual([])
+    expect(document.selectionSignal.aborted).toBe(true)
+    expect(releaseQueries).toHaveBeenCalledWith(document.store)
   })
 
   test('turns a middleware redirect into a 204 that names it, since fetch can’t follow it visibly', async () => {
@@ -648,7 +546,7 @@ describe('a component request to the request handler', () => {
 
   test.each([
     { name: 'a cross-site request', options: { headers: { 'Sec-Fetch-Site': 'cross-site' } }, status: 403 },
-    { name: 'a component without a props schema', options: { file: notesWithoutProps }, status: 404 },
+    { name: 'a component without a loader', options: { file: notesWithoutLoader }, status: 404 },
     { name: 'malformed props', options: { props: '{"role":' }, status: 400 },
   ])('answers $name before route middleware runs', async ({ options, status }) => {
     const app = projectsApp()

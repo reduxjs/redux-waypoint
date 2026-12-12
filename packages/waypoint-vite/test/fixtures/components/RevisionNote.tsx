@@ -1,8 +1,9 @@
 import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./RevisionNote')
+type AppStore = LoaderArgs<Module>['store']
 
-export function loader({ store }: LoaderArgs<Module>) {
+export function loader({ store }: LoaderArgs<Module, AppStore, {}>) {
   const revised = Promise.resolve().then(() => {
     store.dispatch({ type: 'revised' })
   })

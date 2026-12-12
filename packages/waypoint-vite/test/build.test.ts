@@ -137,18 +137,21 @@ test.each(['raw', 'url', 'waypoint-component-data'])(
   },
 )
 
-test.each(['middleware', 'actions'])('a managed component cannot export %s', async (name) => {
+test.each(['middleware', 'actions', 'params', 'search'])('a managed component cannot export %s', async (name) => {
   const app = await mkdtemp(join(root, `.component-${name}-`))
 
   try {
     await mkdir(join(app, 'components'))
+    const isSchema = name === 'params' || name === 'search'
+    const loader = isSchema ? 'export function loader() { return {} }' : ''
     await writeFile(
       join(app, 'components', 'Guarded.tsx'),
-      `export const ${name} = []\nexport default function Guarded() { return null }`,
+      `${loader}\nexport const ${name} = []\nexport default function Guarded() { return null }`,
     )
 
+    const message = isSchema ? 'Managed components receive the current URL inputs' : `Declare ${name}`
     await expect(buildClient("export { default } from '/components/Guarded.tsx'", [], app)).rejects.toThrow(
-      `managed component "components/Guarded.tsx": Declare ${name}`,
+      `managed component "components/Guarded.tsx": ${message}`,
     )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })
@@ -157,19 +160,7 @@ test.each(['middleware', 'actions'])('a managed component cannot export %s', asy
 
 const componentRequests = fileURLToPath(new URL('./fixtures/component-requests/', import.meta.url))
 
-test('a browser-loadable component keeps its props schema and its validator out of the client build', async () => {
-  const { main, chunks, loaded } = await buildClient(
-    "export * from '/components/ProjectSummary.tsx'; export { default } from '/components/ProjectSummary.tsx'",
-    [{ file: './page.tsx' }],
-    componentRequests,
-  )
-
-  expect(main.exports.sort()).toEqual(['default', 'select'])
-  expect(loaded.filter((id) => id.endsWith('/summary.schema.tsx') || id.includes('/valibot/'))).toEqual([])
-  for (const chunk of chunks) expect(chunk.code).not.toContain('waypoint-props-only')
-})
-
-test('a component facade loads in the browser only when the component declares props for its loader', async () => {
+test('a component facade tells the browser whether the component exports a loader', async () => {
   const { chunks } = await buildClient(
     `
     export { default as ProjectSummary } from '/components/ProjectSummary.tsx'
@@ -181,61 +172,46 @@ test('a component facade loads in the browser only when the component declares p
   )
 
   const code = chunks.map((chunk) => chunk.code).join('\n')
-  const loading = Object.fromEntries(
-    Array.from(code.matchAll(/bindComponent\("components\/(\w+)\.tsx", \w+, "(\w+)"\)/g), ([, name, mode]) => [
-      name,
-      mode,
-    ]),
-  )
-
-  expect(loading).toEqual({ ProjectSummary: 'browser', SummaryHeading: 'server', VisitCount: 'none' })
+  expect(code).toMatch(/bindComponent\("components\/ProjectSummary\.tsx", \w+, true\)/)
+  expect(code).toMatch(/bindComponent\("components\/SummaryHeading\.tsx", \w+, true\)/)
+  expect(code).toMatch(/bindComponent\("components\/VisitCount\.tsx", \w+, false\)/)
+  expect(code).not.toContain('private summary failure')
 })
 
-/** Build a browser import of `components/Picker.tsx` in an app with these files, relative to its root. */
-async function buildComponentApp(files: Record<string, string>, routeFiles: readonly { file: string }[] = []) {
-  const app = await mkdtemp(join(root, '.component-props-'))
+test('a managed component cannot expose a server-only import through a props export', async () => {
+  const app = await mkdtemp(join(root, '.component-export-'))
 
   try {
-    for (const [file, code] of Object.entries(files)) {
-      await mkdir(join(app, file, '..'), { recursive: true })
-      await writeFile(join(app, file), code)
-    }
+    await mkdir(join(app, 'components'))
+    await writeFile(join(app, 'components/card.server.ts'), 'export const props = {}')
+    await writeFile(
+      join(app, 'components/Card.tsx'),
+      `
+      export { props } from './card.server'
+      export function loader() { return {} }
+      export default function Card() { return null }
+    `,
+    )
 
-    return await buildClient("export { default } from '/components/Picker.tsx'", routeFiles, app)
+    await expect(buildClient("export * from '/components/Card.tsx'", [], app)).rejects.toThrow(
+      /Server-only module imported.*card\.server\.ts/,
+    )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })
   }
-}
-
-const pickerProps = `
-  import * as v from 'valibot'
-  export const pickerProps = v.strictObject({ projectId: v.literal('waypoint-props-only') })
-`
-
-const pickerView = `
-  export function loader({ props }) { return { projectId: props.projectId } }
-  export default function Picker({ projectId }) { return projectId }
-`
-
-test('a component without a loader cannot export props', async () => {
-  await expect(
-    buildComponentApp({
-      'components/Picker.tsx': 'export const props = {}\nexport default function Picker() { return null }',
-    }),
-  ).rejects.toThrow('managed component "components/Picker.tsx": A props schema requires a loader.')
 })
 
-test('a malformed managed props schema fails when the built handler starts', async () => {
-  const app = await mkdtemp(join(root, '.component-props-'))
+test('a managed component forwarding a non-function loader fails when the built handler starts', async () => {
+  const app = await mkdtemp(join(root, '.component-loader-'))
   const output = join(app, 'dist')
 
   try {
     await mkdir(join(app, 'components'))
+    await writeFile(join(app, 'components/card.server.ts'), 'export const loader = {}')
     await writeFile(
       join(app, 'components/Card.tsx'),
       `
-      export const props = { '~standard': { version: 2, validate(value) { return { value } } } }
-      export function loader() { return {} }
+      export { loader } from './card.server'
       export default function Card() { return null }
     `,
     )
@@ -250,71 +226,11 @@ test('a malformed managed props schema fails when the built handler starts', asy
     await builder.buildApp()
 
     await expect(import(pathToFileURL(join(output, 'server.mjs')).href)).rejects.toThrow(
-      'Managed component "components/Card.tsx" must export props as a Standard Schema V1 validator.',
+      'Managed component "components/Card.tsx" must export loader as a function.',
     )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })
   }
-})
-
-test('a route cannot export props', async () => {
-  await expect(
-    buildRegisteredRoute("export { search as props } from '../index.schema'\nexport default () => null"),
-  ).rejects.toThrow(/route module ".*route\.tsx": Only managed components receive caller props\./)
-})
-
-test.each([
-  [
-    'a server module',
-    { 'components/picker.server.ts': pickerProps },
-    "export { pickerProps as props } from './picker.server'",
-  ],
-  [
-    'a shared schema module',
-    { 'components/picker.schema.ts': pickerProps },
-    "export { pickerProps as props } from './picker.schema'",
-  ],
-  [
-    'another managed component',
-    {
-      'components/Source.tsx': `${pickerProps}\nexport { pickerProps as props }\n${pickerView.replace('Picker', 'Source')}`,
-    },
-    "export { props } from './Source'",
-  ],
-])(
-  'a component can forward props from %s without loading the schema in the client',
-  async (_source, files, forward) => {
-    const { loaded, chunks } = await buildComponentApp({ ...files, 'components/Picker.tsx': forward + pickerView })
-
-    expect(loaded.filter((id) => /\.(?:server|schema)\.ts$|\/valibot\//.test(id))).toEqual([])
-    for (const chunk of chunks) expect(chunk.code).not.toContain('waypoint-props-only')
-  },
-)
-
-test.each([
-  [
-    'a plain module',
-    { 'components/labels.ts': "export const title = 'Title'" },
-    "export { title as props } from './labels'",
-  ],
-  [
-    'another export of a managed component',
-    { 'components/Source.tsx': `export const select = () => ({})\n${pickerView.replace('Picker', 'Source')}` },
-    "export { select as props } from './Source'",
-  ],
-  [
-    'the params of a registered route',
-    { 'route.tsx': `${pickerProps}\nexport { pickerProps as params }\nexport default () => null` },
-    "export { params as props } from '../route'",
-  ],
-])('a component cannot forward props from %s', async (_source, files, forward) => {
-  const routeFiles = 'route.tsx' in files ? [{ file: './route.tsx' }] : []
-
-  await expect(
-    buildComponentApp({ ...files, 'components/Picker.tsx': forward + pickerView }, routeFiles),
-  ).rejects.toThrow(
-    /managed component ".*Picker\.tsx": Forwarded props must come from a \.server module, a shared \.schema module, or the props of another managed component\./,
-  )
 })
 
 test.each(['loader', 'middleware', 'actions'])(
@@ -968,23 +884,28 @@ test('development rebinds an ordinary component when it gains or loses a loader'
   }
 }, 45_000)
 
-test('development lets the browser load a component only while it declares props', async () => {
+test('development lets the browser load a component only while it exports a loader', async () => {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
 
-  const app = await mkdtemp(join(artifacts, 'component-props-'))
+  const app = await mkdtemp(join(artifacts, 'component-loader-'))
   const components = join(app, 'components')
   const routes = join(app, 'routes')
   await Promise.all([mkdir(components), mkdir(routes)])
 
   const file = join(components, 'Title.tsx')
-  const loaderOnly = `
-    export function loader({ props }) { return { title: 'Loaded ' + props.name } }
+  const view = `
+    export function select() { return {} }
     export default function Title({ loaderData }) { return <h1>{loaderData.title}</h1> }
   `
-  const schema = "import * as v from 'valibot'\nexport const props = v.strictObject({ name: v.string() })\n"
+  const loader = `
+    export function loader({ props }) {
+      if (typeof props.name !== 'string') throw new Error('Expected a title name.')
+      return { title: 'Loaded ' + props.name }
+    }
+  `
 
-  await writeFile(file, loaderOnly)
+  await writeFile(file, view)
   await writeFile(
     join(routes, 'index.tsx'),
     'import Title from \'../components/Title\'; export default function Page() { return <Title name="page" /> }',
@@ -1027,10 +948,10 @@ test('development lets the browser load a component only while it declares props
 
     await componentRequest().toEqual({ status: 404, title: undefined })
 
-    await writeFile(file, schema + loaderOnly)
+    await writeFile(file, loader + view)
     await componentRequest().toEqual({ status: 200, title: 'Loaded browser' })
 
-    await writeFile(file, loaderOnly)
+    await writeFile(file, view)
     await componentRequest().toEqual({ status: 404, title: undefined })
   } finally {
     await server.close()

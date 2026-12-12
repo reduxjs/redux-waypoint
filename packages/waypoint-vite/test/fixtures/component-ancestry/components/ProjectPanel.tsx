@@ -3,15 +3,12 @@ import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
 import type { AppStore } from '../store'
 
 import { useRouteData } from '@reduxjs/waypoint'
-import * as v from 'valibot'
 
 import ActivityNote from './ActivityNote'
 
 type Module = typeof import('./ProjectPanel')
 type Project = typeof import('../project')
 type Inputs = { label: string }
-
-export const props = v.strictObject({ label: v.string() })
 
 export function loader(_args: LoaderArgs<Module, AppStore, Inputs>) {
   return {}

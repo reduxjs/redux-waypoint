@@ -2,23 +2,19 @@ import type { ComponentProps, ErrorBoundaryProps, PendingProps, SelectArgs } fro
 
 import type { AppLoaderArgs, AppState } from '../store'
 
-import { z } from 'zod'
-
 import { productsApi } from '../products-api'
 
 type Module = typeof import('./ProductCard')
-
-/**
- * With a `props` schema, the browser may load this card for props the page didn't render, such as a product the
- * visitor adds. The server checks the props against it before the loader runs.
- */
-export const props = z.strictObject({ productId: z.string() })
+type Inputs = { productId: string }
 
 /**
  * Look the product up through RTK Query. The lookup runs on the server, also for a card that the browser loads, and the
  * browser receives the cache entry that it settles.
  */
-export function loader({ props, store }: AppLoaderArgs<Module>) {
+export function loader({ props, store }: AppLoaderArgs<Module, Inputs>) {
+  // The browser can request a card directly, so check its input before querying the catalog.
+  if (typeof props.productId !== 'string' || !props.productId) throw new Error('Invalid product ID')
+
   const lookup = store.dispatch(productsApi.endpoints.getProduct.initiate(props.productId))
 
   // Unwrapping rejects when the product doesn't exist, so the card shows its ErrorBoundary.
@@ -26,14 +22,14 @@ export function loader({ props, store }: AppLoaderArgs<Module>) {
 }
 
 /** Wait for the lookup, then read the product from the RTK Query cache. */
-export function select(state: AppState, { props, loaderData, read }: SelectArgs<Module>) {
+export function select(state: AppState, { props, loaderData, read }: SelectArgs<Module, Inputs>) {
   read(loaderData.loaded)
 
   return { product: productsApi.endpoints.getProduct.select(props.productId)(state).data }
 }
 
 /** Shown in this card's place while its own lookup is pending. Other cards stay as they are. */
-export function Pending({ productId }: PendingProps<Module>) {
+export function Pending({ productId }: PendingProps<Module, Inputs>) {
   return (
     <p className="card" role="status">
       Loading {productId}…
@@ -41,7 +37,7 @@ export function Pending({ productId }: PendingProps<Module>) {
   )
 }
 
-export function ErrorBoundary({ productId }: ErrorBoundaryProps<Module>) {
+export function ErrorBoundary({ productId }: ErrorBoundaryProps<Module, Inputs>) {
   return (
     <p className="card" role="alert">
       There's no product named {productId}.
@@ -49,7 +45,7 @@ export function ErrorBoundary({ productId }: ErrorBoundaryProps<Module>) {
   )
 }
 
-export default function ProductCard({ data }: ComponentProps<Module>) {
+export default function ProductCard({ data }: ComponentProps<Module, Inputs>) {
   const { product } = data
   // The lookup succeeded, so the cache has the product. Without it, the card would have shown its ErrorBoundary.
   if (!product) return null
