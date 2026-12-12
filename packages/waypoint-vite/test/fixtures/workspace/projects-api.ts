@@ -1,6 +1,9 @@
 import type { BaseQueryFn, FetchBaseQueryError } from '@reduxjs/toolkit/query/react'
 
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
+import { requestContext } from '@reduxjs/waypoint'
+
+import { serviceOrigin, serviceToken } from './session'
 
 export type ProjectSummary = { id: string; openTasks: number }
 
@@ -9,18 +12,12 @@ export type ProjectMembers = { id: string; members: string[] }
 /** Only the status of a failure reaches Redux state, which Waypoint sends to the browser with the rest of the cache. */
 export type ProjectServiceError = { status: number | string }
 
-/**
- * The store passes the signed-in user's credential as the thunk extra argument, so it never becomes state. A server
- * store also gets the service origin there, so it can query the service before any loader configures it.
- */
-export type ServiceExtra = { serviceToken: string | null; serviceOrigin: string | null }
-
 // The store module imports this one, so describe only the state the base query reads.
 type ServiceState = { service: { origin: string } }
 
 const fetchProjectService = fetchBaseQuery({
-  prepareHeaders(headers, { extra }) {
-    const token = (extra as ServiceExtra | undefined)?.serviceToken
+  prepareHeaders(headers, api) {
+    const token = requestContext(api)?.get(serviceToken)
     if (token) headers.set('Authorization', `Bearer ${token}`)
   },
 })
@@ -32,8 +29,7 @@ function errorStatus(error: FetchBaseQueryError) {
 
 /** Read from the server's configured service origin, or from the one the root loader put in state for the browser. */
 const projectServiceQuery: BaseQueryFn<string, unknown, ProjectServiceError> = async (path, api, extraOptions) => {
-  const origin =
-    (api.extra as ServiceExtra | undefined)?.serviceOrigin ?? (api.getState() as ServiceState).service.origin
+  const origin = requestContext(api)?.get(serviceOrigin) ?? (api.getState() as ServiceState).service.origin
   const result = await fetchProjectService(new URL(path, origin).href, api, extraOptions)
 
   return result.error ? { error: { status: errorStatus(result.error) } } : { data: result.data }

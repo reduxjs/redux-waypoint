@@ -69,6 +69,19 @@ export interface RequestContext {
   get<Value>(key: ContextKey<Value>): Value
 }
 
+// Recognize the reader by identity without retaining it or accepting a custom extra with a similar get method.
+const requestReaders = new WeakSet<object>()
+
+/**
+ * Read the current request context from RTK Query's API argument. SSR presentation stores, browser stores
+ * and thunks with unrelated custom extra arguments have no request context.
+ */
+export function requestContext({ extra }: { extra: unknown }): RequestContext | undefined {
+  if (typeof extra !== 'object' || extra === null || !requestReaders.has(extra)) return undefined
+
+  return extra as RequestContext
+}
+
 /** Middleware can also set values until the matched loaders start. */
 export interface MiddlewareContext extends RequestContext {
   set<Value>(key: ContextKey<Value>, value: NoInfer<Value>): void
@@ -92,6 +105,8 @@ export function createRequestContext() {
       return values.get(key) as Value
     },
   }
+
+  requestReaders.add(loaders)
 
   const middleware: MiddlewareContext = {
     get: loaders.get,

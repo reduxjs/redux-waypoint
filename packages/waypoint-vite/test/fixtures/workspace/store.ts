@@ -1,12 +1,9 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 
-import type { ServiceExtra } from './projects-api'
-
 import { createSlice } from '@reduxjs/toolkit'
 import { defineStore } from '@reduxjs/waypoint'
 
 import { projectsApi } from './projects-api'
-import { serviceOrigin, serviceToken } from './session'
 
 /** How many notes the server loaded for the page, and whether the browser shows each note's project. */
 const notes = createSlice({
@@ -40,16 +37,6 @@ const createStore = defineStore({
   reducer: {
     notes: notes.reducer,
     service: service.reducer,
-  },
-  middleware(getDefaultMiddleware, context) {
-    // Only server request stores receive the request context. Browser queries send no credential, and read the service
-    // origin that the root loader put in state.
-    const extraArgument: ServiceExtra = {
-      serviceToken: context?.get(serviceToken) ?? null,
-      serviceOrigin: context?.get(serviceOrigin) ?? null,
-    }
-
-    return getDefaultMiddleware({ thunk: { extraArgument } })
   },
   apis: [projectsApi],
 })

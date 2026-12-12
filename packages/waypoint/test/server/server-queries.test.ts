@@ -1,18 +1,21 @@
 import type { BaseQueryApi } from '@reduxjs/toolkit/query'
 
-import type { ActionArgs, LoaderArgs, RequestMiddleware } from '../../src'
+import type { ActionArgs, LoaderArgs, RequestContext, RequestMiddleware } from '../../src'
 import type { RouteNode } from '../../src/routing/route-tree'
+import type { ComponentDataModule } from '../../src/server/component-loaders'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { createElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { action, createContextKey, defineRoutes, response, route } from '../../src'
+import { action, createContextKey, defineRoutes, requestContext, response, route } from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
 import { deliverChanges, startDelivery, stateChanges } from '../../src/internal/hydration'
 import { createRequestContext } from '../../src/request-context'
 import { actionOwnerId } from '../../src/server/actions'
+import { componentLoaders } from '../../src/server/component-loaders'
+import { createRequestHandler } from '../../src/server/request'
 import { defineStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -32,9 +35,6 @@ interface Shelf {
 /** Middleware sets the signed-in reader's shelf for every request. */
 const shelf = createContextKey<Shelf>('shelf')
 
-/** The store's thunk extra argument. Only the stores of server requests have a shelf. */
-type ShelfExtra = { shelf: Shelf | undefined }
-
 /**
  * `SERVER_ONLY` answers a request where there is no shelf, such as in the browser, and `SERVER_ERROR` one whose shelf
  * failed.
@@ -53,7 +53,7 @@ async function fromShelf<Result>(
   api: BaseQueryApi,
   run: (reading: Shelf) => Promise<ShelfResult<Result>>,
 ): Promise<ShelfResult<Result>> {
-  const reading = (api.extra as ShelfExtra).shelf
+  const reading = requestContext(api)?.get(shelf)
   if (!reading) return { error: { status: 'SERVER_ONLY', error: `"${api.endpoint}" runs only on the server.` } }
 
   try {
@@ -83,17 +83,17 @@ const booksApi = createApi({
   }),
 })
 
-const createStore = defineStore({
-  reducer: { [booksApi.reducerPath]: booksApi.reducer },
-  middleware(getDefaultMiddleware, context) {
-    // Only the stores of server requests receive the request context, so only their queries can open a shelf.
-    const extraArgument: ShelfExtra = { shelf: context?.get(shelf) }
-
-    return getDefaultMiddleware({ thunk: { extraArgument } }).concat(booksApi.middleware)
-  },
-  apis: [booksApi],
-})
+const createStore = defineStore({ apis: [booksApi] })
 type BookStore = ReturnType<typeof createStore>
+
+// The thunk extra must be the exact reader the loader or action received.
+function loadBook(id: string, store: BookStore, context: RequestContext) {
+  const reader = store.dispatch((_dispatch, _getState, extra) => requestContext({ extra }))
+  expect(reader).toBe(context)
+  expect(reader).not.toHaveProperty('set')
+
+  return store.dispatch(booksApi.endpoints.getBook.initiate(id)).unwrap()
+}
 
 /** The library's connection string. The implementation has it, and no page, state or answer may show it. */
 const connection = 'postgres://library:hunter2@db.internal'
@@ -146,8 +146,8 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
     {
       book: {
         params: z.object({ id: z.string() }),
-        async loader({ params, store }: LoaderArgs<BookModule, BookStore>) {
-          const book = await store.dispatch(booksApi.endpoints.getBook.initiate(params.id)).unwrap()
+        async loader({ params, store, context }: LoaderArgs<BookModule, BookStore>) {
+          const book = await loadBook(params.id, store, context)
           states.push(store.getState())
 
           return { book }
@@ -155,8 +155,8 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
         actions: {
           borrow: action({
             input: z.undefined(),
-            async handler(_input, { params, store }: ActionArgs<BookModule, BookStore>) {
-              const book = await store.dispatch(booksApi.endpoints.getBook.initiate(params.id)).unwrap()
+            async handler(_input, { params, store, context }: ActionArgs<BookModule, BookStore>) {
+              const book = await loadBook(params.id, store, context)
 
               return { borrowed: `${book.title} for ${book.reader}` }
             },
@@ -263,6 +263,7 @@ describe('a query with a server-only implementation', () => {
     const ada = handle(readBook('alpha', 'Ada'))
 
     try {
+      await vi.waitFor(() => expect(library.lookups).toEqual(['Ada:alpha']))
       const grace = await handle(readBook('alpha', 'Grace'))
       expect(await grace.text()).toContain('<p>Book alpha for Grace</p>')
     } finally {
@@ -279,6 +280,49 @@ describe('a query with a server-only implementation', () => {
     const answer = await handle(await actionRequest('borrow', 'beta', 'Grace'))
 
     expect(await answer.json()).toEqual({ data: { borrowed: 'Book beta for Grace' } })
+    expect(library.lookups).toEqual(['Grace:beta'])
+  })
+
+  test('a component requested independently runs its query with the reader of its own request', async () => {
+    const library = createLibrary()
+    const card: ComponentDataModule = {
+      async loader({ store, context, props }) {
+        if (typeof props.id !== 'string') throw new Error('Expected a book ID')
+
+        // The renderer's module table erases the application store type.
+        return { book: await loadBook(props.id, store as BookStore, context) }
+      },
+    }
+
+    const handle = createRequestHandler({
+      routes,
+      modules: { book: { default: () => null } },
+      createStore,
+      middleware: library.middleware,
+      render: vi.fn(),
+      components: {
+        loadable: new Set(['BookCard']),
+        async render({ file, caller }, document, lifetime, request) {
+          const { store, context, rawInputs, selectionSignal, reader } = document
+          const start = componentLoaders({ request, store, context }, rawInputs, selectionSignal, reader)
+          const result = start(file, card, caller).current()
+          if (result.status !== 'pending') throw new Error('Expected a pending book lookup')
+
+          const fields = await result.work
+          lifetime.finishSelections()
+
+          return Response.json(fields.data)
+        },
+      },
+    })
+
+    const request = readBook('alpha', 'Grace')
+    request.headers.set('X-Waypoint-Component', 'BookCard')
+    request.headers.set('X-Waypoint-Component-Props', encodeURIComponent('{"id":"beta"}'))
+
+    const answer = await handle(request)
+
+    expect(await answer.json()).toEqual({ book: { id: 'beta', title: 'Book beta', reader: 'Grace' } })
     expect(library.lookups).toEqual(['Grace:beta'])
   })
 
@@ -302,7 +346,7 @@ describe('a query with a server-only implementation', () => {
     }
   })
 
-  test('fails the request when middleware set no implementation, instead of running without one', async () => {
+  test('a missing key fails in the query and the response hides the server error', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     try {
@@ -310,7 +354,9 @@ describe('a query with a server-only implementation', () => {
       const response = await handle(readBook('alpha', 'Ada'))
 
       expect(response.status).toBe(500)
+      expect(await response.text()).not.toContain('shelf')
       expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('getBook'),
         expect.objectContaining({ message: expect.stringMatching(/"shelf" has no value/) }),
       )
     } finally {

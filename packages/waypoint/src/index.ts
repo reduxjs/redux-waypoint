@@ -33,7 +33,13 @@ export { Link } from './navigation/link'
 export { useNavigate } from './navigation/use-navigate'
 export { useNavigation, useRevalidate } from './navigation/use-navigation'
 export { useRouteData } from './navigation/route-data'
-export { createContextKey, documentAttributes, documentNonce, documentRendering } from './request-context'
+export {
+  createContextKey,
+  documentAttributes,
+  documentNonce,
+  documentRendering,
+  requestContext,
+} from './request-context'
 export { defineRoutes } from './routing/route-tree'
 export { index, layout, route } from './routing/routes'
 export { defineStore } from './store'

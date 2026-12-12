@@ -1,7 +1,8 @@
 import { createElement } from 'react'
 import { expect, test, vi } from 'vitest'
 
-import { createContextKey, defineRoutes, index, layout } from '../../src'
+import { createContextKey, defineRoutes, index, layout, requestContext } from '../../src'
+import { createRequestContext } from '../../src/request-context'
 import { createDefaultStore } from '../../src/store'
 import { createDocumentHandler } from '../fixtures/document'
 import { deferred } from '../helpers/async'
@@ -11,6 +12,22 @@ type Viewer = { name: string }
 const request = (path: string, init?: RequestInit) => new Request(new URL(path, 'https://example.com'), init)
 const viewer = createContextKey<Viewer>('viewer')
 const membership = createContextKey<{ role: string }>('membership')
+
+test('requestContext recognizes only the read-only reader, even when another extra has the same get method', () => {
+  const { middleware, loaders, seal } = createRequestContext()
+  middleware.set(viewer, { name: 'Ada' })
+  seal()
+
+  const context = requestContext({ extra: loaders })
+  expect(context).toBe(loaders)
+  expect(context).not.toHaveProperty('set')
+  expect(context?.get(viewer)).toEqual({ name: 'Ada' })
+  expect(() => context?.get(membership)).toThrow('Request context "membership" has no value.')
+
+  for (const extra of [undefined, null, false, 'custom', middleware, { ...loaders }, { context: loaders }]) {
+    expect(requestContext({ extra })).toBeUndefined()
+  }
+})
 
 test('loaders read the values that application and route middleware set', async () => {
   const handle = createDocumentHandler(
