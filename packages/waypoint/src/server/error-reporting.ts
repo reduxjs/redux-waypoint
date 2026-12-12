@@ -6,6 +6,8 @@ export type ReportFailure = (error: unknown, context: FailureContext) => void
 export const logFailure: ReportFailure = (error, { phase, file }) => {
   if (file && (phase === 'loader' || phase === 'selection')) console.error(`Module "${file}" failed.`, error)
   else if (file && phase === 'component') console.error(`Component "${file}" failed.`, error)
+  else if (file && phase === 'render' && process.env.NODE_ENV !== 'production')
+    console.error(`Rendering "${file}" failed.`, error)
   else console.error(error)
 }
 

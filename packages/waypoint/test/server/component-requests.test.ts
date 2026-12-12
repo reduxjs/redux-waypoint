@@ -6,6 +6,7 @@ import type { DocumentStore } from '../../src/store'
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
+import { expectConsoleError } from '../../../../test/expected-console-error'
 import { createContextKey, defineRoutes, layout, route } from '../../src'
 import { releaseQueries } from '../../src/internal/query-cache'
 import { componentLoaders } from '../../src/server/component-loaders'
@@ -110,10 +111,6 @@ function refreshRequest(header: string | null) {
 }
 
 const refreshing = (entries: unknown) => refreshRequest(encodeURIComponent(JSON.stringify(entries)))
-
-function captureErrorLog() {
-  return vi.spyOn(console, 'error').mockImplementation(() => {})
-}
 
 describe('readComponentCall', () => {
   test('reads the named component and the caller props in their normalized form', () => {
@@ -525,22 +522,23 @@ describe('a component request to the request handler', () => {
     expect(response.headers.get('Vary')).toBe('Cookie')
   })
 
-  test('answers 500 when the component endpoint fails', async () => {
-    const errorLog = captureErrorLog()
+  test.each(['development', 'production'])('answers 500 when the component endpoint fails in %s', async (mode) => {
+    const app = projectsApp()
+    const failure = new Error('database password is hunter2')
+    app.render.mockRejectedValueOnce(failure)
 
+    if (mode === 'development') expectConsoleError(`Rendering "${projectMembers}" failed.`, failure)
+    else expectConsoleError(failure)
+
+    vi.stubEnv('NODE_ENV', mode)
     try {
-      const app = projectsApp()
-      const failure = new Error('database password is hunter2')
-      app.render.mockRejectedValueOnce(failure)
-
       const response = await app.handle(asViewer('/projects/alpha', 'Ada', { props: '{"role":"owner"}' }))
 
       expect(response.status).toBe(500)
       expect(response.headers.get('Cache-Control')).toBe('no-store')
       expect(await response.text()).not.toContain('hunter2')
-      expect(errorLog).toHaveBeenCalledWith(failure)
     } finally {
-      errorLog.mockRestore()
+      vi.unstubAllEnvs()
     }
   })
 

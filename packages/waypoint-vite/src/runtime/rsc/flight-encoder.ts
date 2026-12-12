@@ -25,6 +25,8 @@ export function encodeFlight(
     {
       signal,
       onError(error: unknown) {
+        // Flight gives us no path to the value. A page can mix routes, components and Redux state in one stream.
+        // Only the standalone component handler knows which file its content stream belongs to.
         if (!signal.aborted) report(error, { phase: 'render' })
         return flightErrorDigest
       },

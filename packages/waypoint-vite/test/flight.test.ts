@@ -18,12 +18,14 @@ import { fileURLToPath } from 'node:url'
 import { createLogger, createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
+import { expectMatchingConsoleError } from '../../../test/expected-console-error'
 import { createPromiseReader, observeRecord } from '../../waypoint/src/modules/promise-reader'
 import { ModuleSelection } from '../../waypoint/src/server/selection-readiness'
 import { createDefaultStore } from '../../waypoint/src/store'
 import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { entries } from '../src/application-entries'
 import { runtimeModulePath } from '../src/module-ids'
 import { inlineFlightInput, receiveDocument } from '../src/runtime/shared/document-context'
 import {
@@ -36,6 +38,7 @@ import { readStateUpdates } from '../src/runtime/shared/state-updates'
 import { sourceAliases } from './source-aliases'
 
 let server: ViteDevServer
+let handle: (request: Request) => Promise<Response>
 let encode: typeof FlightServer.renderToReadableStream
 let decode: typeof SsrCodec.decodeFlight
 let decodeDelivery: typeof SsrCodec.decodeDelivery
@@ -57,13 +60,13 @@ beforeAll(async () => {
   }
 
   server = await createServer({
-    root: fileURLToPath(new URL('./fixtures/', import.meta.url)),
+    root: fileURLToPath(new URL('./fixtures/flight/', import.meta.url)),
     configFile: false,
     cacheDir: '.artifacts/flight-cache',
     customLogger: logger,
     resolve: { alias: sourceAliases },
-    plugins: [waypoint({ routes: [] })],
-    server: { middlewareMode: true, hmr: false, watch: null },
+    plugins: [waypoint()],
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
   })
 
   const { rsc: producer, ssr: consumer } = server.environments
@@ -71,6 +74,7 @@ beforeAll(async () => {
     throw new Error('Expected the RSC and SSR module runners')
   }
 
+  handle = (await producer.runner.import<{ default: typeof handle }>(entries.rsc)).default
   encode = (await producer.runner.import<typeof FlightServer>('@vitejs/plugin-rsc/rsc/server')).renderToReadableStream
 
   const codec = await consumer.runner.import<typeof SsrCodec>(runtimeModulePath('ssr/flight-decoder.ts'))
@@ -81,6 +85,56 @@ beforeAll(async () => {
 afterAll(async () => {
   await server?.close()
 })
+
+test('a server route can use a class and a function while its managed component receives a Map of Dates', async () => {
+  const response = await handle(new Request('http://localhost/'))
+  const html = await response.text()
+
+  expect(html).toContain('<h1>WAYPOINT</h1>')
+  expect(html).toContain('<p>2027-01-01T00:00:00.000Z</p>')
+})
+
+function isFlightFunctionError(error: unknown) {
+  return error instanceof Error && error.message.includes('Functions cannot be passed directly to Client Components')
+}
+
+test('a component request logs the filename alongside the original Flight error in development', async () => {
+  const file = 'components/Schedule.tsx'
+  const label = `Rendering "${file}" failed.`
+  expectMatchingConsoleError((...args) => args.length === 2 && args[0] === label && isFlightFunctionError(args[1]))
+
+  const response = await handle(
+    new Request('http://localhost/?invalid=1', {
+      headers: {
+        Accept: 'text/x-component',
+        'Sec-Fetch-Site': 'same-origin',
+        'X-Waypoint-Component': encodeURIComponent(file),
+        'X-Waypoint-Component-Props': encodeURIComponent('{}'),
+      },
+    }),
+  )
+  const flight = await response.text()
+
+  expect(flight).toContain('waypoint-document')
+  expect(flight).not.toContain(JSON.stringify(label))
+})
+
+test.each(['text/html', 'text/x-component'])(
+  'a shared %s render reports the Flight error once without guessing the file',
+  async (accept) => {
+    expectMatchingConsoleError((...args) => args.length === 1 && isFlightFunctionError(args[0]))
+
+    const response = await handle(new Request('http://localhost/?invalid=1', { headers: { Accept: accept } }))
+    const body = await response.text()
+
+    if (accept === 'text/html') {
+      expect(response.status).toBe(500)
+      expect(body).not.toContain('Functions cannot be passed')
+    } else {
+      expect(body).toContain('waypoint-document')
+    }
+  },
+)
 
 test('decodes the envelope while both delivery streams are still open', async () => {
   const content = new TransformStream<Uint8Array, Uint8Array>()
