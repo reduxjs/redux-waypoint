@@ -21,7 +21,7 @@ export default function ProjectPanel({ label }: ComponentProps<Module, Inputs>) 
   return (
     <section aria-label="Panel">
       <p className="panel">{`${label} for ${project.data.name}, visit ${project.loaderData.visit}`}</p>
-      <ActivityNote project={project.params.id} visit={project.loaderData.visit} />
+      <ActivityNote project={project.loaderData.id} visit={project.loaderData.visit} />
     </section>
   )
 }

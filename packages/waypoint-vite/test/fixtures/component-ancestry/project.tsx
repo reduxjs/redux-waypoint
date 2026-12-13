@@ -3,7 +3,6 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { State } from './store'
 
 import { useEffect, useState } from 'react'
-import * as v from 'valibot'
 
 import ProjectCard from './components/ProjectCard'
 import ProjectPanel from './components/ProjectPanel'
@@ -12,10 +11,10 @@ import { nextVisit } from './visits.server'
 
 type Module = typeof import('./project')
 
-export const params = v.object({ id: v.string() })
-
 export function loader({ params }: LoaderArgs<Module>) {
-  return { visit: nextVisit(params.id) }
+  if (!params.id) throw new Error('Missing project ID')
+
+  return { id: params.id, visit: nextVisit(params.id) }
 }
 
 export function select(_state: State, { params }: SelectArgs<Module>) {

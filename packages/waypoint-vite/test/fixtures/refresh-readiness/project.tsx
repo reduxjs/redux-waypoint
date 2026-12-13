@@ -4,16 +4,15 @@ import type { AppStore, State } from './store'
 
 import { useNavigation, useRevalidate } from '@reduxjs/waypoint'
 import { useEffect, useState } from 'react'
-import * as v from 'valibot'
 
 import ProjectBadge from './components/ProjectBadge'
 import { nextVisit } from './visits.server'
 
 type Module = typeof import('./project')
 
-export const params = v.object({ id: v.string() })
-
 export function loader({ params }: LoaderArgs<Module, AppStore>) {
+  if (!params.id) throw new Error('Missing project ID')
+
   return { visit: nextVisit(params.id) }
 }
 

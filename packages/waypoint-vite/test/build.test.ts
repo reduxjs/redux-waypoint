@@ -137,21 +137,18 @@ test.each(['raw', 'url', 'waypoint-component-data'])(
   },
 )
 
-test.each(['middleware', 'actions', 'params', 'search'])('a managed component cannot export %s', async (name) => {
+test.each(['middleware', 'actions'])('a managed component cannot export %s', async (name) => {
   const app = await mkdtemp(join(root, `.component-${name}-`))
 
   try {
     await mkdir(join(app, 'components'))
-    const isSchema = name === 'params' || name === 'search'
-    const loader = isSchema ? 'export function loader() { return {} }' : ''
     await writeFile(
       join(app, 'components', 'Guarded.tsx'),
-      `${loader}\nexport const ${name} = []\nexport default function Guarded() { return null }`,
+      `export const ${name} = []\nexport default function Guarded() { return null }`,
     )
 
-    const message = isSchema ? 'Managed components receive the current URL inputs' : `Declare ${name}`
     await expect(buildClient("export { default } from '/components/Guarded.tsx'", [], app)).rejects.toThrow(
-      `managed component "components/Guarded.tsx": ${message}`,
+      `managed component "components/Guarded.tsx": Declare ${name}`,
     )
   } finally {
     await rm(app, { recursive: true, force: true, maxRetries: 3 })
@@ -285,69 +282,52 @@ async function buildRegisteredRoute(code: string) {
   }
 }
 
-test('a route can explicitly leave params and search undefined', async () => {
-  const { main } = await buildRegisteredRoute(
-    'export const params = undefined, search = undefined; export default () => null',
-  )
+test('a client can use params and search as ordinary named exports', async () => {
+  const { chunks } = await buildRegisteredRoute(`
+    export const params = { name: 'project' }
+    export const search = (name) => 'Find ' + name
+    export default () => search(params.name)
+  `)
 
-  expect(main.exports).toEqual(['default'])
+  expect(chunks.map((chunk) => chunk.code).join('\n')).toContain('Find ')
 })
 
-test('forwarding a registered schema keeps its implementation out of a view using another export', async () => {
+test('a forwarded loader stays out of a view using another export of the route', async () => {
   const { loaded, chunks } = await buildRegisteredRoute(`
     import * as other from '../index'
     const source = other
-    export const params = source['search']
+    export const loader = source['loader']
     export default () => source.select()
   `)
 
   expect(loaded.some((id) => id.endsWith('/shared.ts'))).toBe(true)
-  expect(loaded.filter((id) => id.endsWith('/index.schema.ts') || id.includes('/valibot/'))).toEqual([])
+  expect(loaded.some((id) => id.includes('database.server'))).toBe(false)
   expect(chunks.map((chunk) => chunk.code).join('\n')).toContain('Project ')
 })
 
 test('a browser consumer can explicitly import validation from a shared schema companion', async () => {
-  const { main, loaded } = await buildClient("export { search as validateFilters } from '/index.schema.ts'")
+  const { main, loaded } = await buildClient("export { filters as validateFilters } from '/index.schema.ts'")
   expect(main.exports).toEqual(['validateFilters'])
   expect(loaded.some((id) => id.includes('/valibot/'))).toBe(true)
 })
 
-test('import spellings that Vite resolves to the same schema cannot evade the view check', async () => {
+test('import spellings that Vite resolves to the same loader cannot evade the view check', async () => {
   await expect(
     buildRegisteredRoute(`
-    export { search as params } from '../index.schema'
-    import * as other from '/index.schema.ts'
-    export default () => other.search
+    export { loader } from '../index'
+    import * as other from '/index.tsx'
+    export default () => other.loader()
   `),
-  ).rejects.toThrow(/params schema/)
+  ).rejects.toThrow(/references the server loader/)
 })
 
-test('an unsplit module cannot forward a private validator alongside a client-used export', async () => {
+test.each(['params', 'search'])('a view export named %s cannot expose a server-only module', async (name) => {
   await expect(
     buildRegisteredRoute(`
-    export { filter as search, label as default } from '../mixed-validation'
-  `),
-  ).rejects.toThrow(/Forwarded search.*shared .schema module/)
-})
-
-test('forwarding a private schema never makes its server module importable by the view', async () => {
-  await expect(
-    buildRegisteredRoute(`
-    import * as db from '../database.server'
-    export const params = db.projectParams
-    export default () => db.lookup('42')
-  `),
-  ).rejects.toThrow(/Server-only module imported.*database.server/)
-})
-
-test('a public export of a registered route is not a server-owned schema', async () => {
-  await expect(
-    buildRegisteredRoute(`
-    import * as other from '../project'
-    export const search = other.select
+    export { lookup as ${name} } from '../database.server'
     export default () => null
   `),
-  ).rejects.toThrow(/Forwarded search.*schema export of another registered route/)
+  ).rejects.toThrow(/Server-only module imported.*database.server/)
 })
 
 test.each([
@@ -362,7 +342,7 @@ test.each([
 })
 
 test.each([
-  ['a shared schema module', "export { search as middleware } from '../index.schema'"],
+  ['a shared schema module', "export { filters as middleware } from '../index.schema'"],
   ['a plain module', "export { title as middleware } from '../shared'"],
   ['another export of a registered route', "export { select as middleware } from '../project'"],
   [
@@ -493,8 +473,6 @@ test('RSC runs local and re-exported data functions while SSR runs the matching 
     const route = await rsc.runner.import<Project>('/project.tsx')
     const index = await rsc.runner.import<Index>('/index.tsx')
     const forwarded = await rsc.runner.import<typeof import('./fixtures/forwarded')>('/forwarded.tsx')
-    expect(await forwarded.params['~standard'].validate({ id: '42' })).toMatchObject({ value: { id: '42' } })
-    expect(await forwarded.search['~standard'].validate({ size: '2' })).toMatchObject({ value: { size: 2 } })
 
     const location = { pattern: '/:id', pathname: '/42' }
     expect(api.defineRoutes([api.route(':id', './project.tsx')])[0]?.pattern).toBe(location.pattern)

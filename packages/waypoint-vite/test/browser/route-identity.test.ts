@@ -133,7 +133,7 @@ test('components and selectors find the routes above them by pattern', { timeout
       const errors: string[] = []
       const page = await openPage(browser, origin, errors)
 
-      // The team’s search schema gives the tab a default.
+      // The member selector defaults the tab to overview.
       await page.goto('/teams/red/members/ada')
       await hydrated(page)
       assert.equal(await textOf(page, '#member-summary'), 'ada of red on overview, Team red')

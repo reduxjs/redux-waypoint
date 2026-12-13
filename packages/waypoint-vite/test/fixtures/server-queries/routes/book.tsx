@@ -10,13 +10,13 @@ import { libraryApi, shelf, useGetBookQuery, useWhereAmIQuery } from '../library
 
 type Module = typeof import('./book')
 
-export const params = v.object({ id: v.string() })
-
 /** Look the book up on the server. Waypoint delivers the settled entry to the browser's cache. */
 export function loader({ params, store }: LoaderArgs<Module, AppStore>) {
+  if (!params.id) throw new Error('Missing book ID')
+
   const lookup = store.dispatch(libraryApi.endpoints.getBook.initiate(params.id))
 
-  return { found: lookup.then(() => {}) }
+  return { id: params.id, found: lookup.then(() => {}) }
 }
 
 /** Show the page once the lookup is in the cache, so the view's hook finds it there. */
@@ -31,6 +31,8 @@ export const actions = {
   borrow: action({
     input: v.object({}),
     async handler(_input, { params, store, context }: ActionArgs<Module, AppStore>) {
+      if (!params.id) throw new Error('Missing book ID')
+
       const book = await store.dispatch(libraryApi.endpoints.getBook.initiate(params.id)).unwrap()
 
       await context.get(shelf).borrow(book.id)
@@ -48,8 +50,8 @@ function Peek() {
   return <p id="peek">{`Gamma: ${gamma}. Ordinary query ran in the ${ranIn ?? '…'}.`}</p>
 }
 
-export default function BookPage({ params, actions }: RouteProps<Module>) {
-  const { data: book, error, refetch } = useGetBookQuery(params.id)
+export default function BookPage({ loaderData, actions }: RouteProps<Module>) {
+  const { data: book, error, refetch } = useGetBookQuery(loaderData.id)
   const revalidate = useRevalidate()
   const [peeking, setPeeking] = useState(false)
 

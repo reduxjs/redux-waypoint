@@ -12,13 +12,7 @@ import { normalizePath, parseSync } from 'vite'
 
 import { componentExports } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
-import {
-  isComponentSource,
-  isExplicitRouteFile,
-  isSchemaModule,
-  isServerModule,
-  routeModuleName,
-} from './module-filenames'
+import { isComponentSource, isExplicitRouteFile, isServerModule, routeModuleName } from './module-filenames'
 import { clientViewSpecifier, componentDataSpecifier, parseModuleId, runtimeModulePath } from './module-ids'
 import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
@@ -125,29 +119,9 @@ export function resolveRouteFiles(
   return { byFilename, clientIds }
 }
 
-function isRouteSchema(name: string) {
-  return name === 'params' || name === 'search'
-}
-
-/**
- * A registered route is split by export. Other modules execute as a whole if
- * the client imports them, so only forward across a known server or shared-schema boundary.
- */
+// Only server modules and the matching server export of another split module can safely supply a forward.
 function canForward({ exported, name, nested }: ForwardedExport, target: string, splitModules: ReadonlySet<string>) {
-  if (isServerModule(target)) return true
-
-  if (splitModules.has(target)) {
-    if (nested) return false
-    return isRouteSchema(exported) ? isRouteSchema(name) : name === exported
-  }
-
-  return isRouteSchema(exported) && isSchemaModule(target)
-}
-
-function allowedForwardSources(exported: ForwardedExport['exported']) {
-  return isRouteSchema(exported)
-    ? 'a .server module, a shared .schema module, or a schema export of another registered route'
-    : `a .server module or the ${exported} of another registered route`
+  return isServerModule(target) || (splitModules.has(target) && !nested && name === exported)
 }
 
 /**
@@ -342,7 +316,7 @@ function routeExports(readModules: ReadBuildModules): Plugin {
         const target = resolvedSources.get(forward.source)
         if (target && canForward(forward, target, splitModules)) continue
 
-        const required = allowedForwardSources(forward.exported)
+        const required = `a .server module or the ${forward.exported} of another registered route`
 
         invalidExport(
           forward.exported,
@@ -360,13 +334,6 @@ function routeExports(readModules: ReadBuildModules): Plugin {
       }
 
       if (component) {
-        if (analysis.hasInputSchemas) {
-          invalidExport(
-            analysis.exportPositions.has('params') ? 'params' : 'search',
-            'Managed components receive the current URL inputs. Declare params and search schemas on a route.',
-          )
-        }
-
         // Component loaders start during rendering, after the response status is sent.
         if (analysis.hasMiddleware) {
           invalidExport('middleware', 'Declare middleware on the route that renders this component.')

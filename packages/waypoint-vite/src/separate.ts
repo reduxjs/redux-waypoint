@@ -9,7 +9,7 @@ import { emitProjection } from './route-projection'
 /** A route has client view exports and data exports that run in RSC. */
 type Side = 'view' | 'data'
 
-type ServerExport = 'loader' | 'middleware' | 'actions' | 'params' | 'search'
+type ServerExport = 'loader' | 'middleware' | 'actions'
 
 const unidentifiedExportReasons: Record<ServerExport, string> = {
   loader:
@@ -18,10 +18,6 @@ const unidentifiedExportReasons: Record<ServerExport, string> = {
     'cannot identify the middleware. Declare it locally, re-export it by name, or access an imported property by its literal name.',
   actions:
     'cannot identify the actions. Declare them locally, re-export it by name, or access an imported property by its literal name.',
-  params:
-    'cannot identify the params schema. Declare it locally, re-export it by name, or access an imported property by its literal name.',
-  search:
-    'cannot identify the search schema. Declare it locally, re-export it by name, or access an imported property by its literal name.',
 }
 
 const leakedExportReasons: Record<ServerExport, string> = {
@@ -30,8 +26,6 @@ const leakedExportReasons: Record<ServerExport, string> = {
   middleware:
     'a client export or module initializer references the route middleware. Keep it in the middleware export or a .server module.',
   actions: 'a client export or module initializer references the route actions. Call them through the actions prop.',
-  params: 'a client export or initializer references the params schema. Use the parsed module inputs.',
-  search: 'a client export or initializer references the search schema. Use the parsed module inputs.',
 }
 
 /**
@@ -64,8 +58,6 @@ export interface RouteAnalysis {
    * server export through a different import path.
    */
   project(side: Side, resolvedSources?: ReadonlyMap<string, string>): ProjectedModule
-
-  hasInputSchemas: boolean
 
   hasMiddleware: boolean
 
@@ -115,13 +107,6 @@ function resolveServerExport(
 ): ResolvedServerExport {
   const aliasChain = new Set<Binding>()
   const value = followAliases(binding, locals, aliasChain)
-
-  // An explicit undefined URL schema means raw inputs. The global has no local binding to resolve.
-  if (!value && (exported === 'params' || exported === 'search') && !locals.has('undefined')) {
-    for (const alias of aliasChain) {
-      if (alias.alias === 'undefined') return { exported, aliasChain }
-    }
-  }
 
   // For example, `export { loader } from './data.server'` names the source export directly.
   if (value?.imported && value.imported.name !== '*') {
@@ -222,7 +207,7 @@ export function analyzeRoute(
   const { locals, bindingsByNode, exportBindings, exportPositions } = collectBindings(program, unsupported)
   const sideEffects = sideEffectBindings(locals, exportBindings)
 
-  const serverExports = (['loader', 'middleware', 'actions', 'params', 'search'] as const).flatMap((name) => {
+  const serverExports = (['loader', 'middleware', 'actions'] as const).flatMap((name) => {
     const binding = exportBindings.get(name)
     return binding ? [resolveServerExport(name, binding, locals, unsupported, exportPositions.get(name)!)] : []
   })
@@ -271,7 +256,6 @@ export function analyzeRoute(
     viewImports: [...viewImports.keys()],
     exportPositions,
     project,
-    hasInputSchemas: exportBindings.has('params') || exportBindings.has('search'),
     hasMiddleware: exportBindings.has('middleware'),
     hasActions: exportBindings.has('actions'),
   }

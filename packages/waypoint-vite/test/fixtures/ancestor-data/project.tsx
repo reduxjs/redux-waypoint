@@ -13,8 +13,6 @@ import { nextVisit } from './visits.server'
 type Module = typeof import('./project')
 type Summary = { id: string; openTasks: number }
 
-export const params = v.object({ id: v.string() })
-
 export const actions = {
   // Saving changes nothing the page shows, but a successful mutation refreshes the page all the same.
   save: action({ input: v.object({}), handler: () => ({ saved: true }) }),
@@ -26,6 +24,8 @@ function parseSummary(text: string): Summary {
 
 /** Every deferred field reads the project service, so a test decides when each one arrives and whether it fails. */
 export function loader({ params, request }: LoaderArgs<Module, AppStore>) {
+  if (!params.id) throw new Error('Missing project ID')
+
   async function read(field: string) {
     const url = new URL(`/projects/${params.id}/${field}`, process.env.PROJECT_SERVICE_ORIGIN)
     const response = await fetch(url, { signal: request.signal })
@@ -35,6 +35,7 @@ export function loader({ params, request }: LoaderArgs<Module, AppStore>) {
   }
 
   return {
+    id: params.id,
     visit: nextVisit(params.id),
     summary: read('summary').then(parseSummary),
     update: read('update'),
@@ -99,7 +100,7 @@ function Controls({ id, save }: { id: string; save: RouteProps<Module>['actions'
   )
 }
 
-export default function Project({ params, data, loaderData, actions, children }: RouteProps<Module>) {
+export default function Project({ data, loaderData, actions, children }: RouteProps<Module>) {
   return (
     <main>
       <link rel="icon" href="data:," />
@@ -107,7 +108,7 @@ export default function Project({ params, data, loaderData, actions, children }:
       <p id="project-title">{data.title}</p>
       <p id="project-update">{data.update}</p>
       <p id="project-visit">Visit {loaderData.visit}</p>
-      <Controls id={params.id} save={actions.save} />
+      <Controls id={loaderData.id} save={actions.save} />
       <Suspense fallback={<ChildSuspended />}>{children}</Suspense>
     </main>
   )
