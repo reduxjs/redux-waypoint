@@ -29,7 +29,6 @@ export async function withConsumer(run: (directory: string) => void | Promise<vo
     await rename(join(directory, 'database'), join(modules, 'waypoint-probe-db'))
 
     for (const name of [
-      '@standard-schema/spec',
       '@types/node',
       '@types/react',
       '@reduxjs/toolkit',
