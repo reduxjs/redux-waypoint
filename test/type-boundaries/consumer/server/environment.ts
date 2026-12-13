@@ -15,7 +15,7 @@ export type ServerEnvironment = [
   Expect<Equal<ReturnType<LoaderArgs<Module>['store']['getState']>['waypoint']['pathname'], string>>,
   Expect<Equal<LoaderArgs<Module>['context'], RequestContext>>,
   Expect<Equal<RequestMiddlewareArgs<Module>['context'], MiddlewareContext>>,
-  Expect<Equal<RequestMiddlewareArgs<Module>['params'], { projectId?: number | undefined }>>,
+  Expect<Equal<RequestMiddlewareArgs<Module>['params'], Readonly<Record<string, string | undefined>>>>,
   Expect<Equal<RequestMiddlewareArgs['request'], Request>>,
   Expect<Equal<ReturnType<Module['loader']>['session'], { id: string; name: string }>>,
 ]

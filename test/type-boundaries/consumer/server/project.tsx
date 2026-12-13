@@ -12,13 +12,10 @@ import { currentSession, requireSession } from './session.js'
 
 type Module = typeof import('./project')
 
-export const params = z.object({ projectId: z.coerce.number().optional() })
-export const search = z.object({ limit: z.coerce.number().default(10) })
-
 export const middleware: RequestMiddleware<Module>[] = [requireSession]
 
 export function loader({ params, request, store, context }: LoaderArgs<Module, AppStore>) {
-  const row = findProject(params.projectId?.toFixed() ?? basename(new URL(request.url).pathname))
+  const row = findProject(params.projectId ?? basename(new URL(request.url).pathname))
 
   return {
     project: Promise.resolve({ id: row.id, name: row.name }),
@@ -34,7 +31,7 @@ export const actions = {
     input: z.object({ name: z.string().trim().min(1), pinned: z.stringbool().optional() }),
     preserve: ['name'],
     async handler({ name, pinned }, { params, context }: ActionArgs<Module, AppStore>) {
-      const row = findProject(params.projectId?.toFixed() ?? name)
+      const row = findProject(params.projectId ?? name)
 
       return { id: row.id, name, pinned: pinned ?? false, renamedBy: context.get(currentSession).name }
     },

@@ -22,10 +22,10 @@ export const panel = (
   </ProjectPanel>
 )
 
-type ProjectSchemas = Pick<typeof import('../server/project'), 'params' | 'search'>
+type ModuleWithSchemas = { params: import('zod').ZodNumber; search: import('zod').ZodDate }
 
-export function ProjectLink({ params, search, projectId }: ComponentProps<ProjectSchemas, { projectId: number }>) {
-  // The route parses both inputs as numbers. Only the explicitly supplied ID is numeric here.
+export function ProjectLink({ params, search, projectId }: ComponentProps<ModuleWithSchemas, { projectId: number }>) {
+  // Only the explicitly supplied ID is numeric. The URL can supply multiple limits.
   const limit = typeof search.limit === 'string' ? search.limit : search.limit?.[0]
 
   return (

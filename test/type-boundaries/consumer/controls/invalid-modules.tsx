@@ -1,4 +1,4 @@
-import type { ActionArgs, ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { action, defineStore, Link, useNavigate } from '@reduxjs/waypoint'
@@ -21,25 +21,22 @@ export default function Project({ data }: RouteProps<Module>) {
 declare const mixed: RouteProps<{ loader: () => { id: string } | null; select: () => { id: string } }>
 void mixed.data.id
 
-declare const malformed: LoaderArgs<{ params: { id: string } }>
-void malformed.params.id
+declare const raw: LoaderArgs<Module>
+void raw.params.id?.toFixed()
 
 declare function Card(props: ComponentProps<{}, { date: Date }>): null
 void (<Card />)
 
-export const params = z.object({ id: z.coerce.number() })
-const raw = z.object({ id: z.string() })
-
 export const actions = {
   unannotated: action({
     input: z.string(),
-    handler(_, { params }) {
-      return params.id
+    handler(_, { search }) {
+      void search.tags?.trim()
     },
   }),
   wrong: action({
     input: z.string(),
-    handler(_, { params }: ActionArgs<{ params: typeof raw }>) {
+    handler(_, { params }: { params: { id: number } }) {
       return params.id
     },
   }),
