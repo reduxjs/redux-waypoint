@@ -6,7 +6,6 @@ import type { MatchedDocument } from '../../src/server/request'
 import { setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { z } from 'zod'
 
 import { defineRoutes, index, layout, route } from '../../src/index'
 import { serializeComponentInputs } from '../../src/modules/component-inputs'
@@ -91,8 +90,6 @@ const shell = {
 }
 
 const project = {
-  params: z.object({ id: z.coerce.number() }),
-  search: z.object({ compare: z.string().optional() }),
   loader: () => ({ name: 'Ada' }),
   default: () => null,
 }
@@ -103,7 +100,7 @@ const members = {
 }
 
 describe('a route’s selector reading the routes above it', () => {
-  test('reads the validated params, search and loader data of its parent and of distant ancestors', async () => {
+  test('reads the raw params, search and loader data of its parent and of distant ancestors', async () => {
     const memberList = {
       select(_state: unknown, { params, routeData }: SelectArgs<{}>) {
         const projectRoute = routeData<typeof project>('/projects/:id')
@@ -129,7 +126,7 @@ describe('a route’s selector reading the routes above it', () => {
 
     expect(dataOf(page.selection('member-list'))).toEqual({
       ownId: '7',
-      projectId: 7,
+      projectId: '7',
       compare: 'main',
       name: 'Ada',
       count: 3,
@@ -161,7 +158,7 @@ describe('a route’s selector reading the routes above it', () => {
     record.resolve({ name: 'Ada' })
     const page = await opening
 
-    expect(dataOf(page.selection('member-list'))).toEqual({ id: 7, compare: 'main', name: 'Ada' })
+    expect(dataOf(page.selection('member-list'))).toEqual({ id: '7', compare: 'main', name: 'Ada' })
     await page.close()
   })
 
@@ -419,7 +416,7 @@ describe('routes whose selectors also run in the browser', () => {
     captureErrorLog()
     const page = await openPage(declarations, modules, '/projects/7', browserFiles)
 
-    expect(dataOf(page.selection('detail'))).toEqual({ title: 'Waypoint', id: 7 })
+    expect(dataOf(page.selection('detail'))).toEqual({ title: 'Waypoint', id: '7' })
     await page.close()
   })
 
@@ -427,7 +424,7 @@ describe('routes whose selectors also run in the browser', () => {
     captureErrorLog()
     const page = await openPage(declarations, modules, '/projects/7/members', browserFiles)
 
-    expect(dataOf(page.selection('members'))).toEqual({ id: 7 })
+    expect(dataOf(page.selection('members'))).toEqual({ id: '7' })
     await page.close()
   })
 

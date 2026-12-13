@@ -61,10 +61,7 @@ test('keeps an initial projection only for the inputs that produced it', async (
 test('separate occurrences of a module select from their own params and raw record', () => {
   const store = defineStore()({ pathname: '/', pattern: '/' })
   const common = { reader: createPromiseReader(), store, snapshot: store.getState(), file: 'shared' }
-  const select: ModuleSelector<ReturnType<typeof store.getState>, { params: { id: string }; search: unknown }> = (
-    _state,
-    { loaderData, params },
-  ) => ({
+  const select: ModuleSelector<ReturnType<typeof store.getState>> = (_state, { loaderData, params }) => ({
     label: params.id + '-' + loaderData.name,
   })
 

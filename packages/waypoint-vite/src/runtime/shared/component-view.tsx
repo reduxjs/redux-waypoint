@@ -1,5 +1,4 @@
 import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
-import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
 import type { BrowserSelector, ComponentEntry, ComponentLoads, FlightInputs, FlightRecord } from './flight-model'
@@ -35,8 +34,8 @@ import {
 export type ComponentViews = {
   default: ComponentType<ViewFields>
   select?: BrowserSelector
-  Pending?: ComponentType<PendingProps<InputSchemas>>
-  ErrorBoundary?: ComponentType<ErrorBoundaryProps<InputSchemas>>
+  Pending?: ComponentType<PendingProps>
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps>
 }
 
 type Scope = { inputs: FlightInputs; document: boolean }

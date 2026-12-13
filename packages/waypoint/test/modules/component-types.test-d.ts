@@ -1,13 +1,17 @@
 import type {
+  ActionArgs,
   ComponentProps,
   ErrorBoundaryProps,
   LoaderArgs,
   PendingProps,
   RequestContext,
+  RequestMiddlewareArgs,
+  RouteProps,
   SelectArgs,
 } from '@reduxjs/waypoint'
 import type { JSX } from '@reduxjs/waypoint/jsx-runtime'
 import type { ReactElement, ReactNode } from 'react'
+import type { z } from 'zod'
 
 import type { AppStore } from '../fixtures/module-types/store-project'
 import type { DiagnosticReason } from '../helpers/diagnostic'
@@ -76,13 +80,21 @@ test('the same caller inputs reach the loader, selector, view and fallbacks', ()
   expectTypeOf<ErrorBoundaryProps<Module, Inputs>['retry']>().toEqualTypeOf<(() => void) | undefined>()
 })
 
-test('managed components always receive raw URL inputs, even with schema-shaped module types', () => {
+test('routes and components ignore schema-shaped exports when inferring URL inputs', () => {
   type Fields = 'params' | 'search'
-  type Schemas = Pick<typeof import('../fixtures/module-types/filtered'), Fields>
+  type Schemas = { params: z.ZodNumber; search: z.ZodDate }
   type Raw = {
     params: Readonly<Record<string, string | undefined>>
     search: Readonly<Record<string, string | readonly string[] | undefined>>
   }
+
+  expectTypeOf<Pick<LoaderArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ActionArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<RequestMiddlewareArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<SelectArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<RouteProps<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<PendingProps<Schemas>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ErrorBoundaryProps<Schemas>, Fields>>().toEqualTypeOf<Raw>()
 
   expectTypeOf<Pick<LoaderArgs<Schemas, AppStore, Inputs>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<SelectArgs<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()

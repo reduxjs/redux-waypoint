@@ -21,9 +21,8 @@ import { bindMiddleware, readMiddleware, runMiddleware } from './middleware'
 import { bindModules } from './module-binding'
 import { startRequest } from './request-lifetime'
 import { renderComponent, renderPage } from './request-page'
-import { waitForRequestWork } from './request-work'
 import { bodyHeaders } from './response-headers'
-import { InvalidRouteInput } from './route-inputs'
+import { readSearch } from './route-inputs'
 import { statusDocument } from './status-document'
 
 export type { RenderLifetime } from './request-lifetime'
@@ -77,31 +76,6 @@ type Call =
   | { kind: 'action'; actionRequest: ActionRequest }
   | { kind: 'component'; component: ComponentCall; endpoint: ComponentEndpoint }
 
-async function matchRoute(
-  app: Application,
-  url: URL,
-  { disconnectSignal, report }: ActiveRequest,
-): Promise<MatchedRoute | Response> {
-  const match = app.matchRoutes(url.pathname)
-  if (!match) return statusDocument(404)
-
-  try {
-    const validation = resolveMatchedRoute(match, url, app.bindings, (error, file) => {
-      if (!disconnectSignal.aborted) report(error, { phase: 'inputs', file })
-    })
-    const route = await waitForRequestWork(validation, disconnectSignal)
-    disconnectSignal.throwIfAborted()
-
-    return route
-  } catch (error) {
-    disconnectSignal.throwIfAborted()
-    if (!(error instanceof InvalidRouteInput)) return statusDocument(500)
-
-    if (process.env.NODE_ENV === 'development') error.warn(match)
-    return statusDocument(400)
-  }
-}
-
 function runApplicationMiddleware(app: Application, work: ActiveRequest, pass: Pass, next: () => Promise<Response>) {
   const args = { request: pass.request, context: pass.context.middleware }
   const steps = app.middleware.map((middleware) => bindMiddleware(middleware, args))
@@ -114,7 +88,7 @@ function runApplicationMiddleware(app: Application, work: ActiveRequest, pass: P
   })
 }
 
-/** Each matched file checks its own parsed inputs once, including on the GET that redisplays an invalid form. */
+/** Each matched file runs its middleware once, including on the GET that redisplays an invalid form. */
 async function serveMatchedRoute(
   app: Application,
   work: ActiveRequest,
@@ -122,12 +96,11 @@ async function serveMatchedRoute(
   route: MatchedRoute,
   call: Call,
 ): Promise<Response> {
+  const args = { request: pass.request, context: pass.context.middleware, ...route.rawInputs }
   const steps = route.firstOccurrences.flatMap(({ module }) => {
-    const { file, binding, inputs } = module
-    const args = { request: pass.request, context: pass.context.middleware, ...inputs }
-    const middleware = binding.middleware ?? []
+    const middleware = module.binding.middleware ?? []
 
-    return middleware.map((run) => bindMiddleware(run, args, file))
+    return middleware.map((run) => bindMiddleware(run, args, module.file))
   })
 
   return runMiddleware(steps, afterMiddleware, {
@@ -152,7 +125,7 @@ async function serveMatchedRoute(
         report: work.report,
         chain: route.chain,
         actionOwnerIds: await app.actionOwnerIds,
-        args: { request: pass.request, context },
+        args: { request: pass.request, context, ...route.rawInputs },
         createStore,
         disconnectSignal: work.disconnectSignal,
       })
@@ -247,9 +220,25 @@ async function handleRequest(
   return work.deliver(responseForCaller(response, caller))
 
   async function matchAndServe(call: Call, routePass: Pass) {
-    const route = await matchRoute(app, url, work)
-    if (route instanceof Response) return route
+    work.disconnectSignal.throwIfAborted()
 
+    const match = app.matchRoutes(url.pathname)
+    if (!match) return statusDocument(404)
+
+    let search
+    try {
+      search = readSearch(url.search)
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error
+
+      if (process.env.NODE_ENV === 'development') {
+        const pattern = match.chain.at(-1)!.pattern
+        console.warn(`[Waypoint] Route "${pattern}" rejected a request (400). Malformed query encoding.`)
+      }
+      return statusDocument(400)
+    }
+
+    const route = resolveMatchedRoute(match, url.pathname, search, app.bindings)
     return serveMatchedRoute(app, work, routePass, route, call)
   }
 }
@@ -268,8 +257,8 @@ interface RequestHandlerOptions {
 
 /**
  * Serve GET and HEAD requests with a page, and POST requests with an action. A GET that names a managed component
- * loads only that component, under the page's route. Application middleware runs first, then route matching and input
- * validation, then the middleware of each matched route. The store and loaders, the action, or the component start
+ * loads only that component, under the page's route. Application middleware runs first, then route matching and query
+ * decoding, then the middleware of each matched route. The store and loaders, the action, or the component start
  * only after every middleware continues. Renderers share module execution, failure ownership and request cleanup.
  */
 export function createRequestHandler({

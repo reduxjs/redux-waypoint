@@ -36,21 +36,14 @@ function documentElement(content: ReactNode) {
 export function createDocumentHandler<
   Results extends Record<string, unknown>,
   Selectors extends Record<string, unknown>,
-  Params,
-  Search,
->(
-  routes: readonly RouteNode[],
-  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search>,
-): DocumentHandler
+>(routes: readonly RouteNode[], modules: DocumentModules<Results, Selectors, DefaultStore>): DocumentHandler
 export function createDocumentHandler<
   Results extends Record<string, unknown>,
   Selectors extends Record<string, unknown>,
-  Params,
-  Search,
   AppStore extends DocumentStore,
 >(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, Selectors, NoInfer<AppStore>, Params, Search>,
+  modules: DocumentModules<Results, Selectors, NoInfer<AppStore>>,
   createStore: StoreFactory<AppStore>,
   applicationMiddleware?: readonly RequestMiddleware[],
   scope?: PresentationScope,
@@ -65,8 +58,8 @@ export function createDocumentHandler(
   reportError?: RequestErrorReporter,
 ): DocumentHandler {
   const render: RenderDocument = async (document, lifetime) => {
-    const { routes, store, waitForChange } = document
-    const content = renderRouteModules(routes, store, waitForChange, scope)
+    const { store } = document
+    const content = renderRouteModules(document, scope)
     const root = documentElement(createElement(Provider, { store, children: content }))
     const stream = await Promise.race([
       renderToReadableStream(root, { signal: lifetime.signal, onError: lifetime.onError }),

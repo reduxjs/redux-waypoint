@@ -8,7 +8,7 @@ type Project = typeof import('./parent-project')
 
 export function select(_state: unknown, { routeData }: SelectArgs<Module>) {
   const { params, search } = routeData<Project>('/projects/:id')
-  return { projectId: params.id, compare: search.compare ?? 'none' }
+  return { projectId: Number(params.id), compare: typeof search.compare === 'string' ? search.compare : 'none' }
 }
 
 export default function ProjectMembers({ data }: RouteProps<Module>) {

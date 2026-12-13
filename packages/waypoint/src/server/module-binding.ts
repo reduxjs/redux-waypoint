@@ -2,7 +2,6 @@ import type { ComponentType } from 'react'
 
 import type {
   ErrorBoundaryProps,
-  InputSchemas,
   LoaderArgs,
   PendingProps,
   RequestMiddleware,
@@ -13,33 +12,27 @@ import type { RouteNode } from '../routing/route-tree'
 import type { DocumentState, DocumentStore } from '../store'
 import type { BoundAction } from './actions'
 
-import { isStandardSchema } from '../modules/standard-schema'
 import { readActions } from './actions'
 import { readMiddleware } from './middleware'
 
 export type { DocumentState, DocumentStore } from '../store'
 
-/** An absent or undefined route schema leaves that URL input raw. */
-type OptionalInputSchemas = { [Name in keyof InputSchemas]?: InputSchemas[Name] | undefined }
-
-export type ModuleTable = Readonly<
-  Record<string, OptionalInputSchemas & { default: unknown; middleware?: unknown; actions?: unknown }>
->
+export type ModuleTable = Readonly<Record<string, { default: unknown; middleware?: unknown; actions?: unknown }>>
 
 /** After filename lookup, the runtime knows the loader's field names only when its record settles. */
-type BoundRouteProps = RouteProps<InputSchemas & { loader: () => Record<string, unknown> }>
+type BoundRouteProps = RouteProps<{ loader: () => Record<string, unknown> }>
 
-export type BoundModule = OptionalInputSchemas & {
-  middleware?: readonly RequestMiddleware<InputSchemas>[]
+export type BoundModule = {
+  middleware?: readonly RequestMiddleware<unknown>[]
   actions?: ReadonlyMap<string, BoundAction>
-  loader?: (args: LoaderArgs<InputSchemas, DocumentStore>) => unknown
+  loader?: (args: LoaderArgs<unknown, DocumentStore>) => unknown
   select?: ModuleSelector<DocumentState>
   default: ComponentType<BoundRouteProps>
-  Pending?: ComponentType<PendingProps<InputSchemas>>
-  ErrorBoundary?: ComponentType<ErrorBoundaryProps<InputSchemas>>
+  Pending?: ComponentType<PendingProps>
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps>
 }
 
-/** Look up each route's module once and check that it exports a default component, valid schemas, middleware and actions. */
+/** Look up each route's module once and check that it exports a default component, middleware and actions. */
 export function bindModules(routes: readonly RouteNode[], modules: ModuleTable): ReadonlyMap<string, BoundModule> {
   const bindings = new Map<string, BoundModule>()
 
@@ -50,14 +43,6 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
     if (!module?.default) throw new Error(`Missing default component for route module "${file}".`)
 
     const moduleLabel = `Route module "${file}"`
-    for (const name of ['params', 'search'] as const) {
-      const schema = module[name]
-      if (schema !== undefined && !isStandardSchema(schema)) {
-        throw new TypeError(
-          `${moduleLabel} must export ${name} as a Standard Schema V1 validator or omit it for raw inputs.`,
-        )
-      }
-    }
 
     // A declared export that evaluates to undefined, like a forward of a missing binding, fails instead of running no
     // middleware. Requests run the checked copies.

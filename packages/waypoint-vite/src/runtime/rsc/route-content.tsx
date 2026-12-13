@@ -61,11 +61,12 @@ function NavigationView({ render }: { render: () => ReactNode }) {
  * this request. React keys use the route node and its matched path so layouts can persist across visits.
  */
 export function renderRouteChain(
-  { routes, store, waitForChange, submission, rendering }: MatchedDocument,
+  { routes, store, waitForChange, submission, rendering, rawInputs }: MatchedDocument,
   context: RouteRendering,
 ) {
   const { views, updates } = context
   const encodeRecord = createFlightRecordEncoder()
+  const inputs = encodeRouteInputs(rawInputs, encodeRecord)
 
   // A route with an ErrorBoundary waits for the routes React reveals with it in a stream, or for the whole region
   // in a complete document. Navigation checks each module as React reaches it.
@@ -99,13 +100,13 @@ export function renderRouteChain(
         component={boundary.component}
         snapshot={snapshot}
         through={through}
-        inputs={encodeRouteInputs(boundary.inputs, encodeRecord)}
+        inputs={inputs}
         retryable={retryable}
         failed
       />
     ) : (
       <Presented id={id} slot="view" snapshot={snapshot} through={through} failed>
-        {createElement(boundary.component, { ...boundary.inputs, error: publicModuleError() })}
+        {createElement(boundary.component, { ...rawInputs, error: publicModuleError() })}
       </Presented>
     )
 
@@ -146,7 +147,7 @@ export function renderRouteChain(
           ownsErrors={!!route.module.ErrorBoundary}
           route={{ kind, pattern, file: route.file }}
         >
-          {createElement(route.module.default, { ...outcome.fields, ...route.inputs, children })}
+          {createElement(route.module.default, { ...outcome.fields, ...rawInputs, children })}
         </Presented>
       )
     }
@@ -164,7 +165,7 @@ export function renderRouteChain(
         ErrorBoundary={route.module.ErrorBoundary}
         data={encodeRecord(outcome.fields.data)}
         loaderData={encodeRecord(outcome.fields.loaderData, () => originalFields(outcome.record))}
-        inputs={encodeRouteInputs(route.inputs, encodeRecord)}
+        inputs={inputs}
         actions={routeActions(route, submission)}
         snapshot={snapshot}
         through={through}
@@ -190,7 +191,7 @@ export function renderRouteChain(
             component={Pending}
             snapshot={store.getState()}
             through={through}
-            inputs={encodeRouteInputs(route.inputs, encodeRecord)}
+            inputs={inputs}
             failed={false}
           />
         )
@@ -198,7 +199,7 @@ export function renderRouteChain(
 
       return (
         <Presented id={id} slot="pending" snapshot={documentSnapshot()} through={through}>
-          {createElement(Pending, route.inputs)}
+          {createElement(Pending, rawInputs)}
         </Presented>
       )
     }
@@ -216,7 +217,7 @@ export function renderRouteChain(
             ) : undefined
           }
           component={hasClientView ? Pending : undefined}
-          inputs={encodeRouteInputs(route.inputs, encodeRecord)}
+          inputs={inputs}
         />
       )
 

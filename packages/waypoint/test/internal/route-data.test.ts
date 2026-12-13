@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import type { z } from 'zod'
 
 import type { RouteData } from '../../src'
 import type { SelectionReader } from '../../src/internal/route-selection'
@@ -41,8 +40,6 @@ type Frame = { loader: () => { depth: string } }
 
 /** The project route's module, as the routes below it name it. */
 type Project = {
-  params: z.ZodObject<{ id: z.ZodString }>
-  search: z.ZodObject<{ compare: z.ZodOptional<z.ZodString> }>
   loader: () => { name: string; update: Promise<string> }
   select: (state: State) => { title: string }
 }

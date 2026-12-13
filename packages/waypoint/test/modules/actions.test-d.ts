@@ -8,12 +8,12 @@ type Renamable = typeof import('../fixtures/module-types/renamable')
 type Guarded = typeof import('../fixtures/module-types/guarded')
 type Actions = RouteProps<Renamable>['actions']
 
-test('the handler receives the schema output and the route’s parsed inputs', () => {
+test('the handler receives the schema output and raw URL inputs', () => {
   action({
     input: z.object({ count: z.coerce.number() }),
     handler(input, { params, store }: ActionArgs<Renamable>) {
       expectTypeOf(input).toEqualTypeOf<{ count: number }>()
-      expectTypeOf(params).toEqualTypeOf<{ id: number }>()
+      expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
       expectTypeOf(store.getState().waypoint.pathname).toEqualTypeOf<string>()
     },
   })
@@ -138,77 +138,64 @@ test('declining the refresh after a success doesn’t change how the browser cal
   action({ input: z.object({ note: z.string() }), revalidate: 'none', handler() {} })
 })
 
-test('an unannotated handler can use request services before it knows its owning route', () => {
+test('an unannotated handler receives raw URL inputs and request services', () => {
   action({
     input: z.undefined(),
     handler(_, { params, search, request, store, context }) {
       expectTypeOf(request).toEqualTypeOf<Request>()
       expectTypeOf(context).toEqualTypeOf<ActionArgs['context']>()
       expectTypeOf(store).toEqualTypeOf<ActionArgs['store']>()
-      // @ts-expect-error The route may have parsed id as something other than a string.
-      void params.id
-      // @ts-expect-error Only the owning route determines the parsed search type.
-      void search.tags
+      expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
+      expectTypeOf(search.tags).toEqualTypeOf<string | readonly string[] | undefined>()
     },
   })
 })
 
-test('the owner must supply the URL inputs an action handler accepts', () => {
-  const params = z.object({ id: z.coerce.number() })
-  const search = z.object({ page: z.coerce.number() })
-  type Owner = { params: typeof params; search: typeof search; actions: typeof actions }
-  type Wrong = { params: typeof params; search: typeof params }
+test('reusable handlers must accept raw URL inputs', () => {
   const actions = {
-    local: action({
-      input: z.string(),
-      handler(text, { params, search }: ActionArgs<Owner>) {
-        return { text, id: params.id, page: search.page }
-      },
-    }),
     reusable: action({
       input: z.string(),
-      handler(text, _args: { params: { id: string | number } }) {
+      handler(text, _args: { params: Readonly<Record<string, string | undefined>> }) {
         return text
       },
     }),
-    wrongSearch: action({
+    numericId: action({
       input: z.string(),
-      handler(text, _args: ActionArgs<Wrong>) {
+      handler(text, _args: { params: { id: number } }) {
         return text
       },
     }),
-    wrongParams: action({
+    singleTag: action({
       input: z.string(),
-      handler(text, _args: { params: { id: string } }) {
+      handler(text, _args: { search: Record<string, string | undefined> }) {
         return text
       },
     }),
   }
-  type Calls = RouteProps<Owner>['actions']
-  expectTypeOf<Calls['local']>().toEqualTypeOf<ActionCall<string, { text: string; id: number; page: number }, never>>()
+  type Calls = RouteProps<{ actions: typeof actions }>['actions']
   expectTypeOf<Calls['reusable']>().toEqualTypeOf<ActionCall<string, string, never>>()
 
   function call(bound: Calls) {
-    // @ts-expect-error The owner's parsed search does not have the required id.
-    void bound.wrongSearch('test')
-    // @ts-expect-error The owner's parsed id is a number.
-    void bound.wrongParams('test')
+    // @ts-expect-error URL parameters are strings and may be missing.
+    void bound.numericId('test')
+    // @ts-expect-error A query field can have multiple values.
+    void bound.singleTag('test')
   }
   expectTypeOf(call).toBeFunction()
 })
 
 test('an argumentless action receives undefined and retains route and result inference', () => {
-  type Module = { params: Renamable['params']; actions: { visit: typeof visit } }
+  type Module = { actions: { visit: typeof visit } }
   const visit = action({
     handler(input, { params }: ActionArgs<Module>) {
       expectTypeOf(input).toEqualTypeOf<undefined>()
-      return { id: params.id }
+      return { id: params.id ?? 'missing' }
     },
   })
   type Visit = RouteProps<Module>['actions']['visit']
 
   function check(call: Visit) {
-    expectTypeOf(call()).toEqualTypeOf<Promise<ActionResult<{ id: number }>>>()
+    expectTypeOf(call()).toEqualTypeOf<Promise<ActionResult<{ id: string }>>>()
     void call(undefined, { signal: new AbortController().signal })
     // @ts-expect-error An argumentless action accepts no fields.
     void call({ id: '42' })

@@ -1,6 +1,6 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { ParsedInputs } from '../modules/module-types'
+import type { UrlInputs } from '../modules/module-types'
 import type { TrackedPromise } from '../modules/promise-reader'
 import type { ModuleSelector, ReadRouteData, SelectionContext } from '../modules/selection-observer'
 import type { RenderedData, RouteEntry, RouteView } from '../navigation/route-data'
@@ -11,7 +11,7 @@ import { equalFields, SelectionObserver } from '../modules/selection-observer'
 import { findMatchedRoute, routesAbove, serverOnlyRouteError } from '../routing/route-lookup'
 import { withoutQuerySlices } from './query-cache'
 
-export type { InputSchemas, ParsedInputs } from '../modules/module-types'
+export type { UrlInputs } from '../modules/module-types'
 export type { ModuleSelector } from '../modules/selection-observer'
 
 export {
@@ -114,7 +114,7 @@ function sameStoreSnapshot(current: DocumentState, server: DocumentState) {
   return equalFields(withoutQuerySlices({ ...current, waypoint: server.waypoint }), withoutQuerySlices(server))
 }
 
-type ReachedRoute<State extends DocumentState, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {
+type ReachedRoute<State extends DocumentState, Inputs extends UrlInputs> = SelectionContext<State, Inputs> & {
   select: ModuleSelector<State, Inputs>
   loaderData: DataRecord
   /** The selected data used for the server render. */
@@ -147,7 +147,7 @@ function browserRouteLookup(routes: readonly RouteEntry[], file: string): ReadRo
 export function createRouteEntry(
   place: Pick<RouteEntry, 'kind' | 'pattern'>,
   file: string,
-  inputs: ParsedInputs,
+  inputs: UrlInputs,
   loaderData: Record<string, unknown>,
   reader: SelectionReader,
 ): RouteEntry {
@@ -165,7 +165,7 @@ export function createRouteEntry(
  * One reached route, with fixed params and raw loader data. Hydration can replay exactly
  * what SSR rendered, even when a previously hydrated ancestor has changed the live store.
  */
-export function createRouteSelection<State extends DocumentState, Inputs extends ParsedInputs>({
+export function createRouteSelection<State extends DocumentState, Inputs extends UrlInputs>({
   file,
   select,
   inputs,

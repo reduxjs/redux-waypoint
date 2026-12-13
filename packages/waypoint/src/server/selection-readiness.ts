@@ -1,4 +1,4 @@
-import type { ParsedInputs } from '../modules/module-types'
+import type { UrlInputs } from '../modules/module-types'
 import type { ObservedRecord, RecordField } from '../modules/promise-reader'
 import type { ModuleSelector, SelectionContext, SelectionFields, SelectionResult } from '../modules/selection-observer'
 
@@ -6,7 +6,7 @@ import { TrackedPromise } from '../modules/promise-reader'
 import { SelectionObserver } from '../modules/selection-observer'
 import { waitForRequestWork } from './request-work'
 
-type ProjectionContext<State, Inputs extends ParsedInputs> = SelectionContext<State, Inputs> & {
+type ProjectionContext<State, Inputs extends UrlInputs> = SelectionContext<State, Inputs> & {
   signal: AbortSignal
   producer?: string
 }
@@ -61,7 +61,7 @@ function defaultProjection(
  * Once settled, the next consumer rechecks the Redux snapshot. Presenting a result at one
  * route node never freezes the selection for another occurrence of the same file.
  */
-export class ModuleSelection<State, Inputs extends ParsedInputs = ParsedInputs> {
+export class ModuleSelection<State, Inputs extends UrlInputs = UrlInputs> {
   private readiness?: ModuleReadiness<State>
   private selectedState: State
 

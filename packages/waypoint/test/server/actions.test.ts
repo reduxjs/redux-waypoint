@@ -64,7 +64,6 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   const stores: DocumentStore[] = []
   const events: string[] = []
 
-  const projectParams = z.object({ id: z.string().regex(/^[a-z]+$/) })
   const routes = defineRoutes([layout('shell', [route('projects/:id', 'project')])])
 
   const handle = createDocumentHandler(
@@ -85,15 +84,15 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         default: ({ children }) => children,
       },
       project: {
-        params: projectParams,
         actions: {
           rename: action({
             input: z.object({ name: z.string().trim().min(1) }),
-            handler(input, { params, context, store, request }: ActionArgs<{ params: typeof projectParams }>) {
+            handler(input, { params, context, store, request }: ActionArgs) {
               events.push('rename')
               stores.push(store as DocumentStore)
 
               const { id } = params
+              if (!id || !/^[a-z]+$/.test(id)) throw new Response(null, { status: 400 })
               if (context.get(viewer) !== 'Ada') throw new Response(null, { status: 403 })
               if (request.headers.get('X-Fail')) throw new Error('database password is hunter2')
 
@@ -122,7 +121,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
             },
           }),
         },
-        loader: ({ params }) => ({ name: names.get((params as { id: string }).id) }),
+        loader: ({ params }) => ({ name: params.id && names.get(params.id) }),
         default: ({ data }) => String(data.name),
       },
     },
@@ -137,7 +136,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
 }
 
 describe('a declared action', () => {
-  test('runs after middleware with validated input, parsed params, the request context and a new store', async () => {
+  test('runs after middleware with validated input, raw params, the request context and a new store', async () => {
     const app = await projectsApp()
 
     const response = await app.handle(
@@ -182,29 +181,26 @@ describe('a declared action', () => {
     },
   )
 
-  test('passes the owning route’s transformed params and search to its handler', async () => {
+  test('passes raw params and search to a handler with transformed action input', async () => {
     const routes = defineRoutes([route('projects/:id', 'project')])
-    const params = z.object({ id: z.coerce.number() })
-    const search = z.object({ tags: z.string().transform((value) => value.split(',')) })
-    type Module = { params: typeof params; search: typeof search }
-
     const handle = createDocumentHandler(routes, {
       project: {
-        params,
-        search,
         actions: {
           inspect: action({
-            input: z.string(),
-            handler(label, { params, search }: ActionArgs<Module>) {
-              return { label, id: params.id, tags: search.tags }
+            input: z.string().trim(),
+            handler(label, { params, search }) {
+              if (!params.id) throw new Error('Missing id')
+              return { label, id: params.id, tags: search.tags ?? [] }
             },
           }),
         },
         default: () => null,
       },
     })
-    const result = await handle(post('/projects/42?tags=a,b', await actionOf(routes, 'project', 'inspect'), 'parsed'))
-    expect(await result.json()).toEqual({ data: { label: 'parsed', id: 42, tags: ['a', 'b'] } })
+    const result = await handle(
+      post('/projects/0042?tags=a&tags=&tags=b', await actionOf(routes, 'project', 'inspect'), ' parsed '),
+    )
+    expect(await result.json()).toEqual({ data: { label: 'parsed', id: '0042', tags: ['a', '', 'b'] } })
   })
 
   test('an argumentless handler receives undefined for a direct call or an empty form object', async () => {
@@ -762,10 +758,10 @@ describe('action requests', () => {
     expect(response.headers.get('Allow')).toBe('GET, HEAD')
   })
 
-  test('rejects an action whose route inputs fail validation', async () => {
+  test('rejects an action with a malformed query before route middleware', async () => {
     const app = await projectsApp()
 
-    const response = await app.handle(post('/projects/BAD', app.rename, { name: 'x' }, { 'X-Viewer': 'Ada' }))
+    const response = await app.handle(post('/projects/alpha?q=%FF', app.rename, { name: 'x' }, { 'X-Viewer': 'Ada' }))
 
     expect(response.status).toBe(400)
     expect(app.events).toEqual([])

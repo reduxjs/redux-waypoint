@@ -1,6 +1,6 @@
 import type { DocumentAttributes, ErrorBoundaryProps, RequestContext } from '@reduxjs/waypoint'
 import type { DocumentState, DocumentStore, QueryChanges, StateChanges } from '@reduxjs/waypoint/internal/hydration'
-import type { ModuleSelector, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
+import type { ModuleSelector, UrlInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ReactNode } from 'react'
 
 export type { DocumentState, DocumentStore, StateChanges } from '@reduxjs/waypoint/internal/hydration'
@@ -191,31 +191,16 @@ export function createFlightRecordDecoder() {
   }
 }
 
-type FlightInput = { record: FlightRecord } | { value: unknown }
-export type FlightInputs = { params: FlightInput; search: FlightInput }
+export type FlightInputs = { params: FlightRecord; search: FlightRecord }
 
-function isPlainRecord(value: unknown): value is object {
-  if (value === null || typeof value !== 'object') return false
-
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === null || prototype === Object.prototype
+/** Preserve the URL dictionaries' null prototypes and own keys such as __proto__ across Flight. */
+export function encodeRouteInputs(inputs: UrlInputs, encodeRecord: FlightRecordEncoder): FlightInputs {
+  return { params: encodeRecord(inputs.params), search: encodeRecord(inputs.search) }
 }
 
-/**
- * Raw URL dictionaries have no prototype. Use the same record encoding for plain schema
- * outputs, including own undefined fields. Other transformed values travel through native Flight.
- */
-export function encodeRouteInputs(inputs: ParsedInputs, encodeRecord: FlightRecordEncoder): FlightInputs {
-  const encode = (value: unknown): FlightInput => (isPlainRecord(value) ? { record: encodeRecord(value) } : { value })
-
-  return { params: encode(inputs.params), search: encode(inputs.search) }
-}
-
-/** Decode the inputs once the server has validated the route's params and search fields. */
-export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightRecordDecoder): ParsedInputs {
-  const decode = (input: FlightInput) => ('record' in input ? decodeRecord(input.record) : input.value)
-
-  return { params: decode(inputs.params), search: decode(inputs.search) }
+export function decodeRouteInputs(inputs: FlightInputs, decodeRecord: FlightRecordDecoder): UrlInputs {
+  // The shared record decoder erases field types. Here both records come from the URL decoder.
+  return { params: decodeRecord(inputs.params), search: decodeRecord(inputs.search) } as UrlInputs
 }
 
 /** Show a generic route or component error. Details from the server stay out of the rendered message. */

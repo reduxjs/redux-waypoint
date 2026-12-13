@@ -1,7 +1,6 @@
 import type { RequestErrorReporter } from '../../src'
 
 import { expect, test, vi } from 'vitest'
-import { z } from 'zod'
 
 import { action, defineRoutes, index } from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
@@ -13,7 +12,7 @@ import { deferred } from '../helpers/async'
 const routes = defineRoutes([index('home')])
 const request = () => new Request('https://example.test/')
 
-test.each(['middleware', 'inputs', 'loader', 'selection'] as const)(
+test.each(['middleware', 'loader', 'selection'] as const)(
   'reports the original %s failure with its request and route module',
   async (phase) => {
     const error = new Error('private details')
@@ -24,7 +23,6 @@ test.each(['middleware', 'inputs', 'loader', 'selection'] as const)(
     const modules = {
       home: {
         middleware: phase === 'middleware' ? [fail] : [],
-        search: z.object({}).transform(() => (phase === 'inputs' ? fail() : {})),
         loader: () => ({ title: phase === 'loader' ? fail() : 'Home' }),
         select: () => ({ title: phase === 'selection' ? fail() : 'Home' }),
         ErrorBoundary: () => 'Unavailable',

@@ -194,9 +194,9 @@ test('each module in a union keeps its own loader record and presentation data',
   expectTypeOf<RouteProps<PossibleModules>>().toEqualTypeOf<RouteProps<Project> | RouteProps<Selected>>()
 })
 
-test('local schema outputs reach every authoring helper in the shipped declarations', () => {
+test('the loader’s local parsing changes loader data while URL inputs stay raw', () => {
   type Module = typeof import('../fixtures/module-types/filtered')
-  type Inputs = { params: { id: number }; search: { tags: string[] } }
+  type Inputs = PendingProps
   expectTypeOf<LoaderArgs<Module>>().toExtend<Inputs>()
   expectTypeOf<SelectArgs<Module>>().toExtend<Inputs>()
   expectTypeOf<RouteProps<Module>>().toExtend<Inputs>()
@@ -217,19 +217,6 @@ test('a selector cannot hide an invalid loader and a non-function select points 
   expectTypeOf<
     DiagnosticReason<RouteProps<{ select: string }>['data']>
   >().toEqualTypeOf<'Export select as a synchronous function or omit the export.'>()
-})
-
-test('a malformed input schema names the export, while an omitted or undefined schema gives raw inputs', () => {
-  type Module = { params: { id: string }; search: () => string }
-  expectTypeOf<
-    DiagnosticReason<LoaderArgs<Module>['params']>
-  >().toEqualTypeOf<'Export params as a Standard Schema or omit it to use raw URL inputs.'>()
-  expectTypeOf<
-    DiagnosticReason<RouteProps<Module>['search']>
-  >().toEqualTypeOf<'Export search as a Standard Schema or omit it to use raw URL inputs.'>()
-  expectTypeOf<LoaderArgs<{ params: undefined; search: undefined }>['params' | 'search']>().toEqualTypeOf<
-    LoaderArgs<{}>['params' | 'search']
-  >()
 })
 
 test('loader fields accept query data and ordinary promises, but a dispatched initiate handle has server controls', () => {

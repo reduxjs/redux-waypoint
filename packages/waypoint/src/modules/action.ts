@@ -31,7 +31,7 @@ type HandlerInput<Schema> = Schema extends StandardSchemaV1 ? StandardSchemaV1.I
 export interface Action<
   Schema extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
   Result = unknown,
-  Args = ActionArgs<never>,
+  Args = ActionArgs,
   Field extends InputField<Schema> = InputField<Schema>,
 > {
   /** The declared input schema, or undefined for a handler that takes no caller input. */
@@ -124,16 +124,16 @@ const declaredActions = new WeakSet<object>()
  *   }),
  * }
  */
-export function action<Result, Args = ActionArgs<never>>(
+export function action<Result, Args = ActionArgs>(
   declaration: ArgumentlessAction<Result, Args> & CheckedResult<Result>,
 ): Action<undefined, Result, Args>
-export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs<never>>(
+export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs>(
   declaration: Action<Schema, Result, Args, never> & CheckedInput<Schema> & CheckedResult<Result>,
 ): Action<Schema, Result, Args, never>
 export function action<
   Schema extends StandardSchemaV1,
   Result,
-  Args = ActionArgs<never>,
+  Args = ActionArgs,
   Field extends InputField<Schema> = InputField<Schema>,
 >(
   declaration: Action<Schema, Result, Args, Field> & CheckedInput<Schema> & CheckedResult<Result>,

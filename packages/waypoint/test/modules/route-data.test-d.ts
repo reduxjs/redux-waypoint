@@ -10,13 +10,15 @@ type Members = typeof import('../fixtures/module-types/project-members')
 type Activity = typeof import('../fixtures/module-types/activity')
 type Layout = typeof import('../fixtures/module-types/layout')
 
-test('a route’s data has its validated inputs, its selected data, and its original loader record', () => {
+test('a route’s data has its raw URL inputs, its selected data, and its original loader record', () => {
   expectTypeOf<RouteData<Project>>().toEqualTypeOf<
     Pick<RouteProps<Project>, 'params' | 'search' | 'data' | 'loaderData'>
   >()
 
-  expectTypeOf<RouteData<Project>['params']>().toEqualTypeOf<{ id: number }>()
-  expectTypeOf<RouteData<Project>['search']>().toEqualTypeOf<{ compare?: string | undefined }>()
+  expectTypeOf<RouteData<Project>['params']>().toEqualTypeOf<Readonly<Record<string, string | undefined>>>()
+  expectTypeOf<RouteData<Project>['search']>().toEqualTypeOf<
+    Readonly<Record<string, string | readonly string[] | undefined>>
+  >()
   expectTypeOf<RouteData<Project>['data']>().toEqualTypeOf<{ name: string; title: string }>()
   expectTypeOf<RouteData<Project>['loaderData']>().toEqualTypeOf<{ name: string; update: Promise<Update> }>()
 
@@ -28,8 +30,8 @@ test('useRouteData infers the data of the route module its type argument names',
   const project = useRouteData<Project>('/projects/:id')
 
   expectTypeOf(project).toEqualTypeOf<RouteData<Project>>()
-  expectTypeOf(project.params.id).toEqualTypeOf<number>()
-  expectTypeOf(project.search.compare).toEqualTypeOf<string | undefined>()
+  expectTypeOf(project.params.id).toEqualTypeOf<string | undefined>()
+  expectTypeOf(project.search.compare).toEqualTypeOf<string | readonly string[] | undefined>()
   expectTypeOf(project.data.title).toEqualTypeOf<string>()
 })
 
@@ -43,7 +45,7 @@ test('a deferred loader field stays the Promise the route received', () => {
   expectTypeOf(activity.data.summary).toEqualTypeOf<string>()
 })
 
-test('a route without schemas or a loader has raw params and empty records', () => {
+test('a route without a loader has raw params and empty records', () => {
   const layout = useRouteData<Layout>('/')
 
   expectTypeOf(layout.params).toEqualTypeOf<Readonly<Record<string, string | undefined>>>()
@@ -69,7 +71,7 @@ test('a route selector reads the inputs and loader record of a route above it, b
     const project = routeData<Project>('/projects/:id')
 
     expectTypeOf(project).toEqualTypeOf<Omit<RouteData<Project>, 'data'>>()
-    expectTypeOf(project.params.id).toEqualTypeOf<number>()
+    expectTypeOf(project.params.id).toEqualTypeOf<string | undefined>()
     expectTypeOf(project.loaderData.update).toEqualTypeOf<Promise<Update>>()
     expectTypeOf(project).not.toHaveProperty('data')
 

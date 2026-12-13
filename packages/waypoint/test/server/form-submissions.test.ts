@@ -63,21 +63,16 @@ function submit(path: string, fields: [string, string][], headers: Record<string
 }
 
 /** Render the matched routes, then the submission the page answers, so a test can read both. */
-function createFormHandler<
-  Results extends Record<string, unknown>,
-  Selectors extends Record<string, unknown>,
-  Params,
-  Search,
->(
+function createFormHandler<Results extends Record<string, unknown>, Selectors extends Record<string, unknown>>(
   routes: readonly RouteNode[],
-  modules: DocumentModules<Results, Selectors, DefaultStore, Params, Search>,
+  modules: DocumentModules<Results, Selectors, DefaultStore>,
   middleware: RequestMiddleware[] = [],
 ) {
   const render: RenderDocument = async (document, lifetime, request) => {
     const content = createElement(
       Fragment,
       null,
-      renderRouteModules(document.routes, document.store, document.waitForChange),
+      renderRouteModules(document),
       createElement('pre', { id: 'submission' }, JSON.stringify(document.submission ?? null)),
       createElement('pre', { id: 'method' }, request.method),
     )
@@ -110,7 +105,6 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
   const events: string[] = []
   const loads = vi.fn()
 
-  const projectParams = z.object({ id: z.string() })
   const routes = defineRoutes([layout('shell', [route('projects/:id', 'project')])])
 
   const handle = createFormHandler(
@@ -131,10 +125,9 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         default: ({ children }: { children: ReactNode }) => children,
       },
       project: {
-        params: projectParams,
         middleware: [
           ({ params, context }) => {
-            if ((params as { id: string }).id === 'secret' && context.get(viewer) !== 'Grace') {
+            if (params.id === 'secret' && context.get(viewer) !== 'Grace') {
               return new Response('Not a reader', { status: 403 })
             }
           },
@@ -143,10 +136,11 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
           rename: action({
             input: z.object({ name: z.string().trim().min(1, 'Enter a name.'), password: z.string().optional() }),
             preserve: ['name'],
-            handler({ name }, { params, context }: ActionArgs<{ params: typeof projectParams }>) {
+            handler({ name }, { params, context }: ActionArgs) {
               events.push('rename')
               if (context.get(viewer) !== 'Ada') throw new Response('Members only', { status: 403 })
 
+              if (!params.id) throw new Error('Missing project ID')
               names.set(params.id, name)
               return { name }
             },
@@ -159,7 +153,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         },
         loader: ({ params, request }) => {
           loads(request.method)
-          return { name: names.get((params as { id: string }).id) }
+          return { name: params.id && names.get(params.id) }
         },
         default: ({ data }) => createElement('h1', null, String(data.name)),
       },

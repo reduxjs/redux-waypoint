@@ -16,38 +16,19 @@ interface Invalid<Reason extends string> {
   readonly [invalid]: Reason
 }
 
-/** Decoded path params before a route schema parses them. */
+/** Decoded path parameters. */
 export type RawParams = Readonly<Record<string, string | undefined>>
 
-/** Decoded query fields before schema validation. A repeated key has an array of values in URL order. */
+/** Decoded query fields. A repeated key has an array of values in URL order. */
 export type RawSearch = Readonly<Record<string, string | readonly string[] | undefined>>
 
-/**
- * Use the Standard Schema's output type when a schema is present. An undefined schema leaves the input raw.
- * Read only the schema export so inferring inputs never depends on the loader or selector return type.
- */
-type InputOf<Module, Key extends 'params' | 'search', Raw> =
-  Module extends Record<Key, infer Schema>
-    ? [Schema] extends [StandardSchemaV1 | undefined]
-      ? Schema extends StandardSchemaV1
-        ? StandardSchemaV1.InferOutput<Schema>
-        : Raw
-      : Invalid<`Export ${Key} as a Standard Schema or omit it to use raw URL inputs.`>
-    : Raw
+export type UrlInputs = { params: RawParams; search: RawSearch }
 
 type ModuleKind = 'route' | 'component'
 
 type ByModuleKind<Props, Cases extends Record<ModuleKind, unknown> = { [K in ModuleKind]: K }> = [Props] extends [never]
   ? Cases['route']
   : Cases['component']
-
-type ModuleInputs<Module, Kind extends ModuleKind> = Kind extends 'component'
-  ? { params: RawParams; search: RawSearch }
-  : { params: InputOf<Module, 'params', RawParams>; search: InputOf<Module, 'search', RawSearch> }
-
-/** Used at the runtime binding boundary, where each file can declare different schemas. */
-export type InputSchemas = { params: StandardSchemaV1; search: StandardSchemaV1 }
-export type ParsedInputs = ModuleInputs<InputSchemas, 'route'>
 
 /** A route receives only URL inputs. A component also receives its caller fields, spread directly onto the fallback. */
 type FallbackInputs<Inputs> = ByModuleKind<Inputs, { route: {}; component: Inputs }>
@@ -60,14 +41,10 @@ type ErrorInputs<Inputs> = Inputs extends unknown
   : never
 
 /** Props available while a route or component is pending. A component names its caller inputs explicitly. */
-export type PendingProps<Module = unknown, Inputs extends object = never> = ModuleInputs<Module, ByModuleKind<Inputs>> &
-  FallbackInputs<Inputs>
+export type PendingProps<_Module = unknown, Inputs extends object = never> = UrlInputs & FallbackInputs<Inputs>
 
 /** An inherited ErrorBoundary receives the inputs of the module that exports it. */
-export type ErrorBoundaryProps<Module = unknown, Inputs extends object = never> = ModuleInputs<
-  Module,
-  ByModuleKind<Inputs>
-> &
+export type ErrorBoundaryProps<_Module = unknown, Inputs extends object = never> = UrlInputs &
   FallbackInputs<ErrorInputs<Inputs>> & {
     /**
      * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
@@ -98,8 +75,7 @@ type ServerArgs<Context> = {
 }
 
 /**
- * Inputs for a route's server loader. Inferring inputs from schema exports alone lets its return
- * type be inferred even when the argument is typed with LoaderArgs<typeof import('./project')>.
+ * Route and managed component loaders receive decoded URL values. Narrow and parse them in the application.
  * Pass the application's inferred store type to access its reducers and dispatch extensions.
  *
  * The matched route loaders start together, and the page responds once all of their top-level results settle, so
@@ -117,28 +93,19 @@ type ServerArgs<Context> = {
  * The browser chooses the URL and the props, so the loader must validate and authorize its props, `params` and
  * `search` against what middleware put in `context`.
  */
-export type LoaderArgs<Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
-  ModuleInputs<Module, ByModuleKind<Inputs>> &
+export type LoaderArgs<_Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
+  UrlInputs &
   ServerArgs<RequestContext> & { store: AppStore }
 
-/** An action declared on its own has no route from which to infer parsed URL inputs. */
-type UnboundActionInputs = {
-  [
-    Key in 'params' | 'search'
-  ]: Invalid<`Annotate the handler's second argument with ActionArgs<Module> to read ${Key}.`>
-}
-
 /**
- * The second argument of an action handler: the route's parsed inputs, the request, the request context and a store
+ * The second argument of an action handler: the decoded URL inputs, the request, the request context and a store
  * created for this request. The store's state isn't sent to the browser. After a successful action, unless it declares
  * `revalidate: false`, the browser refreshes the page, so loaders read the change from where the action saved it.
  *
  * `request.signal` aborts when the client disconnects, but the handler keeps running. Pass the signal only to work
  * that is safe to stop partway through.
  */
-export type ActionArgs<Module = unknown, AppStore = DefaultStore> = ([Module] extends [never]
-  ? UnboundActionInputs
-  : ModuleInputs<Module, 'route'>) &
+export type ActionArgs<_Module = unknown, AppStore = DefaultStore> = UrlInputs &
   ServerArgs<RequestContext> & { store: AppStore }
 
 /**
@@ -200,41 +167,29 @@ declare const preservedField: unique symbol
 /** Type-only metadata on a route callable. The runtime looks up the actual names in the registered form target. */
 export type PreservedFields<Field extends string> = { readonly [preservedField]?: Field }
 
-/** Compare only the URL inputs the handler requires. The route module does not identify the application's store. */
-type HandlerInputs<Args> = Args extends UnboundActionInputs ? {} : Pick<Args, Extract<'params' | 'search', keyof Args>>
-
 /** Direct calls can omit input. A form with no fields supplies the empty record. */
 type CallerInput<Schema> = Schema extends StandardSchemaV1
   ? StandardSchemaV1.InferInput<Schema>
   : undefined | Record<string, never>
 
-/** Check the handler against its declaring route after the module's action declarations have been inferred. */
-type RouteAction<Declared, Module> =
+/** Handlers can require a specific store, but must accept the URL values Waypoint supplies. */
+type RouteAction<Declared> =
   Declared extends Action<infer Schema, infer Result, infer Args, infer Field>
-    ? ModuleInputs<Module, 'route'> extends HandlerInputs<Args>
+    ? UrlInputs extends Pick<Args, Extract<keyof UrlInputs, keyof Args>>
       ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>, Field>
-      : Invalid<"Annotate the handler with this route's ActionArgs<Module> or accept its parsed params and search.">
+      : Invalid<'Use ActionArgs<Module> and narrow the raw params and search in the handler.'>
     : never
 
 /** A module that exports `actions` receives a callable for each one. */
 type ActionProps<Module> = Module extends { actions: infer Actions }
-  ? { actions: { readonly [Name in keyof Actions]: RouteAction<Actions[Name], Module> } }
+  ? { actions: { readonly [Name in keyof Actions]: RouteAction<Actions[Name]> } }
   : {}
-
-/**
- * Application middleware runs before matching, so only route middleware receives URL inputs. Spell out the inputs
- * instead of using `ModuleInputs`, so TypeScript compares them structurally.
- */
-type MiddlewareInputs<Module> = [Module] extends [never]
-  ? {}
-  : { params: InputOf<Module, 'params', RawParams>; search: InputOf<Module, 'search', RawSearch> }
 
 /** Server operation that observed the failure. File names use the route or component manifest's spelling. */
 export type FailureContext = {
   phase:
     | 'middleware'
     | 'request'
-    | 'inputs'
     | 'loader'
     | 'selection'
     | 'action'
@@ -258,7 +213,7 @@ export type RequestErrorReporter = (
 ) => void | Promise<void>
 
 /** Arguments for `RequestMiddleware`. Omit `Module` for application middleware. */
-export type RequestMiddlewareArgs<Module = never> = MiddlewareInputs<Module> & ServerArgs<MiddlewareContext>
+export type RequestMiddlewareArgs<Module = never> = Parameters<RequestMiddleware<Module>>[0]
 
 type MiddlewareResult = HostInstance<'Response'> | void
 
@@ -271,7 +226,7 @@ type MiddlewareFunction<Inputs> = (
  * Server request middleware for the application middleware module or a route module's `middleware` export. It is
  * distinct from Redux store middleware. Waypoint reads each `middleware` array once, when the server loads its module.
  *
- * A request runs the application middleware, matches the URL and validates its inputs, then runs the middleware of
+ * A request runs the application middleware, matches the URL and decodes its inputs, then runs the middleware of
  * each matched route file from root to leaf. Authorize before calling `next()`: the store and the matched loaders
  * start together inside it. An action's POST runs the same middleware.
  *
@@ -297,14 +252,12 @@ type MiddlewareFunction<Inputs> = (
  * start reading the body from `next()` at any point. Waypoint then cancels that body unless something is still reading
  * it. After an error, or an answer without a body, Waypoint cancels it right away.
  *
- * Middleware that reads `params` or `search` must be typed for the parsed inputs of the route it joins. Middleware
- * without a `Module` receives no inputs and can join any route.
+ * Pass the route module type to receive `params` and `search`. Middleware without a `Module` receives no URL
+ * inputs and can join any route.
  */
-export type RequestMiddleware<Module = never> =
-  // Resolve the inputs through `infer` so TypeScript compares them instead of the `Module` arguments. Otherwise route
-  // middleware could join the application chain, and middleware typed for raw strings could join a route whose
-  // schema parses its params.
-  MiddlewareInputs<Module> extends infer Inputs ? MiddlewareFunction<Inputs> : never
+export type RequestMiddleware<Module = never> = [Module] extends [never]
+  ? MiddlewareFunction<{}>
+  : MiddlewareFunction<UrlInputs>
 
 /** These are objects in TypeScript, but they aren't valid loader or selector records. */
 type NonRecordObject =
@@ -419,7 +372,7 @@ type RouteLookup = {
  * the loader's raw fields.
  */
 export type SelectArgs<Module, Inputs extends object = never> = CallerArgs<Inputs> &
-  ModuleInputs<Module, ByModuleKind<Inputs>> &
+  UrlInputs &
   LoaderFields<Module, ByModuleKind<Inputs>> &
   ByModuleKind<Inputs, { route: RouteLookup; component: {} }> & {
     read<Value>(value: Value): Awaited<Value>
@@ -440,7 +393,7 @@ type InvalidSelectorResult<Result> = [Extract<Result, { then: CallableFunction }
 
 /** Infer props for the given module kind. Only a route's loader can answer with `response()`. */
 type ModuleProps<Module, Kind extends ModuleKind> = Module extends unknown
-  ? ModuleInputs<Module, Kind> &
+  ? UrlInputs &
       LoaderFields<Module, Kind> &
       ActionProps<Module> & {
         children: ReactNode
@@ -463,7 +416,7 @@ type InjectedProp = 'params' | 'search' | 'data' | 'loaderData'
 type ReservedProp = InjectedProp | 'retry'
 
 /**
- * A route's data as the components below it read it: its validated `params` and `search`, its selected `data`, and
+ * A route's data as the components below it read it: its decoded `params` and `search`, its selected `data`, and
  * its original `loaderData`, whose deferred fields are the same Promises the route received.
  */
 export type RouteData<Module> = Pick<RouteProps<Module>, InjectedProp>

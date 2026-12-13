@@ -9,7 +9,7 @@ import { createContext, createElement, useContext, useMemo, useSyncExternalStore
 import { findMatchedRoute, serverOnlyRouteError } from '../routing/route-lookup'
 
 /**
- * A matched route that encloses a component. `record` is what the browser has of the route's data: its validated
+ * A matched route that encloses a component. `record` is what the browser has of the route's data: its decoded
  * inputs and loader record from this delivery. A route that renders only on the server keeps its data there.
  */
 export type RouteEntry = MatchedRouteIdentity & { record?: RouteRecord | undefined }
@@ -99,7 +99,7 @@ export function UnknownAncestry({ children }: { children: ReactNode }) {
 }
 
 /**
- * Read a matched route that encloses this component: its validated `params` and `search`, its selected `data`, and
+ * Read a matched route that encloses this component: its decoded `params` and `search`, its selected `data`, and
  * its original `loaderData`. Name the route by its full pattern, as the route tree declares it, and pass its module's
  * type, for example `useRouteData<typeof import('./project')>('/projects/:id')`. A type-only reference is enough.
  *

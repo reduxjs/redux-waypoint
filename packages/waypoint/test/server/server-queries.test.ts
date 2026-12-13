@@ -87,7 +87,9 @@ const createStore = defineStore({ apis: [booksApi] })
 type BookStore = ReturnType<typeof createStore>
 
 // The thunk extra must be the exact reader the loader or action received.
-function loadBook(id: string, store: BookStore, context: RequestContext) {
+function loadBook(id: string | undefined, store: BookStore, context: RequestContext) {
+  if (!id) throw new Error('Missing book ID')
+
   const reader = store.dispatch((_dispatch, _getState, extra) => requestContext({ extra }))
   expect(reader).toBe(context)
   expect(reader).not.toHaveProperty('set')
@@ -134,8 +136,6 @@ function createLibrary() {
 
 const routes = defineRoutes([route('books/:id', 'book')])
 
-type BookModule = { params: z.ZodObject<{ id: z.ZodString }> }
-
 /**
  * A book page whose loader and action look the book up. The loader records each state it reads. The middleware opens
  * the library's shelves unless a test passes its own.
@@ -145,8 +145,7 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
     routes,
     {
       book: {
-        params: z.object({ id: z.string() }),
-        async loader({ params, store, context }: LoaderArgs<BookModule, BookStore>) {
+        async loader({ params, store, context }: LoaderArgs<unknown, BookStore>) {
           const book = await loadBook(params.id, store, context)
           states.push(store.getState())
 
@@ -155,7 +154,7 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
         actions: {
           borrow: action({
             input: z.undefined(),
-            async handler(_input, { params, store, context }: ActionArgs<BookModule, BookStore>) {
+            async handler(_input, { params, store, context }: ActionArgs<unknown, BookStore>) {
               const book = await loadBook(params.id, store, context)
 
               return { borrowed: `${book.title} for ${book.reader}` }
@@ -164,7 +163,8 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
           /** Answer with the mutation's result as it is, error included. */
           checkOut: action({
             input: z.undefined(),
-            async handler(_input, { params, store }: ActionArgs<BookModule, BookStore>) {
+            async handler(_input, { params, store }: ActionArgs<unknown, BookStore>) {
+              if (!params.id) throw new Error('Missing book ID')
               return await store.dispatch(booksApi.endpoints.borrowBook.initiate(params.id))
             },
           }),
