@@ -21,14 +21,18 @@ interface RouteDirectory {
 /** Reject names that would turn a literal filename into a different route pattern. */
 function literalSegment(name: string, file: string) {
   if (/[.[\]()*:?#%\\\p{Cc}]/u.test(name)) {
-    throw new Error(`Invalid route name "${file}". Use a literal segment or a [param] directory.`)
+    throw new Error(
+      `Invalid route name "${file}". Use a literal segment, a [param] directory or a final [...] directory.`,
+    )
   }
 
   return name
 }
 
-/** A directory like `[id]` adds a named parameter. Other directories add a literal segment. */
+/** Only directories can introduce a named parameter (`[id]`) or a terminal splat (`[...]`). */
 function directorySegment(name: string, path: string) {
+  if (name === '[...]') return '*'
+
   const param = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/.exec(name)
   if (param) return ':' + param[1]
 
