@@ -1,17 +1,13 @@
 import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { action, Link, response } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { findTodo, removeTodo } from '../todos.server'
 
 type Module = typeof import('./todo')
 
-/** The `:id` in this route's path. A schema validates it before the loader runs. */
-export const params = z.object({ id: z.string() })
-
 export function loader({ params }: LoaderArgs<Module>) {
-  const todo = findTodo(params.id)
+  const todo = params.id && findTodo(params.id)
   if (!todo) return response({ todo: null }, { status: 404 })
 
   return { todo }
@@ -20,7 +16,7 @@ export function loader({ params }: LoaderArgs<Module>) {
 export const actions = {
   remove: action({
     handler(_input, { params, request }: ActionArgs<Module>) {
-      removeTodo(params.id)
+      if (params.id) removeTodo(params.id)
 
       // Answering with a redirect sends the browser back to the list, which loads without the removed todo.
       throw Response.redirect(new URL('/', request.url), 303)

@@ -4,23 +4,14 @@ import type { AppState } from '../store'
 
 import { Link, response } from '@reduxjs/waypoint'
 import { useDispatch } from 'react-redux'
-import { z } from 'zod'
 
-import { getProject } from '../projects.server'
+import { getProject, projectSlug } from '../projects.server'
 import { toggleStar } from '../store'
 
 type Module = typeof import('./project')
 
-/**
- * Project IDs are lowercase slugs such as `community-garden`. Any other `:projectId` answers 400 before a loader
- * runs. The tasks route reuses this schema, so its loader receives the same validated value.
- */
-export const params = z.object({
-  projectId: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use a lowercase slug.'),
-})
-
 export function loader({ params }: LoaderArgs<Module>) {
-  const project = getProject(params.projectId)
+  const project = getProject(projectSlug(params.projectId))
   if (!project) return response({ project: null }, { status: 404 })
 
   return { project }
@@ -30,21 +21,23 @@ export function loader({ params }: LoaderArgs<Module>) {
  * The selector combines the loader's project with the browser's Redux state. It runs again when the star changes, and
  * every page inside this layout that reads the project's `data` sees the new value.
  */
-export function select(state: AppState, { params, loaderData }: SelectArgs<Module>) {
-  return { ...loaderData.project, starred: state.starred.includes(params.projectId) }
+export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+  const { project } = loaderData
+  return { ...project, starred: !!project && state.starred.includes(project.slug) }
 }
 
 export default function Project({ data, loaderData, params, children }: RouteProps<Module>) {
   const dispatch = useDispatch()
-  const { projectId } = params
 
   if (!loaderData.project) {
     return (
       <p>
-        There's no project named {projectId}. <Link to="/">See all projects</Link>
+        There's no project named {params.projectId}. <Link to="/">See all projects</Link>
       </p>
     )
   }
+
+  const projectId = loaderData.project.slug
 
   return (
     <section>

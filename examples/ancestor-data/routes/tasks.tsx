@@ -2,30 +2,27 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState } from '../store'
 
-import { listTasks } from '../projects.server'
+import { listTasks, projectSlug } from '../projects.server'
 
 type Module = typeof import('./tasks')
 type Project = typeof import('./project')
 
-// The loader validates `:projectId` with the project's schema, so it receives the same lowercase slug.
-export { params } from './project'
-
 /** The loader returns the tasks as a Promise. The page waits for them in its selector. */
 export function loader({ params }: LoaderArgs<Module>) {
-  return { tasks: listTasks(params.projectId) }
+  return { tasks: listTasks(projectSlug(params.projectId)) }
 }
 
 /**
- * `routeData` reads the enclosing project route: its validated `params` and its loader's data. `read` waits for this
- * route's own tasks. The star comes from Redux, so this runs again when it changes.
+ * `routeData` reads the project from the enclosing loader. `read` waits for this route's own tasks.
+ * The star comes from Redux, so this runs again when it changes.
  */
 export function select(state: AppState, { routeData, loaderData, read }: SelectArgs<Module>) {
-  const project = routeData<Project>('/projects/:projectId')
+  const { project } = routeData<Project>('/projects/:projectId').loaderData
   const tasks = read(loaderData.tasks)
 
   return {
-    projectName: project.loaderData.project?.name,
-    starred: state.starred.includes(project.params.projectId),
+    projectName: project?.name,
+    starred: !!project && state.starred.includes(project.slug),
     tasks,
     remaining: tasks.filter((task) => !task.done).length,
   }

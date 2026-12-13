@@ -3,26 +3,21 @@ import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { AppLoaderArgs, AppState } from '../store'
 
 import { useState } from 'react'
-import { z } from 'zod'
 
 import ProductCard from '../components/ProductCard'
 import { productsApi } from '../products-api'
 
 type Module = typeof import('./compare')
 
-/** `?products=kettle,toaster` names the products the server renders first. */
-export const search = z.object({
-  products: z
-    .string()
-    .default('kettle,toaster')
-    .transform((list) => list.split(',').filter(Boolean)),
-})
-
 /** List the catalog's products on the server, for the buttons that add one. */
-export function loader({ store }: AppLoaderArgs<Module>) {
+export function loader({ store, search }: AppLoaderArgs<Module>) {
+  const products = search.products ?? 'kettle,toaster'
+  if (typeof products !== 'string') return new Response('Expected a single product list', { status: 400 })
+
+  const productIds = products.split(',').filter(Boolean)
   const listing = store.dispatch(productsApi.endpoints.listProducts.initiate())
 
-  return { listed: listing.then(() => {}) }
+  return { productIds, listed: listing.then(() => {}) }
 }
 
 /** Read the list from the RTK Query cache. If the listing failed, the page still compares the products it has. */
@@ -32,9 +27,9 @@ export function select(state: AppState, { loaderData, read }: SelectArgs<Module>
   return { products: productsApi.endpoints.listProducts.select()(state).data ?? [] }
 }
 
-export default function Compare({ data, search }: RouteProps<Module>) {
+export default function Compare({ data, loaderData }: RouteProps<Module>) {
   // The visitor's changes stay in this page's React state. The URL only chooses where they start.
-  const [productIds, setProductIds] = useState(search.products)
+  const [productIds, setProductIds] = useState(loaderData.productIds)
   const addable = data.products.filter((product) => !productIds.includes(product.id))
 
   return (

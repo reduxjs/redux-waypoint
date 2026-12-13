@@ -161,3 +161,43 @@ test('the activity API answers HEAD with the JSON status and headers', async () 
     }
   })
 })
+
+test('the book catalog applies its own defaults and rejects unsupported filters and IDs', async () => {
+  await withBuiltExample(new URL('file-routing/', examples), async (origin) => {
+    const page = await fetch(new URL('/books', origin))
+    const html = (await page.text()).replace(/<script\b[^]*?<\/script>|<!--[^]*?-->/gi, '')
+
+    assert.equal(page.status, 200)
+    assert.match(html, /Showing every genre, sorted by title/)
+
+    for (const path of ['/books?sort=price', '/books?genre=history&genre=fiction', '/books/Bad_ID']) {
+      const response = await fetch(new URL(path, origin))
+      assert.equal(response.status, 400, path)
+      await response.body?.cancel()
+    }
+  })
+})
+
+test('sign-in accepts a single return address on the same site', async () => {
+  await withBuiltExample(new URL('middleware/', examples), async (origin) => {
+    const options = { headers: { Cookie: 'demo-session=ada' }, redirect: 'manual' } as const
+
+    for (const [next, expected] of [
+      ['/notes/1?view=full', '/notes/1?view=full'],
+      ['//elsewhere.example/path', '/notes'],
+      ['https://elsewhere.example/path', '/notes'],
+    ] as const) {
+      const url = new URL('/sign-in', origin)
+      url.searchParams.set('next', next)
+      const response = await fetch(url, options)
+
+      assert.equal(response.status, 303)
+      assert.equal(response.headers.get('Location'), new URL(expected, origin).href)
+    }
+
+    const repeated = await fetch(new URL('/sign-in?next=/notes/1&next=/notes/2', origin), options)
+    assert.equal(repeated.status, 400)
+    assert.equal(repeated.headers.has('Location'), false)
+    await repeated.body?.cancel()
+  })
+})

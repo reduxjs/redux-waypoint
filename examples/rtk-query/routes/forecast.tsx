@@ -3,23 +3,23 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 import type { AppState, AppStore } from '../store'
 
 import { Link, response } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { selectUnit } from '../store'
 import { useGetForecastQuery, weatherApi } from '../weather-api'
 
 type Module = typeof import('./forecast')
 
-export const params = z.object({ cityId: z.string() })
-
 export async function loader({ params, store }: LoaderArgs<Module, AppStore>) {
-  const { error } = await store.dispatch(weatherApi.endpoints.getForecast.initiate(params.cityId))
+  const { cityId } = params
+  if (!cityId) throw new Response('Missing city', { status: 400 })
+
+  const { error } = await store.dispatch(weatherApi.endpoints.getForecast.initiate(cityId))
   if (error) {
-    if ('status' in error && error.status === 404) return response({}, { status: 404 })
+    if ('status' in error && error.status === 404) return response({ cityId }, { status: 404 })
     throw error
   }
 
-  return {}
+  return { cityId }
 }
 
 function toUnit(celsius: number, unit: 'C' | 'F') {
@@ -30,8 +30,8 @@ function toUnit(celsius: number, unit: 'C' | 'F') {
  * Combine the cached forecast with the unit preference. When either changes, in the cache or in the units slice, the
  * selector runs again and the page updates.
  */
-export function select(state: AppState, { params }: SelectArgs<Module>) {
-  const forecast = weatherApi.endpoints.getForecast.select(params.cityId)(state).data
+export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+  const forecast = weatherApi.endpoints.getForecast.select(loaderData.cityId)(state).data
   const unit = selectUnit(state)
 
   return {
@@ -42,10 +42,10 @@ export function select(state: AppState, { params }: SelectArgs<Module>) {
   }
 }
 
-export default function Forecast({ data, params }: RouteProps<Module>) {
+export default function Forecast({ data, loaderData }: RouteProps<Module>) {
   // The hook finds the entry the server delivered, so it doesn't fetch it again. Pass the loader's argument so both
   // use the same cache entry.
-  const { isFetching, refetch } = useGetForecastQuery(params.cityId, { skip: !data.days })
+  const { isFetching, refetch } = useGetForecastQuery(loaderData.cityId, { skip: !data.days })
 
   if (!data.days) {
     return (

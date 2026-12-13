@@ -3,7 +3,7 @@ import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs 
 import type { Activity as ActivityItem } from '../feed.server'
 import type { AppStore } from '../store'
 
-import { action, Form } from '@reduxjs/waypoint'
+import { action, createContextKey, Form } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 import { useDispatch } from 'react-redux'
 import { z } from 'zod'
@@ -13,24 +13,29 @@ import { hasProject, postActivity } from '../feed.server'
 
 type Module = typeof import('./activity')
 
-export const params = z.object({ projectId: z.string() })
+const currentProject = createContextKey<string>('current project')
 
 /** Answer 404 for a project that doesn't exist, before the loader asks the API for its feed. */
 export const middleware: RequestMiddleware<Module>[] = [
-  ({ params }, next) => (hasProject(params.projectId) ? next() : new Response('Unknown project', { status: 404 })),
+  ({ params, context }) => {
+    if (!params.projectId || !hasProject(params.projectId)) return new Response('Unknown project', { status: 404 })
+
+    context.set(currentProject, params.projectId)
+  },
 ]
 
 /**
  * Load the first page of activity and its authors on the server. Waypoint delivers both cache entries with the page,
  * so the browser's hooks start with them.
  */
-export function loader({ params, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ context, store }: LoaderArgs<Module, AppStore>) {
+  const projectId = context.get(currentProject)
   const feedLoaded = store
-    .dispatch(feedApi.endpoints.getActivity.initiate(params.projectId))
+    .dispatch(feedApi.endpoints.getActivity.initiate(projectId))
     .unwrap()
     .then(({ pages }) => store.dispatch(feedApi.endpoints.getAuthors.initiate(authorIdsOf(pages[0]!.items))).unwrap())
 
-  return { feedLoaded: feedLoaded.then(() => {}) }
+  return { projectId, feedLoaded: feedLoaded.then(() => {}) }
 }
 
 /** Show the page once the first page of activity and its authors are in the cache. */
@@ -46,8 +51,8 @@ export const actions = {
     preserve: ['text'],
     // The feed below loads through RTK Query, so the page invalidates its cache instead of reloading the route.
     revalidate: false,
-    handler({ text }, { params }: ActionArgs<Module>) {
-      postActivity(params.projectId, text)
+    handler({ text }, { context }: ActionArgs<Module>) {
+      postActivity(context.get(currentProject), text)
     },
   }),
 }
@@ -70,18 +75,18 @@ function FeedPage({ items }: { items: ActivityItem[] }) {
   ))
 }
 
-export default function Activity({ params, actions }: RouteProps<Module>) {
+export default function Activity({ loaderData, actions }: RouteProps<Module>) {
   const dispatch = useDispatch()
-  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useGetActivityInfiniteQuery(params.projectId)
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useGetActivityInfiniteQuery(loaderData.projectId)
 
   return (
     <>
-      <h2>Activity for {params.projectId}</h2>
+      <h2>Activity for {loaderData.projectId}</h2>
       <Form
         action={actions.post}
         onResult={(result) => {
           if (result.status === 'success') {
-            dispatch(feedApi.util.invalidateTags([{ type: 'Activity', id: params.projectId }]))
+            dispatch(feedApi.util.invalidateTags([{ type: 'Activity', id: loaderData.projectId }]))
           }
         }}
       >

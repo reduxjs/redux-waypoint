@@ -8,11 +8,10 @@ import { currentUser, signedInCookie } from '../session'
 
 type Module = typeof import('./sign-in')
 
-/** `next` is the page that sent the visitor here, so signing in can return to it. */
-export const search = z.object({ next: z.string().optional() })
-
 /** Return only to a page on this site, so a crafted sign-in link can't send the visitor somewhere else. */
-function returnAddress(request: Request, next: string | undefined) {
+function returnAddress(request: Request, next: string | readonly string[] | undefined) {
+  if (next !== undefined && typeof next !== 'string') throw new Response('Invalid return address', { status: 400 })
+
   const site = new URL('/', request.url)
   // An absolute URL or a `//host` path resolves to another origin, which falls back to the notebook.
   const target = next ? URL.parse(next, site.href) : null
@@ -22,7 +21,8 @@ function returnAddress(request: Request, next: string | undefined) {
 
 /** Someone who is already signed in has nothing to do here, so the loader sends them on. */
 export function loader({ request, search, context }: LoaderArgs<Module>) {
-  if (context.get(currentUser)) return Response.redirect(returnAddress(request, search.next), 303)
+  const target = returnAddress(request, search.next)
+  if (context.get(currentUser)) return Response.redirect(target, 303)
 
   return { users: listUsers() }
 }
