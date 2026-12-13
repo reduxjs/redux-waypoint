@@ -275,7 +275,7 @@ test('route actions and their server imports stay with the data exports', () => 
     `
     import { action } from '@reduxjs/waypoint'
     import { renameProject } from './projects.server'
-    export const actions = { rename: action({ input: schema, handler: (input) => renameProject(input.name) }) }
+    export const actions = { rename: action({ handler: (input) => renameProject(input.name) }) }
     export default ({ actions }) => actions.rename
   `,
     'project.tsx',

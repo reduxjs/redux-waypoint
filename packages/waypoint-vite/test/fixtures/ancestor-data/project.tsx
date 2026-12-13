@@ -5,7 +5,6 @@ import type { AppStore, State } from './store'
 import { action, Link, useNavigation, useRevalidate } from '@reduxjs/waypoint'
 import { Fragment, Suspense, useLayoutEffect } from 'react'
 import { useDispatch } from 'react-redux'
-import * as v from 'valibot'
 
 import { useHydrated } from './hydration'
 import { nextVisit } from './visits.server'
@@ -15,7 +14,7 @@ type Summary = { id: string; openTasks: number }
 
 export const actions = {
   // Saving changes nothing the page shows, but a successful mutation refreshes the page all the same.
-  save: action({ input: v.object({}), handler: () => ({ saved: true }) }),
+  save: action({ handler: () => ({ saved: true }) }),
 }
 
 function parseSummary(text: string): Summary {
