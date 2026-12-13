@@ -3,7 +3,6 @@ import type { ComponentType } from 'react'
 
 import type {
   ErrorBoundaryProps,
-  InputSchemas,
   LoaderArgs,
   PendingProps,
   RequestMiddleware,
@@ -16,36 +15,23 @@ type RawLoader = { loader: () => Record<string, unknown> }
 type LocalLoader<Result> = unknown extends Result ? RawLoader : { loader: () => Result }
 type LocalSelector<Selector> = Selector extends (...args: never[]) => unknown ? { select: Selector } : {}
 
-/** Check each component using the loader, selector, and input schemas from its own file. */
-type ModuleExports<AppStore extends Store<unknown>, Result, Selector, Schemas = unknown> = ModuleTable[string] & {
-  middleware?: readonly RequestMiddleware<Schemas>[]
-  loader?: (args: LoaderArgs<Schemas, AppStore>) => Result
-  select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<Schemas & LocalLoader<Result>>) => unknown
-  default: ComponentType<RouteProps<Schemas & LocalLoader<Result> & LocalSelector<Selector>>>
-  Pending?: ComponentType<PendingProps<Schemas>>
-  ErrorBoundary?: ComponentType<ErrorBoundaryProps<Schemas>>
+/** Check each component using the loader and selector from its own file. */
+type ModuleExports<AppStore extends Store<unknown>, Result, Selector> = ModuleTable[string] & {
+  middleware?: readonly RequestMiddleware<unknown>[]
+  loader?: (args: LoaderArgs<unknown, AppStore>) => Result
+  select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<LocalLoader<Result>>) => unknown
+  default: ComponentType<RouteProps<LocalLoader<Result> & LocalSelector<Selector>>>
+  Pending?: ComponentType<PendingProps>
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps>
 }
 
-/** Use this file's named schema if it implements Standard Schema. */
-type SchemaExport<Name extends keyof InputSchemas, SchemasByFile, File> = File extends keyof SchemasByFile
-  ? SchemasByFile[File] extends InputSchemas[Name]
-    ? Record<Name, SchemasByFile[File]>
-    : {}
-  : {}
-
-/** Infer each kind of export separately, then let `DocumentModules` match them up by filename. */
+/** Infer selectors separately from loader results, then pair them by filename. */
 type SelectorExports<Selectors> = { readonly [File in keyof Selectors]: { select?: Selectors[File] } }
-type ParamsExports<Params> = { readonly [File in keyof Params]: { params?: Params[File] } }
-type SearchExports<Search> = { readonly [File in keyof Search]: { search?: Search[File] } }
 
-/** Infer each file's exports independently, so a component is checked against its own loader and schemas. */
-export type DocumentModules<Results, Selectors, AppStore extends Store<unknown>, Params, Search> = {
+export type DocumentModules<Results, Selectors, AppStore extends Store<unknown>> = {
   readonly [File in keyof Results]: ModuleExports<
     AppStore,
     Results[File],
-    File extends keyof Selectors ? Selectors[File] : unknown,
-    SchemaExport<'params', Params, File> & SchemaExport<'search', Search, File>
+    File extends keyof Selectors ? Selectors[File] : unknown
   >
-} & SelectorExports<Selectors> &
-  ParamsExports<Params> &
-  SearchExports<Search>
+} & SelectorExports<Selectors>

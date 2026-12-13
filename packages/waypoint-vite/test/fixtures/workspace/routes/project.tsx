@@ -10,7 +10,11 @@ import { readProject, updateProject } from '../projects.server'
 
 type Module = typeof import('./project')
 
-export const params = v.object({ id: v.string() })
+function projectId(id: string | undefined) {
+  if (!id) throw new Error('Missing project ID')
+
+  return id
+}
 
 export const actions = {
   /** The default: after a success, the page refreshes so it shows the new name. */
@@ -26,7 +30,7 @@ export const actions = {
     // After an invalid submission, the form shows the name that was sent so the user can correct it.
     preserve: ['name'],
     handler({ name }, { params }: ActionArgs<Module, AppStore>) {
-      updateProject(params.id, { name })
+      updateProject(projectId(params.id), { name })
       return { name }
     },
   }),
@@ -34,7 +38,7 @@ export const actions = {
   setStatus: action({
     input: v.object({ status: v.picklist(['active', 'paused'], 'Choose a status.') }),
     handler({ status }, { params }: ActionArgs<Module, AppStore>) {
-      updateProject(params.id, { status })
+      updateProject(projectId(params.id), { status })
       return { status }
     },
   }),
@@ -46,7 +50,7 @@ export const actions = {
     preserve: ['entry'],
     revalidate: false,
     handler({ entry }, { params }: ActionArgs<Module, AppStore>) {
-      updateProject(params.id, { latestProgress: entry })
+      updateProject(projectId(params.id), { latestProgress: entry })
       return { entry }
     },
   }),
@@ -59,11 +63,11 @@ export const actions = {
 }
 
 export function loader({ params }: LoaderArgs<Module>) {
-  return readProject(params.id)
+  return readProject(projectId(params.id))
 }
 
 export function select(_state: unknown, { params, loaderData }: SelectArgs<Module>) {
-  return { id: params.id, ...loaderData }
+  return { id: projectId(params.id), ...loaderData }
 }
 
 type SubmitButtonProps = { label: string; pendingLabel: string; name?: string; value?: string }

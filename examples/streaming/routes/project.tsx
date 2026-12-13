@@ -3,13 +3,10 @@ import type { ErrorBoundaryProps, LoaderArgs, PendingProps, RouteProps, SelectAr
 import type { ActivityEntry } from '../projects.server'
 
 import { Suspense, use } from 'react'
-import { z } from 'zod'
 
 import { findProject, readActivity, readSummary } from '../projects.server'
 
 type Module = typeof import('./project')
-
-export const params = z.object({ id: z.string() })
 
 /**
  * The loader answers right away. The project is a ready value, while the summary and the activity are promises the
@@ -17,7 +14,7 @@ export const params = z.object({ id: z.string() })
  * hold the page back.
  */
 export function loader({ params, request }: LoaderArgs<Module>) {
-  const project = findProject(params.id)
+  const project = params.id && findProject(params.id)
   if (!project) throw new Response('There is no project with that ID.', { status: 404 })
 
   return {

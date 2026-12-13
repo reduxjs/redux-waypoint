@@ -5,13 +5,11 @@ import { z } from 'zod'
 
 type Module = typeof import('./renamable')
 
-export const params = z.object({ id: z.coerce.number() })
-
 export const actions = {
   rename: action({
     input: z.object({ name: z.string().trim().min(1), pinned: z.coerce.boolean().optional() }),
     async handler(input, { params }: ActionArgs<Module>) {
-      return { id: params.id, name: input.name, pinned: input.pinned ?? false }
+      return { id: Number(params.id), name: input.name, pinned: input.pinned ?? false }
     },
   }),
   download: action({

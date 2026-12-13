@@ -1,26 +1,22 @@
 import type { ErrorBoundaryProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import { z } from 'zod'
-
 type Module = typeof import('./filtered')
 
-export const params = z.object({ id: z.string().transform(Number) })
-export const search = z.object({ tags: z.array(z.string()).default([]) })
-
 export function loader({ params, search }: LoaderArgs<Module>) {
-  return { id: params.id, count: search.tags.length }
+  const tags = search.tags
+  return { id: Number(params.id), count: typeof tags === 'string' ? 1 : (tags?.length ?? 0) }
 }
 
 export function select(_state: unknown, { params, search, loaderData }: SelectArgs<Module>) {
-  return { label: params.id.toFixed() + search.tags.join(',') + loaderData.count }
+  return { label: `${params.id} ${search.tags ?? ''} ${loaderData.count}` }
 }
 
 export function Pending({ params }: PendingProps<Module>) {
-  return params.id.toFixed()
+  return params.id ?? 'Loading'
 }
 
 export function ErrorBoundary({ search, error }: ErrorBoundaryProps<Module>) {
-  return search.tags.join(',') + error.message
+  return `${search.tags ?? ''} ${error.message}`
 }
 
 export default function Filtered({ data }: RouteProps<Module>) {

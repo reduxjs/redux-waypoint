@@ -1,4 +1,4 @@
-import type { PendingProps } from '../modules/module-types'
+import type { UrlInputs } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
 import type { DocumentRendering, RequestContext } from '../request-context'
 import type { FormSubmission } from './actions'
@@ -20,7 +20,7 @@ import { htmlHeaders, statusDocument } from './status-document'
 /** The matched routes, inputs, and store for this request, plus the signals the renderer waits on. */
 export interface MatchedDocument {
   reader: PromiseReader
-  rawInputs: PendingProps
+  rawInputs: UrlInputs
   /** Aborts when the renderer finishes selecting views, or when the page response ends or middleware discards it. */
   selectionSignal: AbortSignal
   /**
@@ -88,7 +88,7 @@ export interface PageApplication {
 /** Component requests render against the route's inputs without running its loaders. */
 export async function renderComponent(
   page: ActivePage,
-  rawInputs: PendingProps,
+  rawInputs: UrlInputs,
   call: ComponentCall,
   endpoint: ComponentEndpoint,
 ): Promise<Response> {
@@ -123,7 +123,7 @@ export async function renderPage(
   const { rawInputs, firstOccurrences } = route
   const initialState = store.getState()
 
-  const loaderArgs = { request: page.request, params: rawInputs.params, store, context }
+  const loaderArgs = { request: page.request, ...rawInputs, store, context }
   const preparation = prepareRouteAnswer(firstOccurrences, loaderArgs, lifetime.report)
 
   let answer: RouteAnswer

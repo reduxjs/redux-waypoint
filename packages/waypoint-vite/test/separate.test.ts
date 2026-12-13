@@ -113,39 +113,22 @@ test('a body var cannot hide a parameter initializer dependency during the split
   expect(() => parseRoute(code, 'project.tsx')).toThrow(/parameter initializer "name".*function-body var/)
 })
 
-test('route input schemas and their imports stay with the callable server exports', () => {
+test('params and search are ordinary view exports with no role in the data projection', () => {
   const route = parseRoute(
     `
-    import { makeSchema } from './validation.server'
-    export { search } from './filters.schema'
-    export const params = makeSchema()
-    export const select = (_, { params }) => ({ id: params.id })
-    export default () => null
+    export const params = { label: 'Params' }
+    export const search = () => 'Search'
+    export const loader = ({ params, search }) => ({ id: params.id, term: search.q })
+    export default () => params.label + search()
   `,
     'project.tsx',
   )
 
-  expect(route.viewExports).toEqual(['select', 'default'])
-  expect(route.referenceExports).toEqual(['default'])
-  expect(route.project('view').code).not.toMatch(/makeSchema|validation.server|filters.schema/)
-  expect(route.project('data').code).toContain('makeSchema()')
-  expect(route.project('data').code).toContain('./filters.schema')
-})
-
-test.each(['params', 'search'])('the view cannot reach the implementation behind %s aliases', (name) => {
-  const route = parseRoute(
-    `
-    const rules = makeSchema()
-    const first = rules, second = first
-    export { second as ${name} }
-    const format = () => rules.validate()
-    export default () => format()
-  `,
-    'project.tsx',
-  )
-
-  expect(() => route.project('view')).toThrow(new RegExp(name + ' schema'))
-  expect(route.project('data').code).toContain('makeSchema()')
+  expect(route.viewExports).toEqual(['params', 'search', 'default'])
+  expect(route.referenceExports).toEqual(['params', 'search', 'default'])
+  expect(route.project('view').code).toContain('params.label + search()')
+  expect(route.project('view').code).not.toContain('loader')
+  expect(route.project('data').code).not.toMatch(/'Params'|'Search'/)
 })
 
 test('props is an ordinary view export and loader input checks stay on the server', () => {
@@ -172,41 +155,41 @@ test('props is an ordinary view export and loader input checks stay on the serve
 test.each([
   [
     'aliased namespace and named import',
-    "import * as rules from './filters.schema'; const ns = rules; export const search = ns['filter']",
-    "import { filter as same } from './filters.schema'; export default () => same",
+    "import * as rules from './data.server'; const ns = rules; export const loader = ns['filter']",
+    "import { filter as same } from './data.server'; export default () => same",
   ],
   [
     'static namespace read',
-    "export { filter as params } from './filters.schema'",
-    "import * as rules from './filters.schema'; const ns = rules; export default () => ns.filter",
+    "export { filter as loader } from './data.server'",
+    "import * as rules from './data.server'; const ns = rules; export default () => ns.filter",
   ],
   [
     'dynamic namespace read',
-    "export { filter as params } from './filters.schema'",
-    "import * as rules from './filters.schema'; export default key => rules[key]",
+    "export { filter as loader } from './data.server'",
+    "import * as rules from './data.server'; export default key => rules[key]",
   ],
   [
-    'destructured schema',
-    "export { filter as params } from './filters.schema'",
-    "import * as rules from './filters.schema'; export default () => { const { filter: value } = rules; return value }",
+    'destructured import',
+    "export { filter as loader } from './data.server'",
+    "import * as rules from './data.server'; export default () => { const { filter: value } = rules; return value }",
   ],
   [
     'exported namespace',
-    "export { filter as params } from './filters.schema'",
-    "import * as rules from './filters.schema'; export { rules }; export default () => null",
+    "export { filter as loader } from './data.server'",
+    "import * as rules from './data.server'; export { rules }; export default () => null",
   ],
-])('a %s cannot expose a forwarded schema', (_label, schema, view) => {
-  const route = parseRoute(schema + ';' + view, 'project.tsx')
-  expect(() => route.project('view')).toThrow(/(?:params|search) schema/)
+])('a %s cannot expose a forwarded loader', (_label, loader, view) => {
+  const route = parseRoute(loader + ';' + view, 'project.tsx')
+  expect(() => route.project('view')).toThrow(/server loader/)
 })
 
 test('a namespace can supply a separate utility and a factory can share dependencies with a view', () => {
   const route = parseRoute(
     `
-    import * as shared from './filters.schema'
+    import * as shared from './other-route'
     const ns = shared, normalize = value => value.trim()
-    export const search = ns.filter
-    export const params = ns.makeSchema(normalize)
+    export const loader = ns.loader
+    export const middleware = ns.makeGuards(normalize)
     export default value => { const { format } = ns; return format(normalize(value)) }
   `,
     'project.tsx',
@@ -215,33 +198,33 @@ test('a namespace can supply a separate utility and a factory can share dependen
   const view = route.project('view').code
   expect(view).toContain('format(normalize(value))')
   expect(view).toContain('value.trim()')
-  expect(view).not.toMatch(/ns\.filter|ns\.makeSchema/)
+  expect(view).not.toMatch(/ns\.loader|ns\.makeGuards/)
 })
 
-test('an unclaimed initializer cannot read the original binding of a schema alias', () => {
+test('an unclaimed initializer cannot read the original binding of a middleware alias', () => {
   const route = parseRoute(
     `
-    const original = makeSchema()
-    export const params = original
+    const original = makeGuards()
+    export const middleware = original
     const registered = register(original)
     export default () => null
   `,
     'project.tsx',
   )
-  expect(() => route.project('view')).toThrow(/params schema/)
+  expect(() => route.project('view')).toThrow(/middleware/)
 })
 
-test('a computed namespace forward requires a statically known schema export', () => {
+test('a computed namespace forward requires a statically known actions export', () => {
   expect(() =>
     parseRoute(
       `
-    import * as schemas from './rules.schema'
-    export const search = schemas[pickName()]
+    import * as server from './data.server'
+    export const actions = server[pickName()]
     export default () => null
   `,
       'project.tsx',
     ),
-  ).toThrow(/search schema.*re-export it by name/)
+  ).toThrow(/cannot identify the actions.*literal name/)
 })
 
 test('route middleware and its server imports stay with the data exports', () => {

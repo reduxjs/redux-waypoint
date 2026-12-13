@@ -2,7 +2,6 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { Link, response } from '@reduxjs/waypoint'
 import { Suspense } from 'react'
-import { z } from 'zod'
 
 import { findArticle, paragraphs } from '../../../articles.server'
 import { Byline } from '../../../components/Byline.server'
@@ -12,10 +11,8 @@ import Shelf from '../../../components/Shelf'
 
 type Module = typeof import('./index.server')
 
-export const params = z.object({ slug: z.string() })
-
 export function loader({ params }: LoaderArgs<Module>) {
-  const article = findArticle(params.slug)
+  const article = params.slug && findArticle(params.slug)
   if (!article) return response({ article: null }, { status: 404 })
 
   return { article }

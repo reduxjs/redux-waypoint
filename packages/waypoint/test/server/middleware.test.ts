@@ -1,5 +1,3 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec'
-
 import type { RequestMiddleware } from '../../src'
 import type { MiddlewareStep } from '../../src/server/middleware'
 import type { RenderLifetime } from '../../src/server/request'
@@ -7,7 +5,6 @@ import type { RenderLifetime } from '../../src/server/request'
 import { setTimeout as delay, setImmediate } from 'node:timers/promises'
 import { createElement } from 'react'
 import { describe, expect, test, vi } from 'vitest'
-import { z } from 'zod'
 
 import { action, defineRoutes, index, layout, response as routeResponse, route } from '../../src'
 import { serializeComponentInputs } from '../../src/modules/component-inputs'
@@ -95,7 +92,6 @@ test('a repeated file runs its middleware once, and middleware shared by two fil
 
   const handle = createDocumentHandler(defineRoutes([layout('project', [route(':id', 'project', [index('page')])])]), {
     project: {
-      params: z.object({ id: z.coerce.number() }),
       middleware: [guard, recordParams],
       default: ({ children }) => children,
     },
@@ -106,53 +102,7 @@ test('a repeated file runs its middleware once, and middleware shared by two fil
 
   expect(await response.text()).toContain('ready')
   expect(guard).toHaveBeenCalledOnce()
-  expect(received).toEqual([{ id: 7 }, { id: '7' }])
-})
-
-test('route middleware waits for every matched schema and receives its own module’s parsed inputs', async () => {
-  const pageValidation = deferred<StandardSchemaV1.Result<{ slug: string }>>()
-  const validatePage = vi.fn(() => pageValidation.promise)
-  const pageParams: StandardSchemaV1<unknown, { slug: string }> = {
-    '~standard': { version: 1, vendor: 'test', validate: validatePage },
-  }
-  const received: [string, unknown][] = []
-
-  const handle = createDocumentHandler(defineRoutes([layout('shell', [route(':id', 'page')])]), {
-    shell: {
-      params: z.object({ id: z.coerce.number() }),
-      middleware: [
-        ({ params }) => {
-          received.push(['shell', params])
-        },
-      ],
-      default: ({ children }) => children,
-    },
-    page: {
-      params: pageParams,
-      middleware: [
-        ({ params }) => {
-          received.push(['page', params])
-        },
-      ],
-      default: () => 'ready',
-    },
-  })
-
-  const responding = handle(request('/7'))
-  await vi.waitUntil(() => validatePage.mock.calls.length > 0)
-
-  // The shell's schema has finished, but its middleware waits for the page's schema too.
-  await setImmediate()
-  expect(received).toEqual([])
-
-  pageValidation.resolve({ value: { slug: 'project-7' } })
-  const response = await responding
-
-  expect(await response.text()).toContain('ready')
-  expect(received).toEqual([
-    ['shell', { id: 7 }],
-    ['page', { slug: 'project-7' }],
-  ])
+  expect(received).toEqual([{ id: '7' }, { id: '7' }])
 })
 
 type Answer = { name: string; middleware: RequestMiddleware; status: number; location: string | null }
@@ -403,7 +353,7 @@ test('HEAD runs middleware, then the loaders, and answers with the GET status an
 
 test.each([
   ['an unmatched path', 404, '/missing'],
-  ['a request with invalid route inputs', 400, '/projects/alpha'],
+  ['a malformed query', 400, '/projects/alpha?value=%FF'],
 ])('%s runs only application middleware, which observes the %i response', async (_, status, path) => {
   const observed: number[] = []
   const routeMiddleware = vi.fn()
@@ -412,7 +362,6 @@ test.each([
     defineRoutes([route('projects/:id', 'project')]),
     {
       project: {
-        params: z.object({ id: z.string().regex(/^\d+$/) }),
         middleware: [routeMiddleware],
         default: () => null,
       },

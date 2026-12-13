@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { FormFields } from '../actions/form-fields'
 import type { Action } from '../modules/action'
-import type { ActionArgs, ActionIssue, InputSchemas, ParsedInputs } from '../modules/module-types'
+import type { ActionArgs, ActionIssue } from '../modules/module-types'
 import type { RouteNode } from '../routing/route-tree'
 import type { ReportFailure } from './error-reporting'
 import type { RouteOccurrence } from './matched-route'
@@ -29,7 +29,7 @@ import { waitForRequestWork } from './request-work'
 import { setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
 
-export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionArgs<InputSchemas, DocumentStore>>
+export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionArgs<unknown, DocumentStore>>
 
 /**
  * An action request that passed the protocol checks. The middleware chain decides whether it runs. Waypoint's fetch
@@ -58,7 +58,7 @@ export function readActions(value: unknown, moduleLabel: string): ReadonlyMap<st
 
   for (const name of Object.keys(value as object)) {
     const declared: unknown = Reflect.get(value as object, name)
-    if (!isAction<ActionArgs<InputSchemas, DocumentStore>>(declared)) {
+    if (!isAction<ActionArgs<unknown, DocumentStore>>(declared)) {
       throw new TypeError(`${moduleLabel} must declare action "${name}" with action().`)
     }
 
@@ -239,7 +239,7 @@ type ActionContext = {
   report: ReportFailure
   chain: readonly RouteOccurrence[]
   actionOwnerIds: ReadonlyMap<number, string>
-  args: Omit<ActionArgs<InputSchemas, DocumentStore>, keyof ParsedInputs | 'store'>
+  args: Omit<ActionArgs<unknown, DocumentStore>, 'store'>
   createStore(): DocumentStore
   disconnectSignal: AbortSignal
 }
@@ -304,7 +304,7 @@ export async function runAction(
     if (args.request.signal.aborted) return statusDocument(500)
 
     const store = createStore()
-    const run = async () => action.handler(validation.value, { ...module.inputs, ...args, store })
+    const run = async () => action.handler(validation.value, { ...args, store })
     const running = run()
 
     // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.

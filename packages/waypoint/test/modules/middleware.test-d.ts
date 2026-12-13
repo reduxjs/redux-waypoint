@@ -81,10 +81,11 @@ test('application middleware receives the request and context, but no URL inputs
   expectTypeOf<RequestMiddlewareArgs>().not.toHaveProperty('params')
 })
 
-test('route middleware receives its own module’s parsed inputs, even in a self-referencing module', () => {
+test('route middleware receives raw URL inputs, even in a self-referencing module', () => {
   type Args = Parameters<Guarded['middleware'][number]>[0]
 
-  expectTypeOf<Args['params']>().toEqualTypeOf<{ id: number }>()
+  expectTypeOf<Args['params']>().toEqualTypeOf<Readonly<Record<string, string | undefined>>>()
+  expectTypeOf<Args['search']>().toEqualTypeOf<Readonly<Record<string, string | readonly string[] | undefined>>>()
   expectTypeOf<Args['context']>().toEqualTypeOf<MiddlewareContext>()
   expectTypeOf<RequestMiddlewareArgs<unknown>['params']>().toEqualTypeOf<Readonly<Record<string, string | undefined>>>()
 })
@@ -106,9 +107,8 @@ test('middleware joins only a chain that gives it the inputs its type expects', 
   // Application middleware runs before matching, so it receives no params.
   expectTypeOf<RequestMiddleware<Guarded>>().not.toExtend<RequestMiddleware>()
 
-  // The route's schema parses `id` as a number, so middleware typed for raw string params can't join it.
-  expectTypeOf<RequestMiddleware<unknown>>().not.toExtend<RequestMiddleware<Guarded>>()
-  expectTypeOf<RequestMiddleware<Guarded>>().not.toExtend<RequestMiddleware<unknown>>()
+  expectTypeOf<RequestMiddleware<unknown>>().toEqualTypeOf<RequestMiddleware<Guarded>>()
+  expectTypeOf<({ params }: { params: { id: number } }) => void>().not.toExtend<RequestMiddleware<Guarded>>()
 })
 
 test('middleware answers only with a Response or nothing', () => {

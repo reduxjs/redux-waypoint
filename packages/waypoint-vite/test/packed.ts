@@ -74,10 +74,8 @@ try {
   }
 
   const reader = new URL('../../../examples/rsc/', import.meta.url)
-  for (const name of ['typescript', 'zod']) {
-    const installed = JSON.parse(await readFile(new URL(`node_modules/${name}/package.json`, reader), 'utf8'))
-    dependencies[name] = installed.version
-  }
+  const typescript = JSON.parse(await readFile(new URL('node_modules/typescript/package.json', reader), 'utf8'))
+  dependencies.typescript = typescript.version
 
   await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, dependencies }))
   const pnpm = process.env.npm_execpath

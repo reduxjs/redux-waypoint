@@ -1,6 +1,6 @@
 import type { RouteProps } from '@reduxjs/waypoint'
 import type { RouteEntry, RouteView } from '@reduxjs/waypoint/internal/navigation'
-import type { SelectionReader, InputSchemas, ParsedInputs } from '@reduxjs/waypoint/internal/selection'
+import type { SelectionReader, UrlInputs } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
 import type { BrowserSelector, DocumentState, DocumentStore } from './flight-model'
@@ -13,14 +13,14 @@ import { createElement, useCallback, useLayoutEffect, useMemo, useRef, useSyncEx
 import { SelectionFailure } from './selection-boundary'
 
 /** Route view props after module binding. Each file can have a different loader record. */
-export type ViewFields = RouteProps<InputSchemas & { loader: () => Record<string, unknown> }>
+export type ViewFields = RouteProps<{ loader: () => Record<string, unknown> }>
 
-type SelectedRouteProps = Omit<ViewFields, keyof ParsedInputs> & {
+type SelectedRouteProps = Omit<ViewFields, keyof UrlInputs> & {
   caller?: Record<string, unknown> | undefined
   /** A route's view tells the routes below it what it renders. A managed component's view has no route. */
   route?: RouteEntry | undefined
   actions?: BoundActions | undefined
-  inputs: ParsedInputs
+  inputs: UrlInputs
   component: ComponentType<ViewFields>
   file: string
   select: BrowserSelector

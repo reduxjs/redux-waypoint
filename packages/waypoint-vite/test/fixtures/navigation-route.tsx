@@ -162,7 +162,7 @@ export default function Route({ data, loaderData, children }: RouteProps<Module>
       <Link to="/two/shared?write">Two</Link>
       <Link to="/two/new">New</Link>
       <Link to="/missing">Missing</Link>
-      <Link to="/filtered?size=1&size=2">Invalid filter</Link>
+      <Link to="/filtered?size=%FF">Malformed query</Link>
       <Link
         to="/two/shared"
         ref={preventedAnchor}

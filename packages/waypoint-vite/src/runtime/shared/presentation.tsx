@@ -1,6 +1,5 @@
 import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
 import type { RouteEntry } from '@reduxjs/waypoint/internal/navigation'
-import type { InputSchemas } from '@reduxjs/waypoint/internal/selection'
 import type { ComponentType, ReactNode } from 'react'
 
 import type { DocumentContextValue } from './document-context'
@@ -261,7 +260,7 @@ type ModuleViewProps = {
   file: string
   select?: BrowserSelector | undefined
   component: ComponentType<ViewFields>
-  ErrorBoundary?: ComponentType<ErrorBoundaryProps<InputSchemas>> | undefined
+  ErrorBoundary?: ComponentType<ErrorBoundaryProps> | undefined
   data: FlightRecord
   loaderData: FlightRecord
   inputs: FlightInputs
@@ -359,7 +358,7 @@ export function PendingSlot({
   inputs,
 }: {
   initial: ReactNode
-  component: ComponentType<PendingProps<InputSchemas>> | undefined
+  component: ComponentType<PendingProps> | undefined
   inputs: FlightInputs
 }) {
   const context = useDocument()
@@ -386,8 +385,8 @@ type BoundaryViewProps = {
   snapshot: DocumentState | undefined
   through: number
 } & (
-  | { failed: true; retryable?: boolean; component: ComponentType<ErrorBoundaryProps<InputSchemas>> }
-  | { failed: false; component: ComponentType<PendingProps<InputSchemas>> }
+  | { failed: true; retryable?: boolean; component: ComponentType<ErrorBoundaryProps> }
+  | { failed: false; component: ComponentType<PendingProps> }
 )
 
 /** Render Pending or ErrorBoundary with the module's inputs. Neither view needs resolved loader data. */

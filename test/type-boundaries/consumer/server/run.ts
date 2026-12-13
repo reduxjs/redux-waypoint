@@ -19,7 +19,7 @@ const context: RequestContext = {
 const store = createStore({ pathname: '/projects/42', pattern: '/projects/:id' })
 const result = loader({
   params: {},
-  search: { limit: 10 },
+  search: { limit: '10' },
   request: new Request('https://example.test/projects/42'),
   store,
   context,
@@ -33,10 +33,10 @@ const input = await actions.rename.input['~standard'].validate({ name: ' Renamed
 assert.ok(!input.issues)
 
 const renamed = await actions.rename.handler(input.value, {
-  params: { projectId: 42 },
-  search: { limit: 10 },
+  params: { projectId: '0042' },
+  search: { limit: '10' },
   request: new Request('https://example.test/projects/42', { method: 'POST' }),
   store,
   context,
 })
-assert.deepEqual(renamed, { id: '42', name: 'Renamed', pinned: true, renamedBy: 'Ada' })
+assert.deepEqual(renamed, { id: '0042', name: 'Renamed', pinned: true, renamedBy: 'Ada' })

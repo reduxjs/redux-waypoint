@@ -3,14 +3,11 @@ import type { LoaderArgs, RequestMiddleware, RouteProps } from '@reduxjs/waypoin
 import type { Note } from '../notebook.server'
 
 import { createContextKey } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { findNote } from '../notebook.server'
 import { signedInUser } from '../session'
 
 type Module = typeof import('./note')
-
-export const params = z.object({ noteId: z.string() })
 
 /** The note this request may read. The middleware sets it after checking the owner, and the loader reads it. */
 const ownNote = createContextKey<Note>('own note')
@@ -20,7 +17,7 @@ const ownNote = createContextKey<Note>('own note')
  * answers 403 when it isn't, before the loader runs.
  */
 const requireOwner: RequestMiddleware<Module> = ({ params, context }) => {
-  const note = findNote(params.noteId)
+  const note = params.noteId && findNote(params.noteId)
   if (!note) return new Response('There is no such note.', { status: 404 })
 
   if (note.ownerId !== context.get(signedInUser).id) {

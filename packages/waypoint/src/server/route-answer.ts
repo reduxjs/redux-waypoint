@@ -132,12 +132,12 @@ async function answerRoutes(
  */
 export function prepareRouteAnswer(
   firstOccurrences: readonly RouteOccurrence[],
-  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'params' | 'request' | 'store' | 'context'>,
+  loaderArgs: LoaderArgs<unknown, DocumentStore>,
   report: ReportFailure,
 ) {
   const reader = createPromiseReader()
   const routes = firstOccurrences.map(({ module, boundary }): StartedRoute => {
-    const outcome = startRouteLoader(module.file, module.binding.loader, { ...loaderArgs, ...module.inputs }, reader)
+    const outcome = startRouteLoader(module.file, module.binding.loader, { ...loaderArgs }, reader)
     return { module, outcome, hasErrorBoundary: boundary !== undefined }
   })
 

@@ -22,7 +22,11 @@ export default function ProjectSummary({
   }
 
   return (
-    <h2 title={data.project.id} data-id={params.projectId?.toFixed()} data-limit={search.limit.toFixed()}>
+    <h2
+      title={data.project.id}
+      data-id={params.projectId}
+      data-limit={typeof search.limit === 'string' ? search.limit : '10'}
+    >
       {data.heading} {loaderData.revision.toFixed()}
       <button onClick={pin}>Pin</button>
     </h2>

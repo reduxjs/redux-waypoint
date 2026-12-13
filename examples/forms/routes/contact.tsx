@@ -8,10 +8,8 @@ import { findContact, updateContact } from '../contacts.server'
 
 type Module = typeof import('./contact')
 
-export const params = z.object({ contactId: z.string() })
-
 export function loader({ params }: LoaderArgs<Module>) {
-  const contact = findContact(params.contactId)
+  const contact = params.contactId && findContact(params.contactId)
   if (!contact) return response({ contact: null }, { status: 404 })
 
   return { contact }
@@ -31,7 +29,7 @@ export const actions = {
     // After an invalid submission, the form shows these fields again so the visitor can correct them.
     preserve: ['name', 'email', 'phone'],
     handler(details, { params }: ActionArgs<Module>) {
-      const changed = updateContact(params.contactId, details)
+      const changed = params.contactId && updateContact(params.contactId, details)
       if (!changed) throw new Response('There is no contact here.', { status: 404 })
 
       // The browser receives this as the result's typed `data`.

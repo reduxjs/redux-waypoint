@@ -1,15 +1,12 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { useEffect, useState } from 'react'
-import * as v from 'valibot'
 
 import TeamCard from './components/TeamCard'
 import { RefreshControls } from './refresh-controls'
 import { nextVisit } from './visits.server'
 
 type Module = typeof import('./team')
-
-export const params = v.object({ team: v.string() })
 
 export function loader({ params }: LoaderArgs<Module>) {
   return { visit: nextVisit(`team/${params.team}`) }

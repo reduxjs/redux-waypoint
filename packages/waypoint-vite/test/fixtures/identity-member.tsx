@@ -10,8 +10,9 @@ type Layout = typeof import('./identity-layout')
 /** The selector reads its team’s inputs and loader record. */
 export function select(_state: unknown, { params, routeData }: SelectArgs<Module>) {
   const team = routeData<Team>('/teams/:team')
+  const tab = typeof team.search.tab === 'string' ? team.search.tab : 'overview'
 
-  return { summary: `${params.member} of ${team.params.team} on ${team.search.tab}, ${team.loaderData.name}` }
+  return { summary: `${params.member} of ${team.params.team} on ${tab}, ${team.loaderData.name}` }
 }
 
 function Motto() {

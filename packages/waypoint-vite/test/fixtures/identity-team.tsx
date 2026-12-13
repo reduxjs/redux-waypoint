@@ -2,11 +2,7 @@ import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@re
 
 import type { State } from './presentation-store'
 
-import * as v from 'valibot'
-
 type Module = typeof import('./identity-team')
-
-export const search = v.object({ tab: v.optional(v.string(), 'overview') })
 
 export async function loader({ params }: LoaderArgs<Module>) {
   await Promise.resolve()

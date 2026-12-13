@@ -11,7 +11,11 @@ export function loader({ params }: LoaderArgs<Module>) {
 export function select(_state: unknown, { loaderData, routeData }: SelectArgs<Module>) {
   const team = routeData<Team>('/teams/:team')
 
-  return { vault: loaderData.vault, team: team.loaderData.name, tab: team.search.tab }
+  return {
+    vault: loaderData.vault,
+    team: team.loaderData.name,
+    tab: typeof team.search.tab === 'string' ? team.search.tab : 'overview',
+  }
 }
 
 export function ErrorBoundary({ error }: ErrorBoundaryProps) {

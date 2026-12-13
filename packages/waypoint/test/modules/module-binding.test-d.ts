@@ -30,7 +30,7 @@ test('binding modules checks route middleware against each file’s own inputs',
       ...filtered,
       middleware: [
         ({ params }) => {
-          expectTypeOf(params).toEqualTypeOf<{ id: number }>()
+          expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
         },
       ],
     },

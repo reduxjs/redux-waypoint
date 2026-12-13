@@ -1,38 +1,33 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { Link, response } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { listBooks } from '../../books.server'
 
 type Module = typeof import('./index')
 
-/**
- * `routes/books/index.tsx` renders at `/books`. This schema validates its query string before the loader runs, and
- * fills in the defaults, so `/books` means `/books?genre=all&sort=title`. A query it rejects, such as `?sort=price`,
- * answers 400 Bad Request.
- */
-export const search = z.object({
-  genre: z.enum(['all', 'fiction', 'history', 'science']).default('all'),
-  sort: z.enum(['title', 'year']).default('title'),
-})
-
 /** Every visitor sees the same catalog, so a shared cache may keep the page for five minutes. */
 export function loader({ search }: LoaderArgs<Module>) {
+  const { genre = 'all', sort = 'title' } = search
+  if (genre !== 'all' && genre !== 'fiction' && genre !== 'history' && genre !== 'science') {
+    return new Response('Invalid genre', { status: 400 })
+  }
+  if (sort !== 'title' && sort !== 'year') return new Response('Invalid sort', { status: 400 })
+
   return response(
-    { books: listBooks(search.genre, search.sort) },
+    { books: listBooks(genre, sort), genre, sort },
     { headers: { 'Cache-Control': 'public, max-age=300' } },
   )
 }
 
-export default function Books({ data, search }: RouteProps<Module>) {
-  const otherSort = search.sort === 'year' ? 'title' : 'year'
+export default function Books({ data }: RouteProps<Module>) {
+  const otherSort = data.sort === 'year' ? 'title' : 'year'
 
   return (
     <>
       <p>
-        Showing {search.genre === 'all' ? 'every genre' : search.genre}, sorted by {search.sort}.{' '}
-        <Link to="/books" search={{ genre: search.genre, sort: otherSort }}>
+        Showing {data.genre === 'all' ? 'every genre' : data.genre}, sorted by {data.sort}.{' '}
+        <Link to="/books" search={{ genre: data.genre, sort: otherSort }}>
           Sort by {otherSort}
         </Link>
       </p>

@@ -1,21 +1,19 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { Link, response } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { findBook } from '../../../books.server'
 
 type Module = typeof import('./index')
 
-/**
- * `routes/books/[bookId]/index.tsx` renders at `/books/:bookId`. The `[bookId]` directory names the parameter, and
- * this schema validates it: a book ID is lowercase words joined by hyphens.
- */
-export const params = z.object({ bookId: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/) })
-
 /** An unknown book still renders this page inside both layouts, with a 404 status for browsers and crawlers. */
 export function loader({ params }: LoaderArgs<Module>) {
-  const book = findBook(params.bookId)
+  const { bookId } = params
+  if (!bookId || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(bookId)) {
+    return new Response('Invalid book ID', { status: 400 })
+  }
+
+  const book = findBook(bookId)
   if (!book) return response({ book: null }, { status: 404 })
 
   return { book }

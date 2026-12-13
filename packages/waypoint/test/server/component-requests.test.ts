@@ -4,7 +4,6 @@ import type { ComponentDocument, ComponentEndpoint } from '../../src/server/requ
 import type { DocumentStore } from '../../src/store'
 
 import { describe, expect, test, vi } from 'vitest'
-import { z } from 'zod'
 
 import { expectConsoleError } from '../../../../test/expected-console-error'
 import { createContextKey, defineRoutes, layout, route } from '../../src'
@@ -317,13 +316,6 @@ describe('a component request to the request handler', () => {
     const modules = {
       shell: { middleware: [signIn, observe('shell')], default: () => null },
       project: {
-        params: z.object({
-          id: z
-            .string()
-            .regex(/^[a-z]+$/)
-            .toUpperCase(),
-        }),
-        search: z.object({ limit: z.coerce.number().default(10) }),
         middleware: [observe('project')],
         loader: routeLoader,
         default: () => null,
@@ -351,14 +343,14 @@ describe('a component request to the request handler', () => {
     const app = projectsApp()
 
     const response = await app.handle(
-      asViewer('/projects/alpha?limit=5&tab=members&tab=notes', 'Ada', { props: '{"role":"owner"}' }),
+      asViewer('/projects/0042?limit=05&tab=members&tab=&tab=notes', 'Ada', { props: '{"role":"owner"}' }),
     )
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       viewer: 'Ada',
-      params: { id: 'alpha' },
-      search: { limit: '5', tab: ['members', 'notes'] },
+      params: { id: '0042' },
+      search: { limit: '05', tab: ['members', '', 'notes'] },
       props: { role: 'owner' },
     })
     expect(app.events).toEqual([
@@ -488,7 +480,7 @@ describe('a component request to the request handler', () => {
   })
 
   test.each([
-    { name: 'invalid route params', path: '/projects/42', status: 400 },
+    { name: 'malformed query encoding', path: '/projects/42?q=%FF', status: 400 },
     { name: 'no matching route', path: '/teams/alpha', status: 404 },
   ])('answers a request with $name before route middleware or the component run', async ({ path, status }) => {
     const app = projectsApp()

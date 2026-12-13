@@ -40,7 +40,7 @@ export function select(_state: unknown, { routeData }: SelectArgs<{}>) {
   // @ts-expect-error A registered pattern cannot supply the module type.
   routeData('/projects/:projectId')
 
-  return { id: project.params.projectId?.toFixed() }
+  return { id: project.params.projectId?.trim() }
 }
 
 function ButtonLink<const To extends string>(props: LinkProps<To>) {

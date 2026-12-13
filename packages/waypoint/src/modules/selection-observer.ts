@@ -1,6 +1,6 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { ParsedInputs, SelectArgs } from './module-types'
+import type { UrlInputs, SelectArgs } from './module-types'
 import type { ObservedRecord, PromiseReader, RecordField } from './promise-reader'
 
 import { observeRecord, TrackedPromise } from './promise-reader'
@@ -14,17 +14,17 @@ type RuntimeSelectArgs<Inputs> = Inputs &
   Pick<SelectArgs<{ loader: () => Record<string, unknown> }>, 'loaderData' | 'read' | 'routeData'>
 
 /** What a selector reads about a route above it. */
-export type RouteRecord = ParsedInputs & { readonly loaderData: Record<string, unknown> }
+export type RouteRecord = UrlInputs & { readonly loaderData: Record<string, unknown> }
 
 /** Find a route above the selector's own by its pattern. */
 export type ReadRouteData = (pattern: string) => RouteRecord
 
-export type ModuleSelector<State, Inputs extends ParsedInputs = ParsedInputs> = (
+export type ModuleSelector<State, Inputs extends UrlInputs = UrlInputs> = (
   state: State,
   args: RuntimeSelectArgs<Inputs>,
 ) => unknown
 
-export type SelectionContext<State, Inputs extends ParsedInputs = ParsedInputs> = {
+export type SelectionContext<State, Inputs extends UrlInputs = UrlInputs> = {
   file: string
   store: ReadableStore<State>
   reader: PromiseReader
@@ -120,7 +120,7 @@ function isSameProjection(previous: SelectionResult, next: SelectionResult) {
  * Each subscriber follows Redux and just the promises required by its current selection.
  * The server can stop at readiness, while a mounted view can keep following later changes.
  */
-export class SelectionObserver<State, Inputs extends ParsedInputs> {
+export class SelectionObserver<State, Inputs extends UrlInputs> {
   private snapshot?: SelectionResult
   private selectedState?: State
   private rejected: { error: unknown; dependency: TrackedPromise } | undefined

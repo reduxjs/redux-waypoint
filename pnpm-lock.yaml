@@ -354,9 +354,6 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*
@@ -446,9 +443,6 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*
@@ -538,9 +532,6 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*
@@ -630,9 +621,6 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*
@@ -676,9 +664,6 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*
@@ -722,9 +707,6 @@ importers:
       react-redux:
         specifier: 'catalog:'
         version: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@reduxjs/waypoint-vite':
         specifier: workspace:*

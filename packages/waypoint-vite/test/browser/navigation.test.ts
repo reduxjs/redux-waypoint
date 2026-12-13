@@ -166,7 +166,7 @@ test('links preserve anchor defaults and fall back to the document handler', { t
 
     for (const [label, path, status, heading] of [
       ['Missing', '/missing', 404, 'Not Found'],
-      ['Invalid filter', '/filtered?size=1&size=2', 400, 'Bad Request'],
+      ['Malformed query', '/filtered?size=%FF', 400, 'Bad Request'],
     ] as const) {
       await page.locator('button:enabled').filter({ hasText: 'Layout count' }).waitFor()
       const matches = (url: string) => url === origin + path
@@ -185,7 +185,7 @@ test('links preserve anchor defaults and fall back to the document handler', { t
     await link('External').click()
     await page.getByText('External destination').waitFor()
 
-    assert.deepEqual(flights, [origin + '/missing', origin + '/filtered?size=1&size=2'])
+    assert.deepEqual(flights, [origin + '/missing', origin + '/filtered?size=%FF'])
   })
 })
 

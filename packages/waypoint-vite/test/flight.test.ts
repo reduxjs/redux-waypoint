@@ -460,21 +460,15 @@ test('SSR and hydration begin with identical application slices, and only the br
   }
 })
 
-test('Flight delivers transformed values and preserves own fields on URL dictionaries', async () => {
-  const raw = Object.assign(Object.create(null), { ['__proto__']: ['a', 'b'], empty: '' })
-  const when = new Date('2025-06-01')
-  const encodeRecord = createFlightRecordEncoder()
-  const input = encodeRouteInputs({ params: when, search: raw }, encodeRecord)
-  const transformed = encodeRouteInputs({ params: undefined, search: { when, optional: undefined } }, encodeRecord)
-  const [first, second] = await decode<[typeof input, typeof transformed]>(encode([input, transformed]))
+test('Flight preserves raw URL strings and own fields on prototype-free dictionaries', async () => {
+  const params = Object.assign(Object.create(null), { id: '0042' })
+  const search = Object.assign(Object.create(null), { ['__proto__']: ['a', '', 'b'], empty: '' })
+  const input = encodeRouteInputs({ params, search }, createFlightRecordEncoder())
+  const result = await decode<typeof input>(encode(input))
+  const received = decodeRouteInputs(result, createFlightRecordDecoder())
 
-  const decodeRecord = createFlightRecordDecoder()
-  const received = decodeRouteInputs(first, decodeRecord)
-  expect(received.params).toEqual(when)
-  expect(received.search).toEqual(raw)
+  expect(received).toEqual({ params, search })
+  expect(Object.getPrototypeOf(received.params)).toBeNull()
   expect(Object.getPrototypeOf(received.search)).toBeNull()
-
-  const other = decodeRouteInputs(second, decodeRecord)
-  expect(other).toEqual({ params: undefined, search: { when, optional: undefined } })
-  expect(other.search).toHaveProperty('optional')
+  expect(received.search.__proto__).toEqual(['a', '', 'b'])
 })

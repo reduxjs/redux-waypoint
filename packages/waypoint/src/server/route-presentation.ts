@@ -1,6 +1,6 @@
 import type { Store } from '@reduxjs/toolkit'
 
-import type { LoaderArgs, ParsedInputs } from '../modules/module-types'
+import type { RawParams, UrlInputs } from '../modules/module-types'
 import type { PromiseReader } from '../modules/promise-reader'
 import type { ReadRouteData, RouteRecord } from '../modules/selection-observer'
 import type { RouteLocation } from '../navigation/destination'
@@ -18,13 +18,12 @@ import { findMatchedRoute, serverOnlyRouteError } from '../routing/route-lookup'
 import { ModuleSelection } from './selection-readiness'
 
 /**
- * Render the ErrorBoundary component with the inputs and location of the route that declared it. It can show in a
+ * Render the ErrorBoundary component with the location of the route that declared it. It can show in a
  * descendant's place, and its relative links still start at the declaring route.
  */
 type ErrorBoundary = {
   component: NonNullable<BoundModule['ErrorBoundary']>
   file: string
-  inputs: ParsedInputs
   location: RouteLocation
   /** How many routes enclose the occurrence that declares the ErrorBoundary. The view reads only those routes. */
   depth: number
@@ -136,7 +135,6 @@ export class RoutePresentation {
   readonly key: string
   readonly location: RouteLocation
   readonly module: BoundModule
-  readonly inputs: ParsedInputs
   readonly errorRegion: ErrorRegion
   /** Whether React reveals this route with the declaring route's view, or with the document in the root region. */
   readonly revealedWithBoundary: boolean
@@ -149,7 +147,6 @@ export class RoutePresentation {
     this.key = options.key
     this.location = options.location
     this.module = module.binding
-    this.inputs = module.inputs
     this.errorRegion = options.errorRegion
     this.revealedWithBoundary = options.revealedWithBoundary
     this.selection = options.selection
@@ -203,12 +200,7 @@ function routeBase(
  * A route's React key includes its own path bindings. Relative links use the raw
  * URL bases of path-contributing ancestors, including encoded slashes in splats.
  */
-function locateRoute(
-  node: RouteNode,
-  parent: RouteLocation,
-  urlSegments: readonly string[],
-  params: LoaderArgs<unknown>['params'],
-) {
+function locateRoute(node: RouteNode, parent: RouteLocation, urlSegments: readonly string[], params: RawParams) {
   const { pathname, search } = parent
   const patternSegments = parsePath(node.pattern)
   const pathBindings = patternSegments.flatMap((segment) => {
@@ -230,7 +222,7 @@ function locateRoute(
 const failedAbove = new TrackedPromise(new Promise(() => {}))
 
 /** The stable data that descendant selectors can read about this module. */
-function routeRecord({ inputs, outcome }: LoadedModule): RouteRecord {
+function routeRecord({ outcome }: LoadedModule, inputs: UrlInputs): RouteRecord {
   return {
     ...inputs,
     get loaderData() {
@@ -298,7 +290,7 @@ export function presentRouteModules({
   const chain = occurrences.map(({ node }) => node)
   const byFile = new Map<string, PresentationModule>()
   for (const module of modules) {
-    const { file, binding, inputs, outcome, firstDepth } = module
+    const { file, binding, outcome, firstDepth } = module
     const above = chain.slice(0, firstDepth)
     const routeData: ReadRouteData = (pattern) => {
       const target = findMatchedRoute(above, pattern)
@@ -312,11 +304,11 @@ export function presentRouteModules({
       const failure: FailedSelection = { status: 'failed', error: outcome.error, producer: file }
       selection = { current: () => failure }
     } else {
-      const context = { file, reader, store, inputs, signal: selectionSignal, routeData }
+      const context = { file, reader, store, inputs: rawInputs, signal: selectionSignal, routeData }
       selection = new ModuleSelection(outcome.record, binding.select, context, (result) => onSettle(file, result))
     }
 
-    byFile.set(file, { record: routeRecord(module), selection })
+    byFile.set(file, { record: routeRecord(module, rawInputs), selection })
   }
 
   const { pathname, search } = new URL(request.url)
@@ -335,7 +327,7 @@ export function presentRouteModules({
     if (boundary) {
       errorRegion =
         boundary.depth === depth
-          ? new ErrorRegion({ ...boundary, file: node.file, inputs: module.inputs, location: position.location })
+          ? new ErrorRegion({ ...boundary, file: node.file, location: position.location })
           : routes[boundary.depth]!.errorRegion
     }
 

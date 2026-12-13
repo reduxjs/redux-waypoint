@@ -33,6 +33,12 @@ export function listProjects(): Project[] {
   return projects.map(({ slug, name, lead, description }) => ({ slug, name, lead, description }))
 }
 
+export function projectSlug(id: string | undefined) {
+  if (!id || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Response('Invalid project ID', { status: 400 })
+
+  return id
+}
+
 export function getProject(slug: string) {
   return listProjects().find((project) => project.slug === slug)
 }

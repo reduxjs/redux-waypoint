@@ -14,8 +14,7 @@
     "@reduxjs/waypoint-server": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-redux": "catalog:",
-    "zod": "catalog:"
+    "react-redux": "catalog:"
   },
   "devDependencies": {
     "@reduxjs/waypoint-vite": "workspace:*",

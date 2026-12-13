@@ -2,13 +2,10 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { useNavigation, useRevalidate } from '@reduxjs/waypoint'
 import { useEffect, useLayoutEffect, useState } from 'react'
-import * as v from 'valibot'
 
 import { nextVisit } from './visits.server'
 
 type Module = typeof import('./activity')
-
-export const params = v.object({ id: v.string() })
 
 /** The page waits for the project's activity, so the project service decides when each delivery can commit. */
 export async function loader({ params, request }: LoaderArgs<Module>) {

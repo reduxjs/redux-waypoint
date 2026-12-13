@@ -5,7 +5,6 @@ import type { AppState, AppStore } from '../store'
 
 import { createContextKey, Link } from '@reduxjs/waypoint'
 import { useState } from 'react'
-import * as v from 'valibot'
 
 import ProjectMembers from '../components/ProjectMembers'
 import { projectsApi } from '../projects-api'
@@ -27,9 +26,6 @@ const requireMember: RequestMiddleware<Module> = ({ params, context }) => {
 }
 
 export const middleware: RequestMiddleware<Module>[] = [requireMember]
-
-/** The project that `?compare=` names shows beside this one. */
-export const search = v.object({ compare: v.optional(v.string()) })
 
 /** The store sends the member's credential from the request context with this query. */
 export function loader({ context, store }: LoaderArgs<Module, AppStore>) {
@@ -74,7 +70,7 @@ export default function Members({ data, search }: RouteProps<Module>) {
           <li key={member}>{member}</li>
         ))}
       </ul>
-      <Comparison key={data.projectId} initial={search.compare ?? ''} />
+      <Comparison key={data.projectId} initial={typeof search.compare === 'string' ? search.compare : ''} />
       <Link to="/projects/:id/members" params={{ id: 'beta' }}>
         Beta members
       </Link>

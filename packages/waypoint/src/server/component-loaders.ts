@@ -1,4 +1,4 @@
-import type { LoaderArgs, PendingProps } from '../modules/module-types'
+import type { LoaderArgs, UrlInputs } from '../modules/module-types'
 import type { ObservedRecord } from '../modules/promise-reader'
 import type { ModuleSelector } from '../modules/selection-observer'
 import type { DocumentState, DocumentStore } from '../store'
@@ -9,7 +9,7 @@ import { startModuleLoader } from './loader-execution'
 import { ModuleSelection } from './selection-readiness'
 
 type Props = Record<string, unknown>
-type ComponentInputs = PendingProps & { props: Props }
+type ComponentInputs = UrlInputs & { props: Props }
 
 export interface ComponentDataModule {
   loader?: (args: LoaderArgs<unknown, DocumentStore, Props>) => unknown
@@ -24,7 +24,7 @@ export interface ComponentDataModule {
  */
 export function componentLoaders(
   loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'request' | 'store' | 'context'>,
-  rawInputs: PendingProps,
+  rawInputs: UrlInputs,
   selectionSignal: AbortSignal,
   reader = createPromiseReader(),
 ) {
