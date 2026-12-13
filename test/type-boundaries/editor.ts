@@ -125,8 +125,11 @@ const expectedDiagnostics: Record<Mode, number[]> = {
 }
 
 /** Check the suggestions inside the string literal, before the developer has typed a destination. */
-async function checkRouteCompletions(root: string, editor: Awaited<ReturnType<typeof startEditor>>) {
-  const file = join(root, 'registered', 'links.tsx')
+async function checkRouteCompletions(
+  editor: Awaited<ReturnType<typeof startEditor>>,
+  file: string,
+  prefixes: string[],
+) {
   const textDocument = { uri: pathToFileURL(file).href }
   const text = readFileSync(file, 'utf8')
   const lines = text.split('\n')
@@ -135,7 +138,7 @@ async function checkRouteCompletions(root: string, editor: Awaited<ReturnType<ty
     textDocument: { ...textDocument, languageId: 'typescriptreact', version: 1, text },
   })
 
-  for (const prefix of ['<Link to="', "navigate('", "routeData<Project>('", "useRouteData<Project>('"]) {
+  for (const prefix of prefixes) {
     const line = lines.findIndex((source) => source.includes(prefix + '/projects/:projectId'))
     assert.ok(line >= 0, `Missing completion probe for ${prefix}`)
 
@@ -210,7 +213,15 @@ async function inspect(root: string, tsc: string, mode: Mode) {
 
     assert.match(hover.contents.value, /revision: number/)
 
-    if (mode === 'live') await checkRouteCompletions(root, editor)
+    if (mode === 'live') {
+      await checkRouteCompletions(editor, join(root, 'registered', 'links.tsx'), [
+        '<Link to="',
+        "navigate('",
+        "routeData<Project>('",
+        "useRouteData<Project>('",
+      ])
+      await checkRouteCompletions(editor, join(root, 'registered', 'redirect.tsx'), ["redirect('"])
+    }
 
     // Source redirects on a clean checkout and declaration maps after a build both navigate to the loader.
     assert.ok(
