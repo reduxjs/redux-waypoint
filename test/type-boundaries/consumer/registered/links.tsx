@@ -67,6 +67,11 @@ export function ProjectLinks({ projectId, path }: { projectId: string; path: str
   navigate('/plugins/notes/:id', { params: { id: projectId } })
   go('/projects/:projectId', { params: { projectId } })
 
+  const destination = projectId ? '/projects/:projectId' : '/projects/:projectId/files/*'
+  go(destination, { params: { projectId, '*': 'notes' } })
+  // @ts-expect-error The wrapper must account for the files route's splat.
+  go(destination, { params: { projectId } })
+
   // @ts-expect-error A dynamic plugin route does not widen other branches.
   navigate('/plugns/notes/:id', { params: { id: projectId } })
   // @ts-expect-error A query and fragment cannot hide a misspelled template.
@@ -96,6 +101,9 @@ export function ProjectLinks({ projectId, path }: { projectId: string; path: str
         {project.data.heading}
       </Link>
       <ButtonLink to="/projects/:projectId/files/*?tab=files#top" params={{ projectId, '*': 'a/b' }} />
+      <ButtonLink to={destination} params={{ projectId, '*': 'notes' }} />
+      {/* @ts-expect-error The files route requires the splat as well as the shared projectId. */}
+      <ButtonLink to={destination} params={{ projectId }} />
       <Link to={`/projects/${projectId}`} />
       <Link to="/other?return=/:id#/*" />
       <ButtonLink to={path} params={{ projectId }} />

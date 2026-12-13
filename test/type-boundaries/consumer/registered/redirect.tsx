@@ -13,6 +13,11 @@ export function redirects(projectId: string, path: string, headers: HeadersInit)
   redirect('/elsewhere/42?next=/:id#/*')
   redirect(path, { params: { projectId } })
 
+  const destination = projectId ? '/projects/:projectId' : '/plugins/:name'
+  redirect(destination, { params: { projectId, name: 'demo' } })
+  // @ts-expect-error The plugin route also needs a name.
+  redirect(destination, { params: { projectId } })
+
   // @ts-expect-error A query and fragment cannot hide a misspelled template.
   redirect('/projets/:projectId?tab=one#top', { params: { projectId } })
   // @ts-expect-error A registered pattern includes the parameter name.
