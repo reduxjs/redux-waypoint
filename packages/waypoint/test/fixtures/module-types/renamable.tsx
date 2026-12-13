@@ -1,24 +1,22 @@
 import type { ActionArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action } from '@reduxjs/waypoint'
-import { z } from 'zod'
+import { action, response } from '@reduxjs/waypoint'
 
 type Module = typeof import('./renamable')
 
 export const actions = {
   rename: action({
-    input: z.object({ name: z.string().trim().min(1), pinned: z.coerce.boolean().optional() }),
-    async handler(input, { params }: ActionArgs<Module>) {
+    async handler(input: { name: string; pinned?: boolean }, { params }: ActionArgs<Module>) {
+      if (!input?.name) return response({ issues: [{ message: 'Enter a name.' }] }, { status: 'unprocessable_content' })
+
       return { id: Number(params.id), name: input.name, pinned: input.pinned ?? false }
     },
   }),
   download: action({
-    input: z.undefined(),
     handler: () => new Response('Exported'),
   }),
   save: action({
-    input: z.boolean(),
-    async handler(leave) {
+    async handler(leave: boolean) {
       if (leave) return Response.redirect('https://example.com/')
       return { saved: true }
     },
@@ -28,9 +26,8 @@ export const actions = {
   }),
   // The caller shows the note itself, so the page doesn't refresh.
   note: action({
-    input: z.object({ text: z.string() }),
     revalidate: false,
-    handler: ({ text }) => ({ text }),
+    handler: ({ text }: { text: string }) => ({ text }),
   }),
 }
 

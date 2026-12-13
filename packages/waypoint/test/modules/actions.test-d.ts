@@ -2,18 +2,16 @@ import type { ActionArgs, ActionCall, ActionResult, FormProps, RouteProps } from
 
 import type { AppStore } from '../fixtures/module-types/store-project'
 
-import { action } from '@reduxjs/waypoint'
+import { action, response } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
-import { z } from 'zod'
 
 type Renamable = typeof import('../fixtures/module-types/renamable')
 type Guarded = typeof import('../fixtures/module-types/guarded')
 type Actions = RouteProps<Renamable>['actions']
 
-test('the handler receives the schema output and raw URL inputs', () => {
+test('the handler declares its input and receives raw URL values', () => {
   action({
-    input: z.object({ count: z.coerce.number() }),
-    handler(input, { params, store }: ActionArgs<Renamable>) {
+    handler(input: { count: number }, { params, store }: ActionArgs<Renamable>) {
       expectTypeOf(input).toEqualTypeOf<{ count: number }>()
       expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
       expectTypeOf(store.getState().waypoint.pathname).toEqualTypeOf<string>()
@@ -21,12 +19,12 @@ test('the handler receives the schema output and raw URL inputs', () => {
   })
 })
 
-test('the browser sends the schema input and receives the handler’s result', () => {
-  expectTypeOf<Parameters<Actions['rename']>[0]>().toEqualTypeOf<{ name: string; pinned?: unknown }>()
+test('the browser sends the annotated input and receives only successful data', () => {
+  expectTypeOf<Parameters<Actions['rename']>[0]>().toEqualTypeOf<{ name: string; pinned?: boolean }>()
   expectTypeOf<ReturnType<Actions['rename']>>().toEqualTypeOf<
     Promise<ActionResult<{ id: number; name: string; pinned: boolean }>>
   >()
-  expectTypeOf<Actions['download']>().toEqualTypeOf<ActionCall<undefined, never, never>>()
+  expectTypeOf<Actions['download']>().toEqualTypeOf<ActionCall<undefined | Record<string, never>, never, never>>()
   expectTypeOf<Actions['save']>().toEqualTypeOf<ActionCall<boolean, { saved: boolean }, never>>()
   expectTypeOf<ReturnType<Actions['archive']>>().toEqualTypeOf<Promise<ActionResult<void>>>()
 })
@@ -51,19 +49,16 @@ test('a module without actions receives no actions prop', () => {
 
 test('a handler’s result must travel as JSON', () => {
   action({
-    input: z.undefined(),
     // @ts-expect-error A Date doesn't survive the JSON round trip.
     handler: () => ({ renamedAt: new Date() }),
   })
 
   action({
-    input: z.boolean(),
     // @ts-expect-error A native Response branch doesn't make a Date valid JSON data.
-    handler: (download) => (download ? new Response() : new Date()),
+    handler: (download: boolean) => (download ? new Response() : new Date()),
   })
 
   action({
-    input: z.undefined(),
     // @ts-expect-error A Map has no JSON form.
     async handler() {
       return new Map<string, number>()
@@ -71,24 +66,64 @@ test('a handler’s result must travel as JSON', () => {
   })
 })
 
-test('the input must arrive as JSON, though coerced fields accept anything', () => {
-  // @ts-expect-error A Date arrives as a string, so this schema would reject every call.
-  action({ input: z.object({ due: z.date() }), handler() {} })
-
+test('the handler must accept JSON input', () => {
+  // @ts-expect-error A date arrives as a string.
+  action({ handler(_input: { due: Date }) {} })
+  // @ts-expect-error A broader union member cannot hide the other branch's Date.
+  action({ handler(_input: { name: string } | { name: string; due: Date }) {} })
   // @ts-expect-error JSON has no bigint.
-  action({ input: z.bigint(), handler() {} })
+  action({ handler(_input: bigint) {} })
+  // @ts-expect-error Input is declared on the handler, not in configuration.
+  action({ input: {}, handler() {} })
 
-  action({ input: z.object({ due: z.coerce.date(), tags: z.array(z.string()).optional() }), handler() {} })
-  action({ input: z.unknown(), handler() {} })
+  action({ handler(_input: { due: unknown; tags?: string[] }) {} })
+  action({ handler(_input: unknown) {} })
 })
 
-test('the input must be a Standard Schema', () => {
-  // @ts-expect-error An action validates its input.
-  action({ input: (value: unknown) => value, handler() {} })
+test('only an issues record with status 422 is an action validation result', () => {
+  const issues = [{ path: ['name'], message: 'Enter a name.' }]
+  const actions = {
+    numeric: action({
+      handler(input: string) {
+        if (!input) return response({ issues }, { status: 422 })
+        return { saved: true }
+      },
+    }),
+    invalid: action({ handler: () => response({ issues }, { status: 'unprocessable_content' }) }),
+    ordinary: action({ handler: () => ({ issues }) }),
+  }
+  type Calls = RouteProps<{ actions: typeof actions }>['actions']
+  expectTypeOf<Calls['numeric']>().toEqualTypeOf<ActionCall<string, { saved: boolean }, never>>()
+  expectTypeOf<ReturnType<Calls['invalid']>>().toEqualTypeOf<Promise<ActionResult<never>>>()
+  expectTypeOf<ReturnType<Calls['ordinary']>>().toEqualTypeOf<Promise<ActionResult<{ issues: typeof issues }>>>()
+
+  // @ts-expect-error The status must be 422.
+  action({ handler: () => response({ issues }, { status: 'bad_request' }) })
+  // @ts-expect-error A status alone cannot describe an invalid submission.
+  action({ handler: () => response({ saved: true }, { status: 422 }) })
+  // @ts-expect-error An issue must have a string message.
+  action({ handler: () => response({ issues: [{ message: 42 }] }, { status: 422 }) })
+  // @ts-expect-error Only the issues field belongs in a validation answer.
+  action({ handler: () => response({ issues, privateValue: true }, { status: 422 }) })
+  // @ts-expect-error Validation answers do not carry arbitrary response options.
+  action({ handler: () => response({ issues }, { status: 422, headers: { 'X-Extra': 'lost' } }) })
+  // @ts-expect-error There is no custom status text in the invalid result protocol.
+  action({ handler: () => response({ issues }, { status: 'unprocessable_content', statusText: 'Custom' }) })
 })
 
-test('the input is required unless the schema accepts undefined', () => {
-  async function call(actions: Actions) {
+test('the input is required unless the handler accepts undefined', () => {
+  const optional = action({
+    handler(input?: { name: string }) {
+      return input?.name ?? 'Guest'
+    },
+  })
+  type Optional = RouteProps<{ actions: { optional: typeof optional } }>['actions']['optional']
+
+  async function call(actions: Actions, greet: Optional) {
+    await greet()
+    await greet({ name: 'Ada' })
+    // @ts-expect-error Optional input still has a known shape.
+    await greet({ name: 42 })
     // @ts-expect-error Rename needs a name.
     await actions.rename({})
     await actions.archive()
@@ -99,50 +134,45 @@ test('the input is required unless the schema accepts undefined', () => {
 })
 
 test('an action preserves only fields its input names', () => {
-  action({ input: z.object({ name: z.string(), password: z.string() }), preserve: ['name'], handler() {} })
+  action({ preserve: ['name'], handler(_input: { name: string; password: string }) {} })
 
   // @ts-expect-error The input has no field named "nmae".
-  action({ input: z.object({ name: z.string() }), preserve: ['nmae'], handler() {} })
+  action({ preserve: ['nmae'], handler(_input: { name: string }) {} })
 
-  // Each object in a union names its own fields.
-  action({
-    input: z.union([z.object({ kind: z.literal('email'), email: z.string() }), z.object({ kind: z.literal('phone') })]),
-    preserve: ['email', 'kind'],
-    handler() {},
-  })
-
-  // A form names a numeric key with a string.
-  action({ input: z.object({ 0: z.string(), note: z.string() }), preserve: ['0', 'note'], handler() {} })
-
-  // A record or an unknown input can receive any field.
-  action({ input: z.record(z.string(), z.string()), preserve: ['anything'], handler() {} })
-  action({ input: z.unknown(), preserve: ['anything'], handler() {} })
+  type Choice = { kind: 'email'; email: string } | { kind: 'phone' }
+  action({ preserve: ['email', 'kind'], handler(_input: Choice) {} })
+  action({ preserve: ['0', 'note'], handler(_input: { 0: string; note: string }) {} })
+  action({ preserve: ['anything'], handler(_input: Record<string, string>) {} })
+  action({ preserve: ['anything'], handler(_input: unknown) {} })
 
   // @ts-expect-error An input that isn't an object has no fields.
-  action({ input: z.string(), preserve: ['name'], handler() {} })
+  action({ preserve: ['name'], handler(_input: string) {} })
 })
 
 test('preserving fields doesn’t change how the browser calls the action', () => {
   const declared = action({
-    input: z.object({ name: z.string() }),
     preserve: ['name'],
-    handler: ({ name }) => ({ name }),
+    handler(input: { name: string }, { params }) {
+      expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
+      return { name: input.name }
+    },
   })
 
   expectTypeOf(declared.handler).parameter(0).toEqualTypeOf<{ name: string }>()
   expectTypeOf(declared.preserve).toEqualTypeOf<readonly 'name'[] | undefined>()
+  type Call = RouteProps<{ actions: { rename: typeof declared } }>['actions']['rename']
+  expectTypeOf<Call>().toEqualTypeOf<ActionCall<{ name: string }, { name: string }, 'name'>>()
 })
 
 test('declining the refresh after a success doesn’t change how the browser calls the action', () => {
   expectTypeOf<Actions['note']>().toEqualTypeOf<ActionCall<{ text: string }, { text: string }, never>>()
 
   // @ts-expect-error The option is a boolean, not a policy name.
-  action({ input: z.object({ note: z.string() }), revalidate: 'none', handler() {} })
+  action({ revalidate: 'none', handler() {} })
 })
 
 test('an unannotated handler receives raw URL inputs and request services', () => {
   action({
-    input: z.undefined(),
     handler(_, { params, search, request, store, context }) {
       expectTypeOf(request).toEqualTypeOf<Request>()
       expectTypeOf(context).toEqualTypeOf<ActionArgs['context']>()
@@ -156,20 +186,17 @@ test('an unannotated handler receives raw URL inputs and request services', () =
 test('reusable handlers must accept raw URL inputs', () => {
   const actions = {
     reusable: action({
-      input: z.string(),
-      handler(text, _args: { params: Readonly<Record<string, string | undefined>> }) {
+      handler(text: string, _args: { params: Readonly<Record<string, string | undefined>> }) {
         return text
       },
     }),
     numericId: action({
-      input: z.string(),
-      handler(text, _args: { params: { id: number } }) {
+      handler(text: string, _args: { params: { id: number } }) {
         return text
       },
     }),
     singleTag: action({
-      input: z.string(),
-      handler(text, _args: { search: Record<string, string | undefined> }) {
+      handler(text: string, _args: { search: Record<string, string | undefined> }) {
         return text
       },
     }),
@@ -192,8 +219,7 @@ test('an action can name just the optional URL fields it reads', () => {
     search: { tag?: string | readonly string[]; sort?: string | readonly string[] | undefined }
   }
   const filter = action({
-    input: z.string(),
-    handler(text, { params, search }: Filters) {
+    handler(text: string, { params, search }: Filters) {
       return { id: params.id ?? text, tags: search.tag ?? [] }
     },
   })
@@ -283,17 +309,13 @@ test('an argumentless action receives undefined and retains route and result inf
   expectTypeOf(check).toBeFunction()
   // @ts-expect-error An argumentless action has no field names to preserve.
   action({ preserve: ['name'], handler() {} })
-  // @ts-expect-error Omitting a schema does not make a Date valid action data.
+  // @ts-expect-error Argumentless actions still return JSON data.
   action({ handler: () => new Date() })
 })
 
-test('only the literal preserved names reach the form, even when the schema transforms the submitted fields', () => {
-  const input = z.object({
-    count: z.coerce.number(),
-    labels: z.union([z.string(), z.array(z.string())]).optional(),
-    secret: z.string(),
-  })
-  const save = action({ input, preserve: ['count', 'labels'], handler() {} })
+test('only the literal preserved names reach the form, with their original submitted values', () => {
+  type Fields = { count: string; labels?: string | readonly string[]; secret: string }
+  const save = action({ preserve: ['count', 'labels'], handler(_input: Fields) {} })
   const actions = { save }
   type Call = RouteProps<{ actions: typeof actions }>['actions']['save']
   type Render = Extract<FormProps<Call>['children'], (result: never) => unknown>

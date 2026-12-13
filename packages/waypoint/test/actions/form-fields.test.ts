@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest'
-import { z } from 'zod'
 
 import { preservedFields, readFormFields } from '../../src/actions/form-fields'
 
@@ -60,27 +59,12 @@ describe('form fields', () => {
     expect(({} as Record<string, unknown>).x).toBeUndefined()
   })
 
-  test('the schema decides how to coerce, require or drop each field', () => {
-    const schema = z.object({
-      name: z.string().trim().min(1),
-      count: z.coerce.number().int(),
-      notify: z.stringbool().default(false),
-      note: z.string().transform((note) => note || undefined),
-      labels: z.union([z.string().transform((label) => [label]), z.array(z.string())]).default([]),
-    })
-
-    expect(schema.parse(fieldsOf('name=+Apollo+&count=3&note=&labels=design'))).toEqual({
-      name: 'Apollo',
-      count: 3,
-      notify: false,
-      labels: ['design'],
-    })
-    expect(schema.parse(fieldsOf('name=Apollo&count=3&notify=on&note=Soon&labels=a&labels=b'))).toEqual({
-      name: 'Apollo',
-      count: 3,
-      notify: true,
-      note: 'Soon',
-      labels: ['a', 'b'],
+  test('the handler receives the submitted text before trimming, coercion or defaults', () => {
+    expect(fieldsOf('name=+Apollo+&count=003&note=&labels=design&labels=launch')).toEqual({
+      name: ' Apollo ',
+      count: '003',
+      note: '',
+      labels: ['design', 'launch'],
     })
   })
 })

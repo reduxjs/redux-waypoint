@@ -1,4 +1,4 @@
-/** Stop waiting on abort. The validator or loader may still finish later, so keep its rejection handler attached. */
+/** Stop waiting on abort. The action or loader may still finish later, so keep its rejection handler attached. */
 export function waitForRequestWork<Value>(work: Promise<Value>, signal: AbortSignal) {
   let stopWaiting: () => void
 

@@ -1,4 +1,5 @@
-// Canonical names follow Rack's HTTP_STATUS_CODES, with spaces and hyphens replaced by underscores.
+// Rack's HTTP_STATUS_CODES, with spaces and hyphens replaced by underscores.
+// https://github.com/rack/rack/blob/11a10ea694235e387bbb95e0c2b593eda0166083/lib/rack/utils.rb#L589-L657
 export const httpStatus = {
   continue: 100,
   switching_protocols: 101,
