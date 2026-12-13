@@ -1,18 +1,9 @@
 {
+  "extends": "@reduxjs/waypoint/tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "jsx": "react-jsx",
     "jsxImportSource": "@reduxjs/waypoint",
-    "types": [],
-    "strict": true,
     "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true,
-    "verbatimModuleSyntax": true,
-    "skipLibCheck": true,
-    "noEmit": true
+    "noUncheckedIndexedAccess": true
   },
   "include": ["components", "routes", "*.ts"],
   "exclude": ["vite.config.ts", "*.server.ts"],

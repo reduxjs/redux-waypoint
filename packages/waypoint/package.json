@@ -12,6 +12,7 @@
   "author": "Tim Dorr",
   "files": [
     "dist",
+    "presets",
     "src",
     "README.md",
     "LICENSE"
@@ -61,12 +62,14 @@
         "types": "./dist/jsx-dev-runtime.d.mts",
         "default": "./dist/jsx-dev-runtime.mjs"
       }
-    }
+    },
+    "./tsconfig.json": "./presets/tsconfig.json",
+    "./tsconfig.node.json": "./presets/tsconfig.node.json"
   },
   "scripts": {
     "build": "tsdown",
     "clean": "git clean -fdX .",
-    "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts",
+    "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts && node ../../test/type-boundaries/presets.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
   },
   "dependencies": {
