@@ -1,4 +1,6 @@
-import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { ActionArgs, ActionIssue, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+
+import type { ContactDetails } from '../contacts.server'
 
 import { action, Form, Link, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
@@ -10,26 +12,36 @@ type Module = typeof import('./contact')
 
 export function loader({ params }: LoaderArgs<Module>) {
   const contact = params.contactId && findContact(params.contactId)
-  if (!contact) return response({ contact: null }, { status: 404 })
+  if (!contact) return response({ contact: null }, { status: 'not_found' })
 
   return { contact }
 }
 
+// An empty phone field sends an empty string, which the pattern accepts.
+const contactDetails = z.object({
+  name: z.string().trim().min(1, 'Enter a name.').max(80, 'Use at most 80 characters.'),
+  email: z.email('Enter a valid email address.'),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[\d +()-]*$/, 'Use only digits, spaces and + ( ) -.'),
+})
+
 export const actions = {
   save: action({
-    // A form sends every field as a string. An empty phone field sends '', which the pattern accepts.
-    input: z.object({
-      name: z.string().trim().min(1, 'Enter a name.').max(80, 'Use at most 80 characters.'),
-      email: z.email('Enter a valid email address.'),
-      phone: z
-        .string()
-        .trim()
-        .regex(/^[\d +()-]*$/, 'Use only digits, spaces and + ( ) -.'),
-    }),
     // After an invalid submission, the form shows these fields again so the visitor can correct them.
     preserve: ['name', 'email', 'phone'],
-    handler(details, { params }: ActionArgs<Module>) {
-      const changed = params.contactId && updateContact(params.contactId, details)
+    handler(input: ContactDetails, { params }: ActionArgs<Module>) {
+      const parsed = contactDetails.safeParse(input)
+      if (!parsed.success) {
+        const issues: ActionIssue[] = parsed.error.issues.map(({ message, path }) => ({
+          message,
+          path: path.filter((key) => typeof key !== 'symbol'),
+        }))
+        return response({ issues }, { status: 'unprocessable_content' })
+      }
+
+      const changed = params.contactId && updateContact(params.contactId, parsed.data)
       if (!changed) throw new Response('There is no contact here.', { status: 404 })
 
       // The browser receives this as the result's typed `data`.

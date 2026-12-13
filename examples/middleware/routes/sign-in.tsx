@@ -1,7 +1,6 @@
 import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { action, Form } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 import { findUser, listUsers } from '../notebook.server'
 import { currentUser, signedInCookie } from '../session'
@@ -30,9 +29,8 @@ export function loader({ request, search, context }: LoaderArgs<Module>) {
 export const actions = {
   signIn: action({
     // The submit button that sends the form names the user.
-    input: z.object({ user: z.string() }),
-    handler(input, { request, search }: ActionArgs<Module>) {
-      const user = findUser(input.user)
+    handler(input: { user: string }, { request, search }: ActionArgs<Module>) {
+      const user = typeof input?.user === 'string' && findUser(input.user)
       if (!user) throw new Response('There is no such demo user.', { status: 400 })
 
       // DEMO ONLY: anyone can sign in as anyone, and the cookie holds the user's ID in plain text. A real application

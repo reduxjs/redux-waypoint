@@ -2,9 +2,8 @@ import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState } from '../store'
 
-import { action, Form, Link } from '@reduxjs/waypoint'
+import { action, Form, Link, response } from '@reduxjs/waypoint'
 import { useDispatch } from 'react-redux'
-import { z } from 'zod'
 
 import { toggleHideCompleted } from '../store'
 import { addTodo, listTodos, setDone } from '../todos.server'
@@ -19,17 +18,25 @@ export function loader() {
 /** Actions run on the server. The browser calls them through the component's `actions` prop. */
 export const actions = {
   add: action({
-    input: z.object({ title: z.string().trim().min(1, 'Enter a title.').max(80, 'Use at most 80 characters.') }),
     // After an invalid submission, the form shows the title again so the visitor can fix it.
     preserve: ['title'],
-    handler({ title }) {
+    handler(input: { title: string }) {
+      const title = typeof input?.title === 'string' ? input.title.trim() : ''
+      if (!title || title.length > 80) {
+        const message = title ? 'Use at most 80 characters.' : 'Enter a title.'
+        return response({ issues: [{ path: ['title'], message }] }, { status: 'unprocessable_content' })
+      }
+
       addTodo(title)
     },
   }),
   setDone: action({
-    input: z.object({ id: z.string(), done: z.boolean() }),
-    handler({ id, done }) {
-      setDone(id, done)
+    handler(input: { id: string; done: boolean }) {
+      if (typeof input?.id !== 'string' || typeof input.done !== 'boolean') {
+        return response({ issues: [{ message: 'Invalid todo update.' }] }, { status: 'unprocessable_content' })
+      }
+
+      setDone(input.id, input.done)
     },
   }),
 }
