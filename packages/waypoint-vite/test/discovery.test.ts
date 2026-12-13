@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { defineRoutes, index, layout, route } from '../../waypoint/src'
 import { createRouteMatcher } from '../../waypoint/src/routing/match-routes'
+import { interpolatePath } from '../../waypoint/src/routing/path'
 import { componentExports } from '../src/component-files'
 import { discoverRoutes } from '../src/discovery'
 
@@ -130,6 +131,78 @@ test('parameter directories with distinct destinations match their explicit decl
   expect(createRouteMatcher(manifest)('/project/edit')?.chain.at(-1)?.file).toBe('./routes/[id]/edit.tsx')
 })
 
+test('a [...] directory matches the remaining path, including an empty path at the root or a prefix', async () => {
+  await write('routes', ['files/[...]/index.server.tsx', '[...]/index.tsx'])
+  const manifest = discoverRoutes(root, join(root, 'routes'))
+
+  expect(manifest).toStrictEqual(
+    defineRoutes([route('*', './routes/[...]/index.tsx'), route('files/*', './routes/files/[...]/index.server.tsx')]),
+  )
+
+  const match = createRouteMatcher(manifest)
+  expect(match('/')?.params).toEqual({ '*': '' })
+  expect(match('/other/page')?.params).toEqual({ '*': 'other/page' })
+  expect(match('/files')?.params).toEqual({ '*': '' })
+  expect(match('/files/')?.params).toEqual({ '*': '' })
+  expect(match('/files/images/logo.png')?.params).toEqual({ '*': 'images/logo.png' })
+})
+
+test('layoutless directories compose named parameters and a final splat', async () => {
+  await write('routes', ['projects/[projectId]/files/[...]/index.tsx'])
+  const manifest = discoverRoutes(root, join(root, 'routes'))
+
+  expect(manifest).toStrictEqual(
+    defineRoutes([route('projects/:projectId/files/*', './routes/projects/[projectId]/files/[...]/index.tsx')]),
+  )
+
+  const match = createRouteMatcher(manifest)('/projects/a%2Fb/files/first%20draft%2Fnotes/%252F/')
+  const params = { projectId: 'a/b', '*': 'first draft/notes/%2F/' }
+  expect(match?.params).toEqual(params)
+  expect(interpolatePath(manifest[0]!.pattern, params)).toBe('/projects/a%2Fb/files/first%20draft/notes/%252F/')
+})
+
+test('exact indexes, static pages and named parameters take precedence over splats inside layouts', async () => {
+  await write('routes', [
+    'layout.tsx',
+    'index.tsx',
+    '[...]/index.tsx',
+    'files/layout.tsx',
+    'files/index.tsx',
+    'files/new.tsx',
+    'files/[id]/index.tsx',
+    'files/[...]/layout.server.jsx',
+    'files/[...]/index.tsx',
+  ])
+  const manifest = discoverRoutes(root, join(root, 'routes'))
+
+  expect(manifest).toStrictEqual(
+    defineRoutes([
+      layout('./routes/layout.tsx', [
+        index('./routes/index.tsx'),
+        route('*', './routes/[...]/index.tsx'),
+        route('files', './routes/files/layout.tsx', [
+          index('./routes/files/index.tsx'),
+          route('new', './routes/files/new.tsx'),
+          route('*', './routes/files/[...]/layout.server.jsx', [index('./routes/files/[...]/index.tsx')]),
+          route(':id', './routes/files/[id]/index.tsx'),
+        ]),
+      ]),
+    ]),
+  )
+
+  const match = createRouteMatcher(manifest)
+  expect(match('/')?.chain.at(-1)?.file).toBe('./routes/index.tsx')
+  expect(match('/files')?.chain.at(-1)?.file).toBe('./routes/files/index.tsx')
+  expect(match('/files/new')?.chain.at(-1)?.file).toBe('./routes/files/new.tsx')
+  expect(match('/files/42')?.params).toEqual({ id: '42' })
+  expect(match('/files/docs/readme')?.chain.map(({ file }) => file)).toEqual([
+    './routes/layout.tsx',
+    './routes/files/layout.tsx',
+    './routes/files/[...]/layout.server.jsx',
+    './routes/files/[...]/index.tsx',
+  ])
+})
+
 test('a reserved file and an ordinary directory of the same name have distinct URLs', async () => {
   await write('routes', ['layout.tsx', 'index.tsx', 'index/index.tsx', 'layout/index.tsx'])
   const manifest = discoverRoutes(root, join(root, 'routes'))
@@ -147,7 +220,13 @@ test.each([
   [['about.tsx', 'about/index.tsx'], /Ambiguous routes.*about\.tsx.*about\/index\.tsx/],
   [['about.tsx', 'about/layout.tsx'], /Ambiguous routes.*about\.tsx.*about\/layout\.tsx/],
   [['[id]/view.tsx', '[name]/view.tsx'], /Ambiguous routes.*:id\/view.*\[id\]\/view.*:name\/view.*\[name\]\/view/],
+  [['[...]/index.tsx', '[...]/index.server.tsx'], /Duplicate index.*index\.server\.tsx.*index\.tsx/],
+  [['[id]/[...]/index.tsx', '[name]/[...]/index.tsx'], /Ambiguous routes.*:id\/\*.*:name\/\*/],
   [['[...rest]/index.tsx'], /Invalid route name.*\[\.\.\.rest\]/],
+  [['[...].tsx'], /Invalid route name.*\[\.\.\.\]\.tsx/],
+  [['files/[...]/edit.tsx'], /splat must occupy the entire final segment.*\/files\/\*\/edit/],
+  [['[...]/layout.tsx', '[...]/[id]/index.tsx'], /splat must occupy the entire final segment.*\/\*\/:id/],
+  [['[...]/[...]/index.tsx'], /splat must occupy the entire final segment.*\/\*\/\*/],
   [['[9bad]/index.tsx'], /Invalid route name.*\[9bad\]/],
   [['[id].tsx'], /Invalid route name.*\[id\]\.tsx/],
   [['(group)/index.tsx'], /Invalid route name.*\(group\)/],
