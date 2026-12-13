@@ -1,5 +1,7 @@
 import type { ActionArgs, ActionCall, ActionResult, FormProps, RouteProps } from '@reduxjs/waypoint'
 
+import type { AppStore } from '../fixtures/module-types/store-project'
+
 import { action } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
 import { z } from 'zod'
@@ -180,6 +182,82 @@ test('reusable handlers must accept raw URL inputs', () => {
     void bound.numericId('test')
     // @ts-expect-error A query field can have multiple values.
     void bound.singleTag('test')
+  }
+  expectTypeOf(call).toBeFunction()
+})
+
+test('an action can name just the optional URL fields it reads', () => {
+  type Filters = {
+    params: { id?: string }
+    search: { tag?: string | readonly string[]; sort?: string | readonly string[] | undefined }
+  }
+  const filter = action({
+    input: z.string(),
+    handler(text, { params, search }: Filters) {
+      return { id: params.id ?? text, tags: search.tag ?? [] }
+    },
+  })
+  const actions = {
+    filter,
+    visits: action({
+      handler(_, { store }: ActionArgs<Renamable, AppStore>) {
+        return store.dispatch('readVisits')
+      },
+    }),
+    inferred: action({
+      handler(_, { params }) {
+        return params.id ?? 'none'
+      },
+    }),
+  }
+
+  type Calls = RouteProps<{ actions: typeof actions }>['actions']
+  type Result = { id: string; tags: string | readonly string[] }
+  expectTypeOf<Calls['filter']>().toEqualTypeOf<ActionCall<string, Result, never>>()
+  expectTypeOf<ReturnType<Calls['visits']>>().toEqualTypeOf<Promise<ActionResult<number>>>()
+  expectTypeOf<ReturnType<Calls['inferred']>>().toEqualTypeOf<Promise<ActionResult<string>>>()
+})
+
+test('optional URL fields must accept every value they can receive when present', () => {
+  const actions = {
+    singleTag: action({
+      handler(_, { search }: { search: { tag?: string } }) {
+        return search.tag?.trim()
+      },
+    }),
+    numericId: action({
+      handler(_, { params }: { params: { id?: number } }) {
+        return params.id?.toFixed()
+      },
+    }),
+    mutableTags: action({
+      handler(_, { search }: { search: { tag?: string | string[] } }) {
+        if (Array.isArray(search.tag)) search.tag.sort()
+      },
+    }),
+    mixed: action({
+      handler(_, { search }: { search: { tag?: string; [name: string]: unknown } }) {
+        return search.tag?.trim()
+      },
+    }),
+    alternatives: action({
+      handler(_, args: { params: { id?: number } } | { search: { tag?: string } }) {
+        return 'params' in args ? args.params.id?.toFixed() : args.search.tag?.trim()
+      },
+    }),
+  }
+
+  function call(bound: RouteProps<{ actions: typeof actions }>['actions']) {
+    // @ts-expect-error A repeated query field supplies a readonly array.
+    void bound.singleTag()
+    // @ts-expect-error An optional path parameter still receives a string when present.
+    void bound.numericId()
+    // @ts-expect-error The handler cannot require mutable query arrays.
+    void bound.mutableTags()
+    // @ts-expect-error A broad index signature cannot hide a narrower named field.
+    void bound.mixed()
+    // @ts-expect-error Neither branch accepts the raw URL inputs.
+    void bound.alternatives()
   }
   expectTypeOf(call).toBeFunction()
 })

@@ -172,10 +172,27 @@ type CallerInput<Schema> = Schema extends StandardSchemaV1
   ? StandardSchemaV1.InferInput<Schema>
   : undefined | Record<string, never>
 
+/**
+ * A string index signature can satisfy an object of optional fields without checking their values.
+ * Spell out the handler's named fields too. Missing fields are omitted, never explicitly set to undefined.
+ */
+type RawFields<Fields, Value> = { [Key in keyof Fields]?: Exclude<Value, undefined> }
+
+type NamedUrlInputs<Args> = {
+  [Name in keyof Args & keyof UrlInputs]: RawFields<NonNullable<Args[Name]>, UrlInputs[Name][string]>
+}
+
+/** Check each argument shape separately so a union can't hide keys declared in just one branch. */
+type AcceptsUrlInputs<Args> = Args extends unknown
+  ? UrlInputs | NamedUrlInputs<Args> extends Pick<Args, keyof Args & keyof UrlInputs>
+    ? true
+    : false
+  : never
+
 /** Handlers can require a specific store, but must accept the URL values Waypoint supplies. */
 type RouteAction<Declared> =
   Declared extends Action<infer Schema, infer Result, infer Args, infer Field>
-    ? UrlInputs extends Pick<Args, Extract<keyof UrlInputs, keyof Args>>
+    ? AcceptsUrlInputs<Args> extends true
       ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>, Field>
       : Invalid<'Use ActionArgs<Module> and narrow the raw params and search in the handler.'>
     : never
