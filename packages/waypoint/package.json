@@ -12,6 +12,7 @@
   "author": "Tim Dorr",
   "files": [
     "dist",
+    "presets",
     "src",
     "README.md",
     "LICENSE"
@@ -61,7 +62,9 @@
         "types": "./dist/jsx-dev-runtime.d.mts",
         "default": "./dist/jsx-dev-runtime.mjs"
       }
-    }
+    },
+    "./tsconfig.json": "./presets/tsconfig.json",
+    "./tsconfig.node.json": "./presets/tsconfig.node.json"
   },
   "scripts": {
     "build": "tsdown",
