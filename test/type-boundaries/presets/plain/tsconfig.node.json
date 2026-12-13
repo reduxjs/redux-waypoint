@@ -1,0 +1,5 @@
+{
+  "extends": "@reduxjs/waypoint/tsconfig.node.json",
+  "compilerOptions": { "outDir": "./types" },
+  "include": ["project.server.ts"]
+}

@@ -69,7 +69,7 @@
   "scripts": {
     "build": "tsdown",
     "clean": "git clean -fdX .",
-    "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts",
+    "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts && node ../../test/type-boundaries/presets.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
   },
   "dependencies": {
