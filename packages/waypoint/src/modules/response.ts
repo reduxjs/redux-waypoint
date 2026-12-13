@@ -6,7 +6,7 @@ import { isPlainRecord } from './promise-reader'
  * The host's standard `ResponseInit`, read from its `Response` constructor. The core compiles without DOM or Node
  * types, where there is no `Response`, so it can't name `ResponseInit` directly.
  */
-type HostResponseInit = typeof globalThis extends {
+export type HostResponseInit = typeof globalThis extends {
   Response: abstract new (body?: never, init?: infer Init) => unknown
 }
   ? NonNullable<Init>

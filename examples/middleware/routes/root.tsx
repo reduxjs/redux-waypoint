@@ -1,6 +1,6 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action, Form, Link, response } from '@reduxjs/waypoint'
+import { action, Form, Link, redirect, response } from '@reduxjs/waypoint'
 
 import { currentUser, sessionCookie, signedInCookie } from '../session'
 
@@ -29,9 +29,8 @@ export const actions = {
   signOut: action({
     handler() {
       // Clear the demo cookie and go home. Waypoint keeps the Set-Cookie header on the redirect.
-      throw new Response(null, {
-        status: 303,
-        headers: { Location: '/', 'Set-Cookie': `${sessionCookie}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/` },
+      throw redirect('/', {
+        headers: { 'Set-Cookie': `${sessionCookie}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/` },
       })
     },
   }),

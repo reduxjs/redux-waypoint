@@ -46,8 +46,25 @@ export type Destination<To extends string> = string extends To
     : never
 
 type Search = Readonly<Record<string, string | number | boolean>>
-type Options = {
-  search?: Search
+
+/**
+ * One params object has to fill every possible template. Inferring a common argument for a union of functions
+ * intersects their parameter types. Concrete destinations contribute `undefined` and add no requirements.
+ */
+type ParamsForAll<Fields> = (Fields extends undefined ? never : (params: Fields) => void) extends (
+  params: infer All extends Record<string, string>,
+) => void
+  ? All
+  : never
+
+/** Only absolute path templates declare parameters. Relative paths use the declaring route's concrete URL. */
+export type PathOptions<To extends string> = { search?: Search } & (string extends To
+  ? { params?: Record<string, string> }
+  : [RouteParams<Pathname<To>>] extends [undefined]
+    ? { params?: never }
+    : { params: ParamsForAll<RouteParams<Pathname<To>>> })
+
+export type DestinationOptions<To extends string> = {
   replace?: boolean
 
   /**
@@ -55,15 +72,7 @@ type Options = {
    * The default preserves scroll for a query-only change. Back and Forward restore their own saved positions.
    */
   scroll?: boolean
-}
-
-/** Only absolute path templates declare parameters. Relative paths use the declaring route's concrete URL. */
-export type DestinationOptions<To extends string> = Options &
-  (string extends To
-    ? { params?: Record<string, string> }
-    : [RouteParams<Pathname<To>>] extends [undefined]
-      ? { params?: never }
-      : { params: Exclude<RouteParams<Pathname<To>>, undefined> })
+} & PathOptions<To>
 
 /**
  * Navigate relative to the route that called the hook. Options are required when the destination has path

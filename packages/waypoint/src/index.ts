@@ -28,6 +28,7 @@ export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'
 
 export { action } from './modules/action'
+export { redirect } from './modules/redirect'
 export { response } from './modules/response'
 export { Form } from './navigation/form'
 export { Link } from './navigation/link'
