@@ -1,5 +1,6 @@
 import type { ModuleRecord } from './module-types'
 
+import { httpStatus } from './http-status'
 import { isPlainRecord } from './promise-reader'
 
 /**
@@ -11,6 +12,8 @@ export type HostResponseInit = typeof globalThis extends {
 }
   ? NonNullable<Init>
   : never
+
+type RecordOptions = Omit<HostResponseInit, 'status'> & { status?: number | keyof typeof httpStatus | undefined }
 
 /** Release an unused response body without waiting for its producer or propagating cancellation errors. */
 export function discardResponse(
@@ -77,7 +80,8 @@ function isPageStatus(status: number) {
 }
 
 /**
- * Return a route loader's record with the HTTP status and headers of the page it renders. The route renders as usual
+ * Return a route loader's record with the HTTP status and headers of the page it renders. The status can be a
+ * number or its name, such as `404` or `'not_found'`. The route renders as usual
  * with the record, even for a 4xx or 5xx status, so it can show its own not-found view inside its layouts. The record
  * keeps a loader's typing, shallow Promise resolution and deferred fields. The status and headers stay on the server:
  * they never reach Flight data or Redux state.
@@ -100,14 +104,20 @@ function isPageStatus(status: number) {
  */
 export function response<Data extends object>(
   data: Data & CheckedData<Data>,
-  init?: HostResponseInit,
+  init?: RecordOptions,
 ): ResponseRecord<Data> {
   if (!isPlainRecord(data)) throw new TypeError('response() needs a plain record of loader data.')
 
   const options: unknown = init ?? {}
   if (typeof options !== 'object' || options === null) throw new TypeError('response() options must be a ResponseInit.')
 
-  const status: unknown = Reflect.get(options, 'status')
+  const supplied: unknown = Reflect.get(options, 'status')
+  let status = supplied
+  if (typeof supplied === 'string') {
+    if (!Object.hasOwn(httpStatus, supplied)) throw new RangeError(`Unknown HTTP status "${supplied}".`)
+    status = httpStatus[supplied as keyof typeof httpStatus]
+  }
+
   if (status !== undefined && (typeof status !== 'number' || !isPageStatus(status))) {
     throw new RangeError(
       `response() can't render a page with status ${String(status)}. Use a status from 200 to 599 that has a ` +
@@ -115,7 +125,7 @@ export function response<Data extends object>(
     )
   }
 
-  return new LoaderRecordResponse<Data>(data, options)
+  return new LoaderRecordResponse<Data>(data, status === supplied ? options : { ...options, status })
 }
 
 /** The record and response options that a `response()` call wrapped, if `value` is one. */
