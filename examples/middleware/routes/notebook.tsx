@@ -1,6 +1,6 @@
 import type { LoaderArgs, RequestMiddleware, RouteProps } from '@reduxjs/waypoint'
 
-import { Link } from '@reduxjs/waypoint'
+import { Link, redirect } from '@reduxjs/waypoint'
 
 import { listNotes } from '../notebook.server'
 import { currentUser, signedInUser } from '../session'
@@ -16,10 +16,7 @@ const requireUser: RequestMiddleware = ({ request, context }) => {
 
   if (!user) {
     const { pathname, search } = new URL(request.url)
-    const signIn = new URL('/sign-in', request.url)
-    signIn.searchParams.set('next', pathname + search)
-
-    return Response.redirect(signIn, 303)
+    return redirect('/sign-in', { search: { next: pathname + search } })
   }
 
   context.set(signedInUser, user)
