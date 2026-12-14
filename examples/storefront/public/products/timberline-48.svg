@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Pine green Timberline pack with hip belt</title>
+  <ellipse cx="120" cy="177" rx="79" ry="7" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M73 121h94q37 10 43 35l-10 13-43-9H83l-43 9-10-13q6-25 43-35z" fill="#447c74"/>
+    <path d="M39 154q81-26 162 0" stroke-width="7" fill="none"/>
+    <rect x="52" y="76" width="136" height="63" rx="13" fill="#ce6e40"/>
+    <path d="M53 94h134m-134 27h134" stroke-width="6"/>
+    <path d="M72 41h96l8 108q0 27-27 27H91q-27 0-27-27z" fill="#28594c"/>
+    <path d="M82 58h76v61l-38 15-38-15z" fill="#62988b"/>
+    <path d="M120 77v24l-12 12 12 12 12-12-12-12" fill="#efb653"/>
+    <rect x="69" y="139" width="102" height="30" rx="14" fill="#447c74"/>
+    <path d="M61 48q0-28 30-28h58q30 0 30 28v9q-59 18-118 0z" fill="#447c74"/>
+    <path d="M73 44h94m-15 0v11M93 62v111m54-111v111" stroke-width="7"/>
+    <path d="M86 78h14v10H86zm54 0h14v10h-14z" fill="#efb653"/>
+    <path d="M84 32q6-3 17-3h42" stroke="#fff9e9" stroke-linecap="round" opacity=".65" fill="none"/>
+  </g>
+</svg>

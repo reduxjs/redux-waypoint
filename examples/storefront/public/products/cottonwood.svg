@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Red Cottonwood camp bag with checked lining</title>
+  <defs>
+    <pattern id="checks" width="18" height="18" patternUnits="userSpaceOnUse">
+      <rect width="18" height="18" fill="#fff9e9"/>
+      <path d="M5 0v18M0 5h18" stroke="#d96939" opacity=".55" stroke-width="9"/>
+    </pattern>
+  </defs>
+  <ellipse cx="99" cy="178" rx="62" ry="6" fill="#163d32" opacity=".13"/>
+  <g transform="rotate(12 120 100)" stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <rect x="72" y="22" width="96" height="156" rx="14" fill="#b85432"/>
+    <path d="M80 52h75v120H91q-11 0-11-11z" fill="#d96939" stroke="none"/>
+    <path d="M72 67q43 6 96 0m-96 21q43 6 96 0m-96 21q43 6 96 0m-96 21q43 6 96 0m-96 21q43 6 96 0" fill="none"/>
+    <path d="M72 67V36q0-14 14-14h68q14 0 14 14v29q-52 7-96 2z" fill="url(#checks)"/>
+    <path d="M72 64q45 7 96-2l-14 48z" fill="url(#checks)"/>
+    <path d="M76 67q39 7 82 0l-4 43z" fill="#efb653" opacity=".56" stroke="none"/>
+    <path d="M80 77v81q0 11 10 11h64m-74-89 9 8" fill="none" stroke-linecap="round"/>
+  </g>
+</svg>

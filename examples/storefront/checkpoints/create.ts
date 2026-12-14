@@ -1,0 +1,105 @@
+import { cpSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+
+import app from '../package.json' with { type: 'json' }
+
+export const storefront = resolve(import.meta.dirname, '..')
+
+/** Each chapter supplies only its changed files and a page that demonstrates the result. */
+export type Checkpoint = {
+  name: string
+  path: string
+  content: string
+  remove?: string[]
+}
+
+export const starter = { name: 'starter', path: '/', content: 'Take the long way.' }
+
+/** Append completed chapters in reading order. The starter is the application itself. */
+export const checkpoints: Checkpoint[] = [starter]
+
+/** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */
+export function overlaysThrough(name: string, sequence = checkpoints) {
+  const index = sequence.findIndex((step) => step.name === name)
+  if (index < 0) {
+    const choices = sequence.map((step) => step.name).join(', ')
+    throw new Error(`Unknown checkpoint "${name}". Choose from: ${choices}.`)
+  }
+
+  return sequence.slice(1, index + 1)
+}
+
+// Copy only application sources. Build output, other working copies and the checkpoint tools stay behind.
+const starterFiles = [
+  'catalog.server.ts',
+  'middleware.server.ts',
+  'public',
+  'routes',
+  'routes.ts',
+  'storefront.css',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'vite.config.ts',
+]
+
+/** Reserve a new directory before writing a single file, even if another process picked the same name. */
+function reserveDirectory(destination: string) {
+  try {
+    mkdirSync(destination)
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new Error(`${destination} already exists. Choose a new folder name.`)
+    }
+    throw error
+  }
+}
+
+/** Apply complete files in reading order so a later chapter can replace an earlier chapter's work. */
+export function createCopy(destination: string, chapters: Checkpoint[], overlays = import.meta.dirname) {
+  reserveDirectory(destination)
+
+  // All copies inherit one installation from their parent. Give each copy its own scripts and build outputs.
+  const manifest = { private: true, type: 'module', scripts: app.scripts }
+  writeFileSync(join(destination, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
+
+  for (const file of starterFiles) {
+    cpSync(join(storefront, file), join(destination, file), { recursive: true })
+  }
+
+  for (const chapter of chapters) {
+    for (const file of chapter.remove ?? []) {
+      if (file.split(/[/\\]/).includes('..')) throw new Error(`Invalid removal path: ${file}`)
+      unlinkSync(join(destination, file))
+    }
+
+    cpSync(join(overlays, chapter.name), destination, {
+      recursive: true,
+      filter: (path) => !['dist', 'node_modules'].includes(basename(path)) && !path.endsWith('.tsbuildinfo'),
+    })
+  }
+}
+
+function main() {
+  const [checkpoint, folder, ...extra] = process.argv.slice(2)
+  if (!checkpoint || !folder || extra.length) {
+    throw new Error('Usage: node checkpoints/create.ts <checkpoint> <new-folder>')
+  }
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(folder)) {
+    throw new Error('Choose a folder name like my-shop using lowercase letters, numbers and hyphens.')
+  }
+
+  const chapters = overlaysThrough(checkpoint)
+  const work = join(storefront, '.work')
+  mkdirSync(work, { recursive: true })
+  createCopy(join(work, folder), chapters)
+  console.log(`Created .work/${folder} from ${checkpoint}.`)
+}
+
+if (import.meta.main) {
+  try {
+    main()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  }
+}

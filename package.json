@@ -17,7 +17,7 @@
     "pack:check": "pnpm build && pnpm -r run pack:check && node --test packages/waypoint-server/test/distribution.smoke.ts",
     "test": "vitest run",
     "test:browser": "pnpm -r run test:browser",
-    "test:examples": "node --test test/examples.smoke.ts",
+    "test:examples": "node --test test/examples.smoke.ts test/storefront.smoke.ts",
     "test:watch": "vitest --watch",
     "typecheck": "pnpm build:packages && pnpm -r run typecheck && tsc -p tsconfig.tools.json && node tools/docs-typecheck/index.ts"
   },

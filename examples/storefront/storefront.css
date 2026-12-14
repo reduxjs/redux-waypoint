@@ -1,0 +1,97 @@
+:root {
+  color: #173e34;
+  background: #fff9e9;
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  --accent: #a33717;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: var(--accent);
+}
+
+button {
+  padding: 0.65rem 1.2rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: #173e34;
+  color: #fff9e9;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #285d4e;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: clamp(1.1rem, 2vw, 1.5rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+
+.welcome {
+  box-sizing: border-box;
+  min-height: 100svh;
+  padding: clamp(1.5rem, 3vw, 4rem) 7vw 20vw;
+  background: url('/camp.svg') center bottom / 100% auto no-repeat;
+}
+
+.welcome h1 {
+  max-width: 9ch;
+  margin: clamp(2.5rem, 8svh, 6rem) 0 1.5rem;
+  font-size: clamp(3.5rem, 7.5vw, 7rem);
+  line-height: 0.98;
+  letter-spacing: -0.065em;
+}
+
+.welcome p {
+  max-width: min(32ch, 36vw);
+  margin: 0;
+  font-size: clamp(1.1rem, 1.6vw, 1.4rem);
+  text-wrap: balance;
+}
+
+@media (max-width: 48rem) {
+  .welcome {
+    padding-bottom: clamp(50vw, 53svh, 106vw);
+    background-size: clamp(100%, 106svh, 212%) auto;
+    background-position: 82% bottom;
+  }
+
+  .welcome h1 {
+    font-size: clamp(3rem, 15vw, 4.5rem);
+  }
+
+  .welcome p {
+    max-width: 32ch;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #fff9e9;
+    background: #12332f;
+    --accent: #ffa578;
+  }
+}

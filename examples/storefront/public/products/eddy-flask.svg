@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Rust orange Eddy flask with a loop cap</title>
+  <ellipse cx="120" cy="176" rx="48" ry="6" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M130 44q-3-26 18-26t18 18q-1 19-32 16v-8q23 1 23-10 0-8-10-8t-9 18z" fill="#447c74"/>
+    <path d="M98 47h44v12q11 11 11 25v79q0 13-14 13h-38q-14 0-14-13V84q0-14 11-25z" fill="#d96939"/>
+    <path d="M135 64q9 14 5 96h11V84q0-10-11-23z" fill="#b85432" stroke="none"/>
+    <path d="M97 58h46l7 12H90z" fill="#fff9e9"/>
+    <rect x="93" y="36" width="54" height="18" rx="5" fill="#28594c"/>
+    <path d="M103 43h14m-20 42v60" stroke-linecap="round" stroke="#fff9e9" stroke-width="4" opacity=".62"/>
+    <circle cx="120" cy="109" r="15" fill="#efb653"/>
+    <path d="m111 112 6-8 4 4 4-6 6 10z" fill="#163d32" stroke="none"/>
+    <path d="M87 159h66q0 17-13 17h-40q-13 0-13-17z" fill="#447c74"/>
+  </g>
+</svg>

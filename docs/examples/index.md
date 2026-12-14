@@ -7,7 +7,13 @@ sidebar:
 Each [example application](../../examples/README.md) lives in its own directory under `examples/`.
 Follow the source links below to read the code without running it.
 
-## Try an example locally
+## Tutorial starter
+
+Build [Waypoint Outfitters](../tutorial/index.md) from the [storefront starter](../../examples/storefront/README.md)
+(`storefront`). Change the heading on the [homepage](../../examples/storefront/routes/home.tsx) in your
+working copy, then compare it with a fresh copy.
+
+## Run an example as a contributor
 
 After [setting up the repository](../../CONTRIBUTING.md), run these commands from the repository root.
 Replace `basic` with any directory name below to try a different app.

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Teal Alder dome tent</title>
+  <ellipse cx="120" cy="173" rx="105" ry="9" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M52 92 14 161m173-65 39 59" stroke="#cd8038"/>
+    <path d="M22 149Q40 44 112 44q87 0 107 112l-75 20z" fill="#447c74"/>
+    <path d="M55 156Q67 47 112 44q49 2 74 119l-42 13z" fill="#75a699"/>
+    <path d="M59 157q35-67 47-72 28 2 60 78l-22 13z" fill="#163d32"/>
+    <path d="m106 85 13 84 25 7 22-13q-32-76-60-78z" fill="#28594c"/>
+    <path d="M22 149Q56 45 112 44q82 7 107 112M55 156q47-95 51-71 20 67 80 78" fill="none"/>
+    <path d="M55 156q37-81 51-71-11 65-51 71z" fill="#efb653"/>
+    <path d="M106 85q16 56 80 78-21-63-80-78z" fill="#d96939"/>
+    <path d="m22 143 122 21 74-17 1 9-75 20-122-21z" fill="#163d32"/>
+    <path d="m78 65 28-14 21 10-28 11z" fill="#fff9e9"/>
+  </g>
+</svg>

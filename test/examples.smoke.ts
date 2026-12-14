@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
+import { starter } from '../examples/storefront/checkpoints/create.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
 const examples = new URL('../examples/', import.meta.url)
@@ -11,14 +12,17 @@ type Destination = {
   shows: string
   path: string
   headers?: Record<string, string>
-  /** Sample data that only reaches the page when that worked. The document renders it, and Flight sends it. */
+  /** Visible content that identifies the page in the rendered document. */
   content: string
+  /** A static client view's text lives in its JS bundle. Flight sends the route reference instead. */
+  flightContent?: string
   /** Sample data that only the server has. No script that the browser loads contains it. */
   serverOnly?: string
 }
 
 /** One page for each example where its concept is at work, and content that appears only when it worked. */
 const destinations: Record<string, Destination> = {
+  storefront: { shows: 'the Waypoint Outfitters homepage', ...starter, flightContent: './routes/home.tsx' },
   basic: { shows: 'loaded and selected todos', path: '/', content: 'Add a todo of your own' },
   'file-routing': {
     shows: 'a book from a dynamic file route',
@@ -70,7 +74,9 @@ test('every example has a destination', () => {
   assert.deepEqual(Object.keys(destinations).sort(), names.sort())
 })
 
-for (const [name, { shows, path, headers = {}, content, serverOnly }] of Object.entries(destinations)) {
+for (const [name, destination] of Object.entries(destinations)) {
+  const { shows, path, headers = {}, content, flightContent = content, serverOnly } = destination
+
   test(`the built ${name} example serves ${shows} through waypoint-server`, async () => {
     const application = new URL(`${name}/`, examples)
     assert.ok(existsSync(new URL('dist/server.mjs', application)), `Build ${name} first with pnpm build`)
@@ -102,7 +108,7 @@ for (const [name, { shows, path, headers = {}, content, serverOnly }] of Object.
 
       assert.equal(navigation.status, 200)
       assert.match(navigation.headers.get('content-type') ?? '', /^text\/x-component\b/i)
-      assert.ok((await navigation.text()).includes(content), `The Flight response should send "${content}"`)
+      assert.ok((await navigation.text()).includes(flightContent), `The Flight response should send "${flightContent}"`)
     })
 
     if (!serverOnly) return
