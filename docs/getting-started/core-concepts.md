@@ -43,6 +43,17 @@ strings. Your app supplies defaults and validates these values.
 At `/projects/42/tasks`, a project route can render a header and a nested tasks route can render the
 list below it. The parent places the child page in its UI by rendering `children`.
 
+```ts title="routes.ts"
+import { defineRoutes, index, route } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([
+  route('projects/:projectId', './project.tsx', [
+    index('./overview.tsx'), // /projects/42
+    route('tasks', './tasks.tsx'), // /projects/42/tasks
+  ]),
+])
+```
+
 - A **layout** shares UI across child routes. The `layout` helper adds a parent without adding a URL segment.
 - An **index route** is the default child at its parent's URL. A project overview at `/projects/42`
   can occupy the same space as the task list at `/projects/42/tasks`.
@@ -64,8 +75,20 @@ Opening a URL directly requests an HTML document. During **client navigation**, 
 the destination from the server and updates the existing document. A shared layout can stay mounted
 while its child changes.
 
-- `Link` renders an HTML anchor. With `to="/books/:id"` and `params={{ id: '42' }}`, the link points
-  to `/books/42` and works even before React starts.
+`Link` renders an HTML anchor. This link points to `/books/42?tab=reviews` and works even before
+React starts.
+
+```tsx
+import { Link } from '@reduxjs/waypoint'
+
+const id = '42'
+const reviews = (
+  <Link to="/books/:id" params={{ id }} search={{ tab: 'reviews' }}>
+    Read reviews
+  </Link>
+)
+```
+
 - `useNavigate()` returns a function for navigating from code. The `replace` option replaces the
   current browser history entry.
 - `useNavigation()` reports a pending navigation or refresh and its destination.
@@ -75,24 +98,55 @@ while its child changes.
 A **loader** reads data on the server. Waypoint starts the matched route loaders in parallel.
 Each loader can use the request, URL inputs, request context, and store.
 
+<!-- typecheck
+```ts group="issues" title="issues.server.ts"
+export declare function listIssues(): Promise<{ title: string; assignedToMe: boolean }[]>
+```
+-->
+
+```tsx group="issues" title="issues.tsx"
+import { listIssues } from './issues.server'
+
+export async function loader() {
+  return { issues: await listIssues() }
+}
+```
+
 A **selector** is an optional, synchronous `select` function. It can combine loader results with
-URL inputs and Redux state. For example, a loader might return every issue in a project while
-a selector applies an **Assigned to me** preference. Changing that preference in the store can
-update the list without fetching the issues again.
+URL inputs and Redux state. In the same route module, this selector applies an **Assigned to me**
+preference.
+
+```ts group="issues"
+import type { SelectArgs } from '@reduxjs/waypoint'
+
+type Inputs = SelectArgs<typeof import('./issues')>
+type State = { onlyMine: boolean }
+
+export function select(state: State, { loaderData }: Inputs) {
+  const { issues } = loaderData
+  if (!state.onlyMine) return { issues }
+
+  return { issues: issues.filter((issue) => issue.assignedToMe) }
+}
+```
 
 - `loaderData` is the original object returned by the loader. It still contains every issue.
-- `data` is the selector's result, or the loader's result when there's no selector. Waypoint resolves
-  top-level promises in `data` before rendering the component.
+- `data` is the selector's result. Changing `onlyMine` updates `data.issues` without fetching the issues again.
+
+Without a selector, `data` comes from the loader. In both cases, Waypoint resolves top-level promises
+in `data` before rendering the component.
 
 ### Ancestor data
 
 An **ancestor** is a route higher in the matched tree. A tasks page can reuse the project its parent
-loaded. Both lookups take the parent's full pattern, such as `/projects/:projectId`, and its module type.
+loaded. Both lookups take the parent's full pattern and its module type, here called `Project`.
 
-- In a [client component](../../examples/ancestor-data/routes/overview.tsx), `useRouteData` reads an
-  enclosing client route's `params`, `search`, `loaderData`, and displayed `data`.
-- In a [route selector](../../examples/ancestor-data/routes/tasks.tsx), the `routeData` argument
-  provides the ancestor's URL inputs and `loaderData`. The child can make its own selection from those values.
+- In a [client component](../../examples/ancestor-data/routes/overview.tsx),
+  `useRouteData<Project>('/projects/:projectId')` reads an enclosing client route's `params`,
+  `search`, `loaderData`, and displayed `data`.
+- In a [route selector](../../examples/ancestor-data/routes/tasks.tsx),
+  `routeData<Project>('/projects/:projectId')` reads the ancestor's URL inputs and `loaderData`.
+  The child can make its own selection from those values.
 
 ## Actions and forms
 
@@ -100,9 +154,28 @@ An **action** is a server operation, such as renaming a project. A route with a 
 each operation with `action` in its `actions` export. The component calls it through the `actions` prop.
 The handler is responsible for validating input and checking permissions before saving a change.
 
-`Form` submits named text fields to a route action, even with JavaScript disabled. A handler can
-report validation issues with `response` and status `'unprocessable_content'` (422). The action's
-`preserve` option names the fields the form can [show again for correction](../../examples/forms/routes/contact.tsx).
+<!-- typecheck
+```ts group="rename" title="projects.server.ts"
+import type { ActionArgs } from '@reduxjs/waypoint'
+
+export declare function renameProject(input: { name: string }, args: ActionArgs): Promise<void>
+```
+-->
+
+```tsx group="rename" title="project.tsx"
+import { action } from '@reduxjs/waypoint'
+import { renameProject } from './projects.server'
+
+export const actions = {
+  rename: action({ handler: renameProject, preserve: ['name'] }),
+}
+```
+
+In the component, `<Form action={actions.rename}>` submits named text fields to `renameProject`,
+even with JavaScript disabled. An `<input name="name" />` supplies the handler's `input.name`.
+
+A handler can report validation issues with `response` and status `'unprocessable_content'` (422).
+`preserve` names the fields the form can [show again for correction](../../examples/forms/routes/contact.tsx).
 
 ### Revalidation
 
@@ -110,8 +183,19 @@ report validation issues with `response` and status `'unprocessable_content'` (4
 It happens by default after a successful action. Renaming a project can update both the page title
 and the name in a parent layout, even if only the page has an edit form.
 
-`useRevalidate()` returns a function for requesting a refresh. An action can opt out of the usual
-refresh with `revalidate: false`, for example when the app refreshes a query cache itself.
+`useRevalidate()` returns a function for requesting a refresh.
+
+```tsx
+import { useRevalidate } from '@reduxjs/waypoint'
+
+function RefreshButton() {
+  const refresh = useRevalidate()
+  return <button onClick={refresh}>Refresh</button>
+}
+```
+
+An action can opt out of the usual refresh with `revalidate: false`, for example when the app
+refreshes a query cache itself.
 
 ## Components and rendering
 
@@ -121,8 +205,9 @@ their parents include them in JSX.
 ### Managed components
 
 A **managed component** can have its own loader, selector, and fallback views. Its loader receives
-props from the caller. A [product card](../../examples/managed-components/components/ProductCard.tsx)
-can load by product ID, so adding a card to a comparison doesn't require a new route or a page refresh.
+props from the caller. With `<ProductCard productId="kettle" />`, the
+[card's loader](../../examples/managed-components/components/ProductCard.tsx) reads `'kettle'` from
+`props.productId`. Adding a card to a comparison doesn't require a new route or a page refresh.
 Actions and middleware belong to routes.
 
 ### React Server Components
@@ -140,16 +225,45 @@ the checkbox. The code that reads and formats the article stays on the server.
 When a route loader awaits a slow query, the whole page waits. Returning the promise as a field of
 the loader result lets Waypoint send the first part of the page and **stream** the value later.
 
-For example, a [dashboard](../../examples/streaming/routes/project.tsx) can display a summary while
-activity loads. Its selector uses `read` to wait for the summary and leaves the activity promise in
-`loaderData`. A child reads that promise with React's `use` inside a `Suspense` boundary, so only
-the activity panel waits.
+For example, a dashboard can start two requests together without waiting for either to finish.
+
+<!-- typecheck
+```ts group="streaming" title="reports.server.ts"
+export declare function readSummary(): Promise<{ openTasks: number }>
+export declare function readActivity(): Promise<string[]>
+```
+-->
+
+```tsx group="streaming" title="dashboard.tsx"
+import { readActivity, readSummary } from './reports.server'
+
+export function loader() {
+  return { summary: readSummary(), activity: readActivity() }
+}
+```
+
+In the [dashboard example](../../examples/streaming/routes/project.tsx), the selector calls
+`read(loaderData.summary)` to wait for just the summary. A child reads `loaderData.activity`
+with React's `use` inside a `Suspense` boundary, so only the activity panel waits.
 
 ### Pending states and errors
 
 - `Pending` shows a temporary view for a route or managed component while its data loads.
 - `ErrorBoundary` shows a fallback if loading or selection fails. When Waypoint can identify the
   loader responsible for the failure, the boundary receives a `retry` function.
+
+```tsx
+import type { ErrorBoundaryProps } from '@reduxjs/waypoint'
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <div role="alert">
+      {error.message}
+      {retry && <button onClick={retry}>Try again</button>}
+    </div>
+  )
+}
+```
 
 ## Middleware and request context
 
@@ -158,14 +272,35 @@ matched route middleware from parent to child. Middleware can redirect a signed-
 loaders run, or call `next()` and add headers to the response.
 
 **Request context** shares server-only values within one request. Middleware can look up the
-signed-in user once and store it under a key created with `createContextKey`. Loaders and actions
-can then read that user from `context`.
+signed-in user once and store their ID under a key created with `createContextKey`.
+
+<!-- typecheck
+```ts group="session" title="session.server.ts"
+export declare function findUserId(request: Request): Promise<string | null>
+```
+-->
+
+```ts group="session" title="middleware.server.ts"
+import { createContextKey } from '@reduxjs/waypoint'
+import type { RequestMiddleware } from '@reduxjs/waypoint'
+import { findUserId } from './session.server'
+
+export const userId = createContextKey<string | null>('user ID')
+
+export const middleware: RequestMiddleware[] = [
+  async ({ request, context }) => {
+    context.set(userId, await findUserId(request))
+  },
+]
+```
+
+Loaders and actions can then call `context.get(userId)` with that same key.
 
 ### Responses and redirects
 
-- `response` lets a route loader set the page's status and headers while still rendering the component.
-  A missing product can render inside the store layout with status `'not_found'` (404).
-- `redirect` sends the visitor to another path in the app, such as `/sign-in`.
+- `response({ product: null }, { status: 'not_found' })` lets a route loader return a 404 status
+  while the page renders a missing product inside the store layout.
+- `redirect('/sign-in')` sends the visitor to another path in the app.
 - A native Fetch `Response` can answer the request directly, for example with a file download.
 
 ## Redux and RTK Query
@@ -181,13 +316,14 @@ when you need it.
 | Redux store           | A display preference shared by several pages |
 | Persistent storage    | An order someone can open again tomorrow     |
 
-**RTK Query** is Redux Toolkit's data fetching and caching library. With an API registered in
-`defineStore`, a loader can populate the cache on the server and a component can
+**RTK Query** is Redux Toolkit's data fetching and caching library. With an API registered through
+`defineStore({ apis: [weatherApi] })`, a loader can populate the cache on the server and a component can
 [reuse the same entry in the browser](../guides/redux.md#reuse-a-query-result).
 
 ## TypeScript
 
 `RouteProps` and `ComponentProps` infer the data a view receives from its module's exports.
+For example, `RouteProps<typeof import('./project')>` infers both `data` and `actions` for a project page.
 The action handler's first parameter determines what callers can pass. Optional
 [route registration](../guides/typescript.md) lets TypeScript check templates like `/books/:id`
 against your route configuration.
