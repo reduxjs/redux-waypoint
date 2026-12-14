@@ -6,6 +6,9 @@ import type { User } from './session'
  */
 export type Note = { id: string; ownerId: string; title: string; body: string }
 
+// Demo only. This process loses its entries on restart and only removes them on explicit sign-out.
+export const signedInUsers = new Map<string, User>()
+
 const users: User[] = [
   { id: 'ada', name: 'Ada' },
   { id: 'grace', name: 'Grace' },

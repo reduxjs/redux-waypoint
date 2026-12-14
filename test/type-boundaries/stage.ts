@@ -32,6 +32,7 @@ export async function withConsumer(run: (directory: string) => void | Promise<vo
       '@types/node',
       '@types/react',
       '@reduxjs/toolkit',
+      'cookie',
       'react',
       'react-dom',
       'react-redux',

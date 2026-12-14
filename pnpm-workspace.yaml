@@ -17,6 +17,7 @@ catalog:
   '@types/react-dom': 19.3.0
   '@vitejs/plugin-rsc': 0.5.39
   astro: 7.5.1
+  cookie: ^2.0.2
   magic-string: ^1.4.5
   markdown-it: 15.0.3
   oxc-parser: 0.156.0

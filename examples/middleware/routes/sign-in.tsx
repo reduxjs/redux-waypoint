@@ -2,8 +2,8 @@ import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { action, Form } from '@reduxjs/waypoint'
 
-import { findUser, listUsers } from '../notebook.server'
-import { currentUser, signedInCookie } from '../session'
+import { findUser, listUsers, signedInUsers } from '../notebook.server'
+import { currentUser, sessionCookie } from '../session'
 
 type Module = typeof import('./sign-in')
 
@@ -33,15 +33,13 @@ export const actions = {
       const user = typeof input?.user === 'string' && findUser(input.user)
       if (!user) throw new Response('There is no such demo user.', { status: 400 })
 
-      // DEMO ONLY: anyone can sign in as anyone, and the cookie holds the user's ID in plain text. A real application
-      // checks credentials here and sets a signed session cookie.
-      throw new Response(null, {
-        status: 303,
-        headers: {
-          Location: returnAddress(request, search.next),
-          'Set-Cookie': signedInCookie(user.id),
-        },
-      })
+      // Demo only. Anyone can choose either user without proving their identity.
+      const target = returnAddress(request, search.next)
+      const answer = new Response(null, { status: 303, headers: { Location: target } })
+      const id = crypto.randomUUID()
+      signedInUsers.set(id, user)
+      sessionCookie.set(answer.headers, id)
+      throw answer
     },
   }),
 }

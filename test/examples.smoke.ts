@@ -11,7 +11,7 @@ type Destination = {
   /** What the page shows working, for the test's name. */
   shows: string
   path: string
-  headers?: Record<string, string>
+  headers?: (origin: string) => Promise<Record<string, string>>
   /** Visible content that identifies the page in the rendered document. */
   content: string
   /** A static client view's text lives in its JS bundle. Flight sends the route reference instead. */
@@ -54,7 +54,8 @@ const destinations: Record<string, Destination> = {
   middleware: {
     shows: 'a note its signed-in owner can read',
     path: '/notes/1',
-    headers: { Cookie: 'demo-session=ada' },
+    headers: signInToNotebook,
+    serverOnly: 'demo-session',
     content: 'The engine could weave algebraic patterns.',
   },
   forms: { shows: 'a contact’s edit form', path: '/contacts/3', content: 'katherine@example.com' },
@@ -75,7 +76,7 @@ test('every example has a destination', () => {
 })
 
 for (const [name, destination] of Object.entries(destinations)) {
-  const { shows, path, headers = {}, content, flightContent = content, serverOnly } = destination
+  const { shows, path, content, flightContent = content, serverOnly } = destination
 
   test(`the built ${name} example serves ${shows} through waypoint-server`, async () => {
     const application = new URL(`${name}/`, examples)
@@ -83,6 +84,7 @@ for (const [name, destination] of Object.entries(destinations)) {
 
     await withBuiltExample(application, async (origin) => {
       const url = new URL(path, origin)
+      const headers = (await destination.headers?.(origin)) ?? {}
 
       // The destination answers itself. A redirect, such as to sign in, isn't the page under test.
       const document = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
@@ -184,9 +186,60 @@ test('the book catalog applies its own defaults and rejects unsupported filters 
   })
 })
 
+async function signInToNotebook(origin: string) {
+  const url = new URL('/sign-in', origin)
+  const html = await (await fetch(url)).text()
+  const field = /name="(\$waypoint-action:[^"]+:signIn)"/.exec(html)?.[1]
+  assert.ok(field)
+
+  const answer = await fetch(url, {
+    method: 'POST',
+    headers: { Origin: origin },
+    body: new URLSearchParams({ [field]: '', user: 'ada' }),
+    redirect: 'manual',
+  })
+  assert.equal(answer.status, 303)
+
+  const [cookie] = answer.headers.getSetCookie()
+  assert.ok(cookie)
+  assert.match(cookie, /^demo-session=[\da-f-]{36}; Max-Age=604800; Path=\/; HttpOnly; SameSite=Lax$/)
+  return { Cookie: cookie.split(';')[0]! }
+}
+
+test('only the notebook’s live lookup key opens a private note', async () => {
+  await withBuiltExample(new URL('middleware/', examples), async (origin) => {
+    const note = new URL('/notes/1', origin)
+    const headers = await signInToNotebook(origin)
+    const page = await fetch(note, { headers })
+    const html = await page.text()
+    assert.equal(page.status, 200)
+    assert.ok(!html.includes(headers.Cookie.slice('demo-session='.length)))
+    assert.ok(page.headers.getSetCookie()[0]?.startsWith(headers.Cookie + ';'))
+
+    const field = /name="(\$waypoint-action:[^"]+:signOut)"/.exec(html)?.[1]
+    assert.ok(field)
+    const answer = await fetch(note, {
+      method: 'POST',
+      headers: { ...headers, Origin: origin },
+      body: new URLSearchParams({ [field]: '' }),
+      redirect: 'manual',
+    })
+    assert.equal(answer.status, 303)
+    assert.deepEqual(answer.headers.getSetCookie(), [
+      'demo-session=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax',
+    ])
+
+    for (const Cookie of [headers.Cookie, 'demo-session=ada']) {
+      const denied = await fetch(note, { headers: { Cookie }, redirect: 'manual' })
+      assert.equal(denied.status, 303)
+      assert.match(denied.headers.get('Location') ?? '', /^\/sign-in\?/)
+    }
+  })
+})
+
 test('sign-in accepts a single return address on the same site', async () => {
   await withBuiltExample(new URL('middleware/', examples), async (origin) => {
-    const options = { headers: { Cookie: 'demo-session=ada' }, redirect: 'manual' } as const
+    const options = { headers: await signInToNotebook(origin), redirect: 'manual' } as const
 
     for (const [next, expected] of [
       ['/notes/1?view=full', '/notes/1?view=full'],

@@ -1,9 +1,11 @@
+import { once } from 'node:events'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
+import { createWaypointServer } from '../../waypoint-server/src'
 import { defineRoutes, layout, route } from '../../waypoint/src/index'
 import { waypoint } from '../src'
 import { sessionToken } from './fixtures/loader-responses/shell'
@@ -49,16 +51,40 @@ function requestReport(id: string, kind: keyof typeof requestHeaders) {
   return handle(new Request(`https://example.com/reports/${id}`, { headers: requestHeaders[kind] }))
 }
 
+const reportCookies = [`session=${sessionToken}; Path=/; HttpOnly; SameSite=Lax`, 'theme=dark; Path=/; SameSite=Lax']
+
+test('the standalone HTTP server preserves each cookie on a document and a loader redirect', async () => {
+  const server = await createWaypointServer(directory, '.')
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
+
+    for (const [id, status] of [
+      ['q3', 202],
+      ['moved', 302],
+    ] as const) {
+      const answer = await fetch(`http://127.0.0.1:${address.port}/reports/${id}`, { redirect: 'manual' })
+      expect(answer.status).toBe(status)
+      expect(answer.headers.getSetCookie()).toEqual(reportCookies)
+      await answer.body?.cancel()
+    }
+  } finally {
+    const closed = once(server, 'close')
+    server.close()
+    await closed
+  }
+})
+
 test('a document has the routes’ status and headers, and the session token only in Set-Cookie', async () => {
   const page = await requestReport('missing', 'document')
   const html = await page.text()
 
   expect(page.status).toBe(404)
   expect(page.headers.get('Content-Type')).toMatch(/^text\/html/)
-  expect(page.headers.getSetCookie()).toEqual([
-    `session=${sessionToken}; HttpOnly; SameSite=Lax; Path=/`,
-    'theme=dark; Path=/',
-  ])
+  expect(page.headers.getSetCookie()).toEqual(reportCookies)
   expect(page.headers.get('Cache-Control')).toBe('private, max-age=60')
   expect(page.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component, X-Waypoint-Revalidate')
 
@@ -77,7 +103,7 @@ test.each(['navigation', 'revalidation'] as const)(
     expect(answer.status).toBe(404)
     expect(answer.headers.get('Content-Type')).toBe('text/x-component')
     expect(answer.headers.get('Cache-Control')).toBe('no-store')
-    expect(answer.headers.getSetCookie()).toHaveLength(2)
+    expect(answer.headers.getSetCookie()).toEqual(reportCookies)
     expect(answer.headers.get('Vary')).toBe('Cookie, accept, X-Waypoint-Component, X-Waypoint-Revalidate')
     // The browser renders the route's view from its unwrapped record.
     expect(body).toContain('["report",null]')
@@ -162,7 +188,7 @@ test.each(['document', 'navigation'] as const)('a loader’s thrown Response ans
   // renews the session.
   expect(answer.headers.get('Content-Type')).toBe('text/plain;charset=UTF-8')
   expect(answer.headers.get('Cache-Control')).toBeNull()
-  expect(answer.headers.getSetCookie()).toHaveLength(2)
+  expect(answer.headers.getSetCookie()).toEqual(reportCookies)
   expect(answer.headers.get('Vary')).toBe('Accept, X-Waypoint-Component, X-Waypoint-Revalidate')
 })
 
@@ -173,7 +199,7 @@ test.each(['document', 'navigation', 'revalidation'] as const)('a loader redirec
   expect(answer.headers.get(kind === 'navigation' ? 'X-Waypoint-Redirect' : 'Location')).toBe(
     'https://example.com/reports/q3',
   )
-  expect(answer.headers.getSetCookie()).toHaveLength(2)
+  expect(answer.headers.getSetCookie()).toEqual(reportCookies)
 })
 
 test('HEAD has the status and headers that GET has, without rendering', async () => {

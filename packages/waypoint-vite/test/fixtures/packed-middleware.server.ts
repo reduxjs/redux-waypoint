@@ -1,5 +1,7 @@
 import type { RequestMiddleware } from '@reduxjs/waypoint'
 
+import { createCookie } from '@reduxjs/waypoint'
+
 import { summaryArchive } from './packed-store'
 
 /** Only the server build may have the archive's text, which the client asset check looks for. */
@@ -7,9 +9,17 @@ const openArchive: RequestMiddleware = ({ context }) => {
   context.set(summaryArchive, { read: async () => 'packed-query-implementation-only' })
 }
 
-const markResponse: RequestMiddleware = async (_args, next) => {
+const theme = createCookie('packed-theme')
+const notice = createCookie('packed-notice')
+
+const markResponse: RequestMiddleware = async ({ request }, next) => {
   const response = await next()
   response.headers.set('X-Packed-Middleware', 'app')
+
+  if (theme.get(request) === 'dark') {
+    theme.set(response.headers, 'dark')
+    notice.clear(response.headers)
+  }
 }
 
 const echoUpload: RequestMiddleware = async ({ request }) => {
