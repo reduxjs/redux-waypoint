@@ -13,7 +13,7 @@ import { ResettableFields } from './resettable-fields'
 // Only hydrated submissions report callback errors. Core also compiles without browser globals.
 declare function reportError(error: unknown): void
 
-/** Raw, pre-validation values. Even a scalar schema field can have been submitted more than once. */
+/** Raw, pre-validation values. Even a scalar field can have been submitted more than once. */
 type FormValues<Field extends string> = { readonly [Name in Field]?: FormFields[string] }
 
 /**
@@ -66,15 +66,15 @@ type AcceptsField<Value> = unknown extends Value ? true : [Extract<Value, string
 type IsIndexKey<Key> = string extends Key ? true : number extends Key ? true : symbol extends Key ? true : false
 
 /**
- * An index signature whose values are `never` admits no field, so a form satisfies it by sending none. Zod infers one
- * for `z.object({})`. A declared field of type `never` can't be satisfied, so it still fails.
+ * An index signature whose values are `never` admits no field, so a form satisfies it by sending none.
+ * A declared field of type `never` can't be satisfied, so it still fails.
  */
 type AcceptsKey<Key, Value> = [Value] extends [never] ? IsIndexKey<Key> : AcceptsField<Value>
 
 /**
- * A form always sends an object of fields, so the schema's input must be an object whose fields each accept a
- * string. A field typed `unknown`, as coercing schemas declare it, can parse what arrives. An input
- * of `never` means TypeScript didn't infer the action, as when `createElement` receives Form, so it isn't checked.
+ * A form always sends an object of fields, so the action's input must be an object whose fields each accept a
+ * string. A handler can narrow an `unknown` field. An input of `never` means TypeScript didn't infer the action,
+ * as when `createElement` receives Form, so it isn't checked.
  */
 type AcceptsFields<Input> = unknown extends Input
   ? true
@@ -96,7 +96,7 @@ type AcceptsFields<Input> = unknown extends Input
 type CheckedAction<Call extends RouteActionCall> =
   AcceptsFields<Parameters<Call>[0]> extends true
     ? unknown
-    : { action: 'A Form sends an object of text fields, so its action’s input schema must accept a string for each.' }
+    : { action: 'A Form sends an object of text fields, so its action must accept a string for each.' }
 
 type FormAttributes = Omit<ComponentPropsWithRef<'form'>, 'action' | 'method' | 'encType' | 'target' | 'children'>
 
@@ -153,8 +153,8 @@ type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: o
  * While a submission is pending, the Form ignores another.
  *
  * Each field becomes a string, or an array of strings when the form sends it more than once. Empty fields stay empty
- * strings, line breaks are LF, and unchecked checkboxes are absent. Names aren't nested. The schema coerces fields to
- * other types. URL-encoded forms can't send files, so a file field sends its name.
+ * strings, line breaks are LF, and unchecked checkboxes are absent. Names aren't nested. The handler can convert them
+ * to other types. URL-encoded forms can't send files, so a file field sends its name.
  *
  * The Form renders its contents again from each answer, so default values apply after the reset, including a
  * select's. An answer belongs to the page visit that submitted it. Every Form for the same action starts with the

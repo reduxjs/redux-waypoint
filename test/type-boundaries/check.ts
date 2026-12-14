@@ -66,11 +66,12 @@ async function checkCompiler(directory: string) {
   const declaration = await readFile(join(directory, 'dist/server/project.d.ts'), 'utf8')
   assert.match(declaration, /\bmiddleware: RequestMiddleware<Module>\[\]/)
   assert.match(declaration, /\bactions: \{\s+rename: (?:import\("@reduxjs\/waypoint"\)\.)?Action</)
-  assert.doesNotMatch(declaration, /waypoint-probe-db|\.\/session/)
+  assert.match(declaration, /ResponseRecord<[^]*?"issues", 422>/)
+  assert.doesNotMatch(declaration, /waypoint-probe-db|\.\/session|@standard-schema/)
 
   // A loader's response() result names Waypoint's public type in the route's declaration.
   const report = await readFile(join(directory, 'dist/server/report.d.ts'), 'utf8')
-  assert.match(report, /\bResponseRecord<\{\s+title: null;\s+\}(?:, "title")?>/)
+  assert.match(report, /\bResponseRecord<\{\s+title: null;\s+\}(?:, "title"(?:, number)?)?>/)
   assert.match(report, /(?:import\("@reduxjs\/waypoint"\)\.)?ResponseRecord\b/)
   assert.doesNotMatch(report, /undici|\/dist\/|modules\/response/)
 

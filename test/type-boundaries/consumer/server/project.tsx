@@ -2,7 +2,7 @@ import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs 
 
 import type { AppStore } from './store'
 
-import { action } from '@reduxjs/waypoint'
+import { action, response } from '@reduxjs/waypoint'
 import { basename } from 'node:path'
 import { findProject } from 'waypoint-probe-db'
 import { z } from 'zod'
@@ -25,12 +25,16 @@ export function loader({ params, request, store, context }: LoaderArgs<Module, A
   }
 }
 
-// The schema reads `pinned` as text and parses it to a boolean, so the browser and the handler see different types.
+const renameInput = z.object({ name: z.string().trim().min(1), pinned: z.stringbool().optional() })
 export const actions = {
   rename: action({
-    input: z.object({ name: z.string().trim().min(1), pinned: z.stringbool().optional() }),
     preserve: ['name'],
-    async handler({ name, pinned }, { params, context }: ActionArgs<Module, AppStore>) {
+    async handler(input: z.input<typeof renameInput>, { params, context }: ActionArgs<Module, AppStore>) {
+      const parsed = renameInput.safeParse(input)
+      if (!parsed.success)
+        return response({ issues: [{ path: ['name'], message: 'Invalid name.' }] }, { status: 'unprocessable_content' })
+
+      const { name, pinned } = parsed.data
       const row = findProject(params.projectId ?? name)
 
       return { id: row.id, name, pinned: pinned ?? false, renamedBy: context.get(currentSession).name }
@@ -39,28 +43,24 @@ export const actions = {
   refresh: action({ handler: (_input, { store }) => ({ path: store.getState().waypoint.pathname }) }),
   // A form sends text, so a Form can't submit an input that must already be a number.
   reorder: action({
-    input: z.object({ position: z.number().int() }),
-    handler: ({ position }) => ({ position }),
+    handler: ({ position }: { position: number }) => ({ position }),
   }),
   // The browser shows the saved note from the answer, so the page doesn't refresh.
   note: action({
-    input: z.object({ text: z.string().trim().min(1) }),
     revalidate: false,
-    handler: ({ text }) => ({ text, savedAt: 1 }),
+    handler: ({ text }: { text: string }) => ({ text: text.trim(), savedAt: 1 }),
   }),
 }
 
 void action({
-  input: z.object({ name: z.string() }),
   // @ts-expect-error An action can preserve only fields its input names.
   preserve: ['nmae'],
-  handler() {},
+  handler(_input: { name: string }) {},
 })
 
 // run.ts loads this module, and action() would reject the option when it ran, so only the compiler sees this one.
 void (() =>
   action({
-    input: z.object({ name: z.string() }),
     // @ts-expect-error The option is true or false, not a policy name.
     revalidate: 'none',
     handler() {},

@@ -14,11 +14,16 @@ type Route<Loader> = { loader: Loader }
 type LoaderReason =
   'Return a plain record from every loader branch. Only route loaders can answer with Response or response().'
 
-test('response() takes a loader record and the standard ResponseInit', () => {
+test('response() accepts standard response options and canonical status names', () => {
   expectTypeOf(response({ user })).toEqualTypeOf<ResponseRecord<{ user: User }>>()
-  expectTypeOf(response<{ user: User }>)
-    .parameter(1)
-    .toEqualTypeOf<ResponseInit | undefined>()
+  expectTypeOf<ResponseInit>().toExtend<NonNullable<Parameters<typeof response<{ user: User }>>[1]>>()
+  response({ user }, { status: 'created' })
+  response({ user }, { status: 'not_found', statusText: 'Missing', headers: { 'X-User': '1' } })
+  response({ user }, { status: 'non_authoritative_information' })
+  // @ts-expect-error Only canonical names are accepted.
+  response({ user }, { status: 'unprocessable_entity' })
+  // @ts-expect-error Unknown names are not valid HTTP statuses.
+  response({ user }, { status: 'missing' })
 
   response({ user }, { status: 404, statusText: 'Not Found' })
   response({ user }, { headers: new Headers({ 'Set-Cookie': 'session=token; HttpOnly' }) })
@@ -35,7 +40,7 @@ test('response() takes a loader record and the standard ResponseInit', () => {
 
   // @ts-expect-error A header list has name and value pairs.
   response({ user }, { headers: [['Set-Cookie']] })
-  // @ts-expect-error The status is a number.
+  // @ts-expect-error A numeric status must be a number.
   response({ user }, { status: '404' })
 })
 

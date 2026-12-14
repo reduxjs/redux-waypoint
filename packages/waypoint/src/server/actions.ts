@@ -1,5 +1,3 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec'
-
 import type { FormFields } from '../actions/form-fields'
 import type { Action } from '../modules/action'
 import type { ActionArgs, ActionIssue } from '../modules/module-types'
@@ -23,13 +21,13 @@ import {
 import { releaseQueries } from '../internal/query-cache'
 import { isAction } from '../modules/action'
 import { isPlainRecord } from '../modules/promise-reader'
-import { discardResponse } from '../modules/response'
+import { discardResponse, readResponseRecord } from '../modules/response'
 import { copyResponse } from './middleware'
 import { waitForRequestWork } from './request-work'
 import { setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
 
-export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionArgs<unknown, DocumentStore>>
+export type BoundAction = Action<unknown, unknown, ActionArgs<unknown, DocumentStore>>
 
 /**
  * An action request that passed the protocol checks. The middleware chain decides whether it runs. Waypoint's fetch
@@ -38,7 +36,7 @@ export type BoundAction = Action<StandardSchemaV1 | undefined, unknown, ActionAr
 export type ActionRequest = { ownerId: string; name: string; input: unknown; body: string; answer: 'data' | 'document' }
 
 /**
- * A native form submission that failed its action's schema. The page it renders shows the issues and only the fields
+ * A native form submission the handler found invalid. The page it renders shows the issues and only the fields
  * the action preserves.
  */
 export type FormSubmission = { owner: string; name: string; issues: readonly ActionIssue[]; values: FormFields }
@@ -223,12 +221,19 @@ async function readFormSubmission(incoming: Request, bodyRequest: Request): Prom
   return { ...identity, input: readFormFields(fields), body, answer: 'document' }
 }
 
-/** Standard Schema paths can use symbols and path segment objects. Send the keys JSON can represent. */
-function publicIssue({ message, path }: StandardSchemaV1.Issue): ActionIssue {
-  const keys = path?.map((segment) => (typeof segment === 'object' ? segment.key : segment))
-  if (!keys?.length) return { message }
+// Send only the fields of ActionIssue. Validation libraries can attach private input and other metadata.
+function publicIssue(issue: unknown): ActionIssue {
+  if (!isPlainRecord(issue) || typeof issue.message !== 'string') {
+    throw new TypeError('Each action issue must have a string message.')
+  }
 
-  return { message, path: keys.map((key) => (typeof key === 'symbol' ? String(key) : key)) }
+  const { message, path } = issue
+  if (path === undefined) return { message }
+  if (!Array.isArray(path) || !path.every((key) => typeof key === 'string' || Number.isFinite(key))) {
+    throw new TypeError('An action issue path must be an array of strings or numbers.')
+  }
+
+  return { message, path }
 }
 
 /** Only an invalid native submission needs a second, separately authorized page request. */
@@ -254,12 +259,27 @@ function seeOther(request: Request) {
   return new Response(null, { status: 303, headers: { Location: pathname + search } })
 }
 
-/** Empty forms and omitted call arguments both deliver undefined to a handler without an input schema. */
-function validateInput(schema: BoundAction['input'], input: unknown) {
-  if (schema) return schema['~standard'].validate(input)
-  if (input === undefined || (isPlainRecord(input) && Object.keys(input).length === 0)) return { value: undefined }
+function invalidActionResponse(
+  { data, init }: { data: object; init: object },
+  request: ActionRequest,
+  preserve: readonly string[],
+): ActionOutcome {
+  const rawIssues = 'issues' in data ? data.issues : undefined
+  if (!('status' in init) || init.status !== invalidStatus || !Array.isArray(rawIssues)) {
+    throw new TypeError('An action can only return response() with status 422 and an issues array.')
+  }
+  if (Reflect.ownKeys(data).length !== 1 || Reflect.ownKeys(init).some((key) => key !== 'status')) {
+    throw new TypeError('Pass only { issues } and { status: 422 } to response() in an action.')
+  }
 
-  return { issues: [{ message: 'This action does not accept input.' }] }
+  const issues = Array.from(rawIssues, publicIssue)
+  if (request.answer === 'document') {
+    // Read the original submission even if the handler normalized its copy in place.
+    const values = preservedFields(readFormFields(new URLSearchParams(request.body)), preserve)
+    return { invalidSubmission: { owner: request.ownerId, name: request.name, issues, values } }
+  }
+
+  return Response.json({ issues }, { status: invalidStatus, headers: { [actionResultHeader]: 'invalid' } })
 }
 
 /** A successful native answer tells the hydrated caller that its handler ran, even though it has no action data. */
@@ -284,27 +304,10 @@ export async function runAction(
   const reportAction = (error: unknown) =>
     report(error, { phase: 'action', file: module.file, action: actionRequest.name })
   try {
-    const validation = await waitForRequestWork(
-      Promise.resolve(validateInput(action.input, actionRequest.input)),
-      disconnectSignal,
-    )
-    if (validation.issues) {
-      const issues = validation.issues.map(publicIssue)
-      if (actionRequest.answer === 'document') {
-        const values = preservedFields(actionRequest.input as FormFields, action.preserve ?? [])
-        return { invalidSubmission: { owner: actionRequest.ownerId, name: actionRequest.name, issues, values } }
-      }
-
-      requireNoStore()
-      return Response.json({ issues }, { status: invalidStatus, headers: { [actionResultHeader]: 'invalid' } })
-    }
-
-    // Middleware can answer without waiting for the action, and that answer can end while an asynchronous schema runs.
-    // Nothing would send this result, so start no mutation for it.
     if (args.request.signal.aborted) return statusDocument(500)
 
     const store = createStore()
-    const run = async () => action.handler(validation.value, { ...args, store })
+    const run = async () => action.handler(actionRequest.input, { ...args, store })
     const running = run()
 
     // A disconnect stops the wait, but the handler keeps running. Its queries stay live until it finishes.
@@ -321,6 +324,13 @@ export async function runAction(
     })
 
     if (data instanceof Response) return nativeActionResponse(data, actionRequest.answer, reportAction)
+
+    const record = readResponseRecord(data)
+    if (record) {
+      requireNoStore()
+      return invalidActionResponse(record, actionRequest, action.preserve ?? [])
+    }
+
     if (actionRequest.answer === 'document') return seeOther(args.request)
 
     // Without JavaScript, the page always loads again. Waypoint's fetch refreshes it unless the action declines.

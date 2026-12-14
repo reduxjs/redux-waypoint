@@ -201,3 +201,32 @@ test('sign-in accepts a single return address on the same site', async () => {
     await repeated.body?.cancel()
   })
 })
+
+test('the contact action checks submitted fields before changing a contact', async () => {
+  await withBuiltExample(new URL('forms/', examples), async (origin) => {
+    const url = new URL('/contacts/3', origin)
+    const html = await (await fetch(url)).text()
+    const identity = /name="\$waypoint-action:([^"]+:save)"/.exec(html)?.[1]
+    assert.ok(identity)
+
+    function save(email: string | string[]) {
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Waypoint-Action': identity, 'Sec-Fetch-Site': 'same-origin' },
+        body: JSON.stringify({ name: '  Updated name  ', email, phone: '' }),
+      })
+    }
+
+    const invalid = await save(['first@example.com', 'second@example.com'])
+    assert.equal(invalid.status, 422)
+    assert.equal(invalid.headers.get('X-Waypoint-Action-Result'), 'invalid')
+    assert.deepEqual(await invalid.json(), { issues: [{ path: ['email'], message: 'Enter a valid email address.' }] })
+    assert.doesNotMatch(await (await fetch(url)).text(), /Updated name/)
+
+    const saved = await save('updated@example.com')
+    assert.equal(saved.status, 200)
+    assert.equal(saved.headers.get('X-Waypoint-Action-Result'), 'success')
+    await saved.body?.cancel()
+    assert.match(await (await fetch(url)).text(), /value="Updated name"/)
+  })
+})

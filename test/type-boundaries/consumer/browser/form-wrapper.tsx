@@ -16,7 +16,7 @@ export function ProjectForms({ actions }: Pick<RouteProps<typeof ProjectModule>,
         onResult={(result) => {
           if (result.status === 'success') result.data.renamedBy.toUpperCase()
           if (result.status === 'invalid') {
-            // @ts-expect-error The schema accepts pinned, but the action only preserves name.
+            // @ts-expect-error The handler accepts pinned, but the action only preserves name.
             void result.values.pinned
           }
         }}

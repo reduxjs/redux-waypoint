@@ -28,15 +28,15 @@ assert.deepEqual(await result.project, { id: '42', name: 'Project 42' })
 assert.equal(result.path, store.getState().waypoint.pathname)
 assert.deepEqual(result.session, { id: '7', name: 'Ada' })
 
-// Waypoint validates the input before it calls the handler, which receives the parsed value.
-const input = await actions.rename.input['~standard'].validate({ name: ' Renamed ', pinned: 'yes' })
-assert.ok(!input.issues)
-
-const renamed = await actions.rename.handler(input.value, {
-  params: { projectId: '0042' },
-  search: { limit: '10' },
-  request: new Request('https://example.test/projects/42', { method: 'POST' }),
-  store,
-  context,
-})
+// The application parses the text the browser sends.
+const renamed = await actions.rename.handler(
+  { name: ' Renamed ', pinned: 'yes' },
+  {
+    params: { projectId: '0042' },
+    search: { limit: '10' },
+    request: new Request('https://example.test/projects/42', { method: 'POST' }),
+    store,
+    context,
+  },
+)
 assert.deepEqual(renamed, { id: '0042', name: 'Renamed', pinned: true, renamedBy: 'Ada' })

@@ -4,7 +4,6 @@ import type { AppState, AppStore } from '../store'
 
 import { action, useRevalidate } from '@reduxjs/waypoint'
 import { useState } from 'react'
-import * as v from 'valibot'
 
 import { libraryApi, shelf, useGetBookQuery, useWhereAmIQuery } from '../library-api'
 
@@ -29,7 +28,6 @@ export function select(_state: AppState, { loaderData, read }: SelectArgs<Module
 export const actions = {
   /** Check that the book exists with the same query, then borrow it. The page loads again afterward. */
   borrow: action({
-    input: v.object({}),
     async handler(_input, { params, store, context }: ActionArgs<Module, AppStore>) {
       if (!params.id) throw new Error('Missing book ID')
 

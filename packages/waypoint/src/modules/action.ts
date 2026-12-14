@@ -1,13 +1,10 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec'
-
 import type { JsonValue } from './component-inputs'
-import type { ActionArgs, HostInstance } from './module-types'
-
-import { isStandardSchema } from './standard-schema'
+import type { ActionArgs, ActionIssue, HostInstance } from './module-types'
+import type { ResponseRecord, SomeResponseRecord } from './response'
 
 /**
  * The names of an input object's fields, for each object in a union. A form names a numeric key such as `0` with a
- * string. A schema whose input is `unknown` can receive any field.
+ * string. An action that accepts `unknown` can receive any field.
  */
 type FieldNames<Input> = unknown extends Input
   ? string
@@ -17,31 +14,22 @@ type FieldNames<Input> = unknown extends Input
       ? Extract<keyof Input, string> | `${Extract<keyof Input, number>}`
       : never
 
-/** A field of the action's input that a form can send. */
-export type InputField<Schema extends StandardSchemaV1 | undefined> = Schema extends StandardSchemaV1
-  ? FieldNames<StandardSchemaV1.InferInput<Schema>>
-  : never
-
-type HandlerInput<Schema> = Schema extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<Schema> : undefined
-
 /**
  * A server action declared in a route module's `actions` export. `Args` is the type the handler's second parameter
  * declares, usually `ActionArgs<Module, AppStore>`.
  */
 export interface Action<
-  Schema extends StandardSchemaV1 | undefined = StandardSchemaV1 | undefined,
+  Input = unknown,
   Result = unknown,
   Args = ActionArgs,
-  Field extends InputField<Schema> = InputField<Schema>,
+  Field extends string = FieldNames<Input>,
 > {
-  /** The declared input schema, or undefined for a handler that takes no caller input. */
-  readonly input: Schema
-  /** Perform the mutation with the validated input. Return or throw a Response to answer with it, such as a redirect. */
-  handler(input: HandlerInput<Schema>, args: Args): Result | PromiseLike<Result>
+  /** Validate untrusted input before performing a mutation. */
+  handler(input: Input, args: Args): Result | PromiseLike<Result>
   /**
-   * The fields a Form shows again when a submission fails the schema, so the visitor can correct them. The page
+   * The fields a Form shows again when the handler reports invalid input, so the visitor can correct them. The page
    * receives no other submitted field, so leave out anything secret, such as a password. Without this, no field comes
-   * back. The schema's issues always do, so their messages must not repeat a secret value either.
+   * back. The issues always do, so their messages must not repeat a secret value either.
    */
   readonly preserve?: readonly Field[]
   /**
@@ -58,22 +46,22 @@ export interface Action<
   readonly revalidate?: boolean
 }
 
-/** A native Response answers the request directly. Other results travel as JSON, or the handler can return nothing. */
+type ValidationResponse = ResponseRecord<{ issues: readonly ActionIssue[] }, 'issues', 422>
+
+/** Only a validation result can use response() in an action. Other records must be JSON. */
 type ActionOutput<Result> =
   | HostInstance<'Response'>
+  | ValidationResponse
   | void
   | undefined
-  | JsonValue<Exclude<Result, HostInstance<'Response'>>>
+  | JsonValue<Exclude<Result, HostInstance<'Response'> | SomeResponseRecord>>
 
 /** Report a result that isn't JSON at the handler, where the action declares it. */
 type CheckedResult<Result> = [Result] extends [ActionOutput<Result>]
   ? unknown
   : { handler(...args: never): ActionOutput<Result> | PromiseLike<ActionOutput<Result>> }
 
-/**
- * The browser sends the input as JSON, so a schema that expects a Date, a Map or a bigint would never receive one.
- * Fields typed `unknown`, as coercing schemas declare them, can still parse what arrives.
- */
+// An unknown input lets the application validate the JSON it receives before narrowing it.
 type JsonInput<Value> = unknown extends Value
   ? Value
   : Value extends CallableFunction
@@ -84,14 +72,15 @@ type JsonInput<Value> = unknown extends Value
         ? { [Key in keyof Value]: Key extends symbol ? never : JsonInput<Value[Key]> }
         : Extract<Value, string | number | boolean | null | undefined>
 
-/** Report a schema whose input isn't JSON at its `input`, where the action declares it. */
-type CheckedInput<Schema extends StandardSchemaV1> = [StandardSchemaV1.InferInput<Schema>] extends [
-  JsonInput<StandardSchemaV1.InferInput<Schema>>,
-]
-  ? unknown
-  : { input: 'An action input schema must accept JSON values.' }
+// Check each branch independently so a broader input cannot hide a non-JSON field in a narrower branch.
+type InvalidInput<Input> = Input extends JsonInput<Input> ? never : Input
 
-type ArgumentlessAction<Result, Args> = Omit<Action<undefined, Result, Args>, 'input'> & { input?: never }
+type CheckedInput<Input> = [InvalidInput<Input>] extends [never]
+  ? unknown
+  : { handler: 'An action handler must accept JSON input.' }
+
+// Infer these names from the actual handler. Inferring the input from preserve would let a typo create a field.
+type HandlerFields<Handler> = Handler extends (...args: infer Params) => unknown ? FieldNames<Params[0]> : string
 
 function isFieldList(value: unknown) {
   return Array.isArray(value) && value.every((field: unknown) => typeof field === 'string')
@@ -101,12 +90,12 @@ function isFieldList(value: unknown) {
 const declaredActions = new WeakSet<object>()
 
 /**
- * Declare a server action. The handler receives the validated input and, as its second argument, the route's parsed
- * `params` and `search`, the request, the request context and the request's store. Annotate that argument with
- * `ActionArgs<Module, AppStore>` to type them. The client calls the action through the route component's `actions`
- * prop, with the schema's input type, and receives the handler's result. After a success, the page refreshes, so its
- * loaders read the change, unless the action sets `revalidate: false`. Omit `input` for an action called with no
- * arguments or submitted by a form with no fields. Its handler receives undefined.
+ * Declare a server action. Annotate the handler's first parameter to type calls from the browser. The second
+ * argument supplies URL inputs, the request, its context and the store. Use `ActionArgs<Module, AppStore>` to
+ * specify an application store. A handler that ignores input can be called without arguments.
+ *
+ * Check untrusted values and authorize the request before changing data. Return `response({ issues }, { status: 422 })`
+ * for invalid input. Successful actions refresh the page unless they declare `revalidate: false`.
  *
  * Return or throw a native Response to answer a form submission directly. A hydrated call follows a redirect through
  * navigation and reports an HTTP error as `failed`. A successful native answer schedules a refresh and rejects the
@@ -115,49 +104,40 @@ const declaredActions = new WeakSet<object>()
  * @example
  * export const actions = {
  *   rename: action({
- *     input: z.object({ name: z.string().trim().min(1) }),
- *     // A Form shows the name again after an invalid submission.
  *     preserve: ['name'],
- *     async handler(input, { params, context }: ActionArgs<Module>) {
- *       return renameProject(params.id, input.name, context.get(currentUser))
+ *     handler(input: { name: string }, { context }: ActionArgs<Module>) {
+ *       if (typeof input?.name !== 'string' || !input.name.trim()) {
+ *         return response({ issues: [{ path: ['name'], message: 'Enter a name.' }] }, { status: 422 })
+ *       }
+ *       return renameProject(input.name.trim(), context.get(currentUser))
  *     },
  *   }),
  * }
  */
-export function action<Result, Args = ActionArgs>(
-  declaration: ArgumentlessAction<Result, Args> & CheckedResult<Result>,
-): Action<undefined, Result, Args>
-export function action<Schema extends StandardSchemaV1, Result, Args = ActionArgs>(
-  declaration: Action<Schema, Result, Args, never> & CheckedInput<Schema> & CheckedResult<Result>,
-): Action<Schema, Result, Args, never>
 export function action<
-  Schema extends StandardSchemaV1,
+  Handler,
   Result,
+  Input = undefined,
   Args = ActionArgs,
-  Field extends InputField<Schema> = InputField<Schema>,
+  Field extends HandlerFields<Handler> = never,
 >(
-  declaration: Action<Schema, Result, Args, Field> & CheckedInput<Schema> & CheckedResult<Result>,
-): Action<Schema, Result, Args, Field>
-export function action(
-  declaration: Omit<Action<StandardSchemaV1 | undefined, unknown, never>, 'input'> & { input?: StandardSchemaV1 },
-): Action<StandardSchemaV1 | undefined, unknown, never> {
+  declaration: Action<Input, Result, Args, Field> & { handler: Handler; input?: never } & CheckedInput<Input> &
+    CheckedResult<Result>,
+): Action<Input, Result, Args, Field> {
   if (typeof declaration?.handler !== 'function') throw new TypeError('An action handler must be a function.')
-  if ('input' in declaration && !isStandardSchema(declaration.input)) {
-    throw new TypeError('An action input must be a Standard Schema V1 validator. Supply a schema or omit input.')
+
+  if ('input' in declaration) {
+    throw new TypeError('Action input schemas are no longer supported. Validate input inside the handler.')
   }
 
   const preserve = declaration.preserve ?? []
   if (!isFieldList(preserve)) throw new TypeError('An action’s preserve option must be an array of field names.')
-  if (declaration.input === undefined && preserve.length > 0) {
-    throw new TypeError('An action without input has no fields to preserve.')
-  }
 
   const revalidate = declaration.revalidate ?? true
   if (typeof revalidate !== 'boolean') throw new TypeError('An action’s revalidate option must be true or false.')
 
   // Copy the names, so a later change to the declared array can't change what a page shows.
   const declared = Object.freeze({
-    input: declaration.input,
     handler: declaration.handler,
     preserve: Object.freeze([...preserve]),
     revalidate,
@@ -168,6 +148,6 @@ export function action(
 }
 
 /** The server binds actions with its own erased argument type, as it does for loaders. */
-export function isAction<Args>(value: unknown): value is Action<StandardSchemaV1 | undefined, unknown, Args> {
+export function isAction<Args>(value: unknown): value is Action<unknown, unknown, Args> {
   return typeof value === 'object' && value !== null && declaredActions.has(value)
 }

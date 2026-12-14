@@ -3,9 +3,8 @@ import type { ModuleTable } from '../../src/server/module-binding'
 import type { RenderDocument } from '../../src/server/request'
 
 import { expect, test } from 'vitest'
-import { z } from 'zod'
 
-import { action, defineRoutes, documentRendering, route } from '../../src'
+import { action, defineRoutes, documentRendering, response, route } from '../../src'
 import { actionFieldName } from '../../src/actions/form-fields'
 import { actionIdentity } from '../../src/actions/protocol'
 import { actionOwnerId } from '../../src/server/actions'
@@ -29,7 +28,13 @@ function createApp(middleware: RequestMiddleware[] = [], settingsMiddleware: Req
   const modules = {
     notes: {
       loader,
-      actions: { save: action({ input: z.object({ note: z.string().min(1) }), handler: () => {} }) },
+      actions: {
+        save: action({
+          handler(input: { note: string }) {
+            if (!input?.note) return response({ issues: [{ message: 'Write a note.' }] }, { status: 422 })
+          },
+        }),
+      },
       default: () => null,
     },
     settings: { middleware: settingsMiddleware, loader, default: () => null },

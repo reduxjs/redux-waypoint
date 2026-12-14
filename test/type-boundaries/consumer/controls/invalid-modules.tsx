@@ -2,7 +2,6 @@ import type { ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxj
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { action, defineStore, Link, useNavigate } from '@reduxjs/waypoint'
-import { z } from 'zod'
 
 type Module = typeof import('./invalid-modules')
 
@@ -29,14 +28,12 @@ void (<Card />)
 
 export const actions = {
   unannotated: action({
-    input: z.string(),
     handler(_, { search }) {
       void search.tags?.trim()
     },
   }),
   wrong: action({
-    input: z.string(),
-    handler(_, { params }: { params: { id: number } }) {
+    handler(_input: string, { params }: { params: { id: number } }) {
       return params.id
     },
   }),

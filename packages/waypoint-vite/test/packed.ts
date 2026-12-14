@@ -90,7 +90,8 @@ try {
   assert.equal(plugin.peerDependencies['@reduxjs/waypoint'], '~' + core.version)
   assert.match(core.peerDependencies['@reduxjs/toolkit'], /^\^/)
   assert.equal(plugin.dependencies['@reduxjs/waypoint'], undefined)
-  assert.equal(core.dependencies['@reduxjs/toolkit'], undefined)
+  assert.equal(core.dependencies?.['@reduxjs/toolkit'], undefined)
+  assert.equal(core.dependencies?.['@standard-schema/spec'], undefined)
 
   for (const range of Object.values<string>({ ...core.dependencies, ...plugin.dependencies })) {
     assert.match(range, /^[~^]/)

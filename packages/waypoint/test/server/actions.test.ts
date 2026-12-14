@@ -5,9 +5,8 @@ import type { RouteNode } from '../../src/routing/route-tree'
 import type { DocumentStore } from '../../src/server/module-binding'
 
 import { describe, expect, test, vi } from 'vitest'
-import { z } from 'zod'
 
-import { action, createContextKey, defineRoutes, index, layout, route } from '../../src'
+import { action, createContextKey, defineRoutes, index, layout, response as record, route } from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
 import { releaseQueries } from '../../src/internal/query-cache'
 import { actionOwnerId } from '../../src/server/actions'
@@ -86,8 +85,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
       project: {
         actions: {
           rename: action({
-            input: z.object({ name: z.string().trim().min(1) }),
-            handler(input, { params, context, store, request }: ActionArgs) {
+            handler(input: { name: string }, { params, context, store, request }: ActionArgs) {
               events.push('rename')
               stores.push(store as DocumentStore)
 
@@ -96,12 +94,18 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
               if (context.get(viewer) !== 'Ada') throw new Response(null, { status: 403 })
               if (request.headers.get('X-Fail')) throw new Error('database password is hunter2')
 
-              names.set(id, input.name)
-              return { id, name: input.name }
+              const name = typeof input?.name === 'string' && input.name.trim()
+              if (!name)
+                return record(
+                  { issues: [{ message: 'Enter a name.', path: ['name'] }] },
+                  { status: 'unprocessable_content' },
+                )
+
+              names.set(id, name)
+              return { id, name }
             },
           }),
           leave: action({
-            input: z.undefined(),
             handler() {
               throw new Response('Moved to the project list', {
                 status: 303,
@@ -111,9 +115,10 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
           }),
           // The browser shows the saved note from the answer, so the page doesn't refresh.
           note: action({
-            input: z.object({ text: z.string().trim().min(1) }),
             revalidate: false,
-            handler({ text }, { context }) {
+            handler(input: { text: string }, { context }) {
+              const text = typeof input?.text === 'string' && input.text.trim()
+              if (!text) return record({ issues: [{ message: 'Enter a note.' }] }, { status: 422 })
               if (context.get(viewer) !== 'Ada') throw new Response(null, { status: 403 })
               if (text === 'sign out') throw Response.redirect('https://example.com/sign-in', 303)
 
@@ -136,7 +141,7 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
 }
 
 describe('a declared action', () => {
-  test('runs after middleware with validated input, raw params, the request context and a new store', async () => {
+  test('validates its input after middleware with raw params, the request context and a new store', async () => {
     const app = await projectsApp()
 
     const response = await app.handle(
@@ -181,16 +186,15 @@ describe('a declared action', () => {
     },
   )
 
-  test('passes raw params and search to a handler with transformed action input', async () => {
+  test('passes raw params and search to a handler that trims its input', async () => {
     const routes = defineRoutes([route('projects/:id', 'project')])
     const handle = createDocumentHandler(routes, {
       project: {
         actions: {
           inspect: action({
-            input: z.string().trim(),
-            handler(label, { params, search }) {
+            handler(label: string, { params, search }) {
               if (!params.id) throw new Error('Missing id')
-              return { label, id: params.id, tags: search.tags ?? [] }
+              return { label: label.trim(), id: params.id, tags: search.tags ?? [] }
             },
           }),
         },
@@ -203,60 +207,114 @@ describe('a declared action', () => {
     expect(await result.json()).toEqual({ data: { label: 'parsed', id: '0042', tags: ['a', '', 'b'] } })
   })
 
-  test('an argumentless handler receives undefined for a direct call or an empty form object', async () => {
-    const save = vi.fn((_input: undefined) => 'saved')
+  test('an argumentless handler can ignore any well-formed payload', async () => {
+    const save = vi.fn(() => 'saved')
     const routes = defineRoutes([index('home')])
     const handle = createDocumentHandler(routes, {
       home: { actions: { save: action({ handler: save }) }, default: () => null },
     })
     const identity = await actionOf(routes, 'home', 'save')
+    const inputs = [
+      undefined,
+      {},
+      null,
+      '',
+      0,
+      false,
+      [],
+      ['field'],
+      { name: '' },
+      { input: 'submitted' },
+      { ['__proto__']: 'field' },
+    ]
 
-    for (const input of [undefined, {}]) {
+    for (const input of inputs) {
       const result = await handle(post('/', identity, input))
       expect(result.status).toBe(200)
       expect(await result.json()).toEqual({ data: 'saved' })
     }
-    expect(save.mock.calls.map(([input]) => input)).toEqual([undefined, undefined])
-
-    for (const input of [null, '', 0, false, [], ['field'], { name: '' }, { ['__proto__']: 'field' }]) {
-      const result = await handle(post('/', identity, input))
-      expect(result.status).toBe(422)
-      expect(result.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
-      expect(await result.json()).toEqual({ issues: [{ message: 'This action does not accept input.' }] })
-    }
-    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(inputs.length)
   })
 
-  test('explicit schemas still distinguish an empty object from an omitted argument', async () => {
+  test.each([{ name: '   ' }, { name: ['a', 'b'] }, { name: 5 }, null, undefined])(
+    'the handler rejects %j before mutating and releases its store',
+    async (input) => {
+      const app = await projectsApp()
+      const response = await app.handle(post('/projects/alpha', app.rename, input, { 'X-Viewer': 'Ada' }))
+
+      expect(response.status).toBe(422)
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(response.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
+      expect(await response.json()).toEqual({ issues: [{ message: 'Enter a name.', path: ['name'] }] })
+      expect(app.events).toEqual(['shell before', 'rename', 'shell after'])
+      expect(app.names.get('alpha')).toBe('Alpha')
+      expect(releaseQueries).toHaveBeenCalledWith(app.stores[0])
+    },
+  )
+
+  test.each([422, 'unprocessable_content'] as const)('status %s exposes only public issue fields', async (status) => {
     const routes = defineRoutes([index('home')])
-    const handle = createDocumentHandler(routes, {
-      home: {
-        actions: {
-          fields: action({ input: z.strictObject({}), handler: (fields) => fields }),
-          nothing: action({ input: z.undefined(), handler() {} }),
-        },
-        default: () => null,
+    const issue = { message: 'Enter a name.', path: ['users', 0, 'name'], input: 'private' }
+    const save = action({
+      async handler() {
+        return record({ issues: [issue] }, { status })
       },
     })
-    const fields = await actionOf(routes, 'home', 'fields')
-    const nothing = await actionOf(routes, 'home', 'nothing')
+    const handle = createDocumentHandler(routes, { home: { actions: { save }, default: () => null } })
+    const answer = await handle(post('/', await actionOf(routes, 'home', 'save')))
 
-    expect(await (await handle(post('/', fields, {}))).json()).toEqual({ data: {} })
-    expect((await handle(post('/', fields))).status).toBe(422)
-    expect((await handle(post('/', nothing, {}))).status).toBe(422)
-    expect((await handle(post('/', nothing))).status).toBe(200)
+    expect(answer.status).toBe(422)
+    expect(answer.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
+    expect(await answer.json()).toEqual({ issues: [{ message: issue.message, path: issue.path }] })
   })
 
-  test('answers invalid input with the schema issues and doesn’t run the handler', async () => {
-    const app = await projectsApp()
+  test('an ordinary issues object remains successful action data', async () => {
+    const data = { issues: [{ message: 'Info' }], status: 422 }
+    const routes = defineRoutes([index('home')])
+    const save = action({ handler: () => data })
+    const handle = createDocumentHandler(routes, { home: { actions: { save }, default: () => null } })
+    const answer = await handle(post('/', await actionOf(routes, 'home', 'save')))
 
-    const response = await app.handle(post('/projects/alpha', app.rename, { name: '   ' }, { 'X-Viewer': 'Ada' }))
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get('X-Waypoint-Action-Result')).toBe('success')
+    expect(await answer.json()).toEqual({ data })
+  })
 
-    expect(response.status).toBe(422)
-    expect(response.headers.get('X-Waypoint-Action-Result')).toBe('invalid')
-    expect(await response.json()).toEqual({ issues: [{ message: expect.any(String), path: ['name'] }] })
-    expect(app.events).toEqual(['shell before', 'shell after'])
-    expect(app.names.get('alpha')).toBe('Alpha')
+  class ValidationOptions {
+    constructor(readonly status: 422 | 'unprocessable_content') {}
+
+    get headers() {
+      return { 'Set-Cookie': 'private' }
+    }
+  }
+
+  test.each([
+    ['missing status', record({ issues: [] })],
+    ['unsupported status', record({ issues: [] }, { status: 'created' })],
+    ['invalid shape', record({ message: 'private' }, { status: 422 })],
+    ['invalid issue', record({ issues: [{ message: 42 }] }, { status: 422 })],
+    ['invalid path', record({ issues: [{ message: 'private', path: [null] }] }, { status: 422 })],
+    ['extra fields', record({ issues: [], other: 'private' }, { status: 422 })],
+    ['headers', record({ issues: [] }, { status: 422, headers: { 'X-Dropped': 'private' } })],
+    ['inherited headers', record({ issues: [] }, new ValidationOptions(422))],
+    ['inherited headers with a named status', record({ issues: [] }, new ValidationOptions('unprocessable_content'))],
+    ['status text', record({ issues: [] }, { status: 422, statusText: 'private' })],
+  ] as const)('rejects an unsupported response() from an untyped handler (%s)', async (_, result) => {
+    const routes = defineRoutes([index('home')])
+    // @ts-expect-error An untyped handler can return an unsupported record.
+    const save = action({ handler: () => result })
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const handle = createDocumentHandler(routes, { home: { actions: { save }, default: () => null } })
+      const answer = await handle(post('/', await actionOf(routes, 'home', 'save')))
+
+      expect(answer.status).toBe(500)
+      expect(answer.headers.has('X-Waypoint-Action-Result')).toBe(false)
+      expect(await answer.text()).not.toContain('private')
+      expect(report).toHaveBeenCalledWith(expect.any(TypeError))
+    } finally {
+      report.mockRestore()
+    }
   })
 
   test('middleware can deny the action before it runs', async () => {
@@ -345,7 +403,7 @@ describe('a declared action', () => {
     async (_case, handler, status) => {
       const routes = defineRoutes([index('home')])
       const handle = createDocumentHandler(routes, {
-        home: { actions: { save: action({ input: z.undefined(), revalidate: false, handler }) }, default: () => null },
+        home: { actions: { save: action({ revalidate: false, handler }) }, default: () => null },
       })
 
       const response = await handle(post('/', await actionOf(routes, 'home', 'save')))
@@ -396,7 +454,6 @@ describe('a declared action', () => {
       home: {
         actions: {
           save: action({
-            input: z.undefined(),
             async handler(_input, { request }) {
               started.resolve()
               await saving.promise
@@ -479,26 +536,19 @@ describe('an action that doesn’t revalidate', () => {
 })
 
 describe('an action request that ends before its handler starts', () => {
-  /** Hold the schema check until the test releases it. */
-  function heldValidation() {
-    const checking = deferred<void>()
+  function holdMiddleware() {
+    const started = deferred<void>()
     const release = deferred<void>()
-    const input = z.unknown().refine(async () => {
-      checking.resolve()
+    const middleware: RequestMiddleware = async () => {
+      started.resolve()
       await release.promise
-      return true
-    })
+    }
 
-    return { input, checking: checking.promise, release: () => release.resolve() }
-  }
-
-  /** Every step between a schema result and the handler is a microtask, so a task later they have all run. */
-  function afterPendingWork() {
-    return new Promise((resolve) => setTimeout(resolve))
+    return { middleware, started: started.promise, release: () => release.resolve() }
   }
 
   test('starts no mutation after middleware’s own answer has ended', async () => {
-    const validation = heldValidation()
+    const held = holdMiddleware()
     const handler = vi.fn()
     let downstream: Promise<Response> | undefined
 
@@ -510,8 +560,9 @@ describe('an action request that ends before its handler starts', () => {
             downstream = next()
             return new Response(null, { status: 202 })
           },
+          held.middleware,
         ],
-        actions: { save: action({ input: validation.input, handler }) },
+        actions: { save: action({ handler }) },
         default: () => null,
       },
     })
@@ -520,39 +571,39 @@ describe('an action request that ends before its handler starts', () => {
     expect(response.status).toBe(202)
     expect(response.headers.has('X-Waypoint-Action-Result')).toBe(false)
 
-    await validation.checking
-    validation.release()
+    await held.started
+    held.release()
 
     expect((await downstream!).status).toBe(500)
     expect(handler).not.toHaveBeenCalled()
   })
 
   test('starts no mutation after the client disconnects', async () => {
-    const validation = heldValidation()
+    const held = holdMiddleware()
     const handler = vi.fn()
 
     const routes = defineRoutes([index('home')])
     const handle = createDocumentHandler(routes, {
-      home: { actions: { save: action({ input: validation.input, handler }) }, default: () => null },
+      home: { middleware: [held.middleware], actions: { save: action({ handler }) }, default: () => null },
     })
 
     const disconnect = new AbortController()
     const base = post('/', await actionOf(routes, 'home', 'save'))
     const pending = handle(new Request(base, { signal: disconnect.signal }))
 
-    await validation.checking
+    await held.started
     disconnect.abort(new Error('Disconnected'))
     await expect(pending).rejects.toBe(disconnect.signal.reason)
 
-    validation.release()
-    await afterPendingWork()
+    held.release()
+    await new Promise((resolve) => setTimeout(resolve))
 
     expect(handler).not.toHaveBeenCalled()
   })
 })
 
 describe('action identity', () => {
-  const archive = (owner: string) => ({ archive: action({ input: z.undefined(), handler: () => owner }) })
+  const archive = (owner: string) => ({ archive: action({ handler: () => owner }) })
 
   const routes = defineRoutes([layout('projects', [index('overview'), route('settings', 'settings')])])
   const handle = createDocumentHandler(routes, {
@@ -627,7 +678,7 @@ describe('action identity', () => {
     const modules = (actions: unknown) => ({ home: { actions, default: () => null } })
     const home = defineRoutes([index('home')])
 
-    expect(() => createDocumentHandler(home, modules({ save: { input: z.undefined(), handler() {} } }))).toThrow(
+    expect(() => createDocumentHandler(home, modules({ save: { handler() {} } }))).toThrow(
       'Route module "home" must declare action "save" with action().',
     )
     expect(() => createDocumentHandler(home, modules(new Map()))).toThrow(
@@ -642,7 +693,7 @@ describe('action requests', () => {
   const routes = defineRoutes([index('home')])
   const handle = createDocumentHandler(
     routes,
-    { home: { actions: { save: action({ input: z.unknown(), handler }) }, default: () => 'Home' } },
+    { home: { actions: { save: action({ handler }) }, default: () => 'Home' } },
     createDefaultStore,
     [guard],
   )
@@ -691,8 +742,7 @@ describe('action requests', () => {
   test('application middleware can inspect a clone and leave the validated body available to the action', async () => {
     const read = vi.fn()
     const saveAction = action({
-      input: z.object({ saved: z.boolean() }),
-      async handler(input, { request }) {
+      async handler(input: { saved: boolean }, { request }) {
         return { input, body: await request.text() }
       },
     })

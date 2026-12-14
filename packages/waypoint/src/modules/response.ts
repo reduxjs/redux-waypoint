@@ -1,5 +1,6 @@
 import type { ModuleRecord } from './module-types'
 
+import { httpStatus } from './http-status'
 import { isPlainRecord } from './promise-reader'
 
 /**
@@ -12,6 +13,8 @@ export type HostResponseInit = typeof globalThis extends {
   ? NonNullable<Init>
   : never
 
+type RecordOptions = Omit<HostResponseInit, 'status'> & { status?: number | keyof typeof httpStatus | undefined }
+
 /** Release an unused response body without waiting for its producer or propagating cancellation errors. */
 export function discardResponse(
   response: { body: { cancel(reason?: unknown): Promise<void> } | null },
@@ -21,7 +24,7 @@ export function discardResponse(
 }
 
 /** Where a `ResponseRecord` keeps its record. Only Waypoint reads it. */
-const loaderRecord: unique symbol = Symbol('Waypoint loader record')
+const responseData: unique symbol = Symbol('Waypoint response data')
 
 /** Where a `ResponseRecord` keeps its response options. A symbol key keeps them out of JSON. */
 const responseOptions: unique symbol = Symbol('Waypoint response options')
@@ -30,20 +33,25 @@ const responseOptions: unique symbol = Symbol('Waypoint response options')
 declare const recordKeys: unique symbol
 
 /**
- * A loader record with the HTTP status and headers of the page its route renders, as `response()` returns it. Loader
- * data types unwrap it, so views, selectors and the routes below receive only the record.
+ * A record with HTTP response options. Loader data types unwrap it so views and selectors receive only the record.
+ * The status-only 422 overload keeps its literal status so action types can distinguish validation from success.
  *
  * `Keys` keeps the branches of a loader's inferred return type apart. Without it, a record with fewer fields would
  * absorb a branch that has more, as a supertype does in a union, and the extra fields would disappear from the data.
  * A return type annotation can still name a wider record, as in `ResponseRecord<{ user: User | null }>`.
  */
-export interface ResponseRecord<Data extends object, Keys extends PropertyKey = keyof Data> {
-  readonly [loaderRecord]: Data
+export interface ResponseRecord<
+  Data extends object,
+  Keys extends PropertyKey = keyof Data,
+  Status extends number = number,
+> {
+  readonly [responseOptions]: { status?: Status }
+  readonly [responseData]: Data
   readonly [recordKeys]: Keys
 }
 
 /** Any `response()` result, whatever its record. */
-export type SomeResponseRecord = { readonly [loaderRecord]: object }
+export type SomeResponseRecord = { readonly [responseData]: object }
 
 /** Report data that isn't a loader record where `response()` receives it. */
 type CheckedData<Data> = [ModuleRecord<Data>] extends [never]
@@ -54,15 +62,37 @@ type CheckedData<Data> = [ModuleRecord<Data>] extends [never]
  * What `response()` returns. It isn't a plain object, so a result that Waypoint doesn't unwrap fails as a loader that
  * returned no record instead of reaching the page.
  */
-class LoaderRecordResponse<Data extends object> implements ResponseRecord<Data> {
-  readonly [loaderRecord]: Data
+class RecordResponse<Data extends object> implements ResponseRecord<Data> {
+  readonly [responseData]: Data
   readonly [responseOptions]: object
   declare readonly [recordKeys]: keyof Data
 
   constructor(data: Data, init: object) {
-    this[loaderRecord] = data
+    this[responseData] = data
     this[responseOptions] = init
   }
+}
+
+function statusCode(name: string) {
+  if (!Object.hasOwn(httpStatus, name)) throw new RangeError(`Unknown HTTP status "${name}".`)
+
+  return httpStatus[name as keyof typeof httpStatus]
+}
+
+/**
+ * ResponseInit also reads inherited and non-enumerable options. Forward reads to the original object so class
+ * getters keep their receiver. Retain other own keys so an action can reject unsupported validation options.
+ */
+function responseInit(options: object, status: number | undefined) {
+  const init = { status }
+  const keys = new Set([...Reflect.ownKeys(options), 'headers', 'statusText'])
+
+  for (const key of keys) {
+    if (key === 'status' || !(key in options)) continue
+    Object.defineProperty(init, key, { get: () => Reflect.get(options, key) })
+  }
+
+  return init
 }
 
 /**
@@ -77,10 +107,10 @@ function isPageStatus(status: number) {
 }
 
 /**
- * Return a route loader's record with the HTTP status and headers of the page it renders. The route renders as usual
- * with the record, even for a 4xx or 5xx status, so it can show its own not-found view inside its layouts. The record
- * keeps a loader's typing, shallow Promise resolution and deferred fields. The status and headers stay on the server:
- * they never reach Flight data or Redux state.
+ * Return a route loader's record with the HTTP status and headers of the page it renders. The status can be a
+ * number or its name, such as `404` or `'not_found'`. The route renders as usual with the record, even for a 4xx
+ * or 5xx status, so it can show its own not-found view inside its layouts. The record keeps the loader's typing,
+ * shallow Promise resolution and deferred fields. The status and headers stay out of Flight data and Redux state.
  *
  * Headers and status can't change once the response starts, so the response waits for every matched route loader's
  * top-level result. A streamed page doesn't wait for the deferred fields inside it. The deepest route's status wins.
@@ -92,6 +122,9 @@ function isPageStatus(status: number) {
  * page. The outermost route that does so wins, and its Response gets the cookies of the routes above it. A client
  * navigation follows a same-origin redirect. It loads any other Response as a document, which runs the loaders again.
  *
+ * An action can return `response({ issues }, { status: 'unprocessable_content' })` to report invalid input.
+ * Supply only the status for this result. A native form redisplays the page with its own response headers.
+ *
  * @example
  * export async function loader({ request }: LoaderArgs<Module>) {
  *   const session = await openSession(request)
@@ -100,14 +133,20 @@ function isPageStatus(status: number) {
  */
 export function response<Data extends object>(
   data: Data & CheckedData<Data>,
-  init?: HostResponseInit,
-): ResponseRecord<Data> {
-  if (!isPlainRecord(data)) throw new TypeError('response() needs a plain record of loader data.')
+  init: { status: 422 | 'unprocessable_content'; headers?: never; statusText?: never },
+): ResponseRecord<Data, keyof Data, 422>
+export function response<Data extends object>(
+  data: Data & CheckedData<Data>,
+  init?: RecordOptions,
+): ResponseRecord<Data>
+export function response<Data extends object>(data: Data & CheckedData<Data>, init?: unknown): ResponseRecord<Data> {
+  if (!isPlainRecord(data)) throw new TypeError('response() needs a plain record of data.')
 
-  const options: unknown = init ?? {}
-  if (typeof options !== 'object' || options === null) throw new TypeError('response() options must be a ResponseInit.')
+  const options = init ?? {}
+  if (typeof options !== 'object') throw new TypeError('response() options must be a ResponseInit.')
 
-  const status: unknown = Reflect.get(options, 'status')
+  const supplied = 'status' in options ? options.status : undefined
+  const status = typeof supplied === 'string' ? statusCode(supplied) : supplied
   if (status !== undefined && (typeof status !== 'number' || !isPageStatus(status))) {
     throw new RangeError(
       `response() can't render a page with status ${String(status)}. Use a status from 200 to 599 that has a ` +
@@ -115,10 +154,10 @@ export function response<Data extends object>(
     )
   }
 
-  return new LoaderRecordResponse<Data>(data, options)
+  return new RecordResponse<Data>(data, responseInit(options, status))
 }
 
 /** The record and response options that a `response()` call wrapped, if `value` is one. */
 export function readResponseRecord(value: unknown): { data: object; init: object } | undefined {
-  if (value instanceof LoaderRecordResponse) return { data: value[loaderRecord], init: value[responseOptions] }
+  if (value instanceof RecordResponse) return { data: value[responseData], init: value[responseOptions] }
 }

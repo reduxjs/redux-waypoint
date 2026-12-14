@@ -91,7 +91,7 @@ test('posts the input as JSON to the page and resolves a success once the page s
 
 test.each([
   [
-    'schema issues',
+    'validation issues',
     Response.json({ issues: [{ message: 'Enter a name.' }] }, { status: 422, headers: invalidHeaders }),
     'invalid',
   ],
@@ -268,7 +268,7 @@ describe('a success whose action declines the refresh', () => {
 
   test.each([
     [
-      'schema issues',
+      'validation issues',
       Response.json({ issues: [{ message: 'Enter a note.' }] }, { status: 422, headers: invalidHeaders }),
       'invalid',
     ],

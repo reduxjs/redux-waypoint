@@ -10,7 +10,6 @@ import type { DocumentModules } from '../fixtures/document-modules'
 import { createElement, Fragment } from 'react'
 import { renderToReadableStream } from 'react-dom/server'
 import { describe, expect, test, vi } from 'vitest'
-import { z } from 'zod'
 
 import { action, createContextKey, defineRoutes, index, layout, response, route } from '../../src'
 import { actionFieldName } from '../../src/actions/form-fields'
@@ -134,21 +133,22 @@ async function projectsApp(applicationMiddleware: RequestMiddleware[] = []) {
         ],
         actions: {
           rename: action({
-            input: z.object({ name: z.string().trim().min(1, 'Enter a name.'), password: z.string().optional() }),
             preserve: ['name'],
-            handler({ name }, { params, context }: ActionArgs) {
-              events.push('rename')
+            handler(input: { name: string; password?: string }, { params, context }: ActionArgs) {
               if (context.get(viewer) !== 'Ada') throw new Response('Members only', { status: 403 })
 
               if (!params.id) throw new Error('Missing project ID')
+              const name = typeof input?.name === 'string' && input.name.trim()
+              if (!name) return response({ issues: [{ message: 'Enter a name.', path: ['name'] }] }, { status: 422 })
+
+              events.push('rename')
               names.set(params.id, name)
               return { name }
             },
           }),
           note: action({
-            input: z.object({ text: z.string().trim().min(1) }),
             revalidate: false,
-            handler: ({ text }) => ({ text }),
+            handler: ({ text }: { text: string }) => ({ text: text.trim() }),
           }),
         },
         loader: ({ params, request }) => {
@@ -196,7 +196,7 @@ describe('a native form submission', () => {
     expect(response.headers.has('X-Waypoint-Action-Revalidate')).toBe(false)
   })
 
-  test('answers invalid fields with the page, its issues and the preserved fields, without running the handler', async () => {
+  test('answers invalid fields with the page, its issues and the preserved fields, without mutating', async () => {
     const app = await projectsApp()
 
     const response = await app.handle(
@@ -220,14 +220,44 @@ describe('a native form submission', () => {
     expect(html).not.toContain('hunter2')
   })
 
+  test('preserves only named fields in their original order when the handler edits its input', async () => {
+    const routes = defineRoutes([index('home')])
+    const save = action({
+      preserve: ['tag'],
+      handler(input: { tag: string | string[]; secret: string }) {
+        if (Array.isArray(input.tag)) input.tag.reverse()
+        return response({ issues: [{ message: 'Choose one tag.' }] }, { status: 'unprocessable_content' })
+      },
+    })
+    const handle = createFormHandler(routes, { home: { actions: { save }, default: () => 'Home' } })
+    const answer = await handle(
+      submit('/', [
+        named(await actionOf(routes, 'home', 'save')),
+        ['tag', 'first'],
+        ['secret', 'private'],
+        ['tag', ''],
+        ['tag', 'last'],
+      ]),
+    )
+    const html = await answer.text()
+
+    expect(answer.status).toBe(422)
+    expect(submissionIn(html)).toMatchObject({ values: { tag: ['first', '', 'last'] } })
+    expect(html).not.toContain('private')
+  })
+
   test('shows no submitted value again unless the action preserves it', async () => {
     const routes = defineRoutes([index('home')])
     const handle = createFormHandler(routes, {
       home: {
         actions: {
           signIn: action({
-            input: z.object({ email: z.email('Enter an email.'), password: z.string() }),
-            handler() {},
+            handler() {
+              return response(
+                { issues: [{ message: 'Enter an email.', path: ['email'] }] },
+                { status: 'unprocessable_content' },
+              )
+            },
           }),
         },
         default: () => 'Home',
@@ -239,10 +269,10 @@ describe('a native form submission', () => {
       ['email', 'ada'],
       ['password', 'hunter2'],
     ]
-    const response = await handle(submit('/', fields))
-    const html = await response.text()
+    const answer = await handle(submit('/', fields))
+    const html = await answer.text()
 
-    expect(response.status).toBe(422)
+    expect(answer.status).toBe(422)
     expect(submissionIn(html)).toEqual({
       owner: expect.any(String),
       name: 'signIn',
@@ -307,7 +337,6 @@ describe('a native form submission', () => {
           home: {
             actions: {
               leave: action({
-                input: z.object({}),
                 handler() {
                   throw Response.redirect('https://login.example/start', status)
                 },
@@ -389,7 +418,6 @@ describe('a native form submission', () => {
       home: {
         actions: {
           save: action({
-            input: z.object({}),
             async handler() {
               const headers = new Headers({ 'X-Record': '42' })
               headers.append('Set-Cookie', 'first=a; Path=/')
@@ -427,7 +455,6 @@ describe('a native form submission', () => {
       home: {
         actions: {
           save: action({
-            input: z.object({}),
             handler() {
               throw new Error('database password is hunter2')
             },
@@ -447,12 +474,12 @@ describe('a native form submission', () => {
     }
   })
 
-  test('the submit button’s name and value and repeated fields reach the schema as the form sent them', async () => {
+  test('the submit button’s name and value and repeated fields reach the handler as the form sent them', async () => {
     const handler = vi.fn()
     const routes = defineRoutes([index('home')])
     const handle = createFormHandler(routes, {
       home: {
-        actions: { save: action({ input: z.unknown(), handler }) },
+        actions: { save: action({ handler }) },
         default: () => 'Home',
       },
     })
@@ -472,24 +499,24 @@ describe('a native form submission', () => {
     )
   })
 
-  test('a form with no fields of its own sends an empty object to an action whose schema admits none', async () => {
+  test('a form with no fields of its own sends an empty object to the handler', async () => {
     const handler = vi.fn()
     const routes = defineRoutes([index('home')])
     const handle = createFormHandler(routes, {
       home: {
-        actions: { clear: action({ input: z.strictObject({}), handler }) },
+        actions: { clear: action({ handler }) },
         default: () => 'Home',
       },
     })
 
-    // The only field names the action, which Waypoint removes before the schema sees the fields.
+    // The only field names the action, which Waypoint removes before the handler sees the fields.
     const response = await handle(submit('/', [named(await actionOf(routes, 'home', 'clear'))]))
 
     expect(response.status).toBe(303)
     expect(handler).toHaveBeenCalledWith({}, expect.anything())
   })
 
-  test('starts no mutation after the client disconnects while the schema runs', async () => {
+  test('a handler can stop after a disconnect during its own asynchronous validation', async () => {
     const checking = deferred<void>()
     const release = deferred<boolean>()
     const handler = vi.fn()
@@ -498,11 +525,11 @@ describe('a native form submission', () => {
       home: {
         actions: {
           save: action({
-            input: z.unknown().refine(async () => {
+            async handler(_, { request }) {
               checking.resolve()
-              return release.promise
-            }),
-            handler,
+              const valid = await release.promise
+              if (valid && !request.signal.aborted) handler()
+            },
           }),
         },
         default: () => 'Home',
@@ -549,8 +576,17 @@ async function vaultApp(applicationMiddleware: RequestMiddleware[] = []) {
         ],
         actions: {
           deposit: action({
-            input: z.object({ amount: z.coerce.number().positive('Deposit a positive amount.') }),
-            handler,
+            handler(input: { amount: string | number }) {
+              const amount = typeof input?.amount === 'string' ? Number(input.amount) : input?.amount
+              if (!Number.isFinite(amount) || amount <= 0) {
+                return response(
+                  { issues: [{ path: ['amount'], message: 'Deposit a positive amount.' }] },
+                  { status: 'unprocessable_content' },
+                )
+              }
+
+              return handler()
+            },
           }),
         },
         loader: ({ request, context }) => {
@@ -766,7 +802,14 @@ describe('an invalid native submission to a route whose loader chooses the respo
           )
         },
         actions: {
-          join: action({ input: z.object({ email: z.email('Enter an email address.') }), handler: () => ({}) }),
+          join: action({
+            handler(input: { email: string }) {
+              if (!input?.email?.includes('@')) {
+                return response({ issues: [{ message: 'Enter an email address.' }] }, { status: 422 })
+              }
+              return {}
+            },
+          }),
         },
         default: ({ data }) => createElement('h1', null, `${data.seats} seats left`),
       },
@@ -803,7 +846,6 @@ describe('native form submission checks', () => {
   const routes = defineRoutes([layout('projects', [index('overview'), route('settings', 'settings')])])
   const archive = (owner: string) => ({
     archive: action({
-      input: z.object({}),
       handler: () => {
         handler(owner)
       },

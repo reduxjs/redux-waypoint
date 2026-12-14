@@ -2,9 +2,8 @@ import type { ActionArgs, FormResult, LoaderArgs, RouteProps, SelectArgs } from 
 
 import type { AppStore } from '../store'
 
-import { action, Form, Link } from '@reduxjs/waypoint'
+import { action, Form, Link, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
-import * as v from 'valibot'
 
 import { readProject, updateProject } from '../projects.server'
 
@@ -19,37 +18,40 @@ function projectId(id: string | undefined) {
 export const actions = {
   /** The default: after a success, the page refreshes so it shows the new name. */
   rename: action({
-    input: v.object({
-      name: v.pipe(
-        v.string(),
-        v.trim(),
-        v.minLength(1, 'Enter a name.'),
-        v.maxLength(40, 'Use at most 40 characters.'),
-      ),
-    }),
-    // After an invalid submission, the form shows the name that was sent so the user can correct it.
     preserve: ['name'],
-    handler({ name }, { params }: ActionArgs<Module, AppStore>) {
+    handler(input: { name: string }, { params }: ActionArgs<Module, AppStore>) {
+      const name = typeof input?.name === 'string' ? input.name.trim() : ''
+      if (!name || name.length > 40) {
+        const message = name ? 'Use at most 40 characters.' : 'Enter a name.'
+        return response({ issues: [{ path: ['name'], message }] }, { status: 'unprocessable_content' })
+      }
+
       updateProject(projectId(params.id), { name })
       return { name }
     },
   }),
   /** The submit button that sends the form names the status. */
   setStatus: action({
-    input: v.object({ status: v.picklist(['active', 'paused'], 'Choose a status.') }),
-    handler({ status }, { params }: ActionArgs<Module, AppStore>) {
+    handler(input: { status: 'active' | 'paused' }, { params }: ActionArgs<Module, AppStore>) {
+      const status = input?.status
+      if (status !== 'active' && status !== 'paused') {
+        return response({ issues: [{ path: ['status'], message: 'Choose a status.' }] }, { status: 422 })
+      }
+
       updateProject(projectId(params.id), { status })
       return { status }
     },
   }),
   /** The form shows the logged entry itself, so the action declines the refresh. */
   logProgress: action({
-    input: v.object({
-      entry: v.pipe(v.string(), v.trim(), v.minLength(1, 'Describe the progress.'), v.maxLength(120)),
-    }),
     preserve: ['entry'],
     revalidate: false,
-    handler({ entry }, { params }: ActionArgs<Module, AppStore>) {
+    handler(input: { entry: string }, { params }: ActionArgs<Module, AppStore>) {
+      const entry = typeof input?.entry === 'string' ? input.entry.trim() : ''
+      if (!entry || entry.length > 120) {
+        return response({ issues: [{ path: ['entry'], message: 'Describe the progress.' }] }, { status: 422 })
+      }
+
       updateProject(projectId(params.id), { latestProgress: entry })
       return { entry }
     },
