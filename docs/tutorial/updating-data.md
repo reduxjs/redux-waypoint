@@ -143,3 +143,5 @@ the cart receive fresh data together. Our only local state is a message about th
 You now have two ways to change one shopper's cart. Compare your routes with
 [updating-data](../../examples/storefront/checkpoints/updating-data/) or create a clean
 comparison with `node checkpoints/create.ts updating-data check-six`.
+
+Continue to [7. Handling Errors](./handling-errors.md).

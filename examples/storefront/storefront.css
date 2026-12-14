@@ -409,3 +409,7 @@ button:disabled {
     padding: 1rem 3vw 0.25rem;
   }
 }
+
+[role='alert'] {
+  color: var(--accent);
+}
