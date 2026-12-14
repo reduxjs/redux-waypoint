@@ -168,7 +168,8 @@ async function checkStream(origin: string) {
     assert.ok(!part.done, 'Expected a pending review section')
     html += part.value
   }
-  assert.ok(html.includes('Switchback 22L Daypack'))
+  assert.ok(html.includes('<h1>Switchback 22L Daypack</h1>'))
+  assert.ok(html.includes('$79.00'))
   assert.ok(!html.includes('Fits my lunch'))
   while (true) {
     const part = await reader.read()
@@ -284,7 +285,7 @@ async function verify(copy: string, { name, path, content }: Checkpoint) {
     const markup = await renderedPage(origin, path, cookie)
     assert.ok(markup.includes(content), `Expected "${content}" at ${path}`)
 
-    if (name === 'dynamic-routes') {
+    if (name === 'dynamic-routes' || name === 'progressive-rendering') {
       const missing = await fetch(origin + '/products/missing')
       assert.equal(missing.status, 404)
       assert.match(await missing.text(), /Product not found/)
@@ -300,7 +301,10 @@ async function verify(copy: string, { name, path, content }: Checkpoint) {
     }
     if (name === 'updating-data') await prepareCart(origin)
     if (name === 'handling-errors') assert.match(markup, /<button disabled/)
-    if (name === 'progressive-rendering') await checkStream(origin)
+    if (name === 'progressive-rendering') {
+      await checkStream(origin)
+      assert.match(await renderedPage(origin, '/products/eddy-30'), /No reviews yet/)
+    }
     if (name === 'authentication-and-sessions') {
       const account = await fetch(origin + '/account', { redirect: 'manual' })
       assert.equal(account.status, 303)

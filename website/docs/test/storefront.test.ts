@@ -32,7 +32,18 @@ test('the starter download includes only the app, public dependencies and publis
   }
   expect(files[root + 'checkpoints/README.md']).toBeUndefined()
   expect(paths.filter((path) => path.includes('/public/products/'))).toHaveLength(15)
-  for (const file of ['routes.ts', 'routes/home.tsx', 'catalog.server.ts', 'storefront.css', 'checkpoints/create.ts']) {
+  for (const file of [
+    'routes.ts',
+    'routes/home.tsx',
+    'catalog.server.ts',
+    'cart.server.ts',
+    'session.server.ts',
+    'shipping.ts',
+    'orders.server.ts',
+    'components/OrderSummary.tsx',
+    'storefront.css',
+    'checkpoints/create.ts',
+  ]) {
     expect(strFromU8(files[root + file]!)).toBe(readFileSync(join(storefront, file), 'utf8'))
   }
   for (const chapter of checkpoints.slice(1)) {
