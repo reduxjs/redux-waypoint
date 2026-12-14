@@ -5,8 +5,18 @@ import { useContext, useSyncExternalStore } from 'react'
 import { idleNavigation, NavigationContext } from './navigation-context'
 
 const subscribeToNothing = () => () => {}
+const noVisit = () => undefined
+
 /** Use idle during SSR and whenever there's no controller. */
 const getIdleSnapshot = () => idleNavigation
+
+/** A refresh keeps the visit. Subscribe so a memoized control also clears its answer on navigation. */
+export function useCurrentVisit() {
+  const controller = useContext(NavigationContext)
+  const currentVisit = controller?.currentVisit ?? noVisit
+
+  return useSyncExternalStore(controller?.subscribe ?? subscribeToNothing, currentVisit, currentVisit)
+}
 
 /** Observe a pending navigation or current-page refresh. Server rendering starts idle. */
 export function useNavigation(): NavigationState {

@@ -5,6 +5,7 @@ import type { AppStore } from '../store'
 import { action, Form, Link, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
+import { ActionControls } from '../action-controls'
 import { readProject, updateProject } from '../projects.server'
 
 type Module = typeof import('./project')
@@ -176,6 +177,7 @@ export default function Project({ data, actions, children }: RouteProps<Module>)
       <Form action={actions.archive} onResult={(result) => globalThis.observeFormResult?.(result)}>
         <button>Archive</button>
       </Form>
+      <ActionControls actions={actions} />
       {children}
     </article>
   )

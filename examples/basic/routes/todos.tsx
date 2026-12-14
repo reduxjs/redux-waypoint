@@ -1,8 +1,9 @@
 import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState } from '../store'
+import type { Todo } from '../todos.server'
 
-import { action, Form, Link, response } from '@reduxjs/waypoint'
+import { action, Form, Link, response, useAction } from '@reduxjs/waypoint'
 import { useDispatch } from 'react-redux'
 
 import { toggleHideCompleted } from '../store'
@@ -56,6 +57,22 @@ export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
   }
 }
 
+/** Each todo can change independently, even while another row is waiting for the page to refresh. */
+function ToggleTodo({ todo, setDone }: { todo: Todo; setDone: RouteProps<Module>['actions']['setDone'] }) {
+  const { submit, pending, result } = useAction(setDone)
+
+  return (
+    <>
+      <button disabled={pending} onClick={() => submit({ id: todo.id, done: !todo.done })}>
+        {pending ? 'Saving…' : todo.done ? 'Undo' : 'Done'}
+      </button>
+      {result?.status === 'invalid' && <span role="alert">{result.issues[0]?.message}</span>}
+      {result?.status === 'failed' && <span role="alert">Could not update this todo ({result.code}).</span>}
+      {result?.status === 'unanswered' && <span role="alert">Refresh the page to check whether the change saved.</span>}
+    </>
+  )
+}
+
 export default function Todos({ data, actions }: RouteProps<Module>) {
   const dispatch = useDispatch()
 
@@ -81,9 +98,7 @@ export default function Todos({ data, actions }: RouteProps<Module>) {
       <ul>
         {data.todos.map((todo) => (
           <li key={todo.id}>
-            <button onClick={() => actions.setDone({ id: todo.id, done: !todo.done })}>
-              {todo.done ? 'Undo' : 'Done'}
-            </button>
+            <ToggleTodo todo={todo} setDone={actions.setDone} />
             <Link to="/todos/:id" params={{ id: todo.id }} className={todo.done ? 'done' : undefined}>
               {todo.title}
             </Link>
