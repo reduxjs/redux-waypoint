@@ -30,7 +30,7 @@ export function overlaysThrough(name: string, sequence = checkpoints) {
 }
 
 // Copy only application sources. Build output, other working copies and the checkpoint tools stay behind.
-const starterFiles = [
+export const starterFiles = [
   'catalog.server.ts',
   'middleware.server.ts',
   'public',

@@ -1,60 +1,49 @@
 # Waypoint Outfitters
 
-This is the starter for [Tutorial: Storefront App](../../docs/tutorial/index.md). The only available
-checkpoint is `starter`. It serves a homepage at `/` using Waypoint's default store.
+This is the starter for **Tutorial: Storefront App**. You'll turn one homepage into an outdoor
+equipment store. The illustrations, styling, and sample products are ready to use.
 
-## Start your shop
+## Download starter project
 
-Use npm with Node.js 24 (24.20 or newer) or Node.js 26 and above. Open a terminal in the folder
-containing this README. Create your own copy and install the packages once for all your copies.
+On the Waypoint documentation site, open **Tutorial: Storefront App** and choose **Download starter
+project**. Extract the ZIP, then open a terminal in the `waypoint-outfitters` folder containing this
+README. The commands below use the downloaded project.
+
+Use Node.js 24.20 or newer in the 24.x line, or Node.js 26 or later, with pnpm 12. Install once, then
+create an editable copy of the first checkpoint.
 
 ```sh
+pnpm install
 node checkpoints/create.ts starter my-shop
-npm --prefix .work install react@19 react-dom@19 @reduxjs/waypoint @reduxjs/waypoint-server
-npm --prefix .work install -D vite@8 @vitejs/plugin-rsc@0.5 @reduxjs/waypoint-vite
-npm --prefix .work install -D typescript @types/node@24 @types/react@19 @types/react-dom@19
 cd .work/my-shop
-npm run dev
+pnpm dev
 ```
 
 Open the URL Vite prints. Change “Take the long way.” in `routes/home.tsx` and save to see the new
-heading. To check and serve a production build, stop the development server and run these commands
-from the same directory.
-
-```sh
-npm run typecheck
-npm run build
-npm start
-```
+heading. Keep the original files next to this README unchanged. Each copy has its own source, assets,
+and build output. All copies share the packages installed in `waypoint-outfitters`.
 
 ## What to edit
 
-Work inside `.work/my-shop/`. Keep the original files next to this README unchanged so you can always
-start over. All copies use the packages in `.work/node_modules/`. Each has its own source, assets,
-and build output. Git ignores `.work/`, so save a separate backup of work you want to keep.
-
-- [`routes.ts`](./routes.ts) imports `defineRoutes` from `@reduxjs/waypoint` to map URLs to files such as
-  [`routes/home.tsx`](./routes/home.tsx). The [Vite configuration](./vite.config.ts) passes the route list
-  to the `waypoint` plugin from `@reduxjs/waypoint-vite`.
+- [`routes.ts`](./routes.ts) maps URLs to files such as [`routes/home.tsx`](./routes/home.tsx).
+  [`vite.config.ts`](./vite.config.ts) passes the route list to the Waypoint plugin.
+- [`storefront.css`](./storefront.css) and `public/` supply the styles and original illustrations.
+- [`catalog.server.ts`](./catalog.server.ts) holds 15 products and their reviews. Prices are in US cents.
 - [`middleware.server.ts`](./middleware.server.ts) sets the document language for screen readers.
-- [`storefront.css`](./storefront.css) and `public/` supply the styling and original illustrations.
-- [`catalog.server.ts`](./catalog.server.ts) holds 15 products and their reviews. Later, your loaders
-  can call `listProducts()`, `findProduct(id)`, and `listReviews(id)`. Prices are in US cents. You can
-  find related items by category.
+
+From your copy, check the types with `pnpm typecheck`. To try a production build, stop the development
+server, run `pnpm build`, then run `pnpm start`.
 
 ## Resume, compare, or recover
 
-From the folder containing this README, create a second copy with a new name.
+From `waypoint-outfitters`, run `node checkpoints/create.ts <checkpoint> <new-folder>`. Use the previous
+chapter's checkpoint to start a chapter, or the current chapter's checkpoint to compare your work.
 
 ```sh
 node checkpoints/create.ts starter reference
 git diff --no-index .work/reference/routes .work/my-shop/routes
 ```
 
-You can also compare the two folders in your editor. To recover, copy back just the files you need or
-continue in the fresh folder. The copy command refuses to replace an existing folder.
-
-As chapters become available, use the previous chapter's checkpoint to begin the next one. Use the
-current chapter's checkpoint to compare your result with its completed app.
-
-See [maintaining checkpoints](./checkpoints/README.md) to add or verify a chapter.
+You can also compare the folders in your editor. To recover, copy back the files you need or continue
+in the fresh folder. The command refuses to replace an existing folder. Git ignores `.work/`, so keep
+a separate backup of changes you want to save.

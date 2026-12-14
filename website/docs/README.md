@@ -18,6 +18,25 @@ After [setting up the repository](../../CONTRIBUTING.md), run these commands fro
 Stop the dev server before previewing on the same port. Run `pnpm check` for formatting, lint, types, and tests.
 The site builds separately from `pnpm build` so CI only generates it once.
 
+## Storefront download
+
+The [download endpoint](./src/pages/downloads/waypoint-outfitters.zip.ts) serves
+`/docs/downloads/waypoint-outfitters.zip` during `pnpm docs:dev`. Running `pnpm docs:build` writes
+`website/docs/dist/downloads/waypoint-outfitters.zip`. Deploy `downloads/` with the rest of the static site.
+Keep the ZIP out of Git.
+
+Link to [the starter instructions](../../examples/storefront/README.md#download-starter-project) in tutorial
+Markdown. The links plugin turns that specific fragment into the download URL on the site. GitHub opens the
+README instead. The [archive builder](./src/storefront.ts) uses the starter's source list and registered
+checkpoint directories. It converts package references to public releases and installed catalog versions
+to compatible ranges. Run `pnpm install` at the repository root before building.
+
+Run `pnpm exec vitest run website/docs/test` to check the archive and link handling. To try the reader
+workflow, run `pnpm docs:preview`, download the ZIP from the tutorial, and extract it outside the repository.
+Follow the included README. Check that a second copy can run `pnpm typecheck` and `pnpm build` without
+another install. See [maintaining checkpoints](../../examples/storefront/checkpoints/README.md) for the
+example smoke tests.
+
 ## Add a page
 
 Follow the [authoring guide](../../docs/contributing.md). Add a Markdown file with a title in an existing section

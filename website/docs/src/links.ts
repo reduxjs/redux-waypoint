@@ -51,6 +51,12 @@ export const remarkLinks: RemarkPlugin = () => {
       if (node.type === 'image' || (node.type === 'definition' && images.has(node.identifier))) return
 
       const suffix = target.search + target.hash
+      // GitHub readers land on setup instructions. The static site can offer the archive directly.
+      if (path === 'examples/storefront/README.md' && suffix === '#download-starter-project') {
+        node.url = '/docs/downloads/waypoint-outfitters.zip'
+        return
+      }
+
       // README and inventory files are for repository readers and have no route in Starlight.
       if (path.startsWith('docs/') && !path.endsWith('/README.md') && !path.endsWith('/inventory.md')) {
         if (path.endsWith('.md')) node.url = `/${pagePath(path)}${suffix}`

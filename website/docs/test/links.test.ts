@@ -55,6 +55,19 @@ test('links to repository files and directories on GitHub, including literal rou
   expect(code).toContain(`href="${repository}/tree/main/examples"`)
 })
 
+test('offers the starter ZIP on the site and keeps ordinary example links on GitHub', async () => {
+  const readme = '../../examples/storefront/README.md'
+  const { code } = await markdown.render(
+    `[Download starter project](${readme}#download-starter-project) [Source](${readme})`,
+    {
+      fileURL: new URL('../tutorial/getting-started.md', fileURL),
+    },
+  )
+
+  expect(code).toContain('href="/docs/downloads/waypoint-outfitters.zip"')
+  expect(code).toContain('href="https://github.com/timdorr/redux-waypoint/blob/main/examples/storefront/README.md"')
+})
+
 test('leaves images, web URLs, email, and local fragments alone', async () => {
   const links = [
     'https://example.org/file.md',
