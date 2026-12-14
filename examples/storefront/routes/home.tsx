@@ -7,7 +7,7 @@ export default function Home() {
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <link rel="icon" href="/summit.svg" />
 
-      <main className="welcome" lang="en">
+      <main className="welcome">
         <a className="wordmark" href="/">
           <img src="/summit.svg" width="52" height="40" alt="" />
           Waypoint Outfitters
