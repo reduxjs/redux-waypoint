@@ -212,4 +212,4 @@ node checkpoints/create.ts loading-data chapter-three
 Compare your `routes/products.tsx` with `.work/chapter-three/routes/products.tsx`. You can also run
 `pnpm dev` in `.work/chapter-three` to try the completed catalog.
 
-Next we'll give each product a page of its own so a shopper can share a link to a particular tent.
+Continue to [4. Dynamic Routes](./dynamic-routes.md).

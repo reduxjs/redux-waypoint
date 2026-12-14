@@ -274,3 +274,46 @@ button:hover,
     color: #12332f;
   }
 }
+
+.page {
+  max-width: 66rem;
+  margin: clamp(2rem, 5vw, 5rem) auto;
+  padding-inline: 6vw;
+}
+.page h1 {
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+  margin: 0.4em 0;
+}
+.page h2 {
+  letter-spacing: -0.03em;
+}
+.detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: clamp(1.5rem, 5vw, 5rem);
+  margin-block: 2rem;
+}
+.detail > img {
+  background: var(--panel);
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  padding: 6%;
+  border-radius: 0.75rem;
+}
+.price {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.products a {
+  text-decoration-thickness: 1px;
+}
+@media (max-width: 45rem) {
+  .detail {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+}
