@@ -1,5 +1,7 @@
 ---
 title: Server requests and responses
+sidebar:
+  label: Server
 ---
 
 The private notebook shows how to check access before loading a page. Follow a request for a note through

@@ -1,5 +1,5 @@
 ---
-title: Redux Waypoint 🧭
+title: Documentation
 ---
 
 Redux Waypoint is a Redux-backed routing framework for React. A route connects a URL to a React component,

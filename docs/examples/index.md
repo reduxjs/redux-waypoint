@@ -1,5 +1,7 @@
 ---
 title: Runnable examples
+sidebar:
+  label: Examples
 ---
 
 Each [example application](../../examples/README.md) lives in its own directory under `examples/`.

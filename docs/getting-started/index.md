@@ -1,5 +1,8 @@
 ---
 title: Getting started
+sidebar:
+  label: Getting Started
+  order: 0
 ---
 
 If you know React and TypeScript, you can follow a request through a Waypoint app. You don't need to know Redux

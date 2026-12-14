@@ -1,5 +1,7 @@
 ---
 title: Routing and navigation
+sidebar:
+  label: Routing
 ---
 
 The [todo app](../../../examples/basic/routes.ts) defines routes in one place and passes them to

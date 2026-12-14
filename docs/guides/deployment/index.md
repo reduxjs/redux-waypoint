@@ -1,5 +1,7 @@
 ---
 title: Testing and deployment
+sidebar:
+  label: Development and Deployment
 ---
 
 Follow the [todo app's scripts](../../../examples/basic/package.json) from `vite build` to `waypoint-server`.

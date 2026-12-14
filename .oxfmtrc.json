@@ -4,7 +4,14 @@
   "semi": false,
   "printWidth": 120,
   "sortPackageJson": { "sortScripts": true },
-  "ignorePatterns": ["**/dist/**", "**/.artifacts/**", "**/coverage/**", "pnpm-lock.yaml", ".github/README.md"],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.astro/**",
+    "**/.artifacts/**",
+    "**/coverage/**",
+    "pnpm-lock.yaml",
+    ".github/README.md"
+  ],
   "sortImports": {
     "groups": [
       "type-import",

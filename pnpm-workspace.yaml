@@ -2,17 +2,21 @@ packages:
   - 'packages/*'
   - 'examples/*'
   - 'tools/docs-typecheck'
+  - 'website/docs'
 
 linkWorkspacePackages: false
 
 catalog:
   '@arethetypeswrong/cli': 0.18.5
+  '@astrojs/markdown-remark': 7.4.0
+  '@astrojs/starlight': 0.43.3
   '@jridgewell/trace-mapping': ^0.3.31
   '@reduxjs/toolkit': 2.16.0
   '@types/node': 24.19.2
   '@types/react': 19.3.3
   '@types/react-dom': 19.3.0
   '@vitejs/plugin-rsc': 0.5.39
+  astro: 7.5.1
   magic-string: ^1.4.5
   markdown-it: 15.0.3
   oxc-parser: 0.156.0
@@ -25,9 +29,15 @@ catalog:
   react-dom: 19.3.1
   react-redux: 9.3.1
   rsc-html-stream: ~0.0.8
+  starlight-links-validator: 0.27.2
   tsdown: 0.23.7
   typescript: 7.0.2
+  unist-util-visit: 5.2.0
   valibot: 1.5.0
   vite: 8.3.8
   vitest: 5.1.1
   zod: 4.6.7
+
+# Starlight 0.43 uses markdown-satteri 0.4. MDX 8.2 requires 0.5.
+overrides:
+  '@astrojs/starlight>@astrojs/mdx': 8.1.6

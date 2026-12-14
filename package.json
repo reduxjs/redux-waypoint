@@ -3,10 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm -r run build",
+    "build": "pnpm --filter \"./packages/*\" --filter \"./examples/*\" -r run build",
     "build:packages": "pnpm --filter \"./packages/*\" -r run build",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "clean": "pnpm -r run clean",
+    "docs:build": "pnpm --filter waypoint-docs build",
+    "docs:dev": "pnpm --filter waypoint-docs dev",
+    "docs:preview": "pnpm --filter waypoint-docs preview",
     "docs:typecheck": "pnpm build:packages --logLevel error && node tools/docs-typecheck/index.ts",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
@@ -26,6 +29,7 @@
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "packageManager": "pnpm@12.23.0"

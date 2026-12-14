@@ -1,5 +1,7 @@
 ---
 title: API reference
+sidebar:
+  label: API Reference
 ---
 
 Use the package name in your imports. Each package link opens its public entry point in the repository.

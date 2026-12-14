@@ -1,0 +1,20 @@
+{
+  "name": "waypoint-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "dev": "astro dev",
+    "preview": "astro preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@astrojs/markdown-remark": "catalog:",
+    "@astrojs/starlight": "catalog:",
+    "@types/node": "catalog:",
+    "astro": "catalog:",
+    "starlight-links-validator": "catalog:",
+    "typescript": "catalog:",
+    "unist-util-visit": "catalog:"
+  }
+}
