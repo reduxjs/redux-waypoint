@@ -222,6 +222,6 @@ and click **Reopen** to undo the change.
 ## Next steps
 
 - Preview [Tutorial: Storefront App](../tutorial/index.md) to see how these ideas fit into a larger app.
-- Explore [routing](../guides/routing/index.md) to share a layout across pages.
-- See the [data guide](../guides/data/index.md) for forms, validation, and refreshing data.
+- Explore [routing](../guides/routing.md) to share a layout across pages.
+- See the [data guide](../guides/data.md) for forms, validation, and refreshing data.
 - Compare your app with the [runnable todo example](../../examples/basic/README.md).

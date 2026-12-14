@@ -4,15 +4,15 @@ import { expect, test, vi } from 'vitest'
 import { remarkLinks } from '../src/links'
 
 const markdown = await createMarkdownProcessor({ remarkPlugins: [remarkLinks] })
-const fileURL = new URL('../../../docs/guides/routing/index.md', import.meta.url)
+const fileURL = new URL('../../../docs/guides/routing.md', import.meta.url)
 
-test('resolves Markdown and reference links from nested source directories', async () => {
+test('resolves Markdown and reference links to the site root, section index and sibling guide', async () => {
   const { code, metadata } = await markdown.render(
-    `[Home](../../index.md#where-to-start)
-[All guides](../index.md)
+    `[Home](../index.md#where-to-start)
+[All guides](./index.md)
 [Redux][redux]
 
-[redux]: ../redux/index.md?from=routing#keep-a-preference-across-pages`,
+[redux]: ./redux.md?from=routing#keep-a-preference-across-pages`,
     { fileURL },
   )
 
@@ -22,19 +22,20 @@ test('resolves Markdown and reference links from nested source directories', asy
   expect(code).toContain('href="/docs/guides/redux/?from=routing#keep-a-preference-across-pages"')
 })
 
-test('gives the validator the same slug as a non-index page', async () => {
-  const { metadata } = await markdown.render('[Routing](./index.md)', {
-    fileURL: new URL('dynamic-routes.md', fileURL),
+test('links from a section index to a guide at its directory URL', async () => {
+  const { code, metadata } = await markdown.render('[Routing](./routing.md#file-based-routing)', {
+    fileURL: new URL('index.md', fileURL),
   })
 
-  expect(metadata.frontmatter.slug).toBe('/guides/routing/dynamic-routes/')
+  expect(metadata.frontmatter.slug).toBe('/guides/')
+  expect(code).toContain('href="/docs/guides/routing/#file-based-routing"')
 })
 
 test('links to repository files and directories on GitHub, including literal route brackets', async () => {
   const { code } = await markdown.render(
-    `[Contribute](../../../CONTRIBUTING.md#setup)
-[Route](../../../examples/file-routing/routes/books/[bookId]/index.tsx#L2)
-[Examples](../../../examples/)`,
+    `[Contribute](../../CONTRIBUTING.md#setup)
+[Route](../../examples/file-routing/routes/books/[bookId]/index.tsx#L2)
+[Examples](../../examples/)`,
     { fileURL },
   )
 
@@ -55,23 +56,23 @@ test('leaves images, web URLs, email, and local fragments alone', async () => {
   const { code, metadata } = await markdown.render(
     `${links.map((url) => `[Link](${url})`).join(' ')}
 
-![Compass](../../../website/docs/public/favicon.svg)
+![Compass](../../website/docs/public/favicon.svg)
 ![Compass][icon]
 
-[icon]: ../../../website/docs/public/favicon.svg`,
+[icon]: ../../website/docs/public/favicon.svg`,
     { fileURL },
   )
 
   for (const link of links) expect(code).toContain(`href="${link}"`)
   expect(code).not.toContain('github.com')
-  expect(metadata.localImagePaths).toEqual(['../../../website/docs/public/favicon.svg'])
+  expect(metadata.localImagePaths).toEqual(['../../website/docs/public/favicon.svg'])
 })
 
-test.each(['./missing.md', '../../../examples/missing.ts', './missing.png'])(
+test.each(['./missing.md', '../../examples/missing.ts', './missing.png'])(
   'identifies the page and missing target for %s',
   async (link) => {
     // Astro logs and rethrows Markdown errors. Only intercept this expected diagnostic.
-    const message = `docs/guides/routing/index.md: Invalid relative link ${link}`
+    const message = `docs/guides/routing.md: Invalid relative link ${link}`
     const report = console.error
     using error = vi.spyOn(console, 'error').mockImplementation((...args) => {
       if (!String(args[0]).includes(message)) report(...args)

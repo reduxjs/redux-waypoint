@@ -26,21 +26,9 @@ export default defineConfig({
       plugins: [starlightLinksValidator()],
       sidebar: [
         { label: 'Documentation home', slug: 'index' },
-        section('getting-started'),
+        { label: 'Getting Started', items: [section('getting-started')] },
         section('tutorial'),
-        {
-          label: 'Guides',
-          items: [
-            { label: 'Overview', slug: 'guides' },
-            section('guides/routing'),
-            section('guides/data'),
-            section('guides/components'),
-            section('guides/server'),
-            section('guides/redux'),
-            section('guides/typescript'),
-            section('guides/deployment'),
-          ],
-        },
+        { label: 'Guides', items: [section('guides')] },
         section('api'),
         section('examples'),
       ],

@@ -24,12 +24,12 @@ Follow the [authoring guide](../../docs/README.md). Add a Markdown file with a t
 it from its index. The loader excludes `README.md`, `inventory.md`, and files or directories beginning with `_`.
 Starlight also omits pages with `draft: true` from production.
 
-The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections and guide categories. Each
-`section()` uses Starlight's automatic discovery with paths relative to this workspace. Add new categories there.
-Use `sidebar.label` for a shorter navigation label and `sidebar.order` for a reading sequence. The introductions to
-**Getting Started** and **Tutorial: Storefront App** use order 0. Start chapters at 1 and keep numbers out of filenames.
+The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections. Starlight discovers the pages in
+each section automatically. In **Getting Started** and **Guides**, put pages alongside the section's `index.md`.
+Use `sidebar.label` for the navigation label and `sidebar.order` for the reading sequence. The section overviews
+and **Tutorial: Storefront App** introduction use order 0. Start other pages at 1 and keep numbers out of filenames.
 
-Link to the actual file, for example `[Routing](../guides/routing/index.md#file-based-routing)`. The
+Link to the actual file, for example `[Routing](../guides/routing.md#file-based-routing)`. The
 [remark plugin](./src/links.ts) resolves relative links from the source page, checks local targets, and converts
 Markdown links to directory URLs under `/docs/`. Links outside `docs/` open the corresponding file or directory
 on GitHub's `main` branch. Astro processes relative images. Keep page paths lowercase and let filenames determine

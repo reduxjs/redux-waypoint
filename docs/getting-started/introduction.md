@@ -73,7 +73,7 @@ If you can write a React component with props and use basic TypeScript, you're r
 without learning Redux or configuring a store.
 
 These pages use **config-based routing** so you can see the URL and its module side by side.
-Waypoint also supports [file-based routing](../guides/routing/index.md#file-based-routing) and
-[React Server Components](../guides/components/index.md). You can explore both later.
+Waypoint also supports [file-based routing](../guides/routing.md#file-based-routing) and
+[React Server Components](../guides/components.md). You can explore both later.
 
 Continue to [Installation](./installation.md) to get your first page running.

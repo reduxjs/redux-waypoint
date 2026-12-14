@@ -32,7 +32,9 @@ self-contained so readers can place orders without a payment account.
 
 ## Guides
 
-### `guides/routing/`
+Keep guide pages directly in `guides/` alongside `index.md`. The headings below group related tasks.
+
+### Routing
 
 - `config-based-routing.md` defines a route tree and passes it to the Vite plugin.
 - `nested-routes.md` groups child routes, shared layouts, `children`, and index routes.
@@ -42,7 +44,7 @@ self-contained so readers can place orders without a payment account.
 - `file-based-routing.md` teaches discovery separately, mapping the same tree to `layout.tsx`, `index.tsx`,
   `[id]`, and `[...]`.
 
-### `guides/data/`
+### Data
 
 - `loaders.md` returns records from server loaders and follows `loaderData` and `data` into the view.
 - `actions.md` changes data from a route, handles the result, and distinguishes failure from a lost reply.
@@ -52,14 +54,14 @@ self-contained so readers can place orders without a payment account.
 - `progressive-rendering.md` streams promise fields and chooses where to wait with `read` or React Suspense.
 - `ancestor-data.md` reads a parent route's loader data in a selector and its displayed data in a component.
 
-### `guides/components/`
+### Components
 
 - `route-and-managed-components.md` chooses between a page and an independently loaded component, including
   caller inputs and children.
 - `react-server-components.md` composes `.server.tsx` views with interactive components.
 - `pending-and-error-states.md` places `Pending` and `ErrorBoundary` views and offers retry when available.
 
-### `guides/server/`
+### Server
 
 - `middleware.md` orders application and route middleware, shares request context, and reports failures.
 - `authentication-and-authorization.md` connects the app's identity provider to middleware and checks access
@@ -69,20 +71,20 @@ self-contained so readers can place orders without a payment account.
 - `responses-and-redirects.md` sets page status and headers, sends redirects, and returns native responses.
 - `document-rendering.md` chooses streaming or complete HTML and sets document attributes and a script nonce.
 
-### `guides/redux/`
+### Redux
 
 - `adding-redux.md` introduces shared browser state with Redux Toolkit, registers reducers with `defineStore`,
   and combines state with loader results in `select`.
 - `rtk-query.md` registers APIs, loads queries on the server, reuses the browser cache, and invalidates entries.
 
-### `guides/typescript/`
+### TypeScript
 
 - `configuration.md` sets up the Waypoint presets and JSX support for managed components.
 - `type-inference.md` derives props, loader results, and action types from modules and optionally registers
   route patterns with `Register.routes`.
 - `server-and-browser-types.md` separates environments with TypeScript project references.
 
-### `guides/deployment/`
+### Deployment
 
 - `testing.md` checks application behavior with a test runner and Fetch requests to a built app.
 - `production-builds.md` builds and checks the server handler and browser assets.

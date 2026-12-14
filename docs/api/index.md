@@ -41,4 +41,4 @@ caller inputs and infer the data Waypoint supplies.
 - [`@reduxjs/waypoint-node`](../../packages/waypoint-node/src/index.ts) exports `createNodeHandler` for
   Node.js HTTP and HTTPS servers.
 
-See [TypeScript](../guides/typescript/index.md) for the presets in `@reduxjs/waypoint`.
+See [TypeScript](../guides/typescript.md) for the presets in `@reduxjs/waypoint`.

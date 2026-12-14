@@ -1,7 +1,7 @@
 ---
 title: Getting started
 sidebar:
-  label: Getting Started
+  label: Overview
   order: 0
 ---
 
