@@ -24,6 +24,12 @@ test('the starter download includes only the app, public dependencies and publis
   }
 
   expect(strFromU8(files[root + 'pnpm-workspace.yaml']!)).toContain('.work/*')
+  for (const config of ['tsconfig.json', 'tsconfig.node.json']) {
+    const project = JSON.parse(strFromU8(files[root + config]!))
+    expect(project.compilerOptions.jsxImportSource).toBe('@reduxjs/waypoint')
+    if (config === 'tsconfig.json') expect(project.include).toContain('components')
+    expect(paths.filter((path) => path.endsWith('/' + config))).toEqual([root + config])
+  }
   expect(files[root + 'checkpoints/README.md']).toBeUndefined()
   expect(paths.filter((path) => path.includes('/public/products/'))).toHaveLength(15)
   for (const file of ['routes.ts', 'routes/home.tsx', 'catalog.server.ts', 'storefront.css', 'checkpoints/create.ts']) {

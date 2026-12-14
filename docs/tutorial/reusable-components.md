@@ -15,7 +15,6 @@ Should the same component fetch data in both places?
 
 Start with `progressive-rendering`. For a new copy run
 `node checkpoints/create.ts progressive-rendering cards` and open `.work/cards`.
-Stop the development server while changing TypeScript settings.
 
 ## Extract the card first
 
@@ -59,14 +58,10 @@ formatter and replace the list inside the nonempty branch with this one.
 </ul>
 ```
 
-Run `pnpm dev` and check `/products`, then stop Vite. It's still one catalog lookup. The card just
+Run `pnpm dev` and check `/products`. It's still one catalog lookup. The card just
 renders the object it receives.
 
 ## Load a suggestion by ID
-
-In both `tsconfig.json` and `tsconfig.node.json`, add `"jsxImportSource": "@reduxjs/waypoint"`
-inside `compilerOptions`. In `tsconfig.json` also add `"components"` to `include`. The starter's
-TypeScript settings otherwise stay the same.
 
 Create `components/Recommendation.tsx`. The Vite plugin discovers components in `components/`
 by default. A default view with a `loader` export tells Waypoint to manage this component.
@@ -107,9 +102,13 @@ makes those values available as `props`. We use `unknown` for the store because 
 doesn't read it. An independent request can arrive from the browser, so check the ID at
 runtime and confirm the product exists.
 
-`ComponentProps` tells the view about `data`. Waypoint's JSX types let the parent pass just
-`productId`. The optional `Pending` and `ErrorBoundary` exports apply to one suggestion, so
-a bad ID doesn't need to take down the page.
+`ComponentProps` tells the view about `data`. The starter includes `components/` in the app's
+TypeScript project and sets `jsxImportSource` to `@reduxjs/waypoint`. That lets TypeScript
+check the props the caller supplies separately from the ones Waypoint supplies. The parent
+passes just `productId`, and Waypoint passes the loaded product to the view in `data`.
+
+The optional `Pending` and `ErrorBoundary` exports apply to one suggestion, so a bad ID
+doesn't need to take down the page.
 
 ## Try two recommendations
 
@@ -125,12 +124,12 @@ with a lantern and a mug, substituting a different item to avoid recommending th
 </ul>
 ```
 
-Run `pnpm typecheck` and `pnpm dev`. Visit `/products/alder-2` and follow the lantern link.
+Run `pnpm typecheck` in another terminal. Visit `/products/alder-2` and follow the lantern link.
 Temporarily pass `productId="missing"` to just the first recommendation. Verify the other
 card still works, then restore the expression.
 
 Use an ordinary component when the parent already has the data. Choose a managed one when
-it makes sense to load and recover independently. Compare the routes, components and both
-TypeScript files with `node checkpoints/create.ts reusable-components check-nine`.
+it makes sense to load and recover independently. Run `node checkpoints/create.ts reusable-components check-nine`
+at the project root and compare the `routes/` and `components/` folders.
 
 Continue to [10. Authentication and Sessions](./authentication-and-sessions.md).

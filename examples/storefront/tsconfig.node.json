@@ -1,6 +1,7 @@
 {
   "extends": "@reduxjs/waypoint/tsconfig.node.json",
   "compilerOptions": {
+    "jsxImportSource": "@reduxjs/waypoint",
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
     "outDir": "./node_modules/.cache/node-types"
