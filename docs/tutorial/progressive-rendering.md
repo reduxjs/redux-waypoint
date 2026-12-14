@@ -15,7 +15,7 @@ review lookup from holding up the entire product page.
 Continue from `handling-errors`, or run `node checkpoints/create.ts handling-errors streaming`
 at the project root and edit `.work/streaming`.
 
-## Give one request a head start
+## Give reviews their own loading time
 
 Create `reviews.server.ts` next to `catalog.server.ts`. Our sample data is local, so we'll
 pause for 900 milliseconds to stand in for a slower service. Delete the wait and its import
@@ -78,6 +78,7 @@ function Reviews({ feedback }: { feedback: ReturnType<typeof loadReviews> }) {
   const { reviews, failed } = use(feedback)
   if (failed) return <p role="alert">Reviews are unavailable. Reload to try again.</p>
   if (!reviews.length) return <p>No reviews yet.</p>
+
   return (
     <div className="reviews">
       {reviews.map((review) => (

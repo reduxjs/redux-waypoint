@@ -67,6 +67,7 @@ import { useFormStatus } from 'react-dom'
 import { requireCustomer, type Shipping, shopper } from '../session.server'
 
 type Module = typeof import('./checkout')
+
 export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
@@ -95,6 +96,7 @@ export const actions = {
     handler(input: Shipping, { context }) {
       const session = context.get(shopper)
       if (!session.cart.size) return redirect('/cart')
+
       const issues: ActionIssue[] = []
       const shipping: Shipping = { name: '', email: '', street: '', city: '', region: '', postal: '' }
 
@@ -106,6 +108,7 @@ export const actions = {
           shipping[key] = value.trim()
         }
       }
+
       if (shipping.email && !/^[^@\s]+@[^@\s]+$/.test(shipping.email)) {
         issues.push({ path: ['email'], message: 'Enter an email address with an @ sign.' })
       }
@@ -123,8 +126,9 @@ field or repeat it, so we check for a single string before trimming. Copy only t
 keys. We don't assume a particular name length or postal code format.
 
 Each issue points to a field through `path`. Returning `response` with
-`'unprocessable_content'` gives the form an `invalid` result. The server sends back the
-submitted values listed in `preserve`. Never preserve secrets. On success we save the
+`'unprocessable_content'` gives the form an `invalid` result. The form keeps the
+submitted values listed in `preserve`. With a native POST the server includes them in its response.
+Never preserve secrets. On success we save the
 address and redirect to `/review`.
 
 ## Give the shopper feedback
@@ -199,7 +203,7 @@ again, while success redirects. The live pending indicator needs JavaScript. Re-
 before continuing.
 
 You've connected server validation to a form that can redisplay an address or move on to
-review. Compare the four changed files and new review page using
+review. Compare the route list, session helper and three pages using
 `node checkpoints/create.ts forms-and-validation check-eleven`.
 
-Continue to [12. Completing An Order](./completing-an-order.md).
+Continue to [12. Completing an Order](./completing-an-order.md).

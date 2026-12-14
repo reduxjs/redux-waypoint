@@ -48,7 +48,7 @@ pnpm typecheck
 pnpm dev
 ```
 
-The first command installs the packages once. The second creates an editable copy called `my-shop`.
+The first command installs the packages once for all 14 chapters. The second creates an editable copy called `my-shop`.
 Open `.work/my-shop` in your editor. If your file browser hides folders that start with a dot, you can
 enter the path directly in your editor's **Open Folder** dialog.
 
@@ -85,7 +85,7 @@ Here are the other files we'll be using. You can leave them as they are for now.
 | -------------------- | ------------------------------------------------------------------------------------------ |
 | `vite.config.ts`     | Passes the route list to the Waypoint plugin with `waypoint({ routes })`.                  |
 | `catalog.server.ts`  | Provides products and reviews so we can work with real data without setting up a database. |
-| `storefront.css`     | Styles the homepage, navigation, and product grid as we add them.                          |
+| `storefront.css`     | Supplies styles for the entire store as we add each feature.                               |
 | `public/`            | Contains the mountain logo, campsite scene, and product illustrations.                     |
 | `tsconfig.json`      | Checks our React code with browser types.                                                  |
 | `tsconfig.node.json` | Checks the Vite configuration, route list, and server files with Node.js types.            |
@@ -113,6 +113,17 @@ overwrite an existing folder.
 To skip ahead, use the checkpoint from the **previous** chapter. For example, `routes-and-navigation`
 is the end of Chapter 2 and the starting point for Chapter 3. Leave the original files at the project
 root unchanged so you can always make a fresh copy.
+
+### Follow a change across files
+
+Run every `node checkpoints/create.ts` command in `waypoint-outfitters`. Run `pnpm dev` and
+`pnpm typecheck` inside the working copy. Stop Vite with Ctrl+C before switching copies.
+A new server starts with fresh sample data.
+
+Later chapters show just the parts of longer files that change. Keep the rest. When we supply
+a helper, copy it from the named folder under `waypoint-outfitters/checkpoints/` into the same
+relative path in your working copy. Those folders contain only the changes for one chapter.
+Use the copy command when you want a whole running app.
 
 ## What you learned
 

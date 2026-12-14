@@ -72,7 +72,9 @@ button:hover,
 
 .site-header nav {
   display: flex;
-  gap: clamp(1rem, 4vw, 3rem);
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem clamp(0.9rem, 3vw, 2rem);
   font-weight: 650;
 }
 
@@ -222,17 +224,6 @@ button:hover,
     --header-height: 6.75rem;
   }
 
-  .site-header {
-    flex-direction: column;
-    justify-content: center;
-    gap: 0;
-    padding-top: 0.75rem;
-  }
-
-  .site-header nav {
-    gap: 2rem;
-  }
-
   .catalog {
     padding-inline: 5vw;
   }
@@ -280,15 +271,18 @@ button:hover,
   margin: clamp(2rem, 5vw, 5rem) auto;
   padding-inline: 6vw;
 }
+
 .page h1 {
   font-size: clamp(2rem, 4vw, 3.25rem);
   letter-spacing: -0.045em;
   line-height: 1.1;
   margin: 0.4em 0;
 }
+
 .page h2 {
   letter-spacing: -0.03em;
 }
+
 .detail {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -296,6 +290,7 @@ button:hover,
   gap: clamp(1.5rem, 5vw, 5rem);
   margin-block: 2rem;
 }
+
 .detail > img {
   background: var(--panel);
   width: 100%;
@@ -304,13 +299,16 @@ button:hover,
   padding: 6%;
   border-radius: 0.75rem;
 }
+
 .price {
   font-size: 1.5rem;
   font-weight: 700;
 }
+
 .products a {
   text-decoration-thickness: 1px;
 }
+
 @media (max-width: 45rem) {
   .detail {
     grid-template-columns: 1fr;
@@ -335,6 +333,7 @@ label {
   gap: 0.35rem;
   font-weight: 600;
 }
+
 .filters,
 .sort {
   display: flex;
@@ -343,15 +342,19 @@ label {
   align-items: center;
   margin-block: 1.5rem;
 }
+
 .filters {
   align-items: end;
 }
+
 .filters label:first-child {
   flex: 1 1 16rem;
 }
+
 .filters a {
   padding-block: 0.7rem;
 }
+
 .sort [aria-current='true'] {
   color: var(--accent);
   font-weight: 750;
@@ -362,11 +365,7 @@ button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.site-header nav {
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.25rem clamp(0.9rem, 3vw, 2rem);
-}
+
 .line,
 .quantity,
 .actions {
@@ -375,41 +374,44 @@ button:disabled {
   gap: 1rem;
   flex-wrap: wrap;
 }
+
 .line {
   padding-block: 1.2rem;
   border-bottom: 1px solid var(--border);
 }
+
 .line img {
   border-radius: 0.55rem;
   background: var(--panel);
 }
+
+.narrow .line {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+}
+
 .line > a {
   flex: 1 1 12rem;
   font-weight: 700;
 }
+
 .line strong {
   margin-left: auto;
 }
+
 .quantity button {
   padding: 0.45rem 0.8rem;
 }
+
 .quantity button:last-child {
   color: var(--accent);
   background: transparent;
   text-decoration: underline;
 }
+
 .page [role='status'] {
   font-weight: 600;
 }
-@media (max-width: 44rem) {
-  .site-header {
-    flex-direction: column;
-    justify-content: center;
-    gap: 0;
-    padding: 1rem 3vw 0.25rem;
-  }
-}
-
 [role='alert'] {
   color: var(--accent);
 }
@@ -419,11 +421,13 @@ button:disabled {
   grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
   gap: 1rem;
 }
+
 .reviews blockquote {
   margin: 0;
   border-left: 4px solid var(--accent);
   padding: 0.5rem 1rem;
 }
+
 .reviews footer {
   color: var(--muted);
   font-size: 0.9rem;
@@ -432,9 +436,11 @@ button:disabled {
 .narrow {
   max-width: 40rem;
 }
+
 .narrow .actions {
   margin-top: 2rem;
 }
+
 @media (max-width: 58rem) {
   .site-header {
     flex-direction: column;
@@ -443,6 +449,7 @@ button:disabled {
     padding: 1rem 3vw 0.25rem;
   }
 }
+
 @media (max-width: 33rem) {
   .site-header nav {
     font-size: 0.9rem;
@@ -453,28 +460,42 @@ button:disabled {
 .actions .shop-link {
   margin: 0;
 }
+
 .shipping {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1.25rem;
   margin-top: 2rem;
 }
+
 .shipping input {
   width: 100%;
   margin-top: 0.4rem;
 }
+
 .shipping > :is(button, p),
 .shipping div:nth-of-type(3),
 .shipping div:nth-of-type(4) {
   grid-column: 1/-1;
 }
+
 .shipping span {
   color: var(--accent);
 }
+
 .shipping [aria-invalid='true'] {
   border: 2px solid var(--accent);
 }
+
 @media (max-width: 36rem) {
+  .narrow .line {
+    gap: 0.65rem;
+    font-size: 0.9rem;
+  }
+  .narrow .line img {
+    width: 3.25rem;
+    height: auto;
+  }
   .shipping {
     grid-template-columns: 1fr;
   }
@@ -490,6 +511,7 @@ button:disabled {
   border-top: 1px solid var(--border);
   margin-top: 2rem;
 }
+
 .recent a {
   display: inline-block;
   margin: 0 1rem 1rem 0;

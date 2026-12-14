@@ -3,6 +3,7 @@ import { Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypo
 import { requireCustomer, shopper } from '../session.server'
 
 type Module = typeof import('./review')
+
 export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {

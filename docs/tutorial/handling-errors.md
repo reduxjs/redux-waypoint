@@ -33,6 +33,23 @@ return response(
 )
 ```
 
+In `routes/product.tsx`, replace the combined quantity and stock check after `const current`
+with two guards. Someone who already has the last flask needs a different explanation
+from someone who submitted half a flask.
+
+```tsx title="routes/product.tsx" checkpoint="handling-errors"
+if (!Number.isInteger(quantity) || quantity < 1) {
+  const issues = [{ message: 'Choose a positive whole number.' }]
+  return response({ issues }, { status: 'unprocessable_content' })
+}
+if (current + quantity > product.inventory) {
+  return response(
+    { issues: [{ message: 'Only ' + product.inventory + ' available. Already in your cart: ' + current }] },
+    { status: 'unprocessable_content' },
+  )
+}
+```
+
 ## Read the answer
 
 Replace `addOne` in `routes/product.tsx`. Keep the existing status paragraph.
@@ -58,7 +75,10 @@ A validation result gives us a public explanation we chose to send. A server err
 `failed` result. A lost connection is trickier. The write might have succeeded. Check the cart
 before sending it again.
 
-Apply the same change to `update` in `routes/cart.tsx`, keeping its call to `actions.update`.
+In `routes/cart.tsx`, use the same try/catch in `update`. Keep its parameters and call
+`await actions.update({ id, quantity })` in place of `await actions.add(1)`. Set the success
+message to `Cart updated.`
+
 Show `{product.inventory} available` in a span before the line price. Use the
 [cart file](../../examples/storefront/checkpoints/handling-errors/routes/cart.tsx) and
 [product file](../../examples/storefront/checkpoints/handling-errors/routes/product.tsx)
@@ -84,7 +104,8 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module>) {
 }
 ```
 
-The layout still renders the navigation. A boundary on the layout itself can replace the
+A thrown error takes us to this boundary instead of the usual product view. The layout still renders
+the navigation. A boundary on the layout itself can replace the
 whole store when the layout fails. We supply our own message because server errors can
 include private details. Waypoint offers `retry` when it can identify a server loader to rerun.
 

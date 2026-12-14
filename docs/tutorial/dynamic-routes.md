@@ -24,7 +24,8 @@ Keep the existing children of the layout in `routes.ts`. Add this entry after th
 route('products/:productId', './routes/product.tsx'),
 ```
 
-The colon gives the last segment a name. At `/products/alder-2`, Waypoint gives the loader
+The colon marks a **route parameter**. The name that follows becomes a key in `params`. At
+`/products/alder-2`, Waypoint gives the loader
 `params.productId` with the value `'alder-2'`. Even a segment like `42` arrives as a string.
 Our catalog already uses string IDs.
 
@@ -51,7 +52,7 @@ const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 
 export default function ProductPage({ data }: RouteProps<Module>) {
   const { product } = data
-  if (!product)
+  if (!product) {
     return (
       <main className="page">
         <title>Product not found</title>
@@ -59,6 +60,7 @@ export default function ProductPage({ data }: RouteProps<Module>) {
         <Link to="/products">Back to catalog</Link>
       </main>
     )
+  }
 
   return (
     <main className="page">
@@ -100,13 +102,17 @@ Replace the product name's `h2` inside the list with this one.
 </h2>
 ```
 
-The template names the same parameter as the route. `Link` fills in the value and encodes it
+The template names the same parameter as the route. Try renaming the key in `params`
+to `id`. TypeScript can tell from `to` that the link needs `productId`. Change it back.
+[Registering the route list](../guides/typescript.md) is optional if you also want to check
+templates against your configuration. `Link` fills in the value and encodes it
 for the URL. Try opening two products in separate tabs and use **Back to catalog** on either page.
 
 ## What you learned
 
 One route can serve all 15 products. The URL identifies the record, and the loader decides
-whether it exists. Compare your three changed files with the [completed chapter](../../examples/storefront/checkpoints/dynamic-routes/)
+whether it exists. Compare your three changed files with the
+[completed chapter](../../examples/storefront/checkpoints/dynamic-routes/)
 or run `node checkpoints/create.ts dynamic-routes check-four` at the project root.
 
-Continue to [5. Working with Urls](./working-with-urls.md).
+Continue to [5. Working with URLs](./working-with-urls.md).

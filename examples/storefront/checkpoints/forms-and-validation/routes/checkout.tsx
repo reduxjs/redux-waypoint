@@ -4,6 +4,7 @@ import { useFormStatus } from 'react-dom'
 import { requireCustomer, type Shipping, shopper } from '../session.server'
 
 type Module = typeof import('./checkout')
+
 export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
@@ -27,6 +28,7 @@ export const actions = {
     handler(input: Shipping, { context }) {
       const session = context.get(shopper)
       if (!session.cart.size) return redirect('/cart')
+
       const issues: ActionIssue[] = []
       const shipping: Shipping = { name: '', email: '', street: '', city: '', region: '', postal: '' }
 
@@ -38,6 +40,7 @@ export const actions = {
           shipping[key] = value.trim()
         }
       }
+
       if (shipping.email && !/^[^@\s]+@[^@\s]+$/.test(shipping.email)) {
         issues.push({ path: ['email'], message: 'Enter an email address with an @ sign.' })
       }

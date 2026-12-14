@@ -15,6 +15,7 @@ export async function readCart(cart: Cart) {
       const quantity = cart.get(product.id) ?? 0
       return { product, quantity, lineCents: product.priceCents * quantity }
     })
+
   const subtotal = items.reduce((sum, item) => sum + item.lineCents, 0)
   return { items, subtotal }
 }

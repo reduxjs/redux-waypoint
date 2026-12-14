@@ -1,5 +1,5 @@
 ---
-title: '5. Working with Urls'
+title: '5. Working with URLs'
 sidebar:
   order: 5
 ---
@@ -17,7 +17,7 @@ from the project root and work in `.work/browsing`. We'll only edit `routes/prod
 
 ## Read the address
 
-Open `/products?category=Tents&sort=price`. The catalog still shows everything.
+Start Vite with `pnpm dev` and open `/products?category=Tents&sort=price`. The catalog still shows everything.
 `params.productId` picked a particular product by its path. The query after `?` describes
 how to view the same catalog. Waypoint puts those values in `search`.
 
@@ -45,7 +45,7 @@ We accept a single search string and match category names exactly against the ca
 else falls back to all names or categories. Only the single string `price` selects price order.
 The default is alphabetical. Sorting the filtered array leaves the source alone.
 
-Run `pnpm dev` and refresh that address. Look for the Ridgeline Solo Tent first, even though
+Save and refresh that address. Look for the Ridgeline Solo Tent first, even though
 it's sold out. Now try `?category=Tents&category=Backpacks&sort=unknown`. You should see all
 the gear in name order.
 
@@ -104,7 +104,8 @@ Forward. Can you get an empty list by changing only `q` to `lantern`?
 The address now holds everything we need to reproduce the list. The loader turns those choices
 into results and the controls reflect the same choices.
 
-Compare `routes/products.tsx` with the [working-with-urls copy](../../examples/storefront/checkpoints/working-with-urls/routes/products.tsx)
+Compare `routes/products.tsx` with the
+[working-with-urls copy](../../examples/storefront/checkpoints/working-with-urls/routes/products.tsx)
 or create it with `node checkpoints/create.ts working-with-urls check-five`.
 
 Continue to [6. Updating Data](./updating-data.md).

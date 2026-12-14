@@ -7,6 +7,7 @@ import { saveOrder } from '../orders.server'
 import { requireCustomer, shopper, signedIn } from '../session.server'
 
 type Module = typeof import('./review')
+
 export const middleware = [requireCustomer]
 
 export async function loader({ context }: LoaderArgs<Module>) {

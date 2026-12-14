@@ -59,7 +59,8 @@ formatter and replace the list inside the nonempty branch with this one.
 </ul>
 ```
 
-Check `/products`. It's still one catalog lookup. The card just renders the object it receives.
+Run `pnpm dev` and check `/products`, then stop Vite. It's still one catalog lookup. The card just
+renders the object it receives.
 
 ## Load a suggestion by ID
 
@@ -69,6 +70,8 @@ TypeScript settings otherwise stay the same.
 
 Create `components/Recommendation.tsx`. The Vite plugin discovers components in `components/`
 by default. A default view with a `loader` export tells Waypoint to manage this component.
+Waypoint starts its loader when the page renders the recommendation. A card added later in
+the browser can request its own data without loading the whole page again.
 
 ```tsx title="components/Recommendation.tsx" checkpoint="reusable-components"
 import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'

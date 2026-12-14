@@ -97,7 +97,7 @@ The build is ready to run. Our demo store still makes important simplifications.
 ## You built a storefront
 
 You connected URLs to pages, shared navigation across them, and loaded products and reviews
-at different speeds. You changed a server cart, validated shipping details and protected each
+at different speeds. You updated a cart on the server, validated shipping details and protected each
 customer's orders. Finally you used Redux for the small piece of browser history that needed it.
 
 For your next project, explore the [routing guide](../guides/routing.md),

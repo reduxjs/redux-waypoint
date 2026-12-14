@@ -4,7 +4,7 @@ sidebar:
   order: 6
 ---
 
-When a shopper adds a pack we have two jobs. Save the choice and show the new count, even
+When a shopper adds a pack we need to save the choice and show the new count, even
 though the button and the count live in different routes.
 
 ## What you'll learn
@@ -52,6 +52,7 @@ export const actions = {
     async handler(quantity: number, { params, context }) {
       const product = params.productId && (await findProduct(params.productId))
       if (!product) return response({ issues: [{ message: 'Unknown product.' }] }, { status: 'unprocessable_content' })
+
       const { cart } = context.get(shopper)
       const current = cart.get(product.id) ?? 0
       if (!Number.isInteger(quantity) || quantity < 1 || current + quantity > product.inventory) {
@@ -67,7 +68,14 @@ export const actions = {
 }
 ```
 
-The first argument types calls from our component. Anyone can send a request, so the handler still
+An **action** is a server operation the page can call. The `actions` export defines the operations.
+Waypoint gives the view a matching `actions` prop with a function for each one. Calling
+`actions.add(1)` sends the quantity to the handler. Waypoint supplies the second argument,
+including the matched URL parameters and this request's context.
+
+TypeScript infers the call's input from `quantity: number`. Try `actions.add('1')` in
+the component below and see what your editor says, then restore the number.
+Anyone can send a request, so the handler still
 checks for a positive integer. It looks up the URL's product again and includes what's already in
 the cart when checking stock. Only the server changes the map.
 
@@ -76,6 +84,7 @@ keeping the product lookup and missing-product branch below it.
 
 ```tsx title="routes/product.tsx" checkpoint="updating-data"
 const [message, setMessage] = useState('')
+
 async function addOne() {
   const result = await actions.add(1)
   setMessage(result.status === 'success' ? 'Added to cart.' : 'Could not add this item.')
@@ -128,6 +137,10 @@ export const actions = {
   }),
 }
 ```
+
+Find the buttons at the end of the file. If there are two packs, clicking **+** calls
+`actions.update({ id, quantity: 3 })` through the local `update` function. The product page
+adds to the previous quantity. The cart replaces it.
 
 A zero removes the line. Every other accepted quantity is a whole number within inventory.
 Notice what's missing from the input. Prices come from the catalog and the server computes every line total.

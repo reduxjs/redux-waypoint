@@ -39,6 +39,7 @@ const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 
 export default function Cart({ data, actions }: RouteProps<Module>) {
   const [message, setMessage] = useState('')
+
   async function update(id: string, quantity: number) {
     try {
       const result = await actions.update({ id, quantity })

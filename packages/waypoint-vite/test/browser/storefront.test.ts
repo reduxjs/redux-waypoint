@@ -60,7 +60,7 @@ test('two shoppers browse and place a private order in the completed storefront'
     await button('Add to cart')
     await page
       .getByRole('status')
-      .getByText(/positive whole/)
+      .getByText(/Only 1 available/)
       .waitFor()
     await click('Cart (1)')
     await click('Checkout')

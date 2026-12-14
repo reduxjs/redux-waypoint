@@ -18,6 +18,7 @@ export const actions = {
     async handler(quantity: number, { params, context }) {
       const product = params.productId && (await findProduct(params.productId))
       if (!product) return response({ issues: [{ message: 'Unknown product.' }] }, { status: 'unprocessable_content' })
+
       const { cart } = context.get(shopper)
       const current = cart.get(product.id) ?? 0
       if (!Number.isInteger(quantity) || quantity < 1 || current + quantity > product.inventory) {
@@ -36,13 +37,14 @@ const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 
 export default function ProductPage({ data, actions }: RouteProps<Module>) {
   const [message, setMessage] = useState('')
+
   async function addOne() {
     const result = await actions.add(1)
     setMessage(result.status === 'success' ? 'Added to cart.' : 'Could not add this item.')
   }
 
   const { product } = data
-  if (!product)
+  if (!product) {
     return (
       <main className="page">
         <title>Product not found</title>
@@ -50,6 +52,7 @@ export default function ProductPage({ data, actions }: RouteProps<Module>) {
         <Link to="/products">Back to catalog</Link>
       </main>
     )
+  }
 
   return (
     <main className="page">

@@ -15,7 +15,7 @@ const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 
 export default function ProductPage({ data }: RouteProps<Module>) {
   const { product } = data
-  if (!product)
+  if (!product) {
     return (
       <main className="page">
         <title>Product not found</title>
@@ -23,6 +23,7 @@ export default function ProductPage({ data }: RouteProps<Module>) {
         <Link to="/products">Back to catalog</Link>
       </main>
     )
+  }
 
   return (
     <main className="page">

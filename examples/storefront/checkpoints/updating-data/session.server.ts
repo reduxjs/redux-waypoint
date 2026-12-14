@@ -2,6 +2,7 @@ import { createContextKey, type RequestMiddleware } from '@reduxjs/waypoint'
 import { randomUUID } from 'node:crypto'
 
 type Session = { cart: Map<string, number> }
+
 const sessions = new Map<string, Session>()
 export const shopper = createContextKey<Session>('shopper')
 

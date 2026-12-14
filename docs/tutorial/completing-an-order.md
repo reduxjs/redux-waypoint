@@ -1,12 +1,11 @@
 ---
-title: '12. Completing An Order'
+title: '12. Completing an Order'
 sidebar:
   order: 12
 ---
 
-We're one button away from a complete trip through the store. A shopper needs to be able to
-refresh the confirmation page tomorrow without ordering a second tent. In this demo the order
-will last only as long as the account and server do.
+After placing an order, a shopper should be able to refresh the confirmation page without
+ordering a second tent. The demo keeps that order until the session ends or the server restarts.
 
 ## What you'll learn
 
@@ -14,8 +13,8 @@ will last only as long as the account and server do.
 - Look up orders within the signed-in customer's history.
 
 Start with your checkout from Chapter 11 or run `node checkpoints/create.ts forms-and-validation orders`
-and open `.work/orders`. Stop the server and open the supplied
-[completing-an-order files](../../examples/storefront/checkpoints/completing-an-order/).
+and open `.work/orders`. Stop the server. In the project root open
+[`checkpoints/completing-an-order`](../../examples/storefront/checkpoints/completing-an-order/).
 
 ## Show the final total
 
@@ -81,7 +80,8 @@ durable transaction and a way to recognize a repeated request.
 Replace everything from the default export onward with the `OrderButton` and `Review` components
 in the [finished review file](../../examples/storefront/checkpoints/completing-an-order/routes/review.tsx).
 Import `useFormStatus` from `react-dom` and `OrderSummary` from `../components/OrderSummary`.
-The important part is the connection to `actions.place`.
+Notice how the view passes the server total to `OrderSummary`. Then it connects
+the button to `actions.place` through this form.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 <Form action={actions.place}>
@@ -120,6 +120,7 @@ import { ordersFor } from '../orders.server'
 import { requireCustomer, signedIn } from '../session.server'
 
 type Module = typeof import('./order')
+
 export const middleware = [requireCustomer]
 
 export function loader({ context, params }: LoaderArgs<Module>) {

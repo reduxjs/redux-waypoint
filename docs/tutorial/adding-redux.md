@@ -29,7 +29,9 @@ IDs in the store and look up their names from the current catalog.
 
 ## Make a slice
 
-Create `store.ts` alongside `routes.ts`. The starter already includes Redux Toolkit and React Redux.
+Create `store.ts` alongside `routes.ts`. The starter already includes Redux Toolkit
+and React Redux. Redux Toolkit provides the tools to describe state changes. React Redux gives
+components access to the store Waypoint creates.
 
 ```ts title="store.ts" checkpoint="adding-redux"
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
@@ -75,6 +77,7 @@ the message state and the missing-product branch.
 ```tsx title="routes/product.tsx" checkpoint="adding-redux"
 const dispatch = useDispatch()
 const id = data.product?.id
+
 useEffect(() => {
   if (id) dispatch(viewed(id))
 }, [dispatch, id])

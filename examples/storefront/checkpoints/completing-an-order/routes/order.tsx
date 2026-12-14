@@ -5,6 +5,7 @@ import { ordersFor } from '../orders.server'
 import { requireCustomer, signedIn } from '../session.server'
 
 type Module = typeof import('./order')
+
 export const middleware = [requireCustomer]
 
 export function loader({ context, params }: LoaderArgs<Module>) {

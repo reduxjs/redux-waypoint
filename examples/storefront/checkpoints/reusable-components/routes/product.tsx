@@ -31,6 +31,7 @@ function Reviews({ feedback }: { feedback: ReturnType<typeof loadReviews> }) {
   const { reviews, failed } = use(feedback)
   if (failed) return <p role="alert">Reviews are unavailable. Reload to try again.</p>
   if (!reviews.length) return <p>No reviews yet.</p>
+
   return (
     <div className="reviews">
       {reviews.map((review) => (
@@ -50,11 +51,16 @@ export const actions = {
     async handler(quantity: number, { params, context }) {
       const product = params.productId && (await findProduct(params.productId))
       if (!product) return response({ issues: [{ message: 'Unknown product.' }] }, { status: 'unprocessable_content' })
+
       const { cart } = context.get(shopper)
       const current = cart.get(product.id) ?? 0
-      if (!Number.isInteger(quantity) || quantity < 1 || current + quantity > product.inventory) {
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        const issues = [{ message: 'Choose a positive whole number.' }]
+        return response({ issues }, { status: 'unprocessable_content' })
+      }
+      if (current + quantity > product.inventory) {
         return response(
-          { issues: [{ message: 'Choose a positive whole number within the stock left after your cart.' }] },
+          { issues: [{ message: 'Only ' + product.inventory + ' available. Already in your cart: ' + current }] },
           { status: 'unprocessable_content' },
         )
       }
@@ -80,6 +86,7 @@ const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 
 export default function ProductPage({ data, loaderData, actions }: RouteProps<Module>) {
   const [message, setMessage] = useState('')
+
   async function addOne() {
     try {
       const result = await actions.add(1)
@@ -96,7 +103,7 @@ export default function ProductPage({ data, loaderData, actions }: RouteProps<Mo
   }
 
   const { product } = data
-  if (!product)
+  if (!product) {
     return (
       <main className="page">
         <title>Product not found</title>
@@ -104,6 +111,7 @@ export default function ProductPage({ data, loaderData, actions }: RouteProps<Mo
         <Link to="/products">Back to catalog</Link>
       </main>
     )
+  }
 
   return (
     <main className="page">

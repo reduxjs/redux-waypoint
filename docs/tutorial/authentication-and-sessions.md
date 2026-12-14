@@ -4,7 +4,7 @@ sidebar:
   order: 10
 ---
 
-Now that the cart belongs to a visitor, let's let that visitor sign in and see an account page.
+Our cart already remembers a visitor. Now we'll give that visitor a private account page.
 We'll use a sample customer named Robin. You never need to supply a password.
 
 ## What you'll learn
@@ -14,7 +14,7 @@ We'll use a sample customer named Robin. You never need to supply a password.
 - Change the session and redirect after signing in or out.
 
 Continue from `reusable-components` or run `node checkpoints/create.ts reusable-components accounts`
-and open `.work/accounts`. Stop Vite. All the files we refer to in this chapter are in
+and open `.work/accounts`. Stop Vite. The changed files for this chapter are in
 [authentication-and-sessions](../../examples/storefront/checkpoints/authentication-and-sessions/).
 
 ## Follow the cookie
@@ -33,9 +33,11 @@ export const openSession: RequestMiddleware = async ({ request, context }, next)
 
   const result = await next()
   result.headers.set('Cache-Control', 'private, no-store')
+
   // Retire the old cookie when the visitor signs in or out.
   if (!existing || before !== session.customer) {
     if (cookie) sessions.delete(cookie)
+
     const id = randomUUID()
     sessions.set(id, session)
     const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : ''
@@ -101,7 +103,8 @@ export default function SignIn({ actions }: RouteProps<Module>) {
 ```
 
 `signIn` creates a fresh demo identity on the server and keeps the cart. Two visitors named
-Robin have different IDs. We haven't proved anyone's identity. A real authentication system would
+Robin have different IDs. This is a demonstration of the sign-in flow. We haven't proved anyone's
+identity. A real authentication system would
 verify the person before putting a customer in the session.
 
 ## Decide who gets in
@@ -185,7 +188,7 @@ Replace the navigation block in that same file, keeping the wordmark above it.
 ## Check both sides of the door
 
 Run `pnpm dev`. Add a pack, then type `/account` in the address bar. You should land at
-`/sign-in`. Continue as Robin and look for the cart count you already had. A private window
+`/sign-in`. Continue as Robin and look for the cart count you already had. Visit `/account` in a private window. It
 should still redirect. Sign out in the first window and try the account URL again.
 
 The links help the visitor find their way. Middleware enforces access even when someone skips

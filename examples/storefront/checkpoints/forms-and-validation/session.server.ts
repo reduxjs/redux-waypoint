@@ -5,9 +5,11 @@ export type Shipping = { name: string; email: string; street: string; city: stri
 
 type Customer = { id: string; name: string }
 type Session = { cart: Map<string, number>; customer?: Customer; shipping?: Shipping }
+
 const sessions = new Map<string, Session>()
 
 export const shopper = createContextKey<Session>('shopper')
+
 export const signedIn = createContextKey<Customer>('signed in customer')
 
 /** Start a private demo account per session. No browser-supplied identity or credentials. */
@@ -30,9 +32,11 @@ export const openSession: RequestMiddleware = async ({ request, context }, next)
 
   const result = await next()
   result.headers.set('Cache-Control', 'private, no-store')
+
   // Retire the old cookie when the visitor signs in or out.
   if (!existing || before !== session.customer) {
     if (cookie) sessions.delete(cookie)
+
     const id = randomUUID()
     sessions.set(id, session)
     const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : ''
