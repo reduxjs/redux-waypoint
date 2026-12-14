@@ -1,8 +1,7 @@
 # Related files
 
 ```ts title="products.server.ts" group="products"
-import { action } from '@reduxjs/waypoint'
-import { z } from 'zod'
+import { action, response } from '@reduxjs/waypoint'
 
 export function loader() {
   return { name: process.env.PRODUCT ?? 'Tea' }
@@ -10,9 +9,12 @@ export function loader() {
 
 export const actions = {
   rename: action({
-    input: z.object({ name: z.string() }),
-    handler({ name }) {
-      return { name: name.trim() }
+    handler(input: { name: string }) {
+      if (typeof input?.name !== 'string' || !input.name.trim()) {
+        return response({ issues: [{ path: ['name'], message: 'Enter a product name.' }] }, { status: 422 })
+      }
+
+      return { name: input.name.trim() }
     },
   }),
 }

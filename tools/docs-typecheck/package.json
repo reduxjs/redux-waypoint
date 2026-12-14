@@ -17,7 +17,6 @@
     "react-dom": "catalog:",
     "react-redux": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:",
-    "zod": "catalog:"
+    "vite": "catalog:"
   }
 }
