@@ -51,7 +51,8 @@ export const remarkLinks: RemarkPlugin = () => {
       if (node.type === 'image' || (node.type === 'definition' && images.has(node.identifier))) return
 
       const suffix = target.search + target.hash
-      if (path.startsWith('docs/')) {
+      // README and inventory files are for repository readers and have no route in Starlight.
+      if (path.startsWith('docs/') && !path.endsWith('/README.md') && !path.endsWith('/inventory.md')) {
         if (path.endsWith('.md')) node.url = `/${pagePath(path)}${suffix}`
         return
       }

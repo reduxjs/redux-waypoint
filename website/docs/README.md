@@ -1,6 +1,6 @@
 # Redux Waypoint documentation site
 
-This private Astro Starlight workspace builds the [Markdown in `docs/`](../../docs/index.md) into a static site.
+This private Astro Starlight workspace builds the [Markdown in `docs/`](../../docs/README.md) into a static site.
 Astro's `glob()` loader reads and watches the original files. Starlight applies its Markdown features to that
 directory via `markdown.processedDirs`. No Waypoint server or Cloudflare account is needed.
 
@@ -20,25 +20,24 @@ The site builds separately from `pnpm build` so CI only generates it once.
 
 ## Add a page
 
-Follow the [authoring guide](../../docs/README.md). Add a Markdown file with a title in an existing section and link
-it from its index. The loader excludes `README.md`, `inventory.md`, and files or directories beginning with `_`.
-Starlight also omits pages with `draft: true` from production.
+Follow the [authoring guide](../../docs/contributing.md). Add a Markdown file with a title in an existing section
+and link it from a related page. The loader excludes `README.md`, `inventory.md`, and files or directories
+beginning with `_`. Starlight also omits pages with `draft: true` from production.
 
 The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections. Starlight discovers the pages in
-each section automatically. In **Getting Started** and **Guides**, put pages alongside the section's `index.md`.
-Use `sidebar.label` for the navigation label and `sidebar.order` for the reading sequence. The section overviews
-and **Tutorial: Storefront App** introduction use order 0. Start other pages at 1 and keep numbers out of filenames.
+each section automatically. Keep pages directly in their section directory. Use `sidebar.label` for the navigation
+label and `sidebar.order` for the reading sequence. Start pages at 1 and reserve 0 for an optional section overview.
 
 Link to the actual file, for example `[Routing](../guides/routing.md#file-based-routing)`. The
 [remark plugin](./src/links.ts) resolves relative links from the source page, checks local targets, and converts
-Markdown links to directory URLs under `/docs/`. Links outside `docs/` open the corresponding file or directory
+Markdown links to directory URLs under `/docs/`. Links to the README, inventory, and files outside `docs/` open
 on GitHub's `main` branch. Astro processes relative images. Keep page paths lowercase and let filenames determine
 slugs. The plugin supplies the same slugs to Starlight Links Validator because its default assumes
 `src/content/docs/`. Validation makes no requests to external sites.
 
 ## Static output
 
-Mount the **contents** of `website/docs/dist/` at `/docs/`. For example, `dist/index.html` serves `/docs/` and
-`dist/guides/routing/index.html` serves `/docs/guides/routing/`. Include `_astro/`, `pagefind/`, the favicon, and
-`404.html`. Astro's `base` sets the public prefix without adding another `docs/` directory. Set Astro's `site`
-when the production origin is known. Until then, the sitemap integration warns and skips generation.
+Mount the **contents** of `website/docs/dist/` at `/docs/`. Both `/docs/` and `/docs/getting-started/` redirect
+to the [Introduction](../../docs/getting-started/introduction.md). Include `_astro/`, `pagefind/`, the favicon,
+and `404.html`. Astro's `base` sets the public prefix without adding another `docs/` directory. Set Astro's
+`site` when the production origin is known. Until then, the sitemap integration warns and skips generation.

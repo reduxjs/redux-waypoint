@@ -13,6 +13,10 @@ function section(directory: string) {
 export default defineConfig({
   base: '/docs/',
   trailingSlash: 'always',
+  redirects: {
+    '/': '/docs/getting-started/introduction/',
+    '/getting-started': '/docs/getting-started/introduction/',
+  },
   markdown: { processor: unified({ remarkPlugins: [remarkLinks] }) },
   integrations: [
     starlight({
@@ -25,12 +29,12 @@ export default defineConfig({
       customCss: ['./src/theme.css'],
       plugins: [starlightLinksValidator()],
       sidebar: [
-        { label: 'Documentation home', slug: 'index' },
         { label: 'Getting Started', items: [section('getting-started')] },
         section('tutorial'),
         { label: 'Guides', items: [section('guides')] },
         section('api'),
         section('examples'),
+        { label: 'Contributing', slug: 'contributing' },
       ],
     }),
   ],

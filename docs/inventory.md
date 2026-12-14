@@ -1,8 +1,8 @@
 # Documentation inventory
 
-This is the contributor backlog. The [documentation home](./index.md) links to the pages readers can use
+This is the contributor backlog. The [docs README](./README.md) links to the pages readers can use
 today. The filenames below are proposals, relative to the directory named in each section. Follow the
-[authoring conventions](./README.md) when turning a proposal into a page.
+[authoring conventions](./contributing.md) when turning a proposal into a page.
 
 ## Tutorial: Storefront App
 

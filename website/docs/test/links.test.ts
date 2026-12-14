@@ -6,9 +6,9 @@ import { remarkLinks } from '../src/links'
 const markdown = await createMarkdownProcessor({ remarkPlugins: [remarkLinks] })
 const fileURL = new URL('../../../docs/guides/routing.md', import.meta.url)
 
-test('resolves Markdown and reference links to the site root, section index and sibling guide', async () => {
+test('resolves Markdown and reference links to a top-level page, section index and sibling guide', async () => {
   const { code, metadata } = await markdown.render(
-    `[Home](../index.md#where-to-start)
+    `[Contributing](../contributing.md#set-up-the-repository)
 [All guides](./index.md)
 [Redux][redux]
 
@@ -17,7 +17,7 @@ test('resolves Markdown and reference links to the site root, section index and 
   )
 
   expect(metadata.frontmatter.slug).toBe('/guides/routing/')
-  expect(code).toContain('href="/docs/#where-to-start"')
+  expect(code).toContain('href="/docs/contributing/#set-up-the-repository"')
   expect(code).toContain('href="/docs/guides/"')
   expect(code).toContain('href="/docs/guides/redux/?from=routing#keep-a-preference-across-pages"')
 })
@@ -29,6 +29,16 @@ test('links from a section index to a guide at its directory URL', async () => {
 
   expect(metadata.frontmatter.slug).toBe('/guides/')
   expect(code).toContain('href="/docs/guides/routing/#file-based-routing"')
+})
+
+test('links to the docs README and inventory on GitHub from the contribution guide', async () => {
+  const { code } = await markdown.render('[Docs](./README.md#where-to-start) [Plans](./inventory.md)', {
+    fileURL: new URL('../contributing.md', fileURL),
+  })
+
+  const docs = 'https://github.com/timdorr/redux-waypoint/blob/main/docs'
+  expect(code).toContain(`href="${docs}/README.md#where-to-start"`)
+  expect(code).toContain(`href="${docs}/inventory.md"`)
 })
 
 test('links to repository files and directories on GitHub, including literal route brackets', async () => {
