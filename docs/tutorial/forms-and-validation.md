@@ -22,6 +22,20 @@ and `routes/review.tsx` to the matching paths in your copy. The helper adds a `S
 and an optional address to the session. Sign-out removes it. The supplied review page checks
 the cart and address before displaying them.
 
+Look at the guards in the supplied page. Opening a bookmark before completing the form
+returns the shopper to the first missing step.
+
+```tsx title="routes/review.tsx" checkpoint="forms-and-validation"
+export const middleware = [requireCustomer]
+
+export function loader({ context }: LoaderArgs<Module>) {
+  const { shipping, cart } = context.get(shopper)
+  if (!cart.size) return redirect('/cart')
+  if (!shipping) return redirect('/checkout')
+  return { shipping }
+}
+```
+
 Append these entries to the layout's children in `routes.ts`.
 
 ```ts title="routes.ts" checkpoint="forms-and-validation"

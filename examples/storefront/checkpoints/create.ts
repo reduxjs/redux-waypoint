@@ -27,9 +27,9 @@ export const checkpoints: Checkpoint[] = [
   { name: 'progressive-rendering', path: '/products/switchback-22', content: 'Customer reviews' },
   { name: 'reusable-components', path: '/products/alder-2', content: 'Firefly Camp Lantern' },
   { name: 'authentication-and-sessions', path: '/sign-in', content: 'Continue as Robin' },
-  { name: 'forms-and-validation', path: '/cart', content: 'Shopping cart' },
-  { name: 'completing-an-order', path: '/sign-in', content: 'Continue as Robin' },
-  { name: 'adding-redux', path: '/products', content: 'Gear catalog' },
+  { name: 'forms-and-validation', path: '/checkout', content: 'Shipping details' },
+  { name: 'completing-an-order', path: '/review', content: 'Pay with WayPal' },
+  { name: 'adding-redux', path: '/products', content: 'Recently viewed in this list' },
   { name: 'going-to-production', path: '/products/alder-2', content: 'Customer reviews' },
 ]
 

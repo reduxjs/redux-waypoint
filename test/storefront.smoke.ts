@@ -126,10 +126,99 @@ test('route listings and focused excerpts match their completed checkpoints', ()
   }
 })
 
-async function renderedPage(origin: string, path: string) {
-  const response = await fetch(new URL(path, origin), { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+async function renderedPage(origin: string, path: string, cookie = '') {
+  const response = await fetch(new URL(path, origin), {
+    headers: { cookie },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(10_000),
+  })
   assert.equal(response.status, 200)
   return (await response.text()).replace(/<script\b[^]*?<\/script>|<!--[^]*?-->/gi, '')
+}
+
+/** Collect the first render separately so a buffered response can't pass just by including the fallback. */
+async function checkStream(origin: string) {
+  const response = await fetch(origin + '/products/switchback-22', { signal: AbortSignal.timeout(10000) })
+  assert.ok(response.body)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let html = ''
+  while (!html.includes('Loading reviews')) {
+    const part = await reader.read()
+    assert.ok(!part.done, 'Expected a pending review section')
+    html += part.value
+  }
+  assert.ok(html.includes('Switchback 22L Daypack'))
+  assert.ok(!html.includes('Fits my lunch'))
+  while (true) {
+    const part = await reader.read()
+    if (part.done) break
+    html += part.value
+  }
+  assert.ok(html.includes('Fits my lunch'))
+}
+
+/** Use the form's actual hidden action field and preserve the cookie across the sign-in redirect. */
+async function submit(origin: string, path: string, cookie: string, fields: Record<string, string>) {
+  const page = await renderedPage(origin, path, cookie)
+  const field = page.match(/name="(\$waypoint-action:[^"]+)"/)?.[1]
+  assert.ok(field, path)
+  return fetch(origin + path, {
+    method: 'POST',
+    headers: { cookie, origin },
+    body: new URLSearchParams({ [field]: '', ...fields }),
+    redirect: 'manual',
+  })
+}
+
+async function prepareCart(origin: string) {
+  const path = '/products/eddy-flask'
+  const product = await fetch(origin + path)
+  const cookie = product.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(cookie)
+  // The Add button calls a JSON action. Read the owner that the server sent for this page.
+  const owner = (await product.text()).replaceAll('\\"', '"').match(/"owner":"([^"]+)","names":\["add"\]/)?.[1]
+  assert.ok(owner)
+  for (const [quantity, status] of [
+    [-1, 422],
+    [1.5, 422],
+    [1, 200],
+    [1, 422],
+  ] as const) {
+    const added = await fetch(origin + path, {
+      method: 'POST',
+      headers: { cookie, origin, 'content-type': 'application/json', 'x-waypoint-action': owner + ':add' },
+      body: JSON.stringify(quantity),
+    })
+    assert.equal(added.status, status)
+    await added.body?.cancel()
+  }
+  assert.match(await renderedPage(origin, '/cart', cookie), /Subtotal \$28\.00/)
+  assert.match(await renderedPage(origin, '/cart'), /Your cart is empty/)
+  return cookie
+}
+
+async function prepareCheckout(origin: string, review: boolean) {
+  const anonymous = await prepareCart(origin)
+  const login = await submit(origin, '/sign-in', anonymous, {})
+  assert.equal(login.status, 303)
+  const cookie = login.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(cookie && cookie !== anonymous)
+  const invalid = await submit(origin, '/checkout', cookie, { name: 'Robin Trail' })
+  assert.equal(invalid.status, 422)
+  assert.match(await invalid.text(), /City is required/)
+  if (review) {
+    const valid = await submit(origin, '/checkout', cookie, {
+      name: 'Robin Trail',
+      email: 'robin@example.com',
+      street: '12 Pine Lane',
+      city: 'Boulder',
+      region: 'CO',
+      postal: '80302',
+    })
+    assert.equal(valid.status, 303)
+    assert.equal(valid.headers.get('location'), '/review')
+  }
+  return cookie
 }
 
 /** Use each copy's scripts with the ancestor package's binaries, including on Windows. */
@@ -143,8 +232,40 @@ async function verify(copy: string, { name, path, content }: Checkpoint) {
   })
 
   await withBuiltExample(pathToFileURL(copy + sep), async (origin) => {
-    const markup = await renderedPage(origin, path)
+    const checkout = name === 'forms-and-validation' || name === 'completing-an-order'
+    const cookie = checkout ? await prepareCheckout(origin, path === '/review') : ''
+    const markup = await renderedPage(origin, path, cookie)
     assert.ok(markup.includes(content), `Expected "${content}" at ${path}`)
+
+    if (name === 'dynamic-routes') {
+      const missing = await fetch(origin + '/products/missing')
+      assert.equal(missing.status, 404)
+      assert.match(await missing.text(), /Product not found/)
+    }
+    if (name === 'working-with-urls') {
+      assert.match(markup, /Ridgeline Solo Tent[^]*Alder Two-Person Tent[^]*Meadow Four-Person Tent/)
+      assert.doesNotMatch(markup, /Eddy Trail Flask/)
+      assert.match(await renderedPage(origin, '/products?q=Lantern&category=Tents'), /No matching gear/)
+      assert.match(
+        await renderedPage(origin, '/products?category=Tents&category=Backpacks&sort=bad'),
+        /Eddy Trail Flask/,
+      )
+    }
+    if (name === 'updating-data') await prepareCart(origin)
+    if (name === 'handling-errors') assert.match(markup, /<button disabled/)
+    if (name === 'progressive-rendering') await checkStream(origin)
+    if (name === 'authentication-and-sessions') {
+      const account = await fetch(origin + '/account', { redirect: 'manual' })
+      assert.equal(account.status, 303)
+      assert.equal(account.headers.get('location'), '/sign-in')
+    }
+    if (name === 'completing-an-order') {
+      const order = await submit(origin, '/review', cookie, {})
+      assert.equal(order.status, 303)
+      const location = order.headers.get('location')
+      assert.ok(location?.startsWith('/orders/') && location)
+      assert.match(await renderedPage(origin, location, cookie), /Order confirmed/)
+    }
 
     if (name !== 'routes-and-navigation' && name !== 'loading-data') return
 
