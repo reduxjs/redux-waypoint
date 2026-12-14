@@ -1,0 +1,110 @@
+# Checking documentation examples
+
+Run `pnpm docs:typecheck` from the repository root after `pnpm install`. It rebuilds the local Waypoint packages and
+checks `.md` files recursively under `docs/`. A missing directory or a tree without TypeScript examples succeeds.
+`pnpm check` runs the same checker through `pnpm typecheck`, including in CI.
+
+To check a smaller directory, pass its path, for example
+`pnpm docs:typecheck packages/waypoint/test/fixtures/docs-typecheck/valid`. Diagnostics point to the Markdown page,
+line and column and include the example filename and TypeScript error code. The command exits with a nonzero status on
+errors. It never runs the example code.
+
+## Writing examples
+
+Each `ts`, `typescript` or `tsx` fence starts a separate example. Reuse names freely across examples. Other languages,
+indented code and fences inside a Markdown example are ignored. Starlight options like line highlights can stay in place.
+
+````md
+```ts
+const value: string = 'hello'
+```
+
+```tsx title="products.tsx" {2} showLineNumbers
+export default function Products() {
+  return <h1>Products</h1>
+}
+```
+````
+
+Use `title` to name a file. Use a relative path with forward slashes, a matching `.ts` or `.tsx` extension and no
+`..` or `node_modules` segments. An unnamed fence or a plain caption without dots or slashes gets `example.ts` or
+`example.tsx`.
+
+- **Browser** files have DOM and React JSX types. This is the default, including ordinary route components.
+- **Node** files have Node globals and no DOM. Use `.server.ts` or `.server.tsx` for server modules. The root files
+  `routes.ts` and `vite.config.ts` also use this environment.
+
+### Related files and hidden setup
+
+Give related fences the same `group` on one page. Each file in the group needs a distinct name. Use ordinary
+relative imports between files. Put supporting fences inside a `<!-- typecheck` comment to keep them off the rendered
+page. Put the opening and closing comment markers on their own lines.
+
+````md
+<!-- typecheck
+```ts group="products" title="catalog.server.ts"
+export declare function listProducts(): Promise<{ id: string; name: string }[]>
+```
+-->
+
+```ts group="products" title="products.server.ts"
+import { listProducts } from './catalog.server'
+
+export async function loader() {
+  return { products: await listProducts() }
+}
+```
+
+```tsx title="products.tsx" group="products"
+import type { RouteProps } from '@reduxjs/waypoint'
+
+import type * as ProductsRoute from './products.server'
+
+export default function Products({ data }: RouteProps<typeof ProductsRoute>) {
+  return (
+    <ul>
+      {data.products.map((product) => (
+        <li key={product.id}>{product.name}</li>
+      ))}
+    </ul>
+  )
+}
+```
+````
+
+Use `export declare` in a `.ts` file for a checked signature without an implementation. A supporting `.d.ts` file
+can also supply ambient declarations within its group and environment. The app presets enable `skipLibCheck`, so
+TypeScript checks uses of those declarations but skips semantic checks inside `.d.ts` files.
+
+### Intentional errors and fragments
+
+Use `@ts-expect-error` above a line that should fail. TypeScript reports an unused directive if the line becomes valid.
+Reserve `no-check` for incomplete fragments. It excludes the entire fence, even from a group.
+
+````md
+```ts
+const value = 'hello'
+// @ts-expect-error Strings have no toFixed method.
+value.toFixed()
+```
+
+```ts no-check
+const products = await getProducts()
+```
+````
+
+## How it works
+
+`markdown-it` provides CommonMark fence tokens and source positions. The checker writes a temporary project for each
+example under this private workspace's ignored `.artifacts/` directory. A single `tsc -b` builds them all. Separate
+projects isolate globals and module augmentations. Browser projects reference the declarations emitted by their
+Node project, so a type-only import preserves inference without bringing server source into the browser program.
+
+Projects extend `@reduxjs/waypoint/tsconfig.json` and `@reduxjs/waypoint/tsconfig.node.json`. The workspace's
+`workspace:*` dependencies resolve through the local packages' export maps. The checker removes temporary projects
+after success or failure.
+
+The [Redux plugin](https://github.com/reduxjs/redux/tree/master/website/plugins/remark-typescript-tools) and
+[Toolkit documentation](https://github.com/reduxjs/redux-toolkit/tree/master/docs/virtual) informed the conventions
+for named files and supporting code. Waypoint only needs diagnostics, so the standard compiler CLI handles project
+references and package resolution without a website build or an unstable compiler API. No plugin code was copied.
