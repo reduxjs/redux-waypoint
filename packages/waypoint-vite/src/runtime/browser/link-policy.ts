@@ -10,14 +10,14 @@ export function loadsDocument(url: URL) {
   return /^https?:$/.test(url.protocol) && !isFragmentOf(url, location.href)
 }
 
+/** Only same-origin HTTP(S) destinations without credentials can use the Flight transport. */
+export function isInternalURL(url: URL) {
+  return url.origin === location.origin && /^https?:$/.test(url.protocol) && !url.username && !url.password
+}
+
 /** During a fallback traversal the address bar can move before Flight replaces the visible page. */
 export function usesNativeNavigation(url: URL, visible: URL) {
-  return (
-    url.origin !== location.origin ||
-    !/^https?:$/.test(url.protocol) ||
-    !!(url.username || url.password) ||
-    (isFragmentOf(url, location.href) && isFragmentOf(url, visible.href))
-  )
+  return !isInternalURL(url) || (isFragmentOf(url, location.href) && isFragmentOf(url, visible.href))
 }
 
 /** Let the browser handle shortcuts such as Ctrl-click to open a new tab. */

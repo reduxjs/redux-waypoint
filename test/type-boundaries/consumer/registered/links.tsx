@@ -3,7 +3,7 @@ import type { LinkProps, SelectArgs } from '@reduxjs/waypoint'
 import type { Equal, Expect } from '../assert'
 import type { routes } from '../server/routes'
 
-import { Link, useNavigate, useRouteData } from '@reduxjs/waypoint'
+import { Form, Link, useNavigate, useRouteData } from '@reduxjs/waypoint'
 
 declare module '@reduxjs/waypoint' {
   interface Register {
@@ -97,6 +97,9 @@ export function ProjectLinks({ projectId, path }: { projectId: string; path: str
 
   return (
     <>
+      <Form method="get" action="/projects/:projectId" params={{ projectId }} />
+      {/* @ts-expect-error A GET form checks the registered parameter name. */}
+      <Form method="get" action="/projects/:id" params={{ id: projectId }} />
       <Link to="/projects/:projectId" params={{ projectId }}>
         {project.data.heading}
       </Link>

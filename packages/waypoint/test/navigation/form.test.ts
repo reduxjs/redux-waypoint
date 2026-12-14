@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest'
 
 import { Form } from '../../src'
 import { registerFormTarget } from '../../src/navigation/form'
+import { RouteLocationProvider } from '../../src/navigation/route-location-context'
 
 const identity = '0123456789abcdef0123456789abcdef:rename'
 
@@ -79,5 +80,36 @@ test('a Form only submits a route action', () => {
 
   expect(() => renderToStaticMarkup(createElement(Form, { action: unregistered }))).toThrow(
     'A Form submits an action from its route component’s actions prop.',
+  )
+})
+
+test('a GET form renders ordinary controls and leaves the current URL to the browser', () => {
+  const html = renderToStaticMarkup(
+    createElement(Form, { method: 'get', replace: true, scroll: false }, createElement('input', { name: 'q' })),
+  )
+
+  expect(html).toBe('<form method="get"><input name="q"/></form>')
+})
+
+test('GET actions use the declaring route and interpolate absolute templates before hydration', () => {
+  const location = { pathname: '/shops/42/details', search: '?old', bases: ['/shops/42'] }
+  const html = renderToStaticMarkup(
+    createElement(RouteLocationProvider, {
+      location,
+      children: [
+        createElement(Form, { key: 'relative', method: 'get', action: './products?old#results' }),
+        createElement(Form, { key: 'template', method: 'get', action: '/products/:id', params: { id: 'a/b' } }),
+      ],
+    }),
+  )
+
+  expect(html).toContain('action="/shops/42/products?old#results"')
+  expect(html).toContain('action="/products/a%2Fb"')
+  expect(html).not.toContain('params=')
+})
+
+test('GET forms reject unsafe destinations before writing HTML', () => {
+  expect(() => renderToStaticMarkup(createElement(Form, { method: 'get', action: 'javascript:alert(1)' }))).toThrow(
+    'Unsupported navigation URL.',
   )
 })

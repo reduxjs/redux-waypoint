@@ -25,6 +25,7 @@ function controllerOn(page: string) {
     revalidateAfterAction: vi.fn(() => refresh.promise),
     navigate: vi.fn(),
     follow: vi.fn(),
+    submit: vi.fn(),
     subscribe: () => () => {},
     getSnapshot: () => navigation,
     currentVisit: () => current,

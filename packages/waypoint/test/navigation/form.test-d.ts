@@ -1,4 +1,4 @@
-import type { ActionCall, FormFields, FormResult } from '@reduxjs/waypoint'
+import type { ActionCall, FormFields, FormProps, FormResult } from '@reduxjs/waypoint'
 
 import { Form } from '@reduxjs/waypoint'
 import { expectTypeOf, test } from 'vitest'
@@ -85,16 +85,56 @@ test('a Form can submit an empty record but cannot satisfy impossible fields', (
   expectTypeOf(check).toBeFunction()
 })
 
-test('a Form chooses its own method, encoding and target', () => {
+test('a mutation Form chooses its own method, encoding and target', () => {
   function check(rename: ActionCall<{ name: string }, Renamed>) {
     return [
-      // @ts-expect-error A Form always posts.
+      // @ts-expect-error A GET form cannot submit a callable.
       Form({ action: rename, method: 'get' }),
       // @ts-expect-error A Form sends URL-encoded fields.
       Form({ action: rename, encType: 'multipart/form-data' }),
       // @ts-expect-error React runs an enhanced submission in the same window.
       Form({ action: rename, target: '_blank' }),
     ]
+  }
+
+  expectTypeOf(check).toBeFunction()
+})
+
+test('GET forms use navigation destinations and take their query from controls', () => {
+  expectTypeOf<FormProps<'/shops/:id'>['params']>().toEqualTypeOf<{ id: string } | undefined>()
+  expectTypeOf<FormProps<ActionCall<{ name: string }, Renamed>>['action']>().toEqualTypeOf<
+    ActionCall<{ name: string }, Renamed>
+  >()
+
+  function check(save: ActionCall<{ name: string }, Renamed>, destination: string) {
+    Form({ method: 'get' })
+    Form({ method: 'get', action: '../products', replace: true, scroll: false, target: '_self' })
+    Form({ method: 'get', action: '/shops/:id/products?old#results', params: { id: '42' } })
+    Form({ method: 'get', action: destination, params: { id: '42' } })
+    Form({ method: 'get', action: destination ? '/products/:id' : '/shops/:shop', params: { id: '42', shop: 'A' } })
+
+    // @ts-expect-error A URL requires method="get".
+    Form({ action: '/products' })
+    // @ts-expect-error A mutation requires a callable.
+    Form({})
+    // @ts-expect-error Each possible template must have its parameters.
+    Form({ method: 'get', action: destination ? '/products/:id' : '/shops/:shop', params: { id: '42' } })
+    // @ts-expect-error A template needs its parameters.
+    Form({ method: 'get', action: '/shops/:id/products' })
+    // @ts-expect-error A concrete destination has no path parameters.
+    Form({ method: 'get', action: '/products', params: { id: '42' } })
+    // @ts-expect-error The current location has no template.
+    Form({ method: 'get', params: { id: '42' } })
+    // @ts-expect-error The fields replace the query.
+    Form({ method: 'get', search: { q: 'hat' } })
+    // @ts-expect-error Navigation has no action result.
+    Form({ method: 'get', onResult: () => {} })
+    // @ts-expect-error Only an action can render its result.
+    Form({ method: 'get', children: () => null })
+    // @ts-expect-error Mutations don't choose how to write history.
+    Form({ action: save, replace: true })
+    // @ts-expect-error Scroll options belong to navigation.
+    Form({ action: save, scroll: true })
   }
 
   expectTypeOf(check).toBeFunction()

@@ -19,6 +19,7 @@ const runtimeBoundaries = ['../shared/presentation', '../shared/selection-bounda
 export const navigationBoundaries = [
   'link',
   'form',
+  'get-form',
   'resettable-fields',
   'submission',
   'use-action',
