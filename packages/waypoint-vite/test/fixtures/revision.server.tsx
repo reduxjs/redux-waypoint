@@ -4,9 +4,7 @@ import type { AppStore } from './presentation-store'
 
 import RevisionNote from './components/RevisionNote'
 
-type Module = typeof import('./revision.server')
-
-export function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ params, request, store }: LoaderArgs<AppStore>) {
   const revised = fetch(new URL('/revise', request.url), { signal: request.signal }).then(() => {
     store.dispatch({ type: 'revised' })
 

@@ -4,7 +4,7 @@ import { readUpstream } from './upstream'
 
 type Module = typeof import('./hidden')
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   return { hidden: readUpstream(request, '/hidden') }
 }
 

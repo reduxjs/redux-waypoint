@@ -6,7 +6,7 @@ import { useSelector, useStore } from 'react-redux'
 
 type Module = typeof import('./quiet-layout')
 
-export async function loader({ store, params, request }: LoaderArgs<Module, AppStore>) {
+export async function loader({ store, params, request }: LoaderArgs<AppStore>) {
   await Promise.resolve()
 
   if (params.id === 'held') {

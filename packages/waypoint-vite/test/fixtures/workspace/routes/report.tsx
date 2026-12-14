@@ -12,7 +12,7 @@ type Module = typeof import('./report')
  * of its own. The slow and archived reports wait for the project service, which a test can hold. Only then does the
  * archived report choose its 410 and a cookie.
  */
-export async function loader({ params, request }: LoaderArgs<Module>) {
+export async function loader({ params, request }: LoaderArgs) {
   const id = params.id ?? ''
 
   if (id === 'moved') return Response.redirect(new URL('/reports/q3', request.url), 303)

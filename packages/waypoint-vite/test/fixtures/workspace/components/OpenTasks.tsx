@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, ErrorBoundaryProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
@@ -8,7 +8,7 @@ import { checkProjectId } from '../projects.server'
 type Module = typeof import('./OpenTasks')
 type Inputs = { projectId: string }
 
-export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props, store }: ComponentLoaderArgs<Inputs, AppStore>) {
   checkProjectId(props.projectId)
 
   const request = store.dispatch(projectsApi.endpoints.getProjectSummary.initiate(props.projectId))
@@ -28,7 +28,7 @@ export function Pending() {
   return <p id="open-tasks-pending">Loading open tasks</p>
 }
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module, Inputs>) {
+export function ErrorBoundary({ retry }: ErrorBoundaryProps<Inputs>) {
   return (
     <p role="alert" id="open-tasks-error">
       Open tasks unavailable

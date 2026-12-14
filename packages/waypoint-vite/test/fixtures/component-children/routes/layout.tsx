@@ -12,7 +12,7 @@ import { broke, revised } from '../store'
 type Module = typeof import('./layout')
 
 /** The revision reaches the browser in an update frame after the page starts. */
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   const revision = new Promise((resolve) => setTimeout(resolve, 50)).then(() => {
     store.dispatch(revised())
   })

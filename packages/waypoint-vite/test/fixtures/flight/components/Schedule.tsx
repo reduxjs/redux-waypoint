@@ -1,8 +1,8 @@
-import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./Schedule')
 
-export function loader({ search }: LoaderArgs<Module, unknown, {}>) {
+export function loader({ search }: ComponentLoaderArgs<{}>) {
   const dates = new Map([['release', new Date('2027-01-01')]])
 
   // Even a field the selector skips travels to the client in loaderData.

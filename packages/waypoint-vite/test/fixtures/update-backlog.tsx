@@ -8,7 +8,7 @@ import { useStore } from 'react-redux'
 
 type Module = typeof import('./update-backlog')
 
-export function loader({ request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ request, store }: LoaderArgs<AppStore>) {
   const read = fetch(new URL('/projects/backlog/update', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   })

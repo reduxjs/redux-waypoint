@@ -6,7 +6,7 @@ import { projectsApi } from './query-store'
 
 type Module = typeof import('./query-summary')
 
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   const { initiate } = projectsApi.endpoints.getSummary
 
   store.dispatch({ type: 'visited' })

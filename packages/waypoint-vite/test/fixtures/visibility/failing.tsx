@@ -2,7 +2,7 @@ import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@re
 
 type Module = typeof import('./failing')
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   async function detail() {
     const response = await fetch(new URL('/projects/failing/detail', process.env.PROJECT_SERVICE_ORIGIN), {
       signal: request.signal,

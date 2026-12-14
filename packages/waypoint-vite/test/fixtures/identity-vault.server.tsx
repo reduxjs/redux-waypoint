@@ -3,7 +3,7 @@ import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@re
 type Module = typeof import('./identity-vault.server')
 type Team = typeof import('./identity-team')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return { vault: `Vault ${params.vault}` }
 }
 

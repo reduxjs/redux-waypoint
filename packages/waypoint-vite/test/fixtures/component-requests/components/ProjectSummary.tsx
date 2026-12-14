@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppStore, State } from '../../query-store'
 
@@ -7,7 +7,7 @@ import { projectsApi } from '../../query-store'
 type Module = typeof import('./ProjectSummary')
 type Inputs = { projectId: string }
 
-export function loader({ props, store }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props, store }: ComponentLoaderArgs<Inputs, AppStore>) {
   if (typeof props.projectId !== 'string' || !props.projectId) throw new Error('Invalid project ID')
 
   // A failure's message can hold server details. The browser receives only that the component failed.

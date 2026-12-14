@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
@@ -6,7 +6,7 @@ type Module = typeof import('./ActivityNote')
 type Inputs = { project: string; visit: number }
 
 /** Each visit of the project has its own activity, which the project service sends when a test releases it. */
-export async function loader({ props, request }: LoaderArgs<Module, AppStore, Inputs>) {
+export async function loader({ props, request }: ComponentLoaderArgs<Inputs, AppStore>) {
   if (typeof props.project !== 'string' || !Number.isSafeInteger(props.visit)) throw new Error('Invalid project visit')
 
   const id = encodeURIComponent(`${props.project}-v${props.visit}`)

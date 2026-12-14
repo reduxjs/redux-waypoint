@@ -1,11 +1,11 @@
-import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, SelectArgs } from '@reduxjs/waypoint'
 
 import { serviceToken } from '../keys'
 
 type Module = typeof import('./ViewerBadge')
 
 /** Request the viewer's badge with their credential. The loader returns the badge, never the credential. */
-export function loader({ request, context }: LoaderArgs<Module, unknown, {}>) {
+export function loader({ request, context }: ComponentLoaderArgs<{}>) {
   if (new URL(request.url).searchParams.has('failBadge')) throw new Error('private badge failure')
   const badge = fetch(new URL('/badge', request.url), {
     headers: { authorization: `Bearer ${context.get(serviceToken)}` },

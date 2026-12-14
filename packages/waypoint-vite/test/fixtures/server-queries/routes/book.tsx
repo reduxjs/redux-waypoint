@@ -10,7 +10,7 @@ import { libraryApi, shelf, useGetBookQuery, useWhereAmIQuery } from '../library
 type Module = typeof import('./book')
 
 /** Look the book up on the server. Waypoint delivers the settled entry to the browser's cache. */
-export function loader({ params, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ params, store }: LoaderArgs<AppStore>) {
   if (!params.id) throw new Error('Missing book ID')
 
   const lookup = store.dispatch(libraryApi.endpoints.getBook.initiate(params.id))
@@ -28,7 +28,7 @@ export function select(_state: AppState, { loaderData, read }: SelectArgs<Module
 export const actions = {
   /** Check that the book exists with the same query, then borrow it. The page loads again afterward. */
   borrow: action({
-    async handler(_input, { params, store, context }: ActionArgs<Module, AppStore>) {
+    async handler(_input, { params, store, context }: ActionArgs<AppStore>) {
       if (!params.id) throw new Error('Missing book ID')
 
       const book = await store.dispatch(libraryApi.endpoints.getBook.initiate(params.id)).unwrap()

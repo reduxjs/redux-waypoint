@@ -8,7 +8,7 @@ import { nextVisit } from './visits.server'
 type Module = typeof import('./activity')
 
 /** The page waits for the project's activity, so the project service decides when each delivery can commit. */
-export async function loader({ params, request }: LoaderArgs<Module>) {
+export async function loader({ params, request }: LoaderArgs) {
   const visit = nextVisit(`activity/${params.id}`)
   const url = new URL(`/projects/${params.id}/activity`, process.env.PROJECT_SERVICE_ORIGIN)
   const response = await fetch(url, { signal: request.signal })

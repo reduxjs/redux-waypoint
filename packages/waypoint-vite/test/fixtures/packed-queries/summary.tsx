@@ -6,7 +6,7 @@ import { archiveApi, summaryApi, useGetSummaryQuery } from '../packed-store'
 
 type Module = typeof import('./summary')
 
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   const summary = store.dispatch(summaryApi.endpoints.getSummary.initiate())
   const archived = store.dispatch(archiveApi.endpoints.getArchived.initiate())
 

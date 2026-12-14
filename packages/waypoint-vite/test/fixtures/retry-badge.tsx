@@ -9,7 +9,7 @@ import ProjectBadge from './components/ProjectBadge'
 
 type Module = typeof import('./retry-badge')
 
-export function loader({ request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ request, store }: LoaderArgs<AppStore>) {
   const ready = fetch(new URL('/projects/parent/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   }).then(async (response) => {

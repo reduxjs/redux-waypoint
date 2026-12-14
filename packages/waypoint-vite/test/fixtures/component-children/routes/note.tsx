@@ -16,7 +16,7 @@ export function select(state: State, { loaderData, read }: SelectArgs<Module>) {
   return { label: state.notes.broken ? read(loaderData.detail) : loaderData.label, revision: state.notes.revision }
 }
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module>) {
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   return <p id="note-error">The note failed{retry && <button onClick={retry}>Retry the note</button>}</p>
 }
 

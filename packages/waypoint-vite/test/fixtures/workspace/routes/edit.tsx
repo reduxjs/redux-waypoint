@@ -14,7 +14,7 @@ const completeDocument: RequestMiddleware<Module> = ({ context }) => {
 
 export const middleware: RequestMiddleware<Module>[] = [completeDocument]
 
-export function loader({ params, request }: LoaderArgs<Module>) {
+export function loader({ params, request }: LoaderArgs) {
   if (!params.id) throw new Error('Expected a project ID')
 
   return { detail: readProjectText(params.id, 'detail', request) }

@@ -10,7 +10,7 @@ type Module = typeof import('./navigation-route')
 
 const icon = <link rel="icon" href="data:," />
 
-export function loader({ request, params, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ request, params, store }: LoaderArgs<AppStore>) {
   const url = new URL(request.url)
   if (url.pathname === '/referrer') {
     return new Response(request.headers.get('Referer') ?? 'No referrer', { headers: { 'Content-Type': 'text/plain' } })

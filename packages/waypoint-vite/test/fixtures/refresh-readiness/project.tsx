@@ -10,7 +10,7 @@ import { nextVisit } from './visits.server'
 
 type Module = typeof import('./project')
 
-export function loader({ params }: LoaderArgs<Module, AppStore>) {
+export function loader({ params }: LoaderArgs<AppStore>) {
   if (!params.id) throw new Error('Missing project ID')
 
   return { visit: nextVisit(params.id) }

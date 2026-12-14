@@ -16,7 +16,7 @@ const requireViewer: RequestMiddleware<Module> = ({ request, context }) => {
 
 export const middleware: RequestMiddleware<Module>[] = [requireViewer]
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   return { viewer: context.get(viewer) }
 }
 

@@ -3,7 +3,7 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 type Module = typeof import('./shell')
 
 /** The loader awaits its read, so the server answers only once the read settles. */
-export async function loader({ request }: LoaderArgs<Module>) {
+export async function loader({ request }: LoaderArgs) {
   const response = await fetch(new URL('/projects/shell/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   })

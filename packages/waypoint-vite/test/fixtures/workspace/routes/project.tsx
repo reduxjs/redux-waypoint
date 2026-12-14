@@ -19,7 +19,7 @@ export const actions = {
   /** The default: after a success, the page refreshes so it shows the new name. */
   rename: action({
     preserve: ['name'],
-    handler(input: { name: string }, { params }: ActionArgs<Module, AppStore>) {
+    handler(input: { name: string }, { params }: ActionArgs<AppStore>) {
       const name = typeof input?.name === 'string' ? input.name.trim() : ''
       if (!name || name.length > 40) {
         const message = name ? 'Use at most 40 characters.' : 'Enter a name.'
@@ -32,7 +32,7 @@ export const actions = {
   }),
   /** The submit button that sends the form names the status. */
   setStatus: action({
-    handler(input: { status: 'active' | 'paused' }, { params }: ActionArgs<Module, AppStore>) {
+    handler(input: { status: 'active' | 'paused' }, { params }: ActionArgs<AppStore>) {
       const status = input?.status
       if (status !== 'active' && status !== 'paused') {
         return response({ issues: [{ path: ['status'], message: 'Choose a status.' }] }, { status: 422 })
@@ -46,7 +46,7 @@ export const actions = {
   logProgress: action({
     preserve: ['entry'],
     revalidate: false,
-    handler(input: { entry: string }, { params }: ActionArgs<Module, AppStore>) {
+    handler(input: { entry: string }, { params }: ActionArgs<AppStore>) {
       const entry = typeof input?.entry === 'string' ? input.entry.trim() : ''
       if (!entry || entry.length > 120) {
         return response({ issues: [{ path: ['entry'], message: 'Describe the progress.' }] }, { status: 422 })
@@ -58,13 +58,13 @@ export const actions = {
   }),
   /** Archiving answers with a redirect to the archive. */
   archive: action({
-    handler(_input, { request }: ActionArgs<Module, AppStore>) {
+    handler(_input, { request }: ActionArgs<AppStore>) {
       return Response.redirect(new URL('/archived', request.url), 303)
     },
   }),
 }
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return readProject(projectId(params.id))
 }
 

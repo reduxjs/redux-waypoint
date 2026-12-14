@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, ErrorBoundaryProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
@@ -12,7 +12,7 @@ import MemberCount from './MemberCount'
 type Module = typeof import('./ProjectMembers')
 type Inputs = { projectId: string }
 
-export function loader({ props, context, store }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props, context, store }: ComponentLoaderArgs<Inputs, AppStore>) {
   checkProjectId(props.projectId)
 
   // The browser chooses the props, so check the user here. The route's middleware only checked the route's own project.
@@ -38,7 +38,7 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading members of {projectId}…</p>
 }
 
-export function ErrorBoundary({ projectId, retry }: ErrorBoundaryProps<Module, Inputs>) {
+export function ErrorBoundary({ projectId, retry }: ErrorBoundaryProps<Inputs>) {
   return (
     <p role="alert">
       Members of {projectId} are unavailable.
