@@ -193,3 +193,5 @@ the links. Signing out ends this demo identity and clears the cart. Restarting t
 all sessions. A real store needs verified accounts, expiring sessions and shared durable storage.
 
 Compare with `node checkpoints/create.ts authentication-and-sessions check-ten`.
+
+Continue to [11. Forms and Validation](./forms-and-validation.md).

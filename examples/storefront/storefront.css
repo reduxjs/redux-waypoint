@@ -449,3 +449,33 @@ button:disabled {
     column-gap: 0.75rem;
   }
 }
+
+.actions .shop-link {
+  margin: 0;
+}
+.shipping {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+  margin-top: 2rem;
+}
+.shipping input {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+.shipping > :is(button, p),
+.shipping div:nth-of-type(3),
+.shipping div:nth-of-type(4) {
+  grid-column: 1/-1;
+}
+.shipping span {
+  color: var(--accent);
+}
+.shipping [aria-invalid='true'] {
+  border: 2px solid var(--accent);
+}
+@media (max-width: 36rem) {
+  .shipping {
+    grid-template-columns: 1fr;
+  }
+}
