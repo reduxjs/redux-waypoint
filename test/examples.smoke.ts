@@ -19,6 +19,7 @@ type Destination = {
 
 /** One page for each example where its concept is at work, and content that appears only when it worked. */
 const destinations: Record<string, Destination> = {
+  storefront: { shows: 'the Waypoint Outfitters homepage', path: '/', content: 'Take the long way.' },
   basic: { shows: 'loaded and selected todos', path: '/', content: 'Add a todo of your own' },
   'file-routing': {
     shows: 'a book from a dynamic file route',
