@@ -11,16 +11,16 @@ Use the package name in your imports. Each package link opens its public entry p
 [`@reduxjs/waypoint`](../../packages/waypoint/src/index.ts) exports the functions, components, hooks, and
 types used by a Waypoint application.
 
-| Task                                   | Start with                                                 |
-| -------------------------------------- | ---------------------------------------------------------- |
-| Declare routes                         | `defineRoutes`, `route`, `layout`, `index`                 |
-| Navigate and refresh                   | `Link`, `useNavigate`, `useNavigation`, `useRevalidate`    |
-| Read an enclosing route                | `useRouteData`, `RouteData`                                |
-| Submit changes                         | `action`, `Form`, `ActionResult`, `FormResult`             |
-| Set a page's status or send a redirect | `response`, `redirect`                                     |
-| Share values during a request          | `createContextKey`, `RequestMiddleware`, `requestContext`  |
-| Configure the HTML document            | `documentRendering`, `documentAttributes`, `documentNonce` |
-| Configure Redux                        | `defineStore`, `RouteState`                                |
+| Task                                   | Start with                                                  |
+| -------------------------------------- | ----------------------------------------------------------- |
+| Declare routes                         | `defineRoutes`, `route`, `layout`, `index`                  |
+| Navigate and refresh                   | `Link`, `useNavigate`, `useNavigation`, `useRevalidate`     |
+| Read an enclosing route                | `useRouteData`, `RouteData`                                 |
+| Submit changes                         | `action`, `useAction`, `Form`, `ActionResult`, `FormResult` |
+| Set a page's status or send a redirect | `response`, `redirect`                                      |
+| Share values during a request          | `createContextKey`, `RequestMiddleware`, `requestContext`   |
+| Configure the HTML document            | `documentRendering`, `documentAttributes`, `documentNonce`  |
+| Configure Redux                        | `defineStore`, `RouteState`                                 |
 
 ## Exports you write
 
