@@ -413,3 +413,18 @@ button:disabled {
 [role='alert'] {
   color: var(--accent);
 }
+
+.reviews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem;
+}
+.reviews blockquote {
+  margin: 0;
+  border-left: 4px solid var(--accent);
+  padding: 0.5rem 1rem;
+}
+.reviews footer {
+  color: var(--muted);
+  font-size: 0.9rem;
+}

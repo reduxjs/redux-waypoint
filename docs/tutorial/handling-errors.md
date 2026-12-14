@@ -95,3 +95,5 @@ to recover.
 
 You now have separate recovery paths for expected outcomes, invalid changes and unexpected
 page failures. Compare both routes with `node checkpoints/create.ts handling-errors check-seven`.
+
+Continue to [8. Progressive Rendering](./progressive-rendering.md).
