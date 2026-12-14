@@ -10,6 +10,7 @@ export interface ExampleFile {
   page: string
   fenceLine: number
   columnOffsets: number[]
+  checkpoint?: string
 }
 
 export type Example = ExampleFile[]
@@ -49,7 +50,9 @@ function metadata(info: string, location: string) {
     throw new Error(`${location}: Expected a relative ${extension} filename, received "${name}".`)
   }
 
-  return { group, name }
+  const checkpoint = option('checkpoint')
+  if (checkpoint && (group || !title)) throw new Error(`${location}: A checkpoint needs a title and no group.`)
+  return { group, name, checkpoint }
 }
 
 /** Groups are local to one page. Each ungrouped fence gets its own TypeScript project, even for ambient declarations. */
@@ -79,9 +82,9 @@ export function pageExamples(page: string, source: string): Example[] {
       const options = metadata(token.info, location)
       if (!options) continue
 
-      const key = options.group ?? fenceLine
+      const key = options.checkpoint ? 'checkpoint:' + options.checkpoint : (options.group ?? fenceLine)
       const files: Example = groups.get(key) ?? []
-      if (files.some((file) => file.name === options.name)) {
+      if (!options.checkpoint && files.some((file) => file.name === options.name)) {
         throw new Error(`${location}: Duplicate file "${options.name}" in group "${key}".`)
       }
 
@@ -91,7 +94,14 @@ export function pageExamples(page: string, source: string): Example[] {
         return line && original.endsWith(line) ? original.length - line.length : 0
       })
 
-      files.push({ name: options.name, code: token.content, page, fenceLine, columnOffsets })
+      files.push({
+        ...(options.checkpoint && { checkpoint: options.checkpoint }),
+        name: options.name,
+        code: token.content,
+        page,
+        fenceLine,
+        columnOffsets,
+      })
       groups.set(key, files)
     }
   }

@@ -17,6 +17,7 @@ import {
   starter,
   storefront,
 } from '../examples/storefront/checkpoints/create.ts'
+import { containsExcerpt } from '../tools/docs-typecheck/compiler.ts'
 import { pageExamples } from '../tools/docs-typecheck/examples.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
@@ -102,7 +103,7 @@ test('resuming from an earlier chapter excludes later changes', (t) => {
   assert.match(readFileSync(join(copy, 'routes/welcome.tsx'), 'utf8'), /Welcome to the store/)
 })
 
-test('the last version of each route in a chapter matches its completed checkpoint', () => {
+test('route listings and focused excerpts match their completed checkpoints', () => {
   for (const { name } of checkpoints.slice(1)) {
     const page = join(import.meta.dirname, '../docs/tutorial', name + '.md')
     // Later examples replace intermediate versions, like the count before the full product list.
@@ -114,7 +115,13 @@ test('the last version of each route in a chapter matches its completed checkpoi
       const path = file.split(sep).join('/')
       if (path !== 'routes.ts' && !/^routes\/.*\.tsx$/.test(path)) continue
 
-      assert.equal(files.get(path), readFileSync(join(overlay, file), 'utf8'), `${name}: ${path}`)
+      const source = readFileSync(join(overlay, file), 'utf8')
+      const excerpts = examples.filter((example) => example.checkpoint === name && example.name === path)
+      if (excerpts.length) {
+        for (const excerpt of excerpts) assert.ok(containsExcerpt(source, excerpt.code), `${page}:${excerpt.fenceLine}`)
+      } else {
+        assert.equal(files.get(path), source, `${name}: ${path}`)
+      }
     }
   }
 })

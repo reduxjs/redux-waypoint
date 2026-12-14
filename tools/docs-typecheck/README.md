@@ -113,3 +113,11 @@ The [Redux plugin](https://github.com/reduxjs/redux/tree/master/website/plugins/
 [Toolkit documentation](https://github.com/reduxjs/redux-toolkit/tree/master/docs/virtual) informed the conventions
 for named files and supporting code. Waypoint only needs diagnostics, so the standard compiler CLI handles project
 references and package resolution without a website build or an unstable compiler API. No plugin code was copied.
+
+### Storefront excerpts
+
+For a change inside a longer file, use a named fence with `checkpoint="dynamic-routes"` in place of
+`group`. Use the chapter's checkpoint slug and a title like `routes/product.tsx`. Each excerpt must
+match consecutive lines in that file, ignoring indentation. The checker materializes the checkpoint
+and compiles its full TypeScript projects, including the real catalog, alongside the other examples.
+A source mismatch points to the fence. Compiler line numbers refer to the full checkpoint file.
