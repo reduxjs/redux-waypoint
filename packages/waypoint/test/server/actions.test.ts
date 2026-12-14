@@ -214,7 +214,19 @@ describe('a declared action', () => {
       home: { actions: { save: action({ handler: save }) }, default: () => null },
     })
     const identity = await actionOf(routes, 'home', 'save')
-    const inputs = [undefined, {}, null, '', 0, false, [], ['field'], { name: '' }, { ['__proto__']: 'field' }]
+    const inputs = [
+      undefined,
+      {},
+      null,
+      '',
+      0,
+      false,
+      [],
+      ['field'],
+      { name: '' },
+      { input: 'submitted' },
+      { ['__proto__']: 'field' },
+    ]
 
     for (const input of inputs) {
       const result = await handle(post('/', identity, input))

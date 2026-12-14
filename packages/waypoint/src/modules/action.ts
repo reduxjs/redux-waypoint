@@ -121,9 +121,14 @@ export function action<
   Args = ActionArgs,
   Field extends HandlerFields<Handler> = never,
 >(
-  declaration: Action<Input, Result, Args, Field> & { handler: Handler } & CheckedInput<Input> & CheckedResult<Result>,
+  declaration: Action<Input, Result, Args, Field> & { handler: Handler; input?: never } & CheckedInput<Input> &
+    CheckedResult<Result>,
 ): Action<Input, Result, Args, Field> {
   if (typeof declaration?.handler !== 'function') throw new TypeError('An action handler must be a function.')
+
+  if ('input' in declaration) {
+    throw new TypeError('Action input schemas are no longer supported. Validate input inside the handler.')
+  }
 
   const preserve = declaration.preserve ?? []
   if (!isFieldList(preserve)) throw new TypeError('An action’s preserve option must be an array of field names.')

@@ -73,11 +73,28 @@ test('the handler must accept JSON input', () => {
   action({ handler(_input: { name: string } | { name: string; due: Date }) {} })
   // @ts-expect-error JSON has no bigint.
   action({ handler(_input: bigint) {} })
-  // @ts-expect-error Input is declared on the handler, not in configuration.
-  action({ input: {}, handler() {} })
-
   action({ handler(_input: { due: unknown; tags?: string[] }) {} })
   action({ handler(_input: unknown) {} })
+})
+
+test('the removed input option is rejected on literals, variables and spreads', () => {
+  const options = { input: {} }
+  const declaration = {
+    ...options,
+    handler(input: { name: string }) {
+      return input.name
+    },
+  }
+
+  // @ts-expect-error Declare input on the handler.
+  action({ input: {}, handler() {} })
+  // @ts-expect-error An inferred variable cannot carry the obsolete option either.
+  action(declaration)
+  // @ts-expect-error Spreading the option still supplies it.
+  action({ ...options, handler() {} })
+
+  const valid = { handler: declaration.handler }
+  expectTypeOf(action(valid).handler).parameter(0).toEqualTypeOf<{ name: string }>()
 })
 
 test('only an issues record with status 422 is an action validation result', () => {

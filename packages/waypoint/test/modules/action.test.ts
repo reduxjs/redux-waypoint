@@ -2,6 +2,14 @@ import { describe, expect, test } from 'vitest'
 
 import { action } from '../../src'
 
+test.each([{}, undefined, null])('rejects an obsolete input option at declaration time (%j)', (input) => {
+  const declaration = { input, handler() {} }
+
+  expect(() => action(declaration as never)).toThrow(
+    new TypeError('Action input schemas are no longer supported. Validate input inside the handler.'),
+  )
+})
+
 describe('an action’s preserved fields', () => {
   test('are a frozen copy of the names it declares', () => {
     const names: ('name' | 'password')[] = ['name']
