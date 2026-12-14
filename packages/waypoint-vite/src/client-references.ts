@@ -21,6 +21,7 @@ export const navigationBoundaries = [
   'form',
   'resettable-fields',
   'submission',
+  'use-action',
   'use-navigate',
   'use-navigation',
   'navigation-context',
