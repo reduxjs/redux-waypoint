@@ -19,6 +19,7 @@ export const starter = { name: 'starter', path: '/', content: 'Take the long way
 export const checkpoints: Checkpoint[] = [
   starter,
   { name: 'routes-and-navigation', path: '/products', content: 'Gear catalog' },
+  { name: 'loading-data', path: '/products', content: 'Switchback 22L Daypack' },
 ]
 
 /** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */

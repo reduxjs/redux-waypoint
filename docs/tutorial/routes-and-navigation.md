@@ -197,4 +197,4 @@ node checkpoints/create.ts routes-and-navigation chapter-two
 Compare `routes.ts` and the `routes/` folders in `.work/chapter-two` and `.work/my-shop`. Keep working
 in `my-shop` if you're happy with your result.
 
-Next, we'll fill the catalog with products from the server.
+In [3. Loading Data](./loading-data.md), we'll fill the catalog with products from the server.
