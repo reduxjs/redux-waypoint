@@ -106,3 +106,5 @@ into results and the controls reflect the same choices.
 
 Compare `routes/products.tsx` with the [working-with-urls copy](../../examples/storefront/checkpoints/working-with-urls/routes/products.tsx)
 or create it with `node checkpoints/create.ts working-with-urls check-five`.
+
+Continue to [6. Updating Data](./updating-data.md).

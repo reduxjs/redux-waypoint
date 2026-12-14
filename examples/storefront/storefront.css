@@ -357,3 +357,55 @@ label {
   font-weight: 750;
   text-decoration-thickness: 2px;
 }
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.site-header nav {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem clamp(0.9rem, 3vw, 2rem);
+}
+.line,
+.quantity,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.line {
+  padding-block: 1.2rem;
+  border-bottom: 1px solid var(--border);
+}
+.line img {
+  border-radius: 0.55rem;
+  background: var(--panel);
+}
+.line > a {
+  flex: 1 1 12rem;
+  font-weight: 700;
+}
+.line strong {
+  margin-left: auto;
+}
+.quantity button {
+  padding: 0.45rem 0.8rem;
+}
+.quantity button:last-child {
+  color: var(--accent);
+  background: transparent;
+  text-decoration: underline;
+}
+.page [role='status'] {
+  font-weight: 600;
+}
+@media (max-width: 44rem) {
+  .site-header {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 1rem 3vw 0.25rem;
+  }
+}
