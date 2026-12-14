@@ -2,13 +2,15 @@ import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react'
 
 import type { FormFields } from '../actions/form-fields'
 import type { ActionIssue, ActionResult, PreservedFields } from '../modules/module-types'
+import type { SubmissionResult } from './submission'
 
-import { createElement, startTransition, useContext, useImperativeHandle, useRef, useState } from 'react'
+import { createElement, startTransition, useImperativeHandle, useRef, useState } from 'react'
 
 import { preservedFields, readFormFields } from '../actions/form-fields'
 import { withNativeSubmission } from './native-submission'
-import { NavigationContext } from './navigation-context'
 import { ResettableFields } from './resettable-fields'
+import { useSubmission } from './submission'
+import { useCurrentVisit } from './use-navigation'
 
 // Only hydrated submissions report callback errors. Core also compiles without browser globals.
 declare function reportError(error: unknown): void
@@ -27,13 +29,12 @@ type FormValues<Field extends string> = { readonly [Name in Field]?: FormFields[
  *   doesn't send it again.
  */
 export type FormResult<Data, Field extends string = string> =
-  | Exclude<ActionResult<Data>, { status: 'invalid' }>
+  | Exclude<SubmissionResult<Data>, { status: 'invalid' }>
   | {
       readonly status: 'invalid'
       readonly issues: readonly ActionIssue[]
       readonly values: FormValues<Field>
     }
-  | { readonly status: 'unanswered' }
 
 /**
  * What a Form needs to submit a route action natively: the page URL, the action's identity, the fields it preserves
@@ -116,11 +117,16 @@ export type FormProps<Call extends RouteActionCall> = FormAttributes &
     children?: ReactNode | ((result: CallResult<Call> | null) => ReactNode)
   }
 
-/** Route views register the actions they receive, so a Form can name the action in its HTML. */
+/** Route views register the identity of each callable and the fields needed to submit it natively. */
 const formTargets = new WeakMap<RouteActionCall, FormTarget>()
 
 export function registerFormTarget(action: RouteActionCall, target: FormTarget) {
   formTargets.set(action, target)
+}
+
+/** A refresh can recreate the callable for the same action. Outside a route, use the function itself. */
+export function actionIdentityFor(action: RouteActionCall) {
+  return formTargets.get(action)?.identity ?? action
 }
 
 /** The part of the host's FormData that a Form reads. Core source compiles without DOM globals. */
@@ -182,49 +188,38 @@ export function Form<Call extends RouteActionCall>({
   if (!target) throw new TypeError('A Form submits an action from its route component’s actions prop.')
 
   const { url, identity, preserve, submission } = target
-  const controller = useContext(NavigationContext)
-  const [answer, setAnswer] = useState<Answer<Call> | undefined>(
-    submission && { result: submission, visit: controller?.currentVisit(), key: 0 },
-  )
-  const submitting = useRef(false)
+  const visit = useCurrentVisit()
+  const [answer, setAnswer] = useState<Answer<Call> | undefined>(submission && { result: submission, visit, key: 0 })
+  const run = useSubmission()
   const formRef = useRef<HTMLFormElement>(null)
   useImperativeHandle(ref, () => formRef.current!, [])
 
   /** React calls this with the form's fields after hydration. */
   async function submit(form: FormData) {
-    if (submitting.current) return
-    submitting.current = true
-
-    const visit = controller?.currentVisit()
     const values = submittedFields(form)
 
     // CheckedAction made sure the action's input accepts form fields.
     const call = action as unknown as (input: FormFields) => Promise<ActionResult<CallData<Call>>>
 
-    try {
-      const result: CallResult<Call> = await call(values).then(
-        // The server's answer has no values. Keep only the sent fields the action preserves, as a native submission's
-        // page does.
-        (outcome) =>
-          outcome.status === 'invalid'
-            ? { ...outcome, values: preservedFields(values, preserve) as FormValues<CallFields<Call>> }
-            : outcome,
-        () => ({ status: 'unanswered' }),
-      )
+    const outcome = await run(() => call(values))
+    if (!outcome) return
 
-      // Render the answer with React's reset of the form, in the action's transition.
-      startTransition(() => setAnswer((previous) => ({ result, visit, key: (previous?.key ?? 0) + 1 })))
-      if (onResult) {
-        void Promise.resolve()
-          .then(() => onResult(result))
-          .catch(reportError)
-      }
-    } finally {
-      submitting.current = false
+    // Keep only the sent fields the action preserves, as a native submission's page does.
+    const result: CallResult<Call> =
+      outcome.status === 'invalid'
+        ? { ...outcome, values: preservedFields(values, preserve) as FormValues<CallFields<Call>> }
+        : outcome
+
+    // Render the answer with React's reset of the form, in the action's transition.
+    startTransition(() => setAnswer((previous) => ({ result, visit, key: (previous?.key ?? 0) + 1 })))
+    if (onResult) {
+      void Promise.resolve()
+        .then(() => onResult(result))
+        .catch(reportError)
     }
   }
 
-  const result = answer && answer.visit === controller?.currentVisit() ? answer.result : null
+  const result = answer && answer.visit === visit ? answer.result : null
   const contents = typeof children === 'function' ? children(result) : children
 
   return createElement(
