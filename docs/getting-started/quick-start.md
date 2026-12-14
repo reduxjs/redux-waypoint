@@ -54,10 +54,7 @@ Replace `routes/home.tsx`. Export a `loader` alongside your React component. Way
 on the server and passes the result to the component as `data`.
 
 ```tsx title="routes/home.tsx" group="browse"
-import type { RouteProps } from '@reduxjs/waypoint'
-
-import { Link } from '@reduxjs/waypoint'
-
+import { Link, type RouteProps } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
 
 type Module = typeof import('./home')
@@ -99,9 +96,7 @@ are strings, so you can compare the ID directly with the IDs in the list.
 
 ```tsx title="routes/todo.tsx" group="browse"
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { Link, response } from '@reduxjs/waypoint'
-
 import { todos } from '../todos.server'
 
 type Module = typeof import('./todo')
@@ -158,9 +153,7 @@ export const todos = [
 
 ```tsx title="routes/todo.tsx" group="update"
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { action, Link, response } from '@reduxjs/waypoint'
-
 import { todos } from '../todos.server'
 
 type Module = typeof import('./todo')

@@ -23,5 +23,11 @@
       "unknown"
     ],
     "newlinesBetween": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["docs/**/*.md"],
+      "options": { "sortImports": false }
+    }
+  ]
 }
