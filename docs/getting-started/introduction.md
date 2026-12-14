@@ -76,6 +76,5 @@ These pages use **config-based routing** so you can see the URL and its module s
 Waypoint also supports [file-based routing](../guides/routing.md#file-based-routing) and
 [React Server Components](../guides/components.md). You can explore both later.
 
-Want to see how a page changes as you navigate and save edits? Read [Core Concepts](./core-concepts.md).
-
-Continue to [Installation](./installation.md) to get your first page running.
+Continue to [Installation](./installation.md) to get your first page running, or browse
+[Core Concepts](./core-concepts.md) for an overview of Waypoint's features.
