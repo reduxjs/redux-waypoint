@@ -6,15 +6,11 @@ today. The filenames below are proposals, relative to the directory named in eac
 
 ## Tutorial: Storefront App
 
-Build Waypoint Outfitters, an outdoor equipment store, in `tutorial/`. Each chapter starts with the
-previous chapter's app. Use this order for the eventual navigation or chapter metadata. Keep numbers
-out of the filenames.
+Continue the [published tutorial](./tutorial/index.md) from the `loading-data` checkpoint. Use
+`sidebar.order` to number the remaining chapters and keep numbers out of the filenames.
 
 | Order | Chapter                     | File                             | What changes in the store                |
 | ----- | --------------------------- | -------------------------------- | ---------------------------------------- |
-| 1     | Getting Started             | `getting-started.md`             | Start the storefront.                    |
-| 2     | Routes and Navigation       | `routes-and-navigation.md`       | Link the home page and catalog.          |
-| 3     | Loading Data                | `loading-data.md`                | Load the product list on the server.     |
 | 4     | Dynamic Routes              | `dynamic-routes.md`              | Give each product a detail page.         |
 | 5     | Working with URLs           | `working-with-urls.md`           | Share a filtered catalog by URL.         |
 | 6     | Updating Data               | `updating-data.md`               | Add an item to the cart.                 |
@@ -23,12 +19,11 @@ out of the filenames.
 | 9     | Reusable Components         | `reusable-components.md`         | Reuse a product card.                    |
 | 10    | Authentication and Sessions | `authentication-and-sessions.md` | Remember a signed-in shopper.            |
 | 11    | Forms and Validation        | `forms-and-validation.md`        | Check a shipping address.                |
-| 12    | Completing an Order         | `completing-an-order.md`         | Simulate checkout with WayPal.           |
+| 12    | Completing an Order         | `completing-an-order.md`         | Place an order and show confirmation.    |
 | 13    | Adding Redux                | `adding-redux.md`                | Share a preference across pages.         |
 | 14    | Going to Production         | `going-to-production.md`         | Build and serve the store.               |
 
-The tutorial app will simulate payments with a fictional provider called WayPal. Keep the exercise
-self-contained so readers can place orders without a payment account.
+The **Pay with WayPal** button completes the order and shows the confirmation page. No payment service is involved.
 
 ## Guides
 
