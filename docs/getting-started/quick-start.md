@@ -214,6 +214,7 @@ and click **Reopen** to undo the change.
 
 ## Next steps
 
+- Follow a todo through [Core Concepts](./core-concepts.md) to see when each loader runs.
 - Preview [Tutorial: Storefront App](../tutorial/index.md) to see how these ideas fit into a larger app.
 - Explore [routing](../guides/routing.md) to share a layout across pages.
 - See the [data guide](../guides/data.md) for forms, validation, and refreshing data.
