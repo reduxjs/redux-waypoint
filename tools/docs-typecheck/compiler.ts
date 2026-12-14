@@ -16,7 +16,8 @@ function writeProject(directory: string, files: Example) {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, code)
 
-    if (/\.server(\.d)?\.tsx?$/.test(name) || name === 'vite.config.ts' || name === 'routes.ts') {
+    // Server Component views share the application's JSX and DOM types with the interactive components they render.
+    if (/\.server(\.d)?\.ts$/.test(name) || name === 'vite.config.ts' || name === 'routes.ts') {
       node.push(name)
     } else {
       browser.push(name)
@@ -24,7 +25,12 @@ function writeProject(directory: string, files: Example) {
   }
 
   // A standalone snippet can use top-level await and a grouped helper must export anything it wants to share.
-  const options = { exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true, moduleDetection: 'force' }
+  const options = {
+    jsxImportSource: '@reduxjs/waypoint',
+    exactOptionalPropertyTypes: true,
+    noUncheckedIndexedAccess: true,
+    moduleDetection: 'force',
+  }
 
   if (node.length) {
     const config = {

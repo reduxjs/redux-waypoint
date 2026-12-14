@@ -28,7 +28,7 @@ test('checks independent examples and related Waypoint modules across nested Mar
 
   expect(result.stderr).toBe('')
   expect(result.status).toBe(0)
-  expect(result.stdout).toContain('Checked 8 documentation examples')
+  expect(result.stdout).toContain('Checked 10 documentation examples')
 })
 
 test('maps errors from browser, server and supporting files to their original Markdown positions', () => {

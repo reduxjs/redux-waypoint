@@ -30,9 +30,14 @@ Use `title` to name a file. Use a relative path with forward slashes, a matching
 `..` or `node_modules` segments. An unnamed fence or a plain caption without dots or slashes gets `example.ts` or
 `example.tsx`.
 
-- **Browser** files have DOM and React JSX types. This is the default, including ordinary route components.
-- **Node** files have Node globals and no DOM. Use `.server.ts` or `.server.tsx` for server modules. The root files
-  `routes.ts` and `vite.config.ts` also use this environment.
+- **Application** files have DOM types and no Node globals. This is the default for all views, including
+  `.server.tsx` Server Components, so they can render interactive components. Put code that needs Node globals in
+  a separate `.server.ts` module and import it from the view.
+- **Node** files have Node globals and no DOM. Use `.server.ts` for server helpers. The root files `routes.ts` and
+  `vite.config.ts` also use this environment.
+
+Both projects set `jsxImportSource` to `@reduxjs/waypoint`. When rendering a managed component, pass the inputs
+declared in `ComponentProps`. Waypoint supplies `params`, `search`, `data` and `loaderData`.
 
 ### Related files and hidden setup
 
@@ -97,8 +102,8 @@ const products = await getProducts()
 
 `markdown-it` provides CommonMark fence tokens and source positions. The checker writes a temporary project for each
 example under this private workspace's ignored `.artifacts/` directory. A single `tsc -b` builds them all. Separate
-projects isolate globals and module augmentations. Browser projects reference the declarations emitted by their
-Node project, so a type-only import preserves inference without bringing server source into the browser program.
+projects isolate globals and module augmentations. Application projects reference the declarations emitted by their
+Node project, so a type-only import preserves inference without bringing server source into the application program.
 
 Projects extend `@reduxjs/waypoint/tsconfig.json` and `@reduxjs/waypoint/tsconfig.node.json`. The workspace's
 `workspace:*` dependencies resolve through the local packages' export maps. The checker removes temporary projects
