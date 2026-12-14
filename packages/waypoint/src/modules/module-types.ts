@@ -56,7 +56,7 @@ export type ErrorBoundaryProps<Inputs extends object = {}> = UrlInputs &
 type CallerArgs<Inputs> = ByModuleKind<Inputs, { route: {}; component: { props: Inputs } }>
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
-export type HostInstance<Name extends 'AbortSignal' | 'Request' | 'Response'> =
+export type HostInstance<Name extends 'AbortSignal' | 'Headers' | 'Request' | 'Response'> =
   typeof globalThis extends Record<Name, { prototype: infer Instance }> ? Instance : never
 
 /** Arguments every server operation receives. */

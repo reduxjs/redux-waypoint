@@ -1,4 +1,5 @@
 export type { FormFields } from './actions/form-fields'
+export type { Cookie, CookieOptions } from './cookie'
 export type { DocumentAttributes } from './document-attributes'
 export type { Action } from './modules/action'
 export type {
@@ -28,6 +29,7 @@ export type { Register } from './routing/registration'
 export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'
 
+export { createCookie } from './cookie'
 export { action } from './modules/action'
 export { redirect } from './modules/redirect'
 export { response } from './modules/response'

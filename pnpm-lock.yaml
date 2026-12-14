@@ -213,6 +213,9 @@ catalogs:
     astro:
       specifier: 7.5.1
       version: 7.5.1
+    cookie:
+      specifier: ^2.0.2
+      version: 2.0.2
     magic-string:
       specifier: ^1.4.5
       version: 1.4.5
@@ -786,6 +789,10 @@ importers:
         version: 8.3.8(@types/node@24.19.2)(yaml@2.9.1)
 
   packages/waypoint:
+    dependencies:
+      cookie:
+        specifier: 'catalog:'
+        version: 2.0.2
     devDependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
