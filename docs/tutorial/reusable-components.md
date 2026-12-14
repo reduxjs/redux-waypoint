@@ -129,3 +129,5 @@ card still works, then restore the expression.
 Use an ordinary component when the parent already has the data. Choose a managed one when
 it makes sense to load and recover independently. Compare the routes, components and both
 TypeScript files with `node checkpoints/create.ts reusable-components check-nine`.
+
+Continue to [10. Authentication and Sessions](./authentication-and-sessions.md).

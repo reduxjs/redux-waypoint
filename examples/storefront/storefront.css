@@ -428,3 +428,24 @@ button:disabled {
   color: var(--muted);
   font-size: 0.9rem;
 }
+
+.narrow {
+  max-width: 40rem;
+}
+.narrow .actions {
+  margin-top: 2rem;
+}
+@media (max-width: 58rem) {
+  .site-header {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 1rem 3vw 0.25rem;
+  }
+}
+@media (max-width: 33rem) {
+  .site-header nav {
+    font-size: 0.9rem;
+    column-gap: 0.75rem;
+  }
+}
