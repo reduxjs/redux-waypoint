@@ -10,7 +10,7 @@ import ProjectBadge from './components/ProjectBadge'
 
 type Module = typeof import('./refresh-badge')
 
-export function loader({ request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ request, store }: LoaderArgs<AppStore>) {
   const name = fetch(new URL('/projects/badge/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   })

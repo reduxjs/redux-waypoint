@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 type Module = typeof import('./identity-middle')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return { label: `Middle ${params.mid}` }
 }
 

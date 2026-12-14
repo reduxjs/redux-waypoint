@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import { readProject } from '../projects.server'
@@ -6,7 +6,7 @@ import { readProject } from '../projects.server'
 type Module = typeof import('./ProjectStatus')
 type Inputs = { project: string }
 
-export async function loader({ props }: LoaderArgs<Module, unknown, Inputs>) {
+export async function loader({ props }: ComponentLoaderArgs<Inputs>) {
   if (typeof props.project !== 'string' || !/^[\w-]+$/.test(props.project)) throw new Error('Invalid project ID')
 
   return { status: await readProject(props.project, 'status') }

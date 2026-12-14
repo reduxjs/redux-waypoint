@@ -15,7 +15,7 @@ function configureAppStore() {
 
 export type AppStore = ReturnType<typeof configureAppStore>
 
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   const previous = store.dispatch('readVisits')
   const current = store.dispatch((dispatch, getState) => {
     dispatch(visits.actions.increment())

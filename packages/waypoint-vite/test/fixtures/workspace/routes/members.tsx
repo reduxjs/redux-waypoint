@@ -28,7 +28,7 @@ const requireMember: RequestMiddleware<Module> = ({ params, context }) => {
 export const middleware: RequestMiddleware<Module>[] = [requireMember]
 
 /** The store sends the member's credential from the request context with this query. */
-export function loader({ context, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ context, store }: LoaderArgs<AppStore>) {
   const { projectId } = context.get(projectMember)
 
   const request = store.dispatch(projectsApi.endpoints.getProjectMembers.initiate(projectId))

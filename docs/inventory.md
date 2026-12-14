@@ -106,7 +106,8 @@ Leave `internal/*`, generated Vite modules, and private helper types out of the 
   client views can declare `actions`.
 - `managed-components.md` covers discovery, the default view, `ComponentProps`, JSON inputs, children, and
   optional `loader`, `select`, `Pending`, and `ErrorBoundary` exports. Keep middleware and actions on routes.
-- `loaders-and-selectors.md` covers `LoaderArgs`, `SelectArgs`, `loaderData`, `data`, and the selector's `read`.
+- `loaders-and-selectors.md` covers `LoaderArgs`, `ComponentLoaderArgs`, `SelectArgs`, `loaderData`, `data`, and
+  the selector's `read`.
   A managed component loader returns a record and cannot set the page response.
 - `route-data.md` covers `useRouteData`, `RouteData`, and `routeData` in route selectors. Both lookups
   need the ancestor module type. `routeData` and `read` come from selector arguments.

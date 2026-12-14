@@ -43,9 +43,9 @@ test('a self-referencing module infers interface fields from a synchronous loade
   type Props = Parameters<Project['default']>[0]
   type ProjectData = { id: string }
 
-  expectTypeOf<Project['loader']>().parameter(0).toEqualTypeOf<LoaderArgs<Project>>()
-  expectTypeOf<LoaderArgs<Project>['request']>().toEqualTypeOf<Request>()
-  expectTypeOf<LoaderArgs<Project>['params']>().toEqualTypeOf<Props['params']>()
+  expectTypeOf<Project['loader']>().parameter(0).toEqualTypeOf<LoaderArgs>()
+  expectTypeOf<LoaderArgs['request']>().toEqualTypeOf<Request>()
+  expectTypeOf<LoaderArgs['params']>().toEqualTypeOf<Props['params']>()
 
   expectTypeOf<Props['data']>().toEqualTypeOf<{ project: ProjectData; showArchived: boolean }>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ project: Promise<ProjectData>; showArchived: boolean }>()
@@ -128,13 +128,15 @@ test('a non-record branch invalidates the entire loader result', () => {
 test('a self-referencing module retains the supplied application store and loader inference', () => {
   type Module = typeof import('../fixtures/module-types/store-project')
   type AppStore = import('../fixtures/module-types/store-project').AppStore
+  type Args = Parameters<Module['loader']>[0]
 
-  expectTypeOf<LoaderArgs<Module, AppStore>['store']>().toEqualTypeOf<AppStore>()
+  expectTypeOf<Args['store']>().toEqualTypeOf<AppStore>()
+  expectTypeOf<Args>().not.toHaveProperty('props')
   expectTypeOf<Parameters<Module['default']>[0]['data']>().toEqualTypeOf<{ previous: number; current: number }>()
 })
 
 test('pending and error presentations expose only their available route context', () => {
-  expectTypeOf<PendingProps>().toEqualTypeOf<Pick<LoaderArgs<{}>, 'params' | 'search'>>()
+  expectTypeOf<PendingProps>().toEqualTypeOf<Pick<LoaderArgs, 'params' | 'search'>>()
   expectTypeOf<ErrorBoundaryProps>().toEqualTypeOf<
     PendingProps & { error: { readonly message: string }; retry?: () => void }
   >()
@@ -149,7 +151,7 @@ test('a self-referencing selector reads raw loader fields and defines the projec
   expectTypeOf<Context['loaderData']>().toEqualTypeOf<Raw>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<Raw>()
 
-  expectTypeOf<Context['params']>().toEqualTypeOf<LoaderArgs<Module>['params']>()
+  expectTypeOf<Context['params']>().toEqualTypeOf<LoaderArgs['params']>()
   expectTypeOf<Context['read']>().toEqualTypeOf<<T>(value: T) => Awaited<T>>()
 
   expectTypeOf<Props['data']>().toEqualTypeOf<{
@@ -196,17 +198,16 @@ test('each module in a union keeps its own loader record and presentation data',
 
 test('the loader’s local parsing changes loader data while URL inputs stay raw', () => {
   type Module = typeof import('../fixtures/module-types/filtered')
-  type Inputs = PendingProps
-  expectTypeOf<LoaderArgs<Module>>().toExtend<Inputs>()
+  type Inputs = Pick<LoaderArgs, 'params' | 'search'>
+
+  expectTypeOf<Parameters<Module['loader']>[0]>().toExtend<Inputs>()
   expectTypeOf<SelectArgs<Module>>().toExtend<Inputs>()
   expectTypeOf<RouteProps<Module>>().toExtend<Inputs>()
-  expectTypeOf<PendingProps<Module>>().toEqualTypeOf<Inputs>()
-  expectTypeOf<ErrorBoundaryProps<Module>>().toExtend<Inputs>()
+  expectTypeOf<Parameters<Module['Pending']>[0]>().toEqualTypeOf<Inputs>()
+  expectTypeOf<Parameters<Module['ErrorBoundary']>[0]>().toExtend<Inputs>()
   expectTypeOf<RouteProps<Module>['loaderData']>().toEqualTypeOf<{ id: number; count: number }>()
   expectTypeOf<RouteProps<Module>['data']>().toEqualTypeOf<{ label: string }>()
-  expectTypeOf<LoaderArgs<{}>['search']>().toEqualTypeOf<
-    Readonly<Record<string, string | readonly string[] | undefined>>
-  >()
+  expectTypeOf<LoaderArgs['search']>().toEqualTypeOf<Readonly<Record<string, string | readonly string[] | undefined>>>()
 })
 
 test('a selector cannot hide an invalid loader and a non-function select points to its export', () => {

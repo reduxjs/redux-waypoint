@@ -16,7 +16,7 @@ type FieldNames<Input> = unknown extends Input
 
 /**
  * A server action declared in a route module's `actions` export. `Args` is the type the handler's second parameter
- * declares, usually `ActionArgs<Module, AppStore>`.
+ * declares, usually `ActionArgs<AppStore>`.
  */
 export interface Action<
   Input = unknown,
@@ -91,7 +91,7 @@ const declaredActions = new WeakSet<object>()
 
 /**
  * Declare a server action. Annotate the handler's first parameter to type calls from the browser. The second
- * argument supplies URL inputs, the request, its context and the store. Use `ActionArgs<Module, AppStore>` to
+ * argument supplies URL inputs, the request, its context and the store. Use `ActionArgs<AppStore>` to
  * specify an application store. A handler that ignores input can be called without arguments.
  *
  * Check untrusted values and authorize the request before changing data. Return `response({ issues }, { status: 422 })`
@@ -105,7 +105,7 @@ const declaredActions = new WeakSet<object>()
  * export const actions = {
  *   rename: action({
  *     preserve: ['name'],
- *     handler(input: { name: string }, { context }: ActionArgs<Module>) {
+ *     handler(input: { name: string }, { context }: ActionArgs) {
  *       if (typeof input?.name !== 'string' || !input.name.trim()) {
  *         return response({ issues: [{ path: ['name'], message: 'Enter a name.' }] }, { status: 422 })
  *       }

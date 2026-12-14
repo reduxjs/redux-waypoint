@@ -4,7 +4,7 @@ import { readUpstream } from './upstream'
 
 type Module = typeof import('./board')
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   return { title: readUpstream(request, '/board') }
 }
 

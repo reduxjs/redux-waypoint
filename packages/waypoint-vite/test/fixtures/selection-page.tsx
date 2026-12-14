@@ -13,7 +13,7 @@ const local = deferred<string>()
 const native = deferred<string>()
 const rejected = deferred<string>()
 
-export function loader({ request, store }: LoaderArgs<Module>) {
+export function loader({ request, store }: LoaderArgs) {
   if (new URL(request.url).searchParams.has('wait')) store.dispatch({ type: 'choose/first' })
 
   async function readField(field: string) {

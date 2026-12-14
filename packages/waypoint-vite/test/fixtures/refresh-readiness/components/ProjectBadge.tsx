@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
@@ -11,7 +11,7 @@ type Project = typeof import('../project')
 type Inputs = { label: string }
 
 // The browser could load a badge with a request of its own, so a refresh renders the badges the page shows.
-export function loader({ props }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props }: ComponentLoaderArgs<Inputs, AppStore>) {
   if (typeof props.label !== 'string') throw new Error('Invalid badge label')
 
   return { visit: nextVisit(`badge/${props.label}`) }

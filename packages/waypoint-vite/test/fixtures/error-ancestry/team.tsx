@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 
 type Module = typeof import('./team')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return { name: `Team ${params.team}` }
 }
 

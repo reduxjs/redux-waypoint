@@ -10,7 +10,7 @@ import { findContact, updateContact } from '../contacts.server'
 
 type Module = typeof import('./contact')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const contact = params.contactId && findContact(params.contactId)
   if (!contact) return response({ contact: null }, { status: 'not_found' })
 
@@ -31,7 +31,7 @@ export const actions = {
   save: action({
     // After an invalid submission, the form shows these fields again so the visitor can correct them.
     preserve: ['name', 'email', 'phone'],
-    handler(input: ContactDetails, { params }: ActionArgs<Module>) {
+    handler(input: ContactDetails, { params }: ActionArgs) {
       const parsed = contactDetails.safeParse(input)
       if (!parsed.success) {
         const issues: ActionIssue[] = parsed.error.issues.map(({ message, path }) => ({

@@ -7,7 +7,7 @@ import { readUpstream } from './upstream'
 
 type Module = typeof import('./page')
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   if (new URL(request.url).searchParams.has('native')) {
     return new Response('Native loader response', {
       headers: { 'Cache-Control': 'public', 'Content-Type': 'text/html' },

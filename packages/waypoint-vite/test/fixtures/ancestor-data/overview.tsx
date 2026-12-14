@@ -11,7 +11,7 @@ type Module = typeof import('./overview')
 type Project = typeof import('./project')
 
 /** The overview counts its own loads, so a page shows when a new delivery has committed. */
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return { visit: nextVisit(`overview/${params.id}`) }
 }
 

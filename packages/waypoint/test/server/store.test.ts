@@ -510,7 +510,7 @@ test('prepareHeaders reads a credential without exposing it in Redux state, acti
     defineRoutes([index('home')]),
     {
       home: {
-        loader: async ({ store }: LoaderArgs<{}, MembersStore>) => {
+        loader: async ({ store }: LoaderArgs<MembersStore>) => {
           const { data = [] } = await store.dispatch(membersApi.endpoints.getMembers.initiate('alpha'))
           loaderState = store.getState()
 

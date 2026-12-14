@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../../query-store'
 
@@ -8,7 +8,7 @@ type Module = typeof import('./SummaryCard')
 type Inputs = { projectId: string }
 
 // No page renders this card. Only the browser asks for it, so a refresh names it.
-export function loader(_args: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader(_args: ComponentLoaderArgs<Inputs, AppStore>) {
   return {}
 }
 

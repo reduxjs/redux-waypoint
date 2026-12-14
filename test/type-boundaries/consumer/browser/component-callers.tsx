@@ -116,14 +116,22 @@ type SummaryCardProps = Parameters<typeof SummaryCard>[0]
 export type InferredSelection = Expect<
   Equal<SummaryCardProps['data'], { heading: string; compact: boolean; note: string | undefined }>
 >
+type Loader = Parameters<SummaryCardModule['loader']>[0]
 type Selector = Parameters<SummaryCardModule['select']>[1]
+export type CallerInputs = Expect<Equal<Loader['props'], Selector['props']>>
+export type LoaderRecord = Expect<
+  Equal<Awaited<ReturnType<SummaryCardModule['loader']>>, SummaryCardProps['loaderData']>
+>
 export type ComponentLookup = Expect<Equal<Extract<'routeData', keyof Selector>, never>>
 export type CallerError = Expect<Equal<Parameters<SummaryCardModule['Pending']>[0]['error'], string | undefined>>
 export type FailureError = Expect<
   Equal<Parameters<SummaryCardModule['ErrorBoundary']>[0]['error'], { readonly message: string }>
 >
 
-void (<SummaryCard title="Overview">Details</SummaryCard>)
+const summaryInputs: Loader['props'] = { title: 'Overview' }
+void (<SummaryCard {...summaryInputs}>Details</SummaryCard>)
+// @ts-expect-error Children belong to the view and never reach the loader.
+export type LoaderChildren = Loader['props']['children']
 // @ts-expect-error The caller must supply a title.
 void (<SummaryCard />)
 // @ts-expect-error Optional caller inputs retain their types.

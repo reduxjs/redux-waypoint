@@ -8,7 +8,7 @@ type Module = typeof import('./revised')
  * The selector waits for a change that the loader dispatches while the page renders, so the page's shell needs the
  * update frame with that change.
  */
-export function loader({ request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ request, store }: LoaderArgs<AppStore>) {
   async function revise() {
     await fetch(new URL('/projects/revised/detail', process.env.PROJECT_SERVICE_ORIGIN), { signal: request.signal })
     store.dispatch({ type: 'revised' })

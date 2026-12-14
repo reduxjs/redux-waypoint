@@ -4,7 +4,7 @@ import type { State } from './presentation-store'
 
 type Module = typeof import('./identity-team')
 
-export async function loader({ params }: LoaderArgs<Module>) {
+export async function loader({ params }: LoaderArgs) {
   await Promise.resolve()
 
   const motto = new Promise<string>((resolve) => setTimeout(() => resolve(`Motto of ${params.team}`), 50))

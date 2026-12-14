@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
@@ -8,7 +8,7 @@ type Module = typeof import('./CatalogStamp')
 type Projects = typeof import('../projects')
 type Inputs = { label: string }
 
-export function loader(_args: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader(_args: ComponentLoaderArgs<Inputs, AppStore>) {
   return {}
 }
 

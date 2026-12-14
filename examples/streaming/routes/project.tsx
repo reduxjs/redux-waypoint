@@ -13,7 +13,7 @@ type Module = typeof import('./project')
  * loader doesn't wait for. Waypoint streams each one to the browser when it settles, so waiting for the loader doesn't
  * hold the page back.
  */
-export function loader({ params, request }: LoaderArgs<Module>) {
+export function loader({ params, request }: LoaderArgs) {
   const project = params.id && findProject(params.id)
   if (!project) throw new Response('There is no project with that ID.', { status: 404 })
 
@@ -33,7 +33,7 @@ export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>
 }
 
 /** Shown in place of the page until `select` has everything it reads. */
-export function Pending({ params }: PendingProps<Module>) {
+export function Pending({ params }: PendingProps) {
   return <p role="status">Loading the {params.id} summary…</p>
 }
 
@@ -41,7 +41,7 @@ export function Pending({ params }: PendingProps<Module>) {
  * Shown when the loader or the summary fails. The details of a server error stay on the server, so this view says what
  * failed in its own words. `retry` runs the loader again.
  */
-export function ErrorBoundary({ params, retry }: ErrorBoundaryProps<Module>) {
+export function ErrorBoundary({ params, retry }: ErrorBoundaryProps) {
   return (
     <section role="alert">
       <p>The {params.id} project couldn't be loaded.</p>

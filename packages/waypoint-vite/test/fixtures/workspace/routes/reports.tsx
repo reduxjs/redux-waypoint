@@ -8,7 +8,7 @@ import { readCookie } from '../session'
 type Module = typeof import('./reports')
 
 /** Renew the HttpOnly report session and count the visits, on documents, navigations and refreshes alike. */
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   const visits = Number(readCookie(request, 'report-visits') ?? '0') + 1
 
   return response(

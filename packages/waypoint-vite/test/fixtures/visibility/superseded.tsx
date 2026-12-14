@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 type Module = typeof import('./superseded')
 
-export async function loader({ request }: LoaderArgs<Module>) {
+export async function loader({ request }: LoaderArgs) {
   const response = await fetch(new URL('/projects/superseded/detail', process.env.PROJECT_SERVICE_ORIGIN), {
     signal: request.signal,
   })

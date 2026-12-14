@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 import type { ReactNode } from 'react'
 
 import type { AppStore } from '../store'
@@ -6,7 +6,7 @@ import type { AppStore } from '../store'
 type Module = typeof import('./Tabs')
 type Inputs = { tab: string }
 
-export async function loader({ props }: LoaderArgs<Module, AppStore, Inputs>) {
+export async function loader({ props }: ComponentLoaderArgs<Inputs, AppStore>) {
   if (typeof props.tab !== 'string') throw new Error('Invalid tab')
 
   return { heading: `The ${props.tab} tab` }

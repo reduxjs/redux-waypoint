@@ -4,7 +4,7 @@ import { readOpenTasks } from './reads.server'
 
 type Module = typeof import('./project')
 
-export function loader({ params, request }: LoaderArgs<Module>) {
+export function loader({ params, request }: LoaderArgs) {
   return { name: `Project ${params.project}`, openTasks: readOpenTasks(`project-${params.project}`, request.signal) }
 }
 

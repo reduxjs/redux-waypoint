@@ -7,7 +7,7 @@ import { readOpenTasks } from './reads.server'
 type Module = typeof import('./section')
 type Team = typeof import('./team')
 
-export function loader({ params, request }: LoaderArgs<Module>) {
+export function loader({ params, request }: LoaderArgs) {
   return { openTasks: readOpenTasks(`section-${params.team}`, request.signal) }
 }
 

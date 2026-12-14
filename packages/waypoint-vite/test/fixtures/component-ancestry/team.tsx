@@ -8,7 +8,7 @@ import { nextVisit } from './visits.server'
 
 type Module = typeof import('./team')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return { visit: nextVisit(`team/${params.team}`) }
 }
 

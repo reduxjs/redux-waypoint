@@ -6,7 +6,7 @@ type Module = typeof import('./renamable')
 
 export const actions = {
   rename: action({
-    async handler(input: { name: string; pinned?: boolean }, { params }: ActionArgs<Module>) {
+    async handler(input: { name: string; pinned?: boolean }, { params }: ActionArgs) {
       if (!input?.name) return response({ issues: [{ message: 'Enter a name.' }] }, { status: 'unprocessable_content' })
 
       return { id: Number(params.id), name: input.name, pinned: input.pinned ?? false }

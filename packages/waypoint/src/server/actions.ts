@@ -27,7 +27,7 @@ import { waitForRequestWork } from './request-work'
 import { setNoStore } from './response-headers'
 import { statusDocument } from './status-document'
 
-export type BoundAction = Action<unknown, unknown, ActionArgs<unknown, DocumentStore>>
+export type BoundAction = Action<unknown, unknown, ActionArgs<DocumentStore>>
 
 /**
  * An action request that passed the protocol checks. The middleware chain decides whether it runs. Waypoint's fetch
@@ -56,7 +56,7 @@ export function readActions(value: unknown, moduleLabel: string): ReadonlyMap<st
 
   for (const name of Object.keys(value as object)) {
     const declared: unknown = Reflect.get(value as object, name)
-    if (!isAction<ActionArgs<unknown, DocumentStore>>(declared)) {
+    if (!isAction<ActionArgs<DocumentStore>>(declared)) {
       throw new TypeError(`${moduleLabel} must declare action "${name}" with action().`)
     }
 
@@ -244,7 +244,7 @@ type ActionContext = {
   report: ReportFailure
   chain: readonly RouteOccurrence[]
   actionOwnerIds: ReadonlyMap<number, string>
-  args: Omit<ActionArgs<unknown, DocumentStore>, 'store'>
+  args: Omit<ActionArgs<DocumentStore>, 'store'>
   createStore(): DocumentStore
   disconnectSignal: AbortSignal
 }

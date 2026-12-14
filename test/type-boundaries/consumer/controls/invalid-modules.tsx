@@ -20,7 +20,7 @@ export default function Project({ data }: RouteProps<Module>) {
 declare const mixed: RouteProps<{ loader: () => { id: string } | null; select: () => { id: string } }>
 void mixed.data.id
 
-declare const raw: LoaderArgs<Module>
+declare const raw: LoaderArgs
 void raw.params.id?.toFixed()
 
 declare function Card(props: ComponentProps<{}, { date: Date }>): null
@@ -56,7 +56,7 @@ const api = createApi({
 })
 const createCountStore = defineStore({ apis: [api] })
 
-function countLoader({ store }: LoaderArgs<{}, ReturnType<typeof createCountStore>>) {
+function countLoader({ store }: LoaderArgs<ReturnType<typeof createCountStore>>) {
   return { count: store.dispatch(api.endpoints.count.initiate()) }
 }
 declare const counts: RouteProps<{ loader: typeof countLoader }>

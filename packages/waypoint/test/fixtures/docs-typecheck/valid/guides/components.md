@@ -1,12 +1,12 @@
 # Managed component inputs
 
 ```tsx title="components/ProductCard.tsx" group="catalog"
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 type Module = typeof import('./ProductCard')
 type Inputs = { productId: string }
 
-export function loader({ props }: LoaderArgs<Module, unknown, Inputs>) {
+export function loader({ props }: ComponentLoaderArgs<Inputs>) {
   if (props.productId !== 'tea') throw new Error('Unknown product')
 
   return { name: 'Green tea', price: 12 }
@@ -66,7 +66,7 @@ import ReadToggle from '../../../components/ReadToggle'
 
 type Module = typeof import('./index.server')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   if (!params.slug) throw new Error('Missing slug')
 
   return { article: findArticle(params.slug) }

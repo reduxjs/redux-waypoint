@@ -1,8 +1,8 @@
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 type Module = typeof import('./SummaryHeading')
 
-export function loader(_args: LoaderArgs<Module, unknown, {}>) {
+export function loader(_args: ComponentLoaderArgs<{}>) {
   return { heading: 'Project summaries' }
 }
 

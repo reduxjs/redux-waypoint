@@ -1,6 +1,6 @@
 import type { LoaderArgs } from '@reduxjs/waypoint'
 
-export async function loader({ request }: LoaderArgs<typeof import('./omitting-layout.server')>) {
+export async function loader({ request }: LoaderArgs) {
   const url = new URL('/projects/layout/detail', process.env.PROJECT_SERVICE_ORIGIN)
   await fetch(url, { signal: request.signal })
   return {}

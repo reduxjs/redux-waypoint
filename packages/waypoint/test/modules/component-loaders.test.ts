@@ -1,4 +1,4 @@
-import type { LoaderArgs } from '../../src'
+import type { ComponentLoaderArgs } from '../../src'
 import type { DocumentStore } from '../../src/store'
 
 import { expect, test, vi } from 'vitest'
@@ -132,7 +132,7 @@ test('component loaders read the request context that middleware set for the doc
   const request = new Request('https://example.com/')
   const store = createDefaultStore({ pathname: '/', pattern: '/' })
   const start = componentLoaders({ request, store, context }, { params: {}, search: {} }, request.signal)
-  const loader = ({ context }: LoaderArgs<unknown, DocumentStore>) => ({
+  const loader = ({ context }: ComponentLoaderArgs<{}, DocumentStore>) => ({
     greeting: `Hello, ${context.get(viewer).name}`,
   })
 

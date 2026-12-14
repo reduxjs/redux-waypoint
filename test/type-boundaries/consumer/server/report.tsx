@@ -5,7 +5,7 @@ import { response } from '@reduxjs/waypoint'
 type Module = typeof import('./report')
 
 // Node's types give a returned native Response a type that a declaration can't name, so this loader throws them.
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   const id = new URL(request.url).searchParams.get('id')
   if (id === 'gone') throw new Response('Gone', { status: 410 })
   if (!id) throw Response.redirect(new URL('/reports?id=q3', request.url), 303)

@@ -18,7 +18,7 @@ const styles = `
  * Every page shows who is signed in. The application middleware put the user in the request context. Each visit
  * renews a signed-in user's session cookie for another week, so an active user stays signed in.
  */
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const user = context.get(currentUser)
   if (!user) return { userName: null }
 

@@ -22,7 +22,7 @@ function parseSummary(text: string): Summary {
 }
 
 /** Every deferred field reads the project service, so a test decides when each one arrives and whether it fails. */
-export function loader({ params, request }: LoaderArgs<Module, AppStore>) {
+export function loader({ params, request }: LoaderArgs<AppStore>) {
   if (!params.id) throw new Error('Missing project ID')
 
   async function read(field: string) {

@@ -4,7 +4,7 @@ import type { AppStore, State } from './presentation-store'
 
 type Module = typeof import('./deferred-revision')
 
-export function loader({ request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ request, store }: LoaderArgs<AppStore>) {
   const revised = fetch(new URL('/release', request.url), { signal: request.signal }).then(() => {
     store.dispatch({ type: 'revised' })
   })

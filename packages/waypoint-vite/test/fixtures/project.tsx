@@ -13,7 +13,7 @@ type Module = typeof import('./project')
 const readProject = connect('/records/waypoint-loader-only/')
 const format = (project: Project) => title(project.name)
 
-function load({ params }: LoaderArgs<Module>) {
+function load({ params }: LoaderArgs) {
   return { project: readProject(params.id ?? 'home'), label: format({ name: 'loaded' }) }
 }
 
@@ -29,7 +29,7 @@ export const middleware: RequestMiddleware<Module>[] = [
 // Client builds must not contain the marker the action returns.
 export const actions = {
   rename: action({
-    handler(input: { name: string }, _args: ActionArgs<Module>) {
+    handler(input: { name: string }, _args: ActionArgs) {
       const parsed = v.safeParse(v.object({ name: v.string() }), input)
       if (!parsed.success) return response({ issues: [{ message: 'Invalid name.' }] }, { status: 422 })
 

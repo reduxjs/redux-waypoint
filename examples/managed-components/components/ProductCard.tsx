@@ -1,6 +1,12 @@
-import type { ComponentProps, ErrorBoundaryProps, PendingProps, SelectArgs } from '@reduxjs/waypoint'
+import type {
+  ComponentLoaderArgs,
+  ComponentProps,
+  ErrorBoundaryProps,
+  PendingProps,
+  SelectArgs,
+} from '@reduxjs/waypoint'
 
-import type { AppLoaderArgs, AppState } from '../store'
+import type { AppState, AppStore } from '../store'
 
 import { productsApi } from '../products-api'
 
@@ -11,7 +17,7 @@ type Inputs = { productId: string }
  * Look the product up through RTK Query. The lookup runs on the server, also for a card that the browser loads, and the
  * browser receives the cache entry that it settles.
  */
-export function loader({ props, store }: AppLoaderArgs<Module, Inputs>) {
+export function loader({ props, store }: ComponentLoaderArgs<Inputs, AppStore>) {
   // The browser can request a card directly, so check its input before querying the catalog.
   if (typeof props.productId !== 'string' || !props.productId) throw new Error('Invalid product ID')
 
@@ -29,7 +35,7 @@ export function select(state: AppState, { props, loaderData, read }: SelectArgs<
 }
 
 /** Shown in this card's place while its own lookup is pending. Other cards stay as they are. */
-export function Pending({ productId }: PendingProps<Module, Inputs>) {
+export function Pending({ productId }: PendingProps<Inputs>) {
   return (
     <p className="card" role="status">
       Loading {productId}…
@@ -37,7 +43,7 @@ export function Pending({ productId }: PendingProps<Module, Inputs>) {
   )
 }
 
-export function ErrorBoundary({ productId }: ErrorBoundaryProps<Module, Inputs>) {
+export function ErrorBoundary({ productId }: ErrorBoundaryProps<Inputs>) {
   return (
     <p className="card" role="alert">
       There's no product named {productId}.

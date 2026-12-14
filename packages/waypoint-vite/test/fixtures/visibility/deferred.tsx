@@ -4,7 +4,7 @@ import { Suspense, use } from 'react'
 
 type Module = typeof import('./deferred')
 
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   async function detail() {
     const response = await fetch(new URL('/projects/deferred/detail', process.env.PROJECT_SERVICE_ORIGIN), {
       signal: request.signal,

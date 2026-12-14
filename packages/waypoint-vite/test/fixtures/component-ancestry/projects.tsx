@@ -5,7 +5,7 @@ import { nextVisit } from './visits.server'
 
 type Module = typeof import('./projects')
 
-export function loader(_args: LoaderArgs<Module>) {
+export function loader(_args: LoaderArgs) {
   return { visit: nextVisit('projects') }
 }
 

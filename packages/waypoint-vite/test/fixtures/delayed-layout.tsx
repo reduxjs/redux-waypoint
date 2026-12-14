@@ -8,7 +8,7 @@ import { useDispatch, useSelector } from 'react-redux'
 
 type Module = typeof import('./delayed-layout')
 
-export function loader({ params, request, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ params, request, store }: LoaderArgs<AppStore>) {
   // Simulate work that can still dispatch after the browser leaves this destination.
   const detached = params.mode === 'detached'
   const read = (path: string) =>

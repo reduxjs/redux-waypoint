@@ -18,7 +18,7 @@ type LocalSelector<Selector> = Selector extends (...args: never[]) => unknown ? 
 /** Check each component using the loader and selector from its own file. */
 type ModuleExports<AppStore extends Store<unknown>, Result, Selector> = ModuleTable[string] & {
   middleware?: readonly RequestMiddleware<unknown>[]
-  loader?: (args: LoaderArgs<unknown, AppStore>) => Result
+  loader?: (args: LoaderArgs<AppStore>) => Result
   select?: (state: ReturnType<AppStore['getState']>, context: SelectArgs<LocalLoader<Result>>) => unknown
   default: ComponentType<RouteProps<LocalLoader<Result> & LocalSelector<Selector>>>
   Pending?: ComponentType<PendingProps>

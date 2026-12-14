@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorBoundaryProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, ErrorBoundaryProps } from '@reduxjs/waypoint'
 
 import type { AppStore } from '../store'
 
@@ -9,11 +9,11 @@ type Project = typeof import('../project')
 type Inputs = { label: string }
 
 // The browser loads a stamp the page didn't render with a request of its own.
-export function loader(_args: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader(_args: ComponentLoaderArgs<Inputs, AppStore>) {
   return {}
 }
 
-export function ErrorBoundary({ error }: ErrorBoundaryProps<Module, Inputs>) {
+export function ErrorBoundary({ error }: ErrorBoundaryProps<Inputs>) {
   return <p role="alert">Stamp error: {error.message}</p>
 }
 

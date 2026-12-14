@@ -7,7 +7,7 @@ import { findBook } from '../../../books.server'
 type Module = typeof import('./index')
 
 /** An unknown book still renders this page inside both layouts, with a 404 status for browsers and crawlers. */
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const { bookId } = params
   if (!bookId || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(bookId)) {
     return new Response('Invalid book ID', { status: 400 })

@@ -7,7 +7,7 @@ import { libraryApi } from '../library-api'
 type Module = typeof import('./broken')
 
 /** The shelf throws for this book, as a database driver does when it can't connect. */
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   const lookup = store.dispatch(libraryApi.endpoints.getBook.initiate('broken'))
 
   return { found: lookup.then(() => {}) }

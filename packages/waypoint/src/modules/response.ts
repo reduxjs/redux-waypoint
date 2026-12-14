@@ -126,7 +126,7 @@ function isPageStatus(status: number) {
  * Supply only the status for this result. A native form redisplays the page with its own response headers.
  *
  * @example
- * export async function loader({ request }: LoaderArgs<Module>) {
+ * export async function loader({ request }: LoaderArgs) {
  *   const session = await openSession(request)
  *   return response({ user: session.user }, { headers: { 'Set-Cookie': sessionCookie(session) } })
  * }

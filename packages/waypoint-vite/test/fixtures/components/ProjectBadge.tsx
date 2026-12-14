@@ -1,13 +1,12 @@
-import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, SelectArgs } from '@reduxjs/waypoint'
 
 import { badgeTitle } from './badge.server'
 import Label from './Label'
 
 type Module = typeof import('./ProjectBadge')
 type Inputs = { projectId: string }
-type AppStore = LoaderArgs<Module>['store']
 
-export function loader({ props, request, store }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props, request, store }: ComponentLoaderArgs<Inputs>) {
   if (typeof props.projectId !== 'string' || !/^[\w-]+$/.test(props.projectId)) throw new Error('Invalid project ID')
 
   const origin = process.env.PROJECT_SERVICE_ORIGIN

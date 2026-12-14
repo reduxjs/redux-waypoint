@@ -22,7 +22,7 @@ export const actions = {
  * Both fields arrive after the page's shell. The tests serve a report long enough that React would move it out of place
  * even if it were ready. React moves the short remark only when it streams in.
  */
-export function loader({ request }: LoaderArgs<Module>) {
+export function loader({ request }: LoaderArgs) {
   return { report: readUpstream(request, '/report'), remark: readUpstream(request, '/remark') }
 }
 

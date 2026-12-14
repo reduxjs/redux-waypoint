@@ -101,7 +101,7 @@ import { todos } from '../todos.server'
 
 type Module = typeof import('./todo')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const todo = todos.find((item) => item.id === params.id)
   if (!todo) return response({ todo: null }, { status: 'not_found' })
 
@@ -122,7 +122,7 @@ export default function Todo({ data }: RouteProps<Module>) {
 }
 ```
 
-`LoaderArgs<Module>` gives the loader typed access to `params`. If the list has no todo with that ID,
+`LoaderArgs` gives the loader typed access to `params`. If the list has no todo with that ID,
 `response` lets the page render with `todo: null` and an HTTP status of 404 (`not_found`).
 
 Run the app from the project root.
@@ -158,7 +158,7 @@ import { todos } from '../todos.server'
 
 type Module = typeof import('./todo')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const todo = todos.find((item) => item.id === params.id)
   if (!todo) return response({ todo: null }, { status: 'not_found' })
 

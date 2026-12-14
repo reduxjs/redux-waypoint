@@ -19,7 +19,7 @@ function returnAddress(request: Request, next: string | readonly string[] | unde
 }
 
 /** Someone who is already signed in has nothing to do here, so the loader sends them on. */
-export function loader({ request, search, context }: LoaderArgs<Module>) {
+export function loader({ request, search, context }: LoaderArgs) {
   const target = returnAddress(request, search.next)
   if (context.get(currentUser)) return Response.redirect(target, 303)
 
@@ -29,7 +29,7 @@ export function loader({ request, search, context }: LoaderArgs<Module>) {
 export const actions = {
   signIn: action({
     // The submit button that sends the form names the user.
-    handler(input: { user: string }, { request, search }: ActionArgs<Module>) {
+    handler(input: { user: string }, { request, search }: ActionArgs) {
       const user = typeof input?.user === 'string' && findUser(input.user)
       if (!user) throw new Response('There is no such demo user.', { status: 400 })
 

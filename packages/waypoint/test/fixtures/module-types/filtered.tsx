@@ -2,7 +2,7 @@ import type { ErrorBoundaryProps, LoaderArgs, PendingProps, RouteProps, SelectAr
 
 type Module = typeof import('./filtered')
 
-export function loader({ params, search }: LoaderArgs<Module>) {
+export function loader({ params, search }: LoaderArgs) {
   const tags = search.tags
   return { id: Number(params.id), count: typeof tags === 'string' ? 1 : (tags?.length ?? 0) }
 }
@@ -11,11 +11,11 @@ export function select(_state: unknown, { params, search, loaderData }: SelectAr
   return { label: `${params.id} ${search.tags ?? ''} ${loaderData.count}` }
 }
 
-export function Pending({ params }: PendingProps<Module>) {
+export function Pending({ params }: PendingProps) {
   return params.id ?? 'Loading'
 }
 
-export function ErrorBoundary({ search, error }: ErrorBoundaryProps<Module>) {
+export function ErrorBoundary({ search, error }: ErrorBoundaryProps) {
   return `${search.tags ?? ''} ${error.message}`
 }
 

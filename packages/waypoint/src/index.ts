@@ -7,6 +7,7 @@ export type {
   ActionIssue,
   ActionOptions,
   ActionResult,
+  ComponentLoaderArgs,
   ComponentProps,
   ErrorBoundaryProps,
   LoaderArgs,

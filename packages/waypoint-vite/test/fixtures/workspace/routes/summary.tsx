@@ -9,7 +9,7 @@ import { projectsApi, useGetProjectSummaryQuery } from '../projects-api'
 
 type Module = typeof import('./summary')
 
-export function loader({ params, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ params, store }: LoaderArgs<AppStore>) {
   const id = params.id
   if (!id) throw new Error('Expected a project ID')
 

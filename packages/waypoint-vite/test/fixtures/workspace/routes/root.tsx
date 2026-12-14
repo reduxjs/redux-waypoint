@@ -11,7 +11,7 @@ import { configureService } from '../projects.server'
 type Module = typeof import('./root')
 
 // The root loader starts first, so the browser's queries can read the service origin from state.
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   configureService(store)
 
   return {}

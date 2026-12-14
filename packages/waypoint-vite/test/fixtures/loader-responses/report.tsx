@@ -43,7 +43,7 @@ const relayAnnualReport: RequestMiddleware<Module> = async ({ params }, next) =>
 
 export const middleware: RequestMiddleware<Module>[] = [publishReport, relayAnnualReport]
 
-export async function loader({ params, request }: LoaderArgs<Module>) {
+export async function loader({ params, request }: LoaderArgs) {
   if (params.id === 'moved') return Response.redirect(new URL('/reports/q3', request.url), 302)
   if (params.id === 'gone') throw new Response('This report was deleted.', { status: 410 })
   if (params.id === 'broken') throw new Error('The report service is unavailable.')

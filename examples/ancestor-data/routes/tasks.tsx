@@ -8,7 +8,7 @@ type Module = typeof import('./tasks')
 type Project = typeof import('./project')
 
 /** The loader returns the tasks as a Promise. The page waits for them in its selector. */
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return { tasks: listTasks(projectSlug(params.projectId)) }
 }
 

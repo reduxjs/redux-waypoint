@@ -11,7 +11,7 @@ import { nextVisit } from './visits.server'
 
 type Module = typeof import('./project')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   if (!params.id) throw new Error('Missing project ID')
 
   return { id: params.id, visit: nextVisit(params.id) }

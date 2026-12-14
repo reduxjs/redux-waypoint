@@ -1,4 +1,4 @@
-import type { ComponentProps, ErrorBoundaryProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, ErrorBoundaryProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { AppState, AppStore } from '../store'
 
@@ -11,7 +11,7 @@ import { noteLoaded, toggleProjectIds } from '../store'
 type Module = typeof import('./ProjectNote')
 type Inputs = { projectId: string }
 
-export function loader({ props, request, store }: LoaderArgs<Module, AppStore, Inputs>) {
+export function loader({ props, request, store }: ComponentLoaderArgs<Inputs, AppStore>) {
   checkProjectId(props.projectId)
 
   const text = readProjectText(props.projectId, 'update', request).then((value) => {
@@ -33,7 +33,7 @@ export function Pending({ projectId }: Inputs) {
   return <p role="status">Loading note for {projectId}…</p>
 }
 
-export function ErrorBoundary({ projectId, error, retry }: ErrorBoundaryProps<Module, Inputs>) {
+export function ErrorBoundary({ projectId, error, retry }: ErrorBoundaryProps<Inputs>) {
   return (
     <p role="alert">
       Note for {projectId} is unavailable. {error.message}
