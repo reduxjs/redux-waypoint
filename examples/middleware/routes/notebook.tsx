@@ -24,7 +24,7 @@ const requireUser: RequestMiddleware = ({ request, context }) => {
 
 export const middleware: RequestMiddleware[] = [requireUser]
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const user = context.get(signedInUser)
   return { owner: user.name, notes: listNotes(user.id) }
 }

@@ -1,6 +1,6 @@
-import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
-import type { AppLoaderArgs, AppState } from '../store'
+import type { AppState, AppStore } from '../store'
 
 import { useState } from 'react'
 
@@ -10,7 +10,7 @@ import { productsApi } from '../products-api'
 type Module = typeof import('./compare')
 
 /** List the catalog's products on the server, for the buttons that add one. */
-export function loader({ store, search }: AppLoaderArgs<Module>) {
+export function loader({ store, search }: LoaderArgs<AppStore>) {
   const products = search.products ?? 'kettle,toaster'
   if (typeof products !== 'string') return new Response('Expected a single product list', { status: 400 })
 

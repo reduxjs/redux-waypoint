@@ -27,7 +27,7 @@ export const middleware: RequestMiddleware<Module>[] = [
  * Load the first page of activity and its authors on the server. Waypoint delivers both cache entries with the page,
  * so the browser's hooks start with them.
  */
-export function loader({ context, store }: LoaderArgs<Module, AppStore>) {
+export function loader({ context, store }: LoaderArgs<AppStore>) {
   const projectId = context.get(currentProject)
   const feedLoaded = store
     .dispatch(feedApi.endpoints.getActivity.initiate(projectId))
@@ -49,7 +49,7 @@ export const actions = {
     preserve: ['text'],
     // The feed below loads through RTK Query, so the page invalidates its cache instead of reloading the route.
     revalidate: false,
-    handler(input: { text: string }, { context }: ActionArgs<Module>) {
+    handler(input: { text: string }, { context }: ActionArgs) {
       const text = typeof input?.text === 'string' ? input.text.trim() : ''
       if (!text || text.length > 200) {
         const message = text ? 'Use at most 200 characters.' : 'Write an update.'

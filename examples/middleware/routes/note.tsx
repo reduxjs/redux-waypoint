@@ -29,7 +29,7 @@ const requireOwner: RequestMiddleware<Module> = ({ params, context }) => {
 
 export const middleware: RequestMiddleware<Module>[] = [requireOwner]
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const { title, body } = context.get(ownNote)
   return { title, body }
 }

@@ -10,7 +10,7 @@ import { toggleStar } from '../store'
 
 type Module = typeof import('./project')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const project = getProject(projectSlug(params.projectId))
   if (!project) return response({ project: null }, { status: 404 })
 

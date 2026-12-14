@@ -9,7 +9,7 @@ import { useGetForecastQuery, weatherApi } from '../weather-api'
 
 type Module = typeof import('./forecast')
 
-export async function loader({ params, store }: LoaderArgs<Module, AppStore>) {
+export async function loader({ params, store }: LoaderArgs<AppStore>) {
   const { cityId } = params
   if (!cityId) throw new Response('Missing city', { status: 400 })
 

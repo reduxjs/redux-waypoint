@@ -7,7 +7,7 @@ import { listBooks } from '../../books.server'
 type Module = typeof import('./index')
 
 /** Every visitor sees the same catalog, so a shared cache may keep the page for five minutes. */
-export function loader({ search }: LoaderArgs<Module>) {
+export function loader({ search }: LoaderArgs) {
   const { genre = 'all', sort = 'title' } = search
   if (genre !== 'all' && genre !== 'fiction' && genre !== 'history' && genre !== 'science') {
     return new Response('Invalid genre', { status: 400 })

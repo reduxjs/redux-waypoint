@@ -9,7 +9,7 @@ import { weatherApi } from '../weather-api'
 type Module = typeof import('./cities')
 
 /** Run the query on the server. Waypoint sends its result to the browser's RTK Query cache. */
-export function loader({ store }: LoaderArgs<Module, AppStore>) {
+export function loader({ store }: LoaderArgs<AppStore>) {
   const request = store.dispatch(weatherApi.endpoints.getCities.initiate())
 
   return { citiesLoaded: request.then(() => {}) }

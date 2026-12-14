@@ -11,7 +11,7 @@ import Shelf from '../../../components/Shelf'
 
 type Module = typeof import('./index.server')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const article = params.slug && findArticle(params.slug)
   if (!article) return response({ article: null }, { status: 404 })
 

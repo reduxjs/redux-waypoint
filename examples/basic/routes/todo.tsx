@@ -6,7 +6,7 @@ import { findTodo, removeTodo } from '../todos.server'
 
 type Module = typeof import('./todo')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const todo = params.id && findTodo(params.id)
   if (!todo) return response({ todo: null }, { status: 404 })
 
@@ -15,7 +15,7 @@ export function loader({ params }: LoaderArgs<Module>) {
 
 export const actions = {
   remove: action({
-    handler(_input, { params, request }: ActionArgs<Module>) {
+    handler(_input, { params, request }: ActionArgs) {
       if (params.id) removeTodo(params.id)
 
       // Answering with a redirect sends the browser back to the list, which loads without the removed todo.
