@@ -225,7 +225,8 @@ the checkbox. The code that reads and formats the article stays on the server.
 When a route loader awaits a slow query, the whole page waits. Returning the promise as a field of
 the loader result lets Waypoint send the first part of the page and **stream** the value later.
 
-For example, a dashboard can start two requests together without waiting for either to finish.
+This dashboard starts both requests together. Its `select` export calls `read()` on the summary
+promise, so the dashboard can render as soon as the summary is ready.
 
 <!-- typecheck
 ```ts group="streaming" title="reports.server.ts"
@@ -235,16 +236,48 @@ export declare function readActivity(): Promise<string[]>
 -->
 
 ```tsx group="streaming" title="dashboard.tsx"
+import type { SelectArgs } from '@reduxjs/waypoint'
 import { readActivity, readSummary } from './reports.server'
 
 export function loader() {
   return { summary: readSummary(), activity: readActivity() }
 }
+
+type Inputs = SelectArgs<typeof import('./dashboard')>
+
+export function select(_state: unknown, { loaderData, read }: Inputs) {
+  return { summary: read(loaderData.summary) }
+}
 ```
 
-In the [dashboard example](../../examples/streaming/routes/project.tsx), the selector calls
-`read(loaderData.summary)` to wait for just the summary. A child reads `loaderData.activity`
-with React's `use` inside a `Suspense` boundary, so only the activity panel waits.
+The route component gets the resolved summary in `data` and the original activity promise in
+`loaderData`. Only `LatestActivity` calls React's `use()` on that promise.
+
+```tsx group="streaming"
+import type { RouteProps } from '@reduxjs/waypoint'
+import { Suspense, use } from 'react'
+
+type Props = RouteProps<typeof import('./dashboard')>
+
+export default function Dashboard({ data, loaderData }: Props) {
+  return (
+    <section>
+      <h2>{data.summary.openTasks} open tasks</h2>
+      <Suspense fallback={<p>Loading activity…</p>}>
+        <LatestActivity activity={loaderData.activity} />
+      </Suspense>
+    </section>
+  )
+}
+
+function LatestActivity({ activity }: { activity: Promise<string[]> }) {
+  const [latest] = use(activity)
+  return <p>{latest ?? 'No recent activity'}</p>
+}
+```
+
+If activity is still loading, `Suspense` shows its fallback while the task count stays visible.
+See the [project dashboard](../../examples/streaming/routes/project.tsx) for a runnable example.
 
 ### Pending states and errors
 
