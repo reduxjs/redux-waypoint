@@ -29,6 +29,7 @@ export const checkpoints: Checkpoint[] = [
   { name: 'authentication-and-sessions', path: '/sign-in', content: 'Continue as Robin' },
   { name: 'forms-and-validation', path: '/cart', content: 'Shopping cart' },
   { name: 'completing-an-order', path: '/sign-in', content: 'Continue as Robin' },
+  { name: 'adding-redux', path: '/products', content: 'Gear catalog' },
 ]
 
 /** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */

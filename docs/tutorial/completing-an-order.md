@@ -176,3 +176,5 @@ paste the URL there to check the 404.
 
 A mutation changed the server's records. A redirect took us to a page that only reads them.
 Compare your result with `node checkpoints/create.ts completing-an-order check-twelve`.
+
+Continue to [13. Adding Redux](./adding-redux.md).

@@ -485,3 +485,12 @@ button:disabled {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+.recent {
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+}
+.recent a {
+  display: inline-block;
+  margin: 0 1rem 1rem 0;
+}
