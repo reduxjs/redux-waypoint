@@ -58,13 +58,6 @@ HTTPS. Use HTTPS in production.
 
 ## Sign in without credentials
 
-Add the following children in `routes.ts`.
-
-```ts title="routes.ts" checkpoint="authentication-and-sessions"
-route('sign-in', './routes/sign-in.tsx'),
-route('account', './routes/account.tsx'),
-```
-
 Create `routes/sign-in.tsx`. `Form` connects the submit button to an action. We'll work with
 fields in the next chapter.
 
@@ -103,34 +96,63 @@ export default function SignIn({ actions }: RouteProps<Module>) {
 
 `signIn` creates a fresh demo identity on the server and keeps the cart. Two visitors named
 Robin have different IDs. This is a demonstration of the sign-in flow. We haven't proved anyone's
-identity. A real authentication system would
-verify the person before putting a customer in the session.
+identity. A real authentication system would verify the person before putting a customer in the session.
 
 ## Protect the account route
 
 Authentication tells us who the visitor is. Authorization determines what they're allowed to
 do. For the account page, we want to redirect signed-out visitors before the loader runs.
-Look at the last function in `session.server.ts`.
 
-```ts title="session.server.ts" checkpoint="authentication-and-sessions"
-export const requireCustomer: RequestMiddleware = ({ context }) => {
+The account is the first page that needs a signed-in customer. Checkout and order history
+will need the same check. Let's group those pages under one **pathless layout** so each new
+page can inherit the rule.
+
+Add these two entries after the cart in `routes.ts`, inside the existing storefront layout.
+
+```ts title="routes.ts" checkpoint="authentication-and-sessions"
+route('sign-in', './routes/sign-in.tsx'),
+layout('./routes/customer.tsx', [route('account', './routes/account.tsx')]),
+```
+
+The sign-in page stays public. The new layout adds no URL segment, so the account is still at
+`/account`. Create `routes/customer.tsx`.
+
+```tsx title="routes/customer.tsx" checkpoint="authentication-and-sessions"
+import { redirect, type RequestMiddleware, type RouteProps } from '@reduxjs/waypoint'
+
+import { shopper, signedIn } from '../session.server'
+
+type Module = typeof import('./customer')
+
+const requireCustomer: RequestMiddleware = ({ context }) => {
   const customer = context.get(shopper).customer
   if (!customer) return redirect('/sign-in')
+
   context.set(signedIn, customer)
+}
+
+export const middleware = [requireCustomer]
+
+export default function CustomerLayout({ children }: RouteProps<Module>) {
+  return children
 }
 ```
 
-Create `routes/account.tsx`. Its `middleware` array runs after the application middleware
-and before the account loader or action. That makes it safe to read `signedIn` here.
+The component returns `children` unchanged. This layout shares a request check instead of
+adding more UI. When Waypoint matches `/account`, the application middleware opens the
+session, then `requireCustomer` checks it. A redirect stops the request before any loaders run.
+Otherwise the middleware sets `signedIn` for the rest of the request.
+
+Create `routes/account.tsx`. The loader can now read `signedIn` directly. Posting the sign-out
+form runs the same middleware before the `leave` action. The server checks access even if
+someone sends the request without opening the page first.
 
 ```tsx title="routes/account.tsx" checkpoint="authentication-and-sessions"
 import { action, Form, Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
 
-import { requireCustomer, shopper, signedIn, signOut } from '../session.server'
+import { shopper, signedIn, signOut } from '../session.server'
 
 type Module = typeof import('./account')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
   const customer = context.get(signedIn)

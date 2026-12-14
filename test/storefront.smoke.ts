@@ -178,14 +178,20 @@ async function checkStream(origin: string) {
   assert.ok(html.includes('Fits my lunch'))
 }
 
-/** Use the form's actual hidden action field and preserve the cookie across the sign-in redirect. */
-async function submit(origin: string, path: string, cookie: string, fields: Record<string, string>) {
+/** A form can be submitted after its original session has ended. */
+async function submit(
+  origin: string,
+  path: string,
+  cookie: string,
+  fields: Record<string, string>,
+  submittedCookie = cookie,
+) {
   const page = await renderedPage(origin, path, cookie)
   const field = page.match(/name="(\$waypoint-action:[^"]+)"/)?.[1]
   assert.ok(field, path)
   return fetch(origin + path, {
     method: 'POST',
-    headers: { cookie, origin },
+    headers: { cookie: submittedCookie, origin },
     body: new URLSearchParams({ [field]: '', ...fields }),
     redirect: 'manual',
   })
@@ -220,10 +226,22 @@ async function prepareCart(origin: string) {
 
 async function prepareCheckout(origin: string, review: boolean) {
   const anonymous = await prepareCart(origin)
-  const login = await submit(origin, '/sign-in', anonymous, {})
+  const checkout = await fetch(origin + '/checkout', { headers: { cookie: anonymous }, redirect: 'manual' })
+  assert.equal(checkout.status, 303)
+  const signIn = checkout.headers.get('location')
+  assert.equal(signIn, '/sign-in?next=checkout')
+
+  const login = await submit(origin, signIn, anonymous, {})
   assert.equal(login.status, 303)
+  assert.equal(login.headers.get('location'), '/checkout')
   const cookie = login.headers.get('set-cookie')?.split(';')[0]
   assert.ok(cookie && cookie !== anonymous)
+
+  // The form was rendered for a customer, but the session that submits it must still be checked.
+  const signedOut = await submit(origin, '/checkout', cookie, {}, anonymous)
+  assert.equal(signedOut.status, 303)
+  assert.equal(signedOut.headers.get('location'), signIn)
+
   const invalid = await submit(origin, '/checkout', cookie, {
     name: 'Robin Trail',
     email: 'robin.example',
@@ -289,6 +307,16 @@ async function verify(copy: string, { name, path, content }: Checkpoint) {
       assert.equal(account.headers.get('location'), '/sign-in')
     }
     if (name === 'completing-an-order') {
+      for (const path of ['/review', '/orders/missing']) {
+        const denied = await fetch(origin + path, { redirect: 'manual' })
+        assert.equal(denied.headers.get('location'), '/sign-in')
+      }
+
+      for (const query of ['next=https://example.org', 'next=checkout&next=checkout']) {
+        const login = await submit(origin, '/sign-in?' + query, '', {})
+        assert.equal(login.headers.get('location'), '/account')
+      }
+
       const order = await submit(origin, '/review', cookie, {})
       assert.equal(order.status, 303)
       const location = order.headers.get('location')

@@ -2,11 +2,9 @@ import { Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypo
 
 import OrderSummary from '../components/OrderSummary'
 import { ordersFor } from '../orders.server'
-import { requireCustomer, signedIn } from '../session.server'
+import { signedIn } from '../session.server'
 
 type Module = typeof import('./order')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context, params }: LoaderArgs<Module>) {
   const customer = context.get(signedIn)

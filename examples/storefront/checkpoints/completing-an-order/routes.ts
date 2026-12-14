@@ -7,9 +7,11 @@ export const routes = defineRoutes([
     route('products/:productId', './routes/product.tsx'),
     route('cart', './routes/cart.tsx'),
     route('sign-in', './routes/sign-in.tsx'),
-    route('account', './routes/account.tsx'),
-    route('checkout', './routes/checkout.tsx'),
-    route('review', './routes/review.tsx'),
-    route('orders/:orderId', './routes/order.tsx'),
+    layout('./routes/customer.tsx', [
+      route('account', './routes/account.tsx'),
+      route('checkout', './routes/checkout.tsx'),
+      route('review', './routes/review.tsx'),
+      route('orders/:orderId', './routes/order.tsx'),
+    ]),
   ]),
 ])

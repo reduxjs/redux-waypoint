@@ -15,22 +15,76 @@ form that keeps a correctly entered street address when the email needs fixing.
 Continue from Chapter 10 or run `node checkpoints/create.ts authentication-and-sessions shipping`
 and open `.work/shipping`. Stop Vite. Use only fictional data.
 
-## Prepare the two pages
+## Require sign-in for checkout
+
+The cart is public, so a shopper can reach checkout before signing in. The shipping and
+review pages both need a customer. In `routes.ts`, replace the `customer.tsx` layout entry
+with this one. Leave the sign-in route and cart where they are.
+
+```ts title="routes.ts" checkpoint="forms-and-validation"
+layout('./routes/customer.tsx', [
+  route('account', './routes/account.tsx'),
+  route('checkout', './routes/checkout.tsx'),
+  route('review', './routes/review.tsx'),
+]),
+```
+
+Both pages now inherit `requireCustomer`, including when a shopper posts the shipping form.
+
+## Return to checkout after sign-in
+
+So far, signing in always takes us to the account page. Someone who just clicked **Checkout**
+would have to find their cart and start again. Let's remember which of those two pages they
+wanted.
+
+In `routes/customer.tsx`, replace `requireCustomer`. Keep the middleware export and layout
+component below it.
+
+```tsx title="routes/customer.tsx" checkpoint="forms-and-validation"
+const requireCustomer: RequestMiddleware = ({ context, request }) => {
+  const customer = context.get(shopper).customer
+  if (!customer) {
+    if (new URL(request.url).pathname === '/checkout') {
+      return redirect('/sign-in', { search: { next: 'checkout' } })
+    }
+    return redirect('/sign-in')
+  }
+
+  context.set(signedIn, customer)
+}
+```
+
+Now a signed-out visit to `/checkout` leads to `/sign-in?next=checkout`. In `routes/sign-in.tsx`,
+replace the `actions` export. The form submits to the current URL, so the handler can read
+`search.next`.
+
+```tsx title="routes/sign-in.tsx" checkpoint="forms-and-validation"
+export const actions = {
+  enter: action({
+    handler(_input: undefined, { context, search }) {
+      signIn(context.get(shopper))
+      return redirect(search.next === 'checkout' ? '/checkout' : '/account')
+    },
+  }),
+}
+```
+
+Anyone can edit a URL. We accept only the single value `checkout` and choose between two
+paths written in our code. A missing, repeated or unexpected value goes to `/account`.
+
+## Create the order review page
 
 The starter's `session.server.ts` already has room for a shipping address. Sign-out removes it.
-
-Create `routes/review.tsx`. We'll show the saved address here before adding the order
+Create `routes/review.tsx`. We'll display the saved address here before adding the order
 summary in Chapter 12. A shopper who opens a bookmark too soon goes back to the first
 missing step.
 
 ```tsx title="routes/review.tsx" checkpoint="forms-and-validation"
 import { Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
 
-import { requireCustomer, shopper } from '../session.server'
+import { shopper } from '../session.server'
 
 type Module = typeof import('./review')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
   const { shipping, cart } = context.get(shopper)
@@ -58,13 +112,6 @@ export default function Review({ data }: RouteProps<Module>) {
 }
 ```
 
-Append these entries to the layout's children in `routes.ts`.
-
-```ts title="routes.ts" checkpoint="forms-and-validation"
-route('checkout', './routes/checkout.tsx'),
-route('review', './routes/review.tsx'),
-```
-
 In `routes/cart.tsx`, replace **Continue shopping** with this group.
 
 ```tsx title="routes/cart.tsx" checkpoint="forms-and-validation"
@@ -78,7 +125,7 @@ In `routes/cart.tsx`, replace **Continue shopping** with this group.
 </div>
 ```
 
-## Load a saved address
+## Load the shipping form
 
 Create `routes/checkout.tsx`. Start with the imports and the loader. The shopper can come
 back here from the review page to edit the address.
@@ -87,12 +134,10 @@ back here from the review page to edit the address.
 import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
-import { requireCustomer, shopper } from '../session.server'
+import { shopper } from '../session.server'
 import { type Shipping, shippingFields, validateShipping } from '../shipping'
 
 type Module = typeof import('./checkout')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
   const { cart, shipping } = context.get(shopper)
@@ -212,9 +257,12 @@ submission.
 
 ## Try a correction
 
-Run `pnpm dev`, sign in, add an item and open Cart, then **Checkout**. Try Robin Trail,
-`robin.example`, 12 Pine Lane, Boulder, CO and 80302. Clear the city too. Click **Review order**.
-The street should stay put. Restore the city and use `robin@example.com`.
+Run `pnpm dev`. While signed out, add an item and choose **Checkout** in the cart. Sign in as
+Robin. You should land directly on `/checkout` with the same cart count.
+
+Enter Robin Trail, `robin.example`, 12 Pine Lane, CO and 80302. Leave City empty and click
+**Review order**. Look for errors next to Email and City. Your other entries should still
+be there. Change the email to `robin@example.com`, enter Boulder and submit again.
 
 Try disabling JavaScript and reloading `/checkout` while signed in with the cart intact.
 The form can post directly to the page. An invalid submission renders the fields and issues
@@ -222,7 +270,7 @@ again, while success redirects. The live pending indicator needs JavaScript. Re-
 before continuing.
 
 You've connected server validation to a form that can redisplay an address or move on to
-review. Compare the route list and changed pages using
+review. Compare your route list and the files in `routes/` using
 `node checkpoints/create.ts forms-and-validation check-eleven`.
 
 Continue to [12. Completing an Order](./completing-an-order.md).

@@ -1,12 +1,10 @@
 import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
-import { requireCustomer, shopper } from '../session.server'
+import { shopper } from '../session.server'
 import { type Shipping, shippingFields, validateShipping } from '../shipping'
 
 type Module = typeof import('./checkout')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
   const { cart, shipping } = context.get(shopper)

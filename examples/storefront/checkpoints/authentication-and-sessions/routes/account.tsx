@@ -1,10 +1,8 @@
 import { action, Form, Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
 
-import { requireCustomer, shopper, signedIn, signOut } from '../session.server'
+import { shopper, signedIn, signOut } from '../session.server'
 
 type Module = typeof import('./account')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
   const customer = context.get(signedIn)

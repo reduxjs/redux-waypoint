@@ -21,8 +21,8 @@ Open `orders.server.ts` and `components/OrderSummary.tsx` in your working copy.
 The first keeps orders grouped by customer and assigns a random order ID. The second is an
 ordinary component we can use with either the current cart or a saved order.
 
-In `routes/review.tsx` keep `requireCustomer`. Import `readCart` from `../cart.server` and
-replace the loader.
+In `routes/review.tsx`, import `readCart` from `../cart.server` and replace the loader.
+The customer layout already protects this page and the action we'll add next.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 export async function loader({ context }: LoaderArgs<Module>) {
@@ -113,10 +113,16 @@ following below the **Edit shipping** link, inside `main`.
 
 ## Give the receipt an address
 
-Add this child to the layout in `routes.ts`.
+In `routes.ts`, add the order route after `review` inside the customer layout. The protected
+part of the tree should now look like this.
 
 ```ts title="routes.ts" checkpoint="completing-an-order"
-route('orders/:orderId', './routes/order.tsx'),
+layout('./routes/customer.tsx', [
+  route('account', './routes/account.tsx'),
+  route('checkout', './routes/checkout.tsx'),
+  route('review', './routes/review.tsx'),
+  route('orders/:orderId', './routes/order.tsx'),
+]),
 ```
 
 Create `routes/order.tsx`.
@@ -126,11 +132,9 @@ import { Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypo
 
 import OrderSummary from '../components/OrderSummary'
 import { ordersFor } from '../orders.server'
-import { requireCustomer, signedIn } from '../session.server'
+import { signedIn } from '../session.server'
 
 type Module = typeof import('./order')
-
-export const middleware = [requireCustomer]
 
 export function loader({ context, params }: LoaderArgs<Module>) {
   const customer = context.get(signedIn)
@@ -160,7 +164,8 @@ export default function Confirmation({ data }: RouteProps<Module>) {
 }
 ```
 
-An order ID identifies a record. It doesn't grant permission to read it. The loader searches
+The layout checks that a customer is signed in. We still need to check which orders
+that customer can see. An order ID identifies a record. It doesn't grant permission to read it. The loader searches
 only this customer's orders. An unknown ID and someone else's ID both get the same 404.
 
 In `routes/account.tsx` import `ordersFor` from `../orders.server`. Replace the loader.

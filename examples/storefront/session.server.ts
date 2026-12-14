@@ -1,6 +1,6 @@
 import type { Shipping } from './shipping'
 
-import { createContextKey, redirect, type RequestMiddleware } from '@reduxjs/waypoint'
+import { createContextKey, type RequestMiddleware } from '@reduxjs/waypoint'
 import { randomUUID } from 'node:crypto'
 
 type Customer = { id: string; name: string }
@@ -43,10 +43,4 @@ export const openSession: RequestMiddleware = async ({ request, context }, next)
     result.headers.append('Set-Cookie', 'outfitters=' + id + '; Path=/; HttpOnly; SameSite=Lax' + secure)
   }
   return result
-}
-
-export const requireCustomer: RequestMiddleware = ({ context }) => {
-  const customer = context.get(shopper).customer
-  if (!customer) return redirect('/sign-in')
-  context.set(signedIn, customer)
 }

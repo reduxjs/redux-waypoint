@@ -4,11 +4,9 @@ import { useFormStatus } from 'react-dom'
 import { readCart } from '../cart.server'
 import OrderSummary from '../components/OrderSummary'
 import { saveOrder } from '../orders.server'
-import { requireCustomer, shopper, signedIn } from '../session.server'
+import { shopper, signedIn } from '../session.server'
 
 type Module = typeof import('./review')
-
-export const middleware = [requireCustomer]
 
 export async function loader({ context }: LoaderArgs<Module>) {
   const { shipping, cart } = context.get(shopper)
