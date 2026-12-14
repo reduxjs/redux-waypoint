@@ -1,7 +1,8 @@
-import { action, type ActionIssue, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
-import { requireCustomer, type Shipping, shopper } from '../session.server'
+import { requireCustomer, shopper } from '../session.server'
+import { type Shipping, shippingFields, validateShipping } from '../shipping'
 
 type Module = typeof import('./checkout')
 
@@ -13,37 +14,14 @@ export function loader({ context }: LoaderArgs<Module>) {
   return { shipping: shipping ?? null }
 }
 
-const fields = [
-  ['name', 'Name'],
-  ['email', 'Email'],
-  ['street', 'Street address'],
-  ['city', 'City'],
-  ['region', 'Region'],
-  ['postal', 'Postal code'],
-] as const
-
 export const actions = {
   save: action({
-    preserve: ['name', 'email', 'street', 'city', 'region', 'postal'],
+    preserve: shippingFields.map(([key]) => key),
     handler(input: Shipping, { context }) {
       const session = context.get(shopper)
       if (!session.cart.size) return redirect('/cart')
 
-      const issues: ActionIssue[] = []
-      const shipping: Shipping = { name: '', email: '', street: '', city: '', region: '', postal: '' }
-
-      for (const [key, label] of fields) {
-        const value = input?.[key]
-        if (typeof value !== 'string' || !value.trim()) {
-          issues.push({ path: [key], message: label + ' is required.' })
-        } else {
-          shipping[key] = value.trim()
-        }
-      }
-
-      if (shipping.email && !/^[^@\s]+@[^@\s]+$/.test(shipping.email)) {
-        issues.push({ path: ['email'], message: 'Enter an email address with an @ sign.' })
-      }
+      const { shipping, issues } = validateShipping(input)
       if (issues.length) return response({ issues }, { status: 'unprocessable_content' })
 
       session.shipping = shipping
@@ -69,7 +47,7 @@ export default function Checkout({ data, actions }: RouteProps<Module>) {
           return (
             <>
               {invalid && <p role="alert">Check the highlighted fields.</p>}
-              {fields.map(([key, label]) => {
+              {shippingFields.map(([key, label]) => {
                 const issue = invalid?.issues.find((item) => item.path?.[0] === key)
                 const value = invalid ? invalid.values[key] : data.shipping?.[key]
                 return (

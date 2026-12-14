@@ -17,6 +17,7 @@ import {
   starter,
   storefront,
 } from '../examples/storefront/checkpoints/create.ts'
+import { validateShipping } from '../examples/storefront/shipping.ts'
 import { containsExcerpt } from '../tools/docs-typecheck/compiler.ts'
 import { pageExamples } from '../tools/docs-typecheck/examples.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
@@ -57,6 +58,26 @@ test('the local catalog has products, illustrations, inventory and separate revi
   pack.inventory++
   assert.equal((await findProduct(pack.id))?.inventory, available)
   assert.equal(await findProduct('missing'), undefined)
+})
+
+test('shipping validation trims only expected fields and reports each bad field', () => {
+  const input = {
+    name: '  Robin Trail ',
+    email: ' robin@example.com ',
+    street: '12 Pine Lane',
+    city: 'Boulder',
+    region: 'CO',
+    postal: '80302',
+    extra: 'not part of the address',
+  }
+  const { shipping, issues } = validateShipping(input)
+  assert.deepEqual(issues, [])
+  assert.equal(shipping.name, 'Robin Trail')
+  assert.equal(shipping.email, 'robin@example.com')
+  assert.ok(!('extra' in shipping))
+
+  const invalid = validateShipping({ ...input, email: 'robin.example', street: ['one', 'two'], city: '   ' })
+  assert.deepEqual(invalid.issues.map((issue) => issue.path?.[0]).sort(), ['city', 'email', 'street'])
 })
 
 test('a new copy starts clean and cannot replace reader edits or change the starter', (t) => {
@@ -203,9 +224,17 @@ async function prepareCheckout(origin: string, review: boolean) {
   assert.equal(login.status, 303)
   const cookie = login.headers.get('set-cookie')?.split(';')[0]
   assert.ok(cookie && cookie !== anonymous)
-  const invalid = await submit(origin, '/checkout', cookie, { name: 'Robin Trail' })
+  const invalid = await submit(origin, '/checkout', cookie, {
+    name: 'Robin Trail',
+    email: 'robin.example',
+    extra: 'unlisted-field-marker',
+  })
   assert.equal(invalid.status, 422)
-  assert.match(await invalid.text(), /City is required/)
+  const html = await invalid.text()
+  assert.match(html, /City is required/)
+  assert.match(html, /value="robin.example"/)
+  assert.match(html, /aria-describedby="email-error"/)
+  assert.doesNotMatch(html, /unlisted-field-marker/)
   if (review) {
     const valid = await submit(origin, '/checkout', cookie, {
       name: 'Robin Trail',

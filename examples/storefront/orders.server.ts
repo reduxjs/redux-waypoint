@@ -1,5 +1,5 @@
 import type { readCart } from './cart.server'
-import type { Shipping } from './session.server'
+import type { Shipping } from './shipping'
 
 import { randomUUID } from 'node:crypto'
 

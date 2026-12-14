@@ -1,7 +1,7 @@
+import type { Shipping } from './shipping'
+
 import { createContextKey, redirect, type RequestMiddleware } from '@reduxjs/waypoint'
 import { randomUUID } from 'node:crypto'
-
-export type Shipping = { name: string; email: string; street: string; city: string; region: string; postal: string }
 
 type Customer = { id: string; name: string }
 type Session = { cart: Map<string, number>; customer?: Customer; shipping?: Shipping }

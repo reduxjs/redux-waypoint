@@ -55,6 +55,7 @@ export const starterFiles = [
   'routes',
   'routes.ts',
   'session.server.ts',
+  'shipping.ts',
   'storefront.css',
   'tsconfig.json',
   'tsconfig.node.json',
