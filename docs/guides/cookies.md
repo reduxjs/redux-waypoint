@@ -6,7 +6,7 @@ sidebar:
 ---
 
 Use `createCookie` from `@reduxjs/waypoint` to remember a reader's layout preference across requests.
-Declare the cookie once and pass each request or response to its methods.
+Declare the cookie once, read it from the request and write it to the response headers.
 
 ## Read a request cookie
 
@@ -104,8 +104,8 @@ a demo user. Authentication, storage and expiration of server data belong to the
 
 ## Set cookies in actions and redirects
 
-Waypoint's `redirect` returns a writable `Response`. Set cookies on it before returning or throwing it.
-For an action that stays on the same page, you can return a native `Response` with cookies too.
+Waypoint's `redirect()` returns a `Response` with writable headers. Set or clear cookies on those
+headers before returning or throwing the response. Native `Response.redirect()` has immutable headers.
 
 ```ts title="actions.ts" group="cookies"
 import { action, redirect } from '@reduxjs/waypoint'
@@ -122,7 +122,7 @@ export const actions = {
   }),
   reset: action({
     handler() {
-      const answer = new Response(null, { status: 204 })
+      const answer = redirect('/')
       preferences.clear(answer.headers)
       return answer
     },
@@ -130,10 +130,15 @@ export const actions = {
 }
 ```
 
-Native `Response.redirect()` has immutable headers. For a redirect with cookies use `redirect()` or
-construct a `Response` with a redirect status and a `Location` header. If an action returns ordinary
-data, middleware can write to the outgoing response after `next()`. An action's `response()` helper
-is reserved for validation issues with status 422 and takes no headers.
+If the caller needs a typed success result, return ordinary data from the action. Middleware can
+still add cookies to the outgoing response headers after `await next()`.
+
+A successful native `Response`, such as a `204`, can deliver cookies to the browser, but it cannot
+supply a typed success result. After hydration, Waypoint still schedules revalidation and rejects
+the action call. [`Form` and `useAction`](./data.md#calling-an-action) report the submission as
+`unanswered` even if the browser applied the cookie change.
+
+In an action, `response()` is reserved for validation issues with status 422 and takes no headers.
 
 ## Options and defaults
 
