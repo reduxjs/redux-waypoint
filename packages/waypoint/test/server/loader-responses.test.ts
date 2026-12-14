@@ -333,6 +333,34 @@ describe('response()', () => {
     )
   })
 
+  test.each([404, 'not_found'] as const)('status %s preserves getter-backed response options', async (status) => {
+    class Options {
+      readonly status = status
+      #headers = new Headers({ 'Set-Cookie': 'session=renewed; HttpOnly' })
+      #statusText = 'Missing report'
+
+      get headers() {
+        return this.#headers
+      }
+
+      get statusText() {
+        return this.#statusText
+      }
+    }
+
+    const options = Object.freeze(new Options())
+    const handle = createDocumentHandler(defineRoutes([index('report')]), {
+      report: { loader: () => response({}, options), default: () => 'Report unavailable' },
+    })
+
+    const page = await handle(get('/'))
+    expect(page.status).toBe(404)
+    expect(page.statusText).toBe('Missing report')
+    expect(page.headers.getSetCookie()).toEqual(['session=renewed; HttpOnly'])
+    expect(await page.text()).toContain('Report unavailable')
+    expect(options.status).toBe(status)
+  })
+
   test.each([
     [201, 'created'],
     [203, 'non_authoritative_information'],

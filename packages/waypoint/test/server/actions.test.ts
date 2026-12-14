@@ -268,6 +268,14 @@ describe('a declared action', () => {
     expect(await answer.json()).toEqual({ data })
   })
 
+  class ValidationOptions {
+    constructor(readonly status: 422 | 'unprocessable_content') {}
+
+    get headers() {
+      return { 'Set-Cookie': 'private' }
+    }
+  }
+
   test.each([
     ['missing status', record({ issues: [] })],
     ['unsupported status', record({ issues: [] }, { status: 'created' })],
@@ -276,6 +284,8 @@ describe('a declared action', () => {
     ['invalid path', record({ issues: [{ message: 'private', path: [null] }] }, { status: 422 })],
     ['extra fields', record({ issues: [], other: 'private' }, { status: 422 })],
     ['headers', record({ issues: [] }, { status: 422, headers: { 'X-Dropped': 'private' } })],
+    ['inherited headers', record({ issues: [] }, new ValidationOptions(422))],
+    ['inherited headers with a named status', record({ issues: [] }, new ValidationOptions('unprocessable_content'))],
     ['status text', record({ issues: [] }, { status: 422, statusText: 'private' })],
   ] as const)('rejects an unsupported response() from an untyped handler (%s)', async (_, result) => {
     const routes = defineRoutes([index('home')])

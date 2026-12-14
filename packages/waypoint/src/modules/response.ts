@@ -80,6 +80,22 @@ function statusCode(name: string) {
 }
 
 /**
+ * ResponseInit also reads inherited and non-enumerable options. Forward reads to the original object so class
+ * getters keep their receiver. Retain other own keys so an action can reject unsupported validation options.
+ */
+function responseInit(options: object, status: number | undefined) {
+  const init = { status }
+  const keys = new Set([...Reflect.ownKeys(options), 'headers', 'statusText'])
+
+  for (const key of keys) {
+    if (key === 'status' || !(key in options)) continue
+    Object.defineProperty(init, key, { get: () => Reflect.get(options, key) })
+  }
+
+  return init
+}
+
+/**
  * A rendered page has a body, so it can't use a status whose response has none or one whose body is part of another
  * response. A redirect has no page to render, so a loader answers with a native `Response` for one.
  */
@@ -138,7 +154,7 @@ export function response<Data extends object>(data: Data & CheckedData<Data>, in
     )
   }
 
-  return new RecordResponse<Data>(data, typeof supplied === 'string' ? { ...options, status } : options)
+  return new RecordResponse<Data>(data, responseInit(options, status))
 }
 
 /** The record and response options that a `response()` call wrapped, if `value` is one. */
