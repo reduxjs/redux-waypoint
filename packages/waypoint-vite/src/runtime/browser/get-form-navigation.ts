@@ -18,8 +18,13 @@ export function formQuery(entries: FormData) {
   return '?' + query.toString()
 }
 
+/** Named controls can shadow form.action, form.target and even form.getAttribute itself. */
+function formAttribute(form: HTMLFormElement, name: string): string | null {
+  return Element.prototype.getAttribute.call(form, name)
+}
+
 /**
- * Read the live attributes after onSubmit. Named controls can shadow properties like form.action and form.target.
+ * Read the live attributes after onSubmit.
  * A submitter's formAction is an HTML URL, so the browser's document base applies to it.
  */
 export function getFormNavigation(event: SubmitEvent<HTMLFormElement>) {
@@ -29,19 +34,19 @@ export function getFormNavigation(event: SubmitEvent<HTMLFormElement>) {
   const { submitter } = event.nativeEvent
   if (submitter instanceof HTMLInputElement && submitter.type === 'image') return
 
-  const method = submitter?.getAttribute('formmethod') ?? form.getAttribute('method')
+  const method = submitter?.getAttribute('formmethod') ?? formAttribute(form, 'method')
   if (method?.toLowerCase() !== 'get') return
 
   const target =
     submitter?.getAttribute('formtarget') ??
-    form.getAttribute('target') ??
+    formAttribute(form, 'target') ??
     document.querySelector('base[target]')?.getAttribute('target')
   if (target && target.toLowerCase() !== '_self') return
 
-  const rel = form.getAttribute('rel')?.toLowerCase().split(/\s+/)
+  const rel = formAttribute(form, 'rel')?.toLowerCase().split(/\s+/)
   if (rel?.includes('external') || rel?.includes('noreferrer')) return
 
-  const action = submitter?.getAttribute('formaction') ?? form.getAttribute('action')
+  const action = submitter?.getAttribute('formaction') ?? formAttribute(form, 'action')
   const url = URL.parse(action || document.URL, document.baseURI)
   if (!url || !isInternalURL(url)) return
 

@@ -17,6 +17,12 @@ function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true })
 }
 
+async function submitNamedFields(page: Page) {
+  // Playwright's role and click checks call getAttribute on the form, which the input shadows.
+  await page.locator('#submit-fields').press('Enter')
+  await page.waitForURL(products + '?action=%2Fignored&method=post&target=_blank&getAttribute=value#results')
+}
+
 async function search(page: Page) {
   await page.getByRole('searchbox').fill('café + &~')
   await button(page, 'Search').click()
@@ -43,6 +49,9 @@ test(
         await page.waitForURL(products + '?filter=blue#results')
         await button(page, 'Clear').click()
         await page.waitForURL(products + '?#clear')
+
+        await page.goto('/shops/us/start?fields')
+        await submitNamedFields(page)
         await page.close()
       })
 
@@ -121,6 +130,17 @@ test(
         await page.waitForURL(products + '?#clear')
         assert.equal(await page.locator('#results').innerText(), '{}')
         assert.equal(requests.at(-1), 'GET fetch')
+      })
+
+      await t.test('controls shadowing form properties submit as fields without reloading the document', async () => {
+        await page.goto('/shops/us/start?fields')
+        await page.locator('main[data-hydrated=true]').waitFor()
+        await page.locator('#edit-note').click()
+
+        const before = requests.length
+        await submitNamedFields(page)
+        assert.deepEqual(requests.slice(before), ['GET fetch'])
+        assert.equal(await page.locator('#note').innerText(), 'my note')
       })
 
       await t.test('an external destination submits through the browser', async () => {

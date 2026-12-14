@@ -9,7 +9,7 @@ import { useDispatch, useSelector } from 'react-redux'
 type Module = typeof import('./get-form')
 
 export function loader({ search }: LoaderArgs) {
-  return { query: JSON.stringify(search) }
+  return { query: JSON.stringify(search), showNamedFields: search.fields !== undefined }
 }
 
 /** The layout and its child share this module. Only the layout should keep its state between pages. */
@@ -22,12 +22,26 @@ export default function Catalog({ children, data }: RouteProps<Module>) {
 
   useEffect(() => setHydrated(true), [])
 
+  if (!children && data.showNamedFields) {
+    return (
+      <Form method="get" action="../products#results">
+        <input name="action" defaultValue="/ignored" />
+        <input name="method" defaultValue="post" />
+        <input name="target" defaultValue="_blank" />
+        <input name="getAttribute" defaultValue="value" />
+        <button id="submit-fields">Submit named fields</button>
+      </Form>
+    )
+  }
+
   if (!children) return <output id="results">{data.query}</output>
 
   return (
     <main data-hydrated={hydrated}>
       <link rel="icon" href="data:," />
-      <button onClick={() => dispatch({ type: 'edited' })}>Edit note</button>
+      <button id="edit-note" onClick={() => dispatch({ type: 'edited' })}>
+        Edit note
+      </button>
       <p id="note">{note}</p>
       <p id="pending">
         {navigation.action} {navigation.destination}
