@@ -128,3 +128,5 @@ that also need a client cache for server queries, Redux Toolkit includes
 [RTK Query](../guides/redux.md#reuse-a-query-result). We can keep our existing loaders here.
 
 Compare `store.ts` and the two route files with `node checkpoints/create.ts adding-redux check-thirteen`.
+
+Continue to [14. Going to Production](./going-to-production.md).
