@@ -16,7 +16,10 @@ export type Checkpoint = {
 export const starter = { name: 'starter', path: '/', content: 'Take the long way.' }
 
 /** Append completed chapters in reading order. The starter is the application itself. */
-export const checkpoints: Checkpoint[] = [starter]
+export const checkpoints: Checkpoint[] = [
+  starter,
+  { name: 'routes-and-navigation', path: '/products', content: 'Gear catalog' },
+]
 
 /** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */
 export function overlaysThrough(name: string, sequence = checkpoints) {

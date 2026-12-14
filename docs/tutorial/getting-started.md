@@ -119,4 +119,5 @@ root unchanged so you can always make a fresh copy.
 You can now find the component for `/`, edit it, and see the result with `pnpm dev`. You also know how
 to make a second copy without losing your work.
 
-Next, we'll give shoppers a way to get from the homepage to the catalog and back.
+In [2. Routes and Navigation](./routes-and-navigation.md), we'll give shoppers a way to get from
+the homepage to the catalog and back.
