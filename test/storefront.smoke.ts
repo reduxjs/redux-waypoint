@@ -4,7 +4,7 @@ import type { Checkpoint } from '../examples/storefront/checkpoints/create.ts'
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -17,6 +17,7 @@ import {
   starter,
   storefront,
 } from '../examples/storefront/checkpoints/create.ts'
+import { pageExamples } from '../tools/docs-typecheck/examples.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
 const fixtures = join(import.meta.dirname, 'fixtures/storefront')
@@ -101,8 +102,31 @@ test('resuming from an earlier chapter excludes later changes', (t) => {
   assert.match(readFileSync(join(copy, 'routes/welcome.tsx'), 'utf8'), /Welcome to the store/)
 })
 
+test('the last version of each route in a chapter matches its completed checkpoint', () => {
+  for (const { name } of checkpoints.slice(1)) {
+    const page = join(import.meta.dirname, '../docs/tutorial', name + '.md')
+    // Later examples replace intermediate versions, like the count before the full product list.
+    const examples = pageExamples(page, readFileSync(page, 'utf8')).flat()
+    const files = new Map(examples.map((example) => [example.name, example.code]))
+    const overlay = join(storefront, 'checkpoints', name)
+
+    for (const file of readdirSync(overlay, { recursive: true, encoding: 'utf8' })) {
+      const path = file.split(sep).join('/')
+      if (path !== 'routes.ts' && !/^routes\/.*\.tsx$/.test(path)) continue
+
+      assert.equal(files.get(path), readFileSync(join(overlay, file), 'utf8'), `${name}: ${path}`)
+    }
+  }
+})
+
+async function renderedPage(origin: string, path: string) {
+  const response = await fetch(new URL(path, origin), { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+  assert.equal(response.status, 200)
+  return (await response.text()).replace(/<script\b[^]*?<\/script>|<!--[^]*?-->/gi, '')
+}
+
 /** Use each copy's scripts with the ancestor package's binaries, including on Windows. */
-async function verify(copy: string, { path, content }: Checkpoint) {
+async function verify(copy: string, { name, path, content }: Checkpoint) {
   execFileSync(process.execPath, ['--run', 'typecheck'], { cwd: copy, encoding: 'utf8' })
   execFileSync(process.execPath, ['--run', 'build'], {
     cwd: copy,
@@ -112,10 +136,30 @@ async function verify(copy: string, { path, content }: Checkpoint) {
   })
 
   await withBuiltExample(pathToFileURL(copy + sep), async (origin) => {
-    const response = await fetch(new URL(path, origin), { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
-    assert.equal(response.status, 200)
-    const markup = (await response.text()).replace(/<script\b[^]*?<\/script>/gi, '')
+    const markup = await renderedPage(origin, path)
     assert.ok(markup.includes(content), `Expected "${content}" at ${path}`)
+
+    if (name !== 'routes-and-navigation' && name !== 'loading-data') return
+
+    const home = await renderedPage(origin, '/')
+    assert.match(home, /href="\/products"/)
+    assert.match(markup, /href="\/"/)
+    assert.match(markup, /<h1>Gear catalog<\/h1>/)
+    if (name === 'routes-and-navigation') {
+      assert.doesNotMatch(markup, /<li>|Switchback 22L Daypack/)
+      return
+    }
+
+    const products = await listProducts()
+    const items = markup.match(/<li>[^]*?<\/li>/g) ?? []
+    assert.equal(items.length, products.length)
+    for (const product of products) {
+      const item = items.find((row) => row.includes(product.name))
+      assert.ok(item, product.name)
+      assert.ok(item.includes(product.image))
+      assert.ok(item.includes('$' + (product.priceCents / 100).toFixed(2)))
+      assert.ok(item.includes(product.inventory > 0 ? 'In stock' : 'Out of stock'))
+    }
   })
 }
 

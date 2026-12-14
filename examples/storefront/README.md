@@ -36,11 +36,19 @@ server, run `pnpm build`, then run `pnpm start`.
 
 ## Resume, compare, or recover
 
-From `waypoint-outfitters`, run `node checkpoints/create.ts <checkpoint> <new-folder>`. Use the previous
-chapter's checkpoint to start a chapter, or the current chapter's checkpoint to compare your work.
+From `waypoint-outfitters`, run `node checkpoints/create.ts <checkpoint> <new-folder>`. Choose the
+previous chapter's checkpoint to resume or the current chapter's checkpoint to compare your work.
+
+| Completed chapter        | Checkpoint              | What to look for                                        |
+| ------------------------ | ----------------------- | ------------------------------------------------------- |
+| 1. Getting Started       | `starter`               | Homepage at `/`                                         |
+| 2. Routes and Navigation | `routes-and-navigation` | Shared header and a catalog introduction at `/products` |
+| 3. Loading Data          | `loading-data`          | 15 products with prices and availability                |
+
+For example, compare the routes in your copy with the completed catalog.
 
 ```sh
-node checkpoints/create.ts starter reference
+node checkpoints/create.ts loading-data reference
 git diff --no-index .work/reference/routes .work/my-shop/routes
 ```
 

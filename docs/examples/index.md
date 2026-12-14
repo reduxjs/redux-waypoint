@@ -10,8 +10,9 @@ Follow the source links below to read the code without running it.
 ## Tutorial starter
 
 Build [Waypoint Outfitters](../tutorial/index.md) from the [storefront starter](../../examples/storefront/README.md)
-(`storefront`). Change the heading on the [homepage](../../examples/storefront/routes/home.tsx) in your
-working copy, then compare it with a fresh copy.
+(`storefront`). Compare the
+[catalog introduction](../../examples/storefront/checkpoints/routes-and-navigation/routes/products.tsx)
+with the [page that loads the products](../../examples/storefront/checkpoints/loading-data/routes/products.tsx).
 
 ## Run an example as a contributor
 

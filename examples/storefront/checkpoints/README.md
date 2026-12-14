@@ -21,9 +21,15 @@ can hide an earlier fix, so check later copies of a file when changing it.
 4. Link the chapter to its starting and completed checkpoints. Update the [reader instructions](../README.md)
    when adding an install requirement. Keep dependencies shared and leave generated copies out of Git.
 
-The [test fixtures](../../../test/fixtures/storefront) show a homepage rename followed by a shared
-layout and catalog route. They are only used by the tests. If the starter gains a new top-level
-source file or directory, add it to `starterFiles` in `create.ts`.
+Chapter 1 ends at `starter`. Compare [Chapter 2](./routes-and-navigation/) with
+[Chapter 3](./loading-data/) to see how the second overlay replaces just the products page. Keep the
+last complete code block for each changed route file identical to its overlay. The example suite
+compares the two and builds the app with the real catalog module.
+
+The [test fixtures](../../../test/fixtures/storefront) exercise file removal without adding tutorial
+steps. If the starter gains a new top-level source file or directory, add it to `starterFiles` in
+`create.ts`. Both the copy command and the [download builder](../../../website/docs/README.md#storefront-download)
+use that list. The ZIP also includes the registered overlays, so rebuild it whenever a chapter changes.
 
 ## Verify the app
 
@@ -37,7 +43,7 @@ node --test test/storefront.smoke.ts
 To check just one checkpoint, select its test by name.
 
 ```sh
-node --test --test-name-pattern="fresh checkpoint starter builds" test/storefront.smoke.ts
+node --test --test-name-pattern="fresh checkpoint loading-data builds" test/storefront.smoke.ts
 ```
 
 The [suite](../../../test/storefront.smoke.ts) creates a new directory under `examples/storefront/.artifacts/`

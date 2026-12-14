@@ -1,28 +1,33 @@
 ---
 title: 'Tutorial: Storefront App'
 sidebar:
+  label: Overview
   order: 0
 ---
 
-You'll build **Waypoint Outfitters**, an outdoor equipment store. The starter has a single homepage.
-You'll add a catalog, load products on the server, and give each product its own URL.
+Build Waypoint Outfitters, a fictional outdoor equipment store. We'll start with a single homepage
+and turn it into a shop where you can browse 15 products. Each chapter picks up where
+the previous one left off.
 
-Each chapter will build on the same app. You'll make filtered views shareable, keep the store usable
-while reviews load, and let shoppers update their carts. At checkout, clicking **Pay with WayPal** will
-complete the order and show a confirmation page. WayPal is just the name on the button. No payment
-service or payment details are involved.
+If you're comfortable writing React components and know some TypeScript, you're ready to start.
 
-Later, you'll use Redux to share state across pages and build the store for production. You only need
-basic React and TypeScript experience to start.
+[Download starter project](../../examples/storefront/README.md#download-starter-project)
 
-## Run the starter
+## Chapters
 
-Save the [starter files](../../examples/storefront/) together in a folder. Follow the
-[setup instructions](../../examples/storefront/README.md) to make an editable copy and install the
-packages with npm. Start the development server with `npm run dev` inside your copy.
+1. [Getting Started](./getting-started.md) walks you through installing the packages, running the
+   storefront, and making your first edit.
+2. [Routes and Navigation](./routes-and-navigation.md) adds a catalog at `/products` and a header
+   that stays in place as you move between pages.
+3. [Loading Data](./loading-data.md) reads the catalog on the server and displays all 15 products
+   with their illustrations, prices, and availability.
 
-Try changing the heading in [`routes/home.tsx`](../../examples/storefront/routes/home.tsx). The
-[route configuration](../../examples/storefront/routes.ts) connects that component to `/`.
+You can work through the chapters in order or start from a
+[checkpoint](./getting-started.md#pick-up-from-a-checkpoint). The download contains the completed
+app for each chapter. You can make a fresh copy without replacing your own work.
 
-The chapters haven't been published yet. For now, you can return to the starting point by creating
-another copy of the `starter` checkpoint.
+## Coming next
+
+Individual product pages come next. Later chapters will cover finding gear, managing a cart,
+signing in, and placing an order. The **Pay with WayPal** button will complete the order and show
+a confirmation page. No payment details or outside service are involved.
