@@ -1,4 +1,4 @@
-import type { Page, Route } from 'playwright-core'
+import type { Page } from 'playwright-core'
 
 import type { Workspace } from './workspace.ts'
 
@@ -6,31 +6,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
-import { holdPage, hydrated, openPage, withBuiltWorkspace } from './workspace.ts'
+import { holdAction, holdPage, hydrated, openPage, withBuiltWorkspace } from './workspace.ts'
 
 /**
  * Chrome logs an invalid answer's 422 status and a connection the test cuts. Neither is an error in the page.
  */
 const expectedErrors = [/status of 422/, /net::ERR_CONNECTION_RESET/]
-
-/**
- * Hold each call of the project action `name` in the browser until the test releases it. `answer` decides what the
- * browser receives, after the request reaches the server.
- */
-async function holdAction(page: Page, name: string, answer = (route: Route) => route.continue()) {
-  const arrived = deferred<void>()
-  const release = deferred<void>()
-
-  await page.route('**/projects/**', async (route) => {
-    if (!route.request().headers()['x-waypoint-action']?.endsWith(`:${name}`)) return route.fallback()
-
-    arrived.resolve()
-    await release.promise
-    await answer(route)
-  })
-
-  return { arrived: arrived.promise, release: () => release.resolve() }
-}
 
 /** Record callbacks across in-place navigation, including after the submitting form unmounts. */
 function recordResults(page: Page) {

@@ -1,4 +1,4 @@
-import type { Browser, Page } from 'playwright-core'
+import type { Browser, Page, Route } from 'playwright-core'
 
 import type { ExpectedServerError } from '../../../../test/fixture-server-errors.ts'
 import type { HoldRead } from '../../../../test/project-service.ts'
@@ -154,6 +154,22 @@ export async function openPage(
   })
 
   return record
+}
+
+/** Hold requests for one project action until the test releases them, optionally replacing the server's answer. */
+export async function holdAction(page: Page, name: string, answer = (route: Route) => route.continue()) {
+  const arrived = deferred<void>()
+  const release = deferred<void>()
+
+  await page.route('**/projects/**', async (route) => {
+    if (!route.request().headers()['x-waypoint-action']?.endsWith(`:${name}`)) return route.fallback()
+
+    arrived.resolve()
+    await release.promise
+    await answer(route)
+  })
+
+  return { arrived: arrived.promise, release: () => release.resolve() }
 }
 
 /**
