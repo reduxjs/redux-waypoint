@@ -42,31 +42,29 @@ server and send only a flag. This way even a failed lookup can leave the product
 
 ## Decide what needs to wait
 
-In `routes/product.tsx`, import `loadReviews` from `../reviews.server` and add `type SelectArgs`
-to the Waypoint import. Replace the loader and add `select` just below it.
+In `routes/product.tsx`, import `loadReviews` from `../reviews.server`. Replace the loader.
+We need the product to decide whether to render a page or return a 404. Once we have its ID,
+we can start loading reviews without waiting for them.
 
 ```tsx title="routes/product.tsx" checkpoint="progressive-rendering"
 export async function loader({ params }: LoaderArgs<Module>) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
-  return { product, feedback: loadReviews(product.id) }
-}
-
-export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
-  return { product: loaderData.product }
+  return {
+    product,
+    deferred: { feedback: loadReviews(product.id) },
+  }
 }
 ```
 
-We still await the product because we need to choose between a product page and a 404.
-Once we have an ID, we start loading reviews and return the promise as a field. Waypoint can
-stream its result later.
+Why put `feedback` inside another object? Waypoint resolves promises in the **top-level fields**
+of the loader's record before rendering the view. If we returned `{ product, feedback: loadReviews(product.id) }`,
+the whole page would wait for reviews even without an `await`.
 
-There's a subtlety here. By default Waypoint resolves the top-level promise fields for `data`
-before rendering the component. Just leaving out `await` would still make the view wait for
-reviews. The synchronous `select` function chooses only `product` for `data`. The original
-record, including its pending promise, remains available as `loaderData`. We don't need the
-first argument of `select` here.
+That resolution is shallow. Here the top-level field `deferred` is an object that's ready
+immediately. The promise inside it reaches React as `data.deferred.feedback`. We chose the
+name `deferred` to tell readers which results will arrive later. Any property name would work.
 
 ## Render reviews with Suspense
 
@@ -94,20 +92,20 @@ function Reviews({ feedback }: { feedback: ReturnType<typeof loadReviews> }) {
 }
 ```
 
-Add `loaderData` alongside `data` and `actions` in `ProductPage`. After the closing `</article>`,
-inside `main`, insert the reviews section.
+Keep the existing props and missing-product branch in `ProductPage`. Inside `main`, after
+the closing `</article>`, insert the reviews section. The 404 response has no `deferred`
+field, so check that it's present before passing the promise to `Reviews`.
 
 ```tsx title="routes/product.tsx" checkpoint="progressive-rendering"
 <h2>Customer reviews</h2>
 <Suspense fallback={<p role="status">Loading reviews…</p>}>
-  {loaderData.feedback && <Reviews feedback={loaderData.feedback} />}
+  {data.deferred && <Reviews feedback={data.deferred.feedback} />}
 </Suspense>
 ```
 
 `use` reads the promise. While it's pending, React shows the nearest Suspense fallback.
-A route's `Pending` export would cover the whole view while its selection waits. Here only
-the reviews should be pending. Suspense handles waiting, not a rejection. That's why we caught
-the review error separately.
+The shopper can see the price and add the pack to the cart while Waypoint streams the
+reviews. Suspense handles the wait. Our server helper handles a failed lookup.
 
 Run `pnpm dev` and open `/products/switchback-22`. Look for the price before Mina's review.
 Try `/products/eddy-30` for an empty list. To see the failure message, temporarily throw an
@@ -115,8 +113,10 @@ error inside the helper's `try` block. Undo that edit after checking the product
 
 ## What changed
 
-Our loader starts both reads, `select` limits the main view's dependencies, and React
-waits at the point of use. Compare `reviews.server.ts` and `routes/product.tsx` with
+We awaited the product and left a nested promise for React. By placing Suspense around
+just the reviews, we let the rest of the page render immediately.
+
+Compare `reviews.server.ts` and `routes/product.tsx` with
 `node checkpoints/create.ts progressive-rendering check-eight`.
 
 Continue to [9. Reusable Components](./reusable-components.md).

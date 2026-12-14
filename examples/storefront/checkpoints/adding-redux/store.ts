@@ -20,4 +20,6 @@ const createStore = defineStore({ reducer: { recent: recent.reducer } })
 
 export default createStore
 
-export type AppState = ReturnType<ReturnType<typeof createStore>['getState']>
+export type AppStore = ReturnType<typeof createStore>
+
+export type AppState = ReturnType<AppStore['getState']>

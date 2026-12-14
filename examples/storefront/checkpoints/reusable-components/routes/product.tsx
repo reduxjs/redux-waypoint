@@ -1,12 +1,4 @@
-import {
-  action,
-  type ErrorBoundaryProps,
-  Link,
-  type LoaderArgs,
-  response,
-  type RouteProps,
-  type SelectArgs,
-} from '@reduxjs/waypoint'
+import { action, type ErrorBoundaryProps, Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
 import { Suspense, use, useState } from 'react'
 
 import { findProduct } from '../catalog.server'
@@ -20,11 +12,10 @@ export async function loader({ params }: LoaderArgs<Module>) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
-  return { product, feedback: loadReviews(product.id) }
-}
-
-export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
-  return { product: loaderData.product }
+  return {
+    product,
+    deferred: { feedback: loadReviews(product.id) },
+  }
 }
 
 function Reviews({ feedback }: { feedback: ReturnType<typeof loadReviews> }) {
@@ -84,7 +75,7 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module>) {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function ProductPage({ data, loaderData, actions }: RouteProps<Module>) {
+export default function ProductPage({ data, actions }: RouteProps<Module>) {
   const [message, setMessage] = useState('')
 
   async function addOne() {
@@ -133,7 +124,7 @@ export default function ProductPage({ data, loaderData, actions }: RouteProps<Mo
       </article>
       <h2>Customer reviews</h2>
       <Suspense fallback={<p role="status">Loading reviews…</p>}>
-        {loaderData.feedback && <Reviews feedback={loaderData.feedback} />}
+        {data.deferred && <Reviews feedback={data.deferred.feedback} />}
       </Suspense>
 
       <h2>Pairs well with</h2>

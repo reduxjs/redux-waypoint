@@ -56,7 +56,9 @@ const createStore = defineStore({ reducer: { recent: recent.reducer } })
 
 export default createStore
 
-export type AppState = ReturnType<ReturnType<typeof createStore>['getState']>
+export type AppStore = ReturnType<typeof createStore>
+
+export type AppState = ReturnType<AppStore['getState']>
 ```
 
 A **slice** describes one piece of state and how it changes. Calling `viewed('alder-2')` creates
@@ -65,8 +67,8 @@ that ID first, removes any older occurrence and keeps three. This Redux action u
 memory. The route actions we used for checkout send a request to the server.
 
 `defineStore` returns a factory. Waypoint picks up the default export of `store.ts` automatically
-and installs our reducer alongside its own. `AppState` derives the type returned by the resulting
-store's `getState` so TypeScript knows about `state.recent`.
+and installs our reducer alongside its own. `AppStore` is the type of store that factory
+creates. `AppState` is what you get when you call its `getState()` method.
 
 ## Record an actual visit
 
@@ -89,6 +91,10 @@ count. The effect uses the ID and the reducer handles repeated visits.
 
 ## Show recently viewed products in the catalog
 
+The store has the IDs in visit order. The loader has the products that match the current
+filters. We need both to show the right names. A **selector** is a synchronous function
+that combines those inputs into the data our view needs.
+
 In `routes/products.tsx`, import `type AppState` from `../store` and add `type SelectArgs` to
 the Waypoint import. After the loader, add this selector.
 
@@ -102,9 +108,19 @@ export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
 }
 ```
 
-We first met `select` when choosing which data to wait for. Here we use its first argument.
-The selector takes the IDs in visit order and finds the matching products in the current results.
-It skips IDs outside the list and keeps the rest of the loader fields for the existing page.
+Waypoint calls the route's `select` function with two arguments.
+
+- `state` is the current Redux state. Our slice supplies the IDs in `state.recent`.
+- The second argument describes the matched route. We take `loaderData` from it to read
+  the original record returned by the loader.
+
+For each ID we keep the matching product, skipping anything outside the current results.
+Waypoint uses the record we return as the component's `data` prop. Spreading `loaderData`
+keeps the fields the page already uses. Adding `recent` gives us `data.recent`.
+
+`RouteProps<Module>` now infers `data` from the selector's return type. Try renaming
+`recent` in the returned record after adding the section below. TypeScript will flag the
+old name in the view. Undo the rename before continuing.
 
 Insert this section just before the closing `</main>`.
 
