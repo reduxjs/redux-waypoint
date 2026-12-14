@@ -1,8 +1,9 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action, Form, Link, redirect, response } from '@reduxjs/waypoint'
+import { action, Form, Link, redirect } from '@reduxjs/waypoint'
 
-import { currentUser, sessionCookie, signedInCookie } from '../session'
+import { signedInUsers } from '../notebook.server'
+import { currentUser, sessionCookie } from '../session'
 
 type Module = typeof import('./root')
 
@@ -14,24 +15,19 @@ const styles = `
   article { border-top: 1px solid #ddd; margin-top: 1rem; }
 `
 
-/**
- * Every page shows who is signed in. The application middleware put the user in the request context. Each visit
- * renews a signed-in user's session cookie for another week, so an active user stays signed in.
- */
 export function loader({ context }: LoaderArgs) {
-  const user = context.get(currentUser)
-  if (!user) return { userName: null }
-
-  return response({ userName: user.name }, { headers: { 'Set-Cookie': signedInCookie(user.id) } })
+  return { userName: context.get(currentUser)?.name ?? null }
 }
 
 export const actions = {
   signOut: action({
-    handler() {
-      // Clear the demo cookie and go home. Waypoint keeps the Set-Cookie header on the redirect.
-      throw redirect('/', {
-        headers: { 'Set-Cookie': `${sessionCookie}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/` },
-      })
+    handler(_input, { request }: ActionArgs) {
+      const id = sessionCookie.get(request)
+      if (id) signedInUsers.delete(id)
+
+      const home = redirect('/')
+      sessionCookie.clear(home.headers)
+      throw home
     },
   }),
 }

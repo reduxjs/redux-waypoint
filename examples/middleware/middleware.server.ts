@@ -3,31 +3,25 @@ import type { RequestMiddleware } from '@reduxjs/waypoint'
 import { documentNonce } from '@reduxjs/waypoint'
 import { randomBytes } from 'node:crypto'
 
-import { findUser } from './notebook.server'
+import { signedInUsers } from './notebook.server'
 import { currentUser, sessionCookie } from './session'
-
-function readCookie(request: Request, name: string) {
-  for (const cookie of request.headers.get('Cookie')?.split(';') ?? []) {
-    const [key, value] = cookie.trim().split('=')
-    if (key === name) return value
-  }
-}
 
 /**
  * Runs before every request, including action posts, and tells the routes who is asking. Every request sets
  * `currentUser`, to null for a visitor, because reading a key that no middleware set throws.
  */
 const session: RequestMiddleware = async ({ request, context }, next) => {
-  // DEMO ONLY: the cookie is trusted as it arrives. A real application verifies a signed session here.
-  const user = findUser(readCookie(request, sessionCookie))
-  context.set(currentUser, user)
+  const id = sessionCookie.get(request)
+  const user = id ? signedInUsers.get(id) : undefined
+  context.set(currentUser, user ?? null)
 
-  if (!user) return
+  if (!id || !user) return
 
-  // A signed-in page shows private notes. `no-store` keeps the browser from showing them again after sign-out, for
-  // example from its back/forward cache.
   const response = await next()
   response.headers.set('Cache-Control', 'no-store')
+
+  // Renew on visits only. A sign-out POST must keep the action's expired cookie.
+  if (request.method === 'GET') sessionCookie.set(response.headers, id)
 }
 
 /** The document GET, including the GET that renders an invalid native submission, owns the policy. */

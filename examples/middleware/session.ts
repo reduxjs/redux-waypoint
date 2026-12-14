@@ -1,20 +1,11 @@
-import { createContextKey } from '@reduxjs/waypoint'
+import { createContextKey, createCookie } from '@reduxjs/waypoint'
 
 export type User = { id: string; name: string }
 
-/**
- * DEMO ONLY, NOT AUTHENTICATION. The sign-in page stores the user's ID in this cookie as plain text, with no password
- * or signature, so anyone can edit it to become another user. A real application stores a signed session or token and
- * verifies it on every request.
- */
-export const sessionCookie = 'demo-session'
+/** Only a random lookup key travels in the cookie. The notebook keeps the user on the server. */
+export const sessionCookie = createCookie('demo-session', { maxAge: 60 * 60 * 24 * 7 })
 
-/** The Set-Cookie value that keeps `userId` signed in for a week. HttpOnly keeps the cookie from the page's scripts. */
-export function signedInCookie(userId: string) {
-  return `${sessionCookie}=${userId}; Max-Age=604800; HttpOnly; SameSite=Lax; Path=/`
-}
-
-/** The application middleware sets this on every request: the user the cookie names, or null for a visitor. */
+/** The application middleware sets this on every request: the user found in the notebook, or null for a visitor. */
 export const currentUser = createContextKey<User | null>('current user')
 
 /** The notebook's middleware sets this once it knows someone is signed in, so its loaders never see null. */
