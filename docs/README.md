@@ -68,10 +68,11 @@ export const routes = defineRoutes([index('./routes/home.tsx')])
 ```
 ````
 
-A separate change will enable type checking by default for `ts` and `tsx` blocks. Include imports and
-enough context for the example to compile. Reserve `no-check` for intentionally incomplete excerpts. Put
-it on the opening fence after the language, as in `tsx title="cart.tsx" no-check`, and explain what the
-excerpt leaves out.
+Run `pnpm docs:typecheck` from the repository root to check `ts`, `typescript`, and `tsx` blocks.
+The checker also runs as part of `pnpm check`. Include imports and enough context for each example to
+compile. Reserve `no-check` for intentionally incomplete excerpts and explain what the excerpt leaves out.
+See the [example authoring instructions](../tools/docs-typecheck/README.md#writing-examples) for file
+names, groups, hidden setup, and intentional errors.
 
 Prefer inferred types. For instance, let TypeScript infer a loader's return type and use `RouteProps`
 to connect it to the view. Follow the [repository conventions](../AGENTS.md) for imports and formatting.
@@ -85,5 +86,6 @@ entry points out of application examples.
 
 When a page is ready, link it from the relevant index and remove its proposed filename from the inventory.
 Keep chapter order in navigation or metadata so moving a chapter preserves its URL. Follow the links in a
-clone and check the Markdown on GitHub. Run `pnpm format` and `pnpm check` using the
-[repository setup](../CONTRIBUTING.md).
+clone and check the Markdown on GitHub. Use `pnpm docs:dev` to preview edits and `pnpm docs:build` to
+check links and headings. See the [site README](../website/docs/README.md) for navigation and search.
+Run `pnpm format` and `pnpm check` using the [repository setup](../CONTRIBUTING.md).
