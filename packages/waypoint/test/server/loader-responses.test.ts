@@ -333,12 +333,95 @@ describe('response()', () => {
     )
   })
 
-  test.each([100, 204, 205, 206, 301, 303, 304, 600, 404.5])(
-    'rejects status %s, which a rendered page can’t use',
-    (status) => {
-      expect(() => response({}, { status })).toThrow(RangeError)
-    },
-  )
+  test.each([404, 'not_found'] as const)('status %s preserves getter-backed response options', async (status) => {
+    class Options {
+      readonly status = status
+      #headers = new Headers({ 'Set-Cookie': 'session=renewed; HttpOnly' })
+      #statusText = 'Missing report'
+
+      get headers() {
+        return this.#headers
+      }
+
+      get statusText() {
+        return this.#statusText
+      }
+    }
+
+    const options = Object.freeze(new Options())
+    const handle = createDocumentHandler(defineRoutes([index('report')]), {
+      report: { loader: () => response({}, options), default: () => 'Report unavailable' },
+    })
+
+    const page = await handle(get('/'))
+    expect(page.status).toBe(404)
+    expect(page.statusText).toBe('Missing report')
+    expect(page.headers.getSetCookie()).toEqual(['session=renewed; HttpOnly'])
+    expect(await page.text()).toContain('Report unavailable')
+    expect(options.status).toBe(status)
+  })
+
+  test.each([
+    [201, 'created'],
+    [203, 'non_authoritative_information'],
+    [404, 'not_found'],
+    [413, 'content_too_large'],
+    [422, 'unprocessable_content'],
+    [511, 'network_authentication_required'],
+  ] as const)('status %i and %s produce the same loader response', async (code, name) => {
+    for (const status of [name, code]) {
+      const handle = createDocumentHandler(defineRoutes([index('page')]), {
+        page: {
+          loader: () =>
+            response(
+              { issues: ['Visible loader data'] },
+              { status, statusText: 'Custom', headers: { 'Set-Cookie': 'a=1' } },
+            ),
+          default: ({ data }) => createElement('p', null, data.issues),
+        },
+      })
+
+      const page = await handle(get('/'))
+      expect(page.status).toBe(code)
+      expect(page.statusText).toBe('Custom')
+      expect(page.headers.getSetCookie()).toEqual(['a=1'])
+      expect(await page.text()).toContain('Visible loader data')
+    }
+  })
+
+  test.each([
+    'missing',
+    '404',
+    'constructor',
+    '__proto__',
+    'payload_too_large',
+    'unprocessable_entity',
+    'bandwidth_limit_exceeded',
+    'not_extended',
+  ])('rejects unknown or obsolete status %s', (status) => {
+    // @ts-expect-error A JavaScript caller can supply an arbitrary string.
+    expect(() => response({}, { status })).toThrow(/Unknown HTTP status/)
+  })
+
+  test.each([
+    100,
+    204,
+    205,
+    206,
+    301,
+    303,
+    304,
+    600,
+    404.5,
+    'continue',
+    'no_content',
+    'reset_content',
+    'partial_content',
+    'moved_permanently',
+    'not_modified',
+  ] as const)('rejects status %s, which a rendered page can’t use', (status) => {
+    expect(() => response({}, { status })).toThrow(/can't render a page/)
+  })
 
   test.each([200, 201, 202, 404, 422, 503])('accepts status %s', (status) => {
     expect(() => response({}, { status })).not.toThrow()

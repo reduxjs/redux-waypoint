@@ -1,8 +1,7 @@
 import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
-import { action, Form } from '@reduxjs/waypoint'
+import { action, Form, response } from '@reduxjs/waypoint'
 import { Suspense, use } from 'react'
-import * as v from 'valibot'
 
 import { readUpstream } from './upstream'
 
@@ -10,9 +9,12 @@ type Module = typeof import('./notes')
 
 export const actions = {
   save: action({
-    input: v.object({ note: v.pipe(v.string(), v.minLength(1, 'Write a note.')) }),
     preserve: ['note'],
-    handler: () => {},
+    handler(input: { note: string }) {
+      if (typeof input?.note !== 'string' || !input.note) {
+        return response({ issues: [{ path: ['note'], message: 'Write a note.' }] }, { status: 422 })
+      }
+    },
   }),
 }
 

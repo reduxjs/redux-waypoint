@@ -16,7 +16,7 @@ import {
 } from '@reduxjs/waypoint/internal/navigation'
 import { useContext, useMemo } from 'react'
 
-/** A native form submission that failed the schema of one of the route's actions, with only its preserved fields. */
+/** A native form submission rejected by a route action, with only its preserved fields. */
 export type InvalidSubmission = { name: string; issues: readonly ActionIssue[]; values: FormFields }
 
 /**

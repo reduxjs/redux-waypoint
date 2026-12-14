@@ -3,10 +3,9 @@ import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs 
 import type { Activity as ActivityItem } from '../feed.server'
 import type { AppStore } from '../store'
 
-import { action, createContextKey, Form } from '@reduxjs/waypoint'
+import { action, createContextKey, Form, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 import { useDispatch } from 'react-redux'
-import { z } from 'zod'
 
 import { authorIdsOf, feedApi, useGetActivityInfiniteQuery, useGetAuthorsQuery } from '../feed-api'
 import { hasProject, postActivity } from '../feed.server'
@@ -47,11 +46,16 @@ export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>
 
 export const actions = {
   post: action({
-    input: z.object({ text: z.string().trim().min(1, 'Write an update.').max(200, 'Use at most 200 characters.') }),
     preserve: ['text'],
     // The feed below loads through RTK Query, so the page invalidates its cache instead of reloading the route.
     revalidate: false,
-    handler({ text }, { context }: ActionArgs<Module>) {
+    handler(input: { text: string }, { context }: ActionArgs<Module>) {
+      const text = typeof input?.text === 'string' ? input.text.trim() : ''
+      if (!text || text.length > 200) {
+        const message = text ? 'Use at most 200 characters.' : 'Write an update.'
+        return response({ issues: [{ path: ['text'], message }] }, { status: 'unprocessable_content' })
+      }
+
       postActivity(context.get(currentProject), text)
     },
   }),

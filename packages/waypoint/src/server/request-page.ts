@@ -35,7 +35,7 @@ export interface MatchedDocument {
   context: RequestContext
   /** Wake suspended routes so they can read their current selections. */
   waitForChange(): Promise<void>
-  /** The native form submission this page answers because it failed its action's schema. */
+  /** The native form submission this page redisplays after the handler reported invalid input. */
   submission?: FormSubmission | undefined
   /** How the page's HTML arrives, as middleware left `documentRendering` when the loaders started. */
   rendering: DocumentRendering

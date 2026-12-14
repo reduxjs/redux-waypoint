@@ -2,7 +2,7 @@ import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs 
 
 import type { Project } from './database.server'
 
-import { action } from '@reduxjs/waypoint'
+import { action, response } from '@reduxjs/waypoint'
 import * as v from 'valibot'
 
 import { connect } from './connection'
@@ -29,8 +29,12 @@ export const middleware: RequestMiddleware<Module>[] = [
 // Client builds must not contain the marker the action returns.
 export const actions = {
   rename: action({
-    input: v.object({ name: v.string() }),
-    handler: ({ name }, _args: ActionArgs<Module>) => ({ name, source: 'waypoint-action-only' }),
+    handler(input: { name: string }, _args: ActionArgs<Module>) {
+      const parsed = v.safeParse(v.object({ name: v.string() }), input)
+      if (!parsed.success) return response({ issues: [{ message: 'Invalid name.' }] }, { status: 422 })
+
+      return { name: parsed.output.name, source: 'waypoint-action-only' }
+    },
   }),
 }
 

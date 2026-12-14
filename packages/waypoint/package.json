@@ -72,9 +72,6 @@
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && tsc -p test/tsconfig.package.json && node ../../test/type-boundaries/check.ts && node ../../test/type-boundaries/presets.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json"
   },
-  "dependencies": {
-    "@standard-schema/spec": "catalog:"
-  },
   "devDependencies": {
     "@reduxjs/toolkit": "catalog:",
     "@types/node": "catalog:",
@@ -83,7 +80,6 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-redux": "catalog:",
-    "valibot": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {

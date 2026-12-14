@@ -602,6 +602,37 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       assert.deepEqual(record.errors, [])
     })
 
+    await t.test('the handler rejects repeated names and onResult receives only preserved fields', async () => {
+      const record = await openProject(workspace, 'repeated')
+      const { page } = record
+      await page.getByLabel('New name').fill('First')
+      await page.evaluate(`{
+        const form = document.querySelector('input[name="name"]').form
+        for (const [name, value] of [['name', 'Second'], ['secret', 'private']]) {
+          const field = document.createElement('input')
+          Object.assign(field, { type: 'hidden', name, value })
+          form.append(field)
+        }
+      }`)
+
+      const answer = actionAnswered(page, 'rename')
+      await button(page, 'Rename').click()
+      assert.equal((await answer).status(), 422)
+      await waitForText(page, '#rename-result', 'Enter a name.')
+
+      assert.deepEqual(await results(page), [
+        {
+          status: 'invalid',
+          issues: [{ message: 'Enter a name.', path: ['name'] }],
+          values: { name: ['First', 'Second'] },
+        },
+      ])
+      assert.equal(await text(page, '#project-name'), 'Project repeated')
+      assert.equal(record.actions, 1)
+      assert.equal(record.refreshes, 0)
+      assert.deepEqual(record.errors, [])
+    })
+
     await t.test('an argumentless action accepts an empty form with or without JavaScript', async () => {
       // Without JavaScript, the browser posts the hidden field that names the action, and the archive answers.
       const native = await openPage(workspace, { javaScriptEnabled: false, expectedErrors })
@@ -628,31 +659,32 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       assert.deepEqual(record.errors, [])
     })
 
-    await t.test('a named submit button is unexpected input to an argumentless action', async () => {
-      for (const javaScriptEnabled of [false, true]) {
-        const record = await openPage(workspace, { javaScriptEnabled, expectedErrors })
-        const { page } = record
-        const url = `${origin}/projects/archive-extra`
-        await page.goto(url)
-        if (javaScriptEnabled) await hydrated(page)
+    await t.test(
+      'an argumentless handler can ignore extra submit button fields before and after hydration',
+      async () => {
+        for (const javaScriptEnabled of [false, true]) {
+          const record = await openPage(workspace, { javaScriptEnabled, expectedErrors })
+          const { page } = record
+          const url = `${origin}/projects/archive-extra`
+          await page.goto(url)
+          if (javaScriptEnabled) await hydrated(page)
 
-        // A successful archive redirects. Even a field whose value is empty must keep this submission from running.
-        const archive = button(page, 'Archive')
-        await archive.evaluate((element) => {
-          Object.assign(element, { name: 'unexpected', value: '' })
-        })
-        const answered = page.waitForResponse((response) => response.request().method() === 'POST')
-        await archive.click()
-        const response = await answered
-        assert.equal(response.status(), 422)
-        if (javaScriptEnabled) {
-          assert.deepEqual(await response.json(), { issues: [{ message: 'This action does not accept input.' }] })
+          // The archive handler ignores the named submit button and still redirects.
+          const archive = button(page, 'Archive')
+          await archive.evaluate((element) => {
+            Object.assign(element, { name: 'unexpected', value: '' })
+          })
+          const answered = page.waitForResponse((response) => response.request().method() === 'POST')
+          await archive.click()
+          const response = await answered
+          assert.equal(response.status(), javaScriptEnabled ? 204 : 303)
+          await page.getByRole('heading', { name: 'Archived projects' }).waitFor()
+          assert.equal(page.url(), origin + '/archived')
+          assert.equal(record.refreshes, 0)
+          assert.deepEqual(record.errors, [])
         }
-        assert.equal(page.url(), url)
-        assert.equal(record.refreshes, 0)
-        assert.deepEqual(record.errors, [])
-      }
-    })
+      },
+    )
 
     await t.test('a complete document hydrates, calls an action through Waypoint and navigates in place', async () => {
       const detail = workspace.hold('complete', 'detail')

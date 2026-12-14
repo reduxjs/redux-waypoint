@@ -1,4 +1,3 @@
-import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { JSX, JSXElementConstructor, ReactNode } from 'react'
 
 import type { MiddlewareContext, RequestContext } from '../request-context'
@@ -124,7 +123,7 @@ export type ActionIssue = { readonly message: string; readonly path?: readonly (
  *   resolves. If the refresh fails, the result is still `success`: the action ran and shouldn't be sent again. An
  *   action declared with `revalidate: false` resolves as soon as its answer arrives and doesn't refresh the page,
  *   unless the user left the page, or a navigation or refresh started, before the answer arrived.
- * - `invalid`: the input failed the action's schema. The handler didn't run.
+ * - `invalid`: the handler returned validation issues. Waypoint doesn't refresh the page.
  * - `redirect`: middleware or the handler answered with a redirect. Waypoint navigates to `location` if the page that
  *   called the action is still showing and no other navigation is loading. The handler may have changed data before
  *   it redirected, so the page the user ends up on refreshes unless a page requested after the answer commits first,
@@ -151,7 +150,7 @@ export type ActionOptions = {
 }
 
 /**
- * Call the action on the server. The input is optional when the schema accepts undefined. The promise rejects only
+ * Call the action on the server. The input is optional when the handler accepts undefined. The promise rejects only
  * when no answer arrives or the answer cannot supply an action result. An unanswered request may still be running,
  * so it doesn't schedule a refresh. A successful native Response from the handler, or a success whose body never
  * arrives, rejects and schedules a refresh even for an action with `revalidate: false`. The handler finished and the
@@ -168,9 +167,7 @@ declare const preservedField: unique symbol
 export type PreservedFields<Field extends string> = { readonly [preservedField]?: Field }
 
 /** Direct calls can omit input. A form with no fields supplies the empty record. */
-type CallerInput<Schema> = Schema extends StandardSchemaV1
-  ? StandardSchemaV1.InferInput<Schema>
-  : undefined | Record<string, never>
+type CallerInput<Input> = [Input] extends [undefined] ? undefined | Record<string, never> : Input
 
 /**
  * A string index signature can satisfy an object of optional fields without checking their values.
@@ -191,9 +188,9 @@ type AcceptsUrlInputs<Args> = Args extends unknown
 
 /** Handlers can require a specific store, but must accept the URL values Waypoint supplies. */
 type RouteAction<Declared> =
-  Declared extends Action<infer Schema, infer Result, infer Args, infer Field>
+  Declared extends Action<infer Input, infer Result, infer Args, infer Field>
     ? AcceptsUrlInputs<Args> extends true
-      ? ActionCall<CallerInput<Schema>, Exclude<Awaited<Result>, HostInstance<'Response'>>, Field>
+      ? ActionCall<CallerInput<Input>, Exclude<Awaited<Result>, HostInstance<'Response'> | SomeResponseRecord>, Field>
       : Invalid<'Use ActionArgs<Module> and narrow the raw params and search in the handler.'>
     : never
 
@@ -247,7 +244,7 @@ type MiddlewareFunction<Inputs> = (
  * each matched route file from root to leaf. Authorize before calling `next()`: the store and the matched loaders
  * start together inside it. An action's POST runs the same middleware.
  *
- * When a native form submission fails its action's schema, Waypoint answers with the page. Inside the POST's `next()`,
+ * When an action reports an invalid native form submission, Waypoint answers with the page. Inside the POST's `next()`,
  * it runs the application and route middleware again for a GET of the same URL, with a new request context, then the
  * loaders. That GET keeps the POST's other headers, such as cookies and `Origin`. Its middleware decides whether the
  * page is shown, as it does for any GET, and sees the page's 422 from `next()`. The action doesn't run again. So
