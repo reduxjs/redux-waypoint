@@ -18,7 +18,7 @@ const requireMember: RequestMiddleware<Module> = ({ params, request, context }) 
 
 export const middleware: RequestMiddleware<Module>[] = [requireMember]
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   return { member: context.get(currentMember) }
 }
 

@@ -14,7 +14,7 @@ type Module = typeof import('./project')
 
 export const middleware: RequestMiddleware<Module>[] = [requireSession]
 
-export function loader({ params, request, store, context }: LoaderArgs<Module, AppStore>) {
+export function loader({ params, request, store, context }: LoaderArgs<AppStore>) {
   const row = findProject(params.projectId ?? basename(new URL(request.url).pathname))
 
   return {
@@ -29,7 +29,7 @@ const renameInput = z.object({ name: z.string().trim().min(1), pinned: z.stringb
 export const actions = {
   rename: action({
     preserve: ['name'],
-    async handler(input: z.input<typeof renameInput>, { params, context }: ActionArgs<Module, AppStore>) {
+    async handler(input: z.input<typeof renameInput>, { params, context }: ActionArgs<AppStore>) {
       const parsed = renameInput.safeParse(input)
       if (!parsed.success)
         return response({ issues: [{ path: ['name'], message: 'Invalid name.' }] }, { status: 'unprocessable_content' })

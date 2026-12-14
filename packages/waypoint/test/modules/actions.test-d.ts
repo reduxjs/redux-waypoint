@@ -11,7 +11,7 @@ type Actions = RouteProps<Renamable>['actions']
 
 test('the handler declares its input and receives raw URL values', () => {
   action({
-    handler(input: { count: number }, { params, store }: ActionArgs<Renamable>) {
+    handler(input: { count: number }, { params, store }: ActionArgs) {
       expectTypeOf(input).toEqualTypeOf<{ count: number }>()
       expectTypeOf(params.id).toEqualTypeOf<string | undefined>()
       expectTypeOf(store.getState().waypoint.pathname).toEqualTypeOf<string>()
@@ -243,7 +243,7 @@ test('an action can name just the optional URL fields it reads', () => {
   const actions = {
     filter,
     visits: action({
-      handler(_, { store }: ActionArgs<Renamable, AppStore>) {
+      handler(_, { store }: ActionArgs<AppStore>) {
         return store.dispatch('readVisits')
       },
     }),
@@ -308,7 +308,7 @@ test('optional URL fields must accept every value they can receive when present'
 test('an argumentless action receives undefined and retains route and result inference', () => {
   type Module = { actions: { visit: typeof visit } }
   const visit = action({
-    handler(input, { params }: ActionArgs<Module>) {
+    handler(input, { params }: ActionArgs) {
       expectTypeOf(input).toEqualTypeOf<undefined>()
       return { id: params.id ?? 'missing' }
     },

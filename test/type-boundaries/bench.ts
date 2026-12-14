@@ -28,9 +28,8 @@ function loaderSource(route: number, mode: Mode, field = 'title') {
 
   return `import type { LoaderArgs } from '@reduxjs/waypoint'
 ${mode === 'structural' ? "import { structural } from './structural'" : ''}
-type Module = typeof import('./route-${route}')
 
-export function loader({ params, store }: LoaderArgs<Module>) {
+export function loader({ params, store }: LoaderArgs) {
   const id = params.id ?? '${route}'
   return ${mode === 'structural' ? `structural(${record})` : record}
 }
@@ -40,7 +39,7 @@ export function loader({ params, store }: LoaderArgs<Module>) {
 function componentSource(route: number) {
   return `import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 type Module = typeof import('../server/route-${route}') & { select: typeof select }
-type State = ReturnType<LoaderArgs<Module>['store']['getState']>
+type State = ReturnType<LoaderArgs['store']['getState']>
 
 export function select(state: State, { loaderData, read }: SelectArgs<Module>) {
   return {

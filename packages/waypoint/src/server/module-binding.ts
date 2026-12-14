@@ -25,7 +25,7 @@ type BoundRouteProps = RouteProps<{ loader: () => Record<string, unknown> }>
 export type BoundModule = {
   middleware?: readonly RequestMiddleware<unknown>[]
   actions?: ReadonlyMap<string, BoundAction>
-  loader?: (args: LoaderArgs<unknown, DocumentStore>) => unknown
+  loader?: (args: LoaderArgs<DocumentStore>) => unknown
   select?: ModuleSelector<DocumentState>
   default: ComponentType<BoundRouteProps>
   Pending?: ComponentType<PendingProps>

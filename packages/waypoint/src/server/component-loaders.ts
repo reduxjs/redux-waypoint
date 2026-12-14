@@ -1,4 +1,4 @@
-import type { LoaderArgs, UrlInputs } from '../modules/module-types'
+import type { ComponentLoaderArgs, LoaderArgs, UrlInputs } from '../modules/module-types'
 import type { ObservedRecord } from '../modules/promise-reader'
 import type { ModuleSelector } from '../modules/selection-observer'
 import type { DocumentState, DocumentStore } from '../store'
@@ -12,7 +12,7 @@ type Props = Record<string, unknown>
 type ComponentInputs = UrlInputs & { props: Props }
 
 export interface ComponentDataModule {
-  loader?: (args: LoaderArgs<unknown, DocumentStore, Props>) => unknown
+  loader?: (args: ComponentLoaderArgs<Props, DocumentStore>) => unknown
   select?: ModuleSelector<DocumentState, ComponentInputs>
 }
 
@@ -23,7 +23,7 @@ export interface ComponentDataModule {
  * A component reached after `selectionSignal` aborts never starts its loader.
  */
 export function componentLoaders(
-  loaderArgs: Pick<LoaderArgs<unknown, DocumentStore>, 'request' | 'store' | 'context'>,
+  loaderArgs: Pick<LoaderArgs<DocumentStore>, 'request' | 'store' | 'context'>,
   rawInputs: UrlInputs,
   selectionSignal: AbortSignal,
   reader = createPromiseReader(),

@@ -11,7 +11,7 @@ function projectDetails(id: string, url: URL): ProjectDetails {
   return { project: Promise.resolve({ id }), showArchived: url.searchParams.get('archived') === 'true' }
 }
 
-export function loader({ request, params }: LoaderArgs<Module>) {
+export function loader({ request, params }: LoaderArgs) {
   const projectId = params.projectId
   if (projectId === undefined) throw new Error('Missing project ID')
 

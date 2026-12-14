@@ -22,9 +22,9 @@ import { currentMember, middleware } from '../fixtures/module-types/guarded'
 type Guarded = typeof import('../fixtures/module-types/guarded')
 
 test('loaders read request context values but cannot set them', () => {
-  expectTypeOf<LoaderArgs<Guarded>['context']>().toEqualTypeOf<RequestContext>()
+  expectTypeOf<LoaderArgs['context']>().toEqualTypeOf<RequestContext>()
 
-  function readMember({ context }: LoaderArgs<Guarded>) {
+  function readMember({ context }: LoaderArgs) {
     // @ts-expect-error Only middleware sets request context values.
     context.set(currentMember, { name: 'Ada', projectId: 1 })
 
@@ -71,7 +71,7 @@ test('middleware chooses a streamed or complete document, and loaders can read t
   }
 
   expectTypeOf(completeDocument).toExtend<RequestMiddleware>()
-  expectTypeOf(({ context }: LoaderArgs<Guarded>) => context.get(documentRendering)).returns.toEqualTypeOf<
+  expectTypeOf(({ context }: LoaderArgs) => context.get(documentRendering)).returns.toEqualTypeOf<
     'streaming' | 'complete'
   >()
 })
@@ -122,8 +122,8 @@ test('middleware answers only with a Response or nothing', () => {
 test('browser-visible props never receive the request context', () => {
   expectTypeOf<SelectArgs<Guarded>>().not.toHaveProperty('context')
   expectTypeOf<RouteProps<Guarded>>().not.toHaveProperty('context')
-  expectTypeOf<PendingProps<Guarded>>().not.toHaveProperty('context')
-  expectTypeOf<ErrorBoundaryProps<Guarded>>().not.toHaveProperty('context')
+  expectTypeOf<PendingProps>().not.toHaveProperty('context')
+  expectTypeOf<ErrorBoundaryProps>().not.toHaveProperty('context')
   expectTypeOf<ComponentProps<Guarded, { id: number }>>().not.toHaveProperty('context')
 })
 

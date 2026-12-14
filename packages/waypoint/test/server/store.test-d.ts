@@ -32,7 +32,7 @@ test('the request store infers both reducer states, thunks, and middleware dispa
   type AppStore = ReturnType<typeof createStore>
   const modules = {
     home: {
-      loader: ({ store }: LoaderArgs<{}, AppStore>) => ({ visits: store.dispatch('readVisits') }),
+      loader: ({ store }: LoaderArgs<AppStore>) => ({ visits: store.dispatch('readVisits') }),
       default: () => null,
     },
   }
@@ -53,7 +53,7 @@ test('the default request store exposes framework state and ordinary thunk dispa
   const store = defineStore()({ pathname: '/', pattern: '/' })
   const pathname = store.dispatch((_dispatch, getState) => getState().waypoint.pathname)
 
-  expectTypeOf<LoaderArgs<{}>['store']>().toEqualTypeOf<typeof store>()
+  expectTypeOf<LoaderArgs['store']>().toEqualTypeOf<typeof store>()
   expectTypeOf(store.dispatch((_dispatch, _getState, extra) => extra)).toEqualTypeOf<RequestContext | undefined>()
   expectTypeOf(pathname).toEqualTypeOf<string>()
   // @ts-expect-error Application state requires a configured reducer.
@@ -111,7 +111,7 @@ test('a middleware callback can read the request context and infers the thunk ex
   type AppStore = ReturnType<typeof createStore>
   const modules = {
     home: {
-      loader: ({ store }: LoaderArgs<{}, AppStore>) => ({
+      loader: ({ store }: LoaderArgs<AppStore>) => ({
         token: store.dispatch((_dispatch, _getState, extra) => extra.serviceToken),
       }),
       default: () => null,
@@ -154,7 +154,7 @@ test('an endpoint can read a typed context key without changing RTK Query’s re
   const createStore = defineStore({ apis: [booksApi] })
   type AppStore = ReturnType<typeof createStore>
 
-  const loader = async ({ store }: LoaderArgs<{}, AppStore>) => ({
+  const loader = async ({ store }: LoaderArgs<AppStore>) => ({
     book: await store.dispatch(booksApi.endpoints.getBook.initiate('alpha')).unwrap(),
   })
   expectTypeOf<Awaited<ReturnType<typeof loader>>['book']>().toEqualTypeOf<Book>()

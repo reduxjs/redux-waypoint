@@ -2,7 +2,7 @@ import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./project-selection')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   const project = Promise.resolve({ name: params.projectId ?? 'Home' })
   const activity = Promise.resolve(['Created project'])
   return { project, activity, deferred: { activity } }

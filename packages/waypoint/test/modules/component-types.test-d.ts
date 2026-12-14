@@ -1,5 +1,6 @@
 import type {
   ActionArgs,
+  ComponentLoaderArgs,
   ComponentProps,
   ErrorBoundaryProps,
   LoaderArgs,
@@ -30,8 +31,12 @@ test('component inputs stay distinct from the inferred raw and selected data', (
   expectTypeOf<Props['data']>().toEqualTypeOf<{ heading: string; count: number }>()
   expectTypeOf<Props['loaderData']>().toEqualTypeOf<{ title: Promise<string>; count: number }>()
 
-  expectTypeOf<LoaderArgs<Module, unknown, Inputs>['props']>().toEqualTypeOf<Inputs>()
-  expectTypeOf<SelectArgs<Module, Inputs>['props']>().toEqualTypeOf<Inputs>()
+  type Loader = Parameters<Module['loader']>[0]
+  type Selector = Parameters<Module['select']>[1]
+
+  expectTypeOf<Loader>().toEqualTypeOf<ComponentLoaderArgs<Inputs>>()
+  expectTypeOf<Loader['props']>().toEqualTypeOf<Selector['props']>()
+  expectTypeOf<Selector['loaderData']>().toEqualTypeOf<Props['loaderData']>()
 
   expectTypeOf<
     InputIssue<Module, { retry: boolean }>
@@ -58,14 +63,31 @@ test('a component that declares children receives them from its callers as conte
   >().toEqualTypeOf<'Declare children beside ComponentProps, outside the caller inputs.'>()
 })
 
-test('component loaders read the request context of the document that renders them', () => {
-  expectTypeOf<LoaderArgs<Module, unknown, Inputs>['context']>().toEqualTypeOf<RequestContext>()
+test('component loaders add caller props to the same request and default store as route loaders', () => {
+  type Loader = ComponentLoaderArgs<Inputs>
+
+  expectTypeOf<Loader['props']>().toEqualTypeOf<Inputs>()
+  expectTypeOf<Loader['store']>().toEqualTypeOf<LoaderArgs['store']>()
+  expectTypeOf<Loader['request']>().toEqualTypeOf<Request>()
+  expectTypeOf<Loader['context']>().toEqualTypeOf<RequestContext>()
   expectTypeOf<ComponentProps<Module, Inputs>>().not.toHaveProperty('context')
+})
+
+test('component loaders require an object of caller inputs', () => {
+  // @ts-expect-error Even a component with no caller fields declares its inputs as {}.
+  expectTypeOf<ComponentLoaderArgs>()
+  // @ts-expect-error The loader receives a props object, even for a single ID.
+  expectTypeOf<ComponentLoaderArgs<string>>()
+
+  type Props = ComponentLoaderArgs<Inputs>['props']
+  expectTypeOf<{}>().not.toExtend<Props>()
+  expectTypeOf<{ projectId: number }>().not.toExtend<Props>()
+  expectTypeOf<Props>().not.toHaveProperty('loaderData')
 })
 
 test('the same caller inputs reach the loader, selector, view and fallbacks', () => {
   type Inputs = { projectId: string; error: string }
-  type Loader = LoaderArgs<Module, AppStore, Inputs>
+  type Loader = ComponentLoaderArgs<Inputs, AppStore>
 
   expectTypeOf<Loader['props']>().toEqualTypeOf<Inputs>()
   expectTypeOf<Loader['store']>().toEqualTypeOf<AppStore>()
@@ -74,10 +96,10 @@ test('the same caller inputs reach the loader, selector, view and fallbacks', ()
   expectTypeOf<ComponentProps<Module, Inputs>['error']>().toEqualTypeOf<string>()
 
   // Only the ErrorBoundary replaces the caller's error field with Waypoint's failure.
-  expectTypeOf<PendingProps<Module, Inputs>['error']>().toEqualTypeOf<string>()
-  expectTypeOf<ErrorBoundaryProps<Module, Inputs>['projectId']>().toEqualTypeOf<string>()
-  expectTypeOf<ErrorBoundaryProps<Module, Inputs>['error']>().toEqualTypeOf<{ readonly message: string }>()
-  expectTypeOf<ErrorBoundaryProps<Module, Inputs>['retry']>().toEqualTypeOf<(() => void) | undefined>()
+  expectTypeOf<PendingProps<Inputs>['error']>().toEqualTypeOf<string>()
+  expectTypeOf<ErrorBoundaryProps<Inputs>['projectId']>().toEqualTypeOf<string>()
+  expectTypeOf<ErrorBoundaryProps<Inputs>['error']>().toEqualTypeOf<{ readonly message: string }>()
+  expectTypeOf<ErrorBoundaryProps<Inputs>['retry']>().toEqualTypeOf<(() => void) | undefined>()
 })
 
 test('routes and components ignore schema-shaped exports when inferring URL inputs', () => {
@@ -88,31 +110,31 @@ test('routes and components ignore schema-shaped exports when inferring URL inpu
     search: Readonly<Record<string, string | readonly string[] | undefined>>
   }
 
-  expectTypeOf<Pick<LoaderArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
-  expectTypeOf<Pick<ActionArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<LoaderArgs, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ActionArgs, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<RequestMiddlewareArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<SelectArgs<Schemas>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<RouteProps<Schemas>, Fields>>().toEqualTypeOf<Raw>()
-  expectTypeOf<PendingProps<Schemas>>().toEqualTypeOf<Raw>()
-  expectTypeOf<Pick<ErrorBoundaryProps<Schemas>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<PendingProps>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ErrorBoundaryProps, Fields>>().toEqualTypeOf<Raw>()
 
-  expectTypeOf<Pick<LoaderArgs<Schemas, AppStore, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ComponentLoaderArgs<Inputs, AppStore>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<SelectArgs<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<ComponentProps<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
-  expectTypeOf<Pick<PendingProps<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
-  expectTypeOf<Pick<ErrorBoundaryProps<Schemas, Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<PendingProps<Inputs>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ErrorBoundaryProps<Inputs>, Fields>>().toEqualTypeOf<Raw>()
 
-  // An explicit empty caller record still selects the component form of every helper.
-  expectTypeOf<Pick<LoaderArgs<Schemas, AppStore, {}>, Fields>>().toEqualTypeOf<Raw>()
+  // Components with no caller fields receive the same URL inputs.
+  expectTypeOf<Pick<ComponentLoaderArgs<{}, AppStore>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<SelectArgs<Schemas, {}>, Fields>>().toEqualTypeOf<Raw>()
   expectTypeOf<Pick<ComponentProps<Schemas, {}>, Fields>>().toEqualTypeOf<Raw>()
-  expectTypeOf<PendingProps<Schemas, {}>>().toEqualTypeOf<Raw>()
-  expectTypeOf<Pick<ErrorBoundaryProps<Schemas, {}>, Fields>>().toEqualTypeOf<Raw>()
+  expectTypeOf<PendingProps<{}>>().toEqualTypeOf<Raw>()
+  expectTypeOf<Pick<ErrorBoundaryProps<{}>, Fields>>().toEqualTypeOf<Raw>()
 })
 
 test('an ErrorBoundary can still narrow its caller fields after receiving the framework error', () => {
   type Inputs = { kind: 'project'; id: number; error: string } | { kind: 'team'; slug: string }
-  type Fallback = ErrorBoundaryProps<Module, Inputs>
+  type Fallback = ErrorBoundaryProps<Inputs>
 
   expectTypeOf<Extract<Fallback, { kind: 'project' }>['id']>().toEqualTypeOf<number>()
   expectTypeOf<Extract<Fallback, { kind: 'team' }>['slug']>().toEqualTypeOf<string>()
@@ -120,11 +142,11 @@ test('an ErrorBoundary can still narrow its caller fields after receiving the fr
 })
 
 test('empty caller inputs distinguish component loaders and selectors from routes', () => {
-  expectTypeOf<LoaderArgs<{}, AppStore, {}>['props']>().toEqualTypeOf<{}>()
+  expectTypeOf<ComponentLoaderArgs<{}, AppStore>['props']>().toEqualTypeOf<{}>()
   expectTypeOf<SelectArgs<{}, {}>['props']>().toEqualTypeOf<{}>()
   expectTypeOf<SelectArgs<{}, {}>>().not.toHaveProperty('routeData')
 
-  expectTypeOf<LoaderArgs<{}>>().not.toHaveProperty('props')
+  expectTypeOf<LoaderArgs>().not.toHaveProperty('props')
   expectTypeOf<SelectArgs<{}>>().toHaveProperty('routeData')
 })
 
@@ -134,7 +156,7 @@ test('dictionary inputs preserve their value type', () => {
     [name: string]: number
   }
 
-  expectTypeOf<LoaderArgs<{}, AppStore, Counts>['props']>().toEqualTypeOf<Counts>()
+  expectTypeOf<ComponentLoaderArgs<Counts, AppStore>['props']>().toEqualTypeOf<Counts>()
   expectTypeOf<ComponentProps<{}, Counts>['completed']>().toEqualTypeOf<number>()
   expectTypeOf<ComponentProps<{}, DeclaredCounts>['completed']>().toEqualTypeOf<number>()
 })

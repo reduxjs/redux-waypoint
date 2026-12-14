@@ -49,7 +49,7 @@ async function checkCompiler(directory: string) {
   assert.match(invalid, /Property 'toFixed'.*type 'string'/)
   assert.match(invalid, /missing.*Declare caller inputs as a JSON object/)
   assert.match(invalid, /Property 'trim'.*readonly string\[\]/)
-  assert.match(invalid, /Use ActionArgs<Module> and narrow the raw params and search/)
+  assert.match(invalid, /Use ActionArgs and narrow the raw params and search/)
   assert.match(invalid, /Invalid route template.*users\/:user-id.*Use whole parameter segments/)
   assert.match(invalid, /Invalid route template.*files\/\*\/edit.*final \* for a splat/)
   assert.match(invalid, /Property 'count'.*Await request.unwrap\(\) for data or return request.then/)

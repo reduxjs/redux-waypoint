@@ -132,7 +132,7 @@ async function answerRoutes(
  */
 export function prepareRouteAnswer(
   firstOccurrences: readonly RouteOccurrence[],
-  loaderArgs: LoaderArgs<unknown, DocumentStore>,
+  loaderArgs: LoaderArgs<DocumentStore>,
   report: ReportFailure,
 ) {
   const reader = createPromiseReader()

@@ -4,7 +4,7 @@ import { readProject } from './project-records.server'
 
 type Module = typeof import('./parent-project')
 
-export function loader({ params }: LoaderArgs<Module>) {
+export function loader({ params }: LoaderArgs) {
   return readProject(Number(params.id))
 }
 

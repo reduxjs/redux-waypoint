@@ -1,4 +1,4 @@
-import type { ComponentProps, LoaderArgs, SelectArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps, SelectArgs } from '@reduxjs/waypoint'
 
 type Module = typeof import('./project-card')
 
@@ -11,7 +11,7 @@ interface Inputs {
   options?: Options | undefined
 }
 
-export function loader({ props }: LoaderArgs<Module, unknown, Inputs>) {
+export function loader({ props }: ComponentLoaderArgs<Inputs>) {
   return { title: Promise.resolve(props.projectId), count: 1 }
 }
 

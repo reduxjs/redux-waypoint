@@ -144,7 +144,7 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
     routes,
     {
       book: {
-        async loader({ params, store, context }: LoaderArgs<unknown, BookStore>) {
+        async loader({ params, store, context }: LoaderArgs<BookStore>) {
           const book = await loadBook(params.id, store, context)
           states.push(store.getState())
 
@@ -152,7 +152,7 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
         },
         actions: {
           borrow: action({
-            async handler(_input, { params, store, context }: ActionArgs<unknown, BookStore>) {
+            async handler(_input, { params, store, context }: ActionArgs<BookStore>) {
               const book = await loadBook(params.id, store, context)
 
               return { borrowed: `${book.title} for ${book.reader}` }
@@ -160,7 +160,7 @@ function libraryApp(library = createLibrary(), states: unknown[] = [], middlewar
           }),
           /** Answer with the mutation's result as it is, error included. */
           checkOut: action({
-            async handler(_input, { params, store }: ActionArgs<unknown, BookStore>) {
+            async handler(_input, { params, store }: ActionArgs<BookStore>) {
               if (!params.id) throw new Error('Missing book ID')
               return await store.dispatch(booksApi.endpoints.borrowBook.initiate(params.id))
             },

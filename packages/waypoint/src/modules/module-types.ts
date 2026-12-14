@@ -29,9 +29,6 @@ type ByModuleKind<Props, Cases extends Record<ModuleKind, unknown> = { [K in Mod
   ? Cases['route']
   : Cases['component']
 
-/** A route receives only URL inputs. A component also receives its caller fields, spread directly onto the fallback. */
-type FallbackInputs<Inputs> = ByModuleKind<Inputs, { route: {}; component: Inputs }>
-
 /** In each union branch, ErrorBoundary receives the framework failure in place of a caller field named error. */
 type ErrorInputs<Inputs> = Inputs extends unknown
   ? 'error' extends keyof Inputs
@@ -39,12 +36,12 @@ type ErrorInputs<Inputs> = Inputs extends unknown
     : Inputs
   : never
 
-/** Props available while a route or component is pending. A component names its caller inputs explicitly. */
-export type PendingProps<_Module = unknown, Inputs extends object = never> = UrlInputs & FallbackInputs<Inputs>
+/** A pending route receives URL inputs. Use `PendingProps<Inputs>` for a component's caller fields too. */
+export type PendingProps<Inputs extends object = {}> = UrlInputs & Inputs
 
-/** An inherited ErrorBoundary receives the inputs of the module that exports it. */
-export type ErrorBoundaryProps<_Module = unknown, Inputs extends object = never> = UrlInputs &
-  FallbackInputs<ErrorInputs<Inputs>> & {
+/** An inherited boundary receives the exporting module's URL inputs and, for a component, its caller fields. */
+export type ErrorBoundaryProps<Inputs extends object = {}> = UrlInputs &
+  ErrorInputs<Inputs> & {
     /**
      * Waypoint's own message for the failure, such as "Unable to load this route." or "Unable to load this component.",
      * in development and production. The view never receives the thrown error or its message, so a failure can't put
@@ -55,7 +52,7 @@ export type ErrorBoundaryProps<_Module = unknown, Inputs extends object = never>
     retry?: () => void
   }
 
-/** Component loaders and selectors receive the caller's JSX props. Route modules have no caller props. */
+/** Component selectors receive the caller's JSX props. Route modules have no caller props. */
 type CallerArgs<Inputs> = ByModuleKind<Inputs, { route: {}; component: { props: Inputs } }>
 
 /** Use the host's Fetch types without requiring DOM or Node globals in every compilation. */
@@ -73,17 +70,25 @@ type ServerArgs<Context> = {
   context: Context
 }
 
+/** Loaders and action handlers share the URL inputs, request, read-only context and request store. */
+type HandlerArgs<AppStore> = UrlInputs & ServerArgs<RequestContext> & { store: AppStore }
+
 /**
- * Route and managed component loaders receive decoded URL values. Narrow and parse them in the application.
- * Pass the application's inferred store type to access its reducers and dispatch extensions.
+ * Route loaders receive decoded URL values. Narrow and parse `params` and `search` in the application.
+ * Use `LoaderArgs<AppStore>` to access the application's reducers and dispatch extensions.
  *
  * The matched route loaders start together, and the page responds once all of their top-level results settle, so
  * work that a route loader awaits delays the response. A Promise in a field of the returned record is deferred: its
  * value streams to the browser when it settles, and only a complete document (see `documentRendering`) waits for it. A
  * HEAD request runs the route loaders too, and answers with the status and headers they choose without rendering.
+ */
+export type LoaderArgs<AppStore = DefaultStore> = HandlerArgs<AppStore>
+
+/**
+ * A managed component loader receives its caller's JSX inputs in `props`. Use the same `Inputs` as
+ * `ComponentProps<Module, Inputs>` and pass the application's store type as the optional second argument.
  *
- * A managed component's loader receives its caller's `props`, declared with the third type argument. While a
- * page renders, the loader shares the page's store and runs after every route loader's top-level result has settled.
+ * While a page renders, the loader shares the page's store and runs after every route loader's top-level result settles.
  * Like a deferred field, its result delays only a complete document. The browser can also load the component
  * independently. That request goes to the page's URL and runs the application and route middleware, then only this
  * loader. Its store starts from reducer defaults. Only its settled RTK Query entries update the browser store,
@@ -92,9 +97,9 @@ type ServerArgs<Context> = {
  * The browser chooses the URL and the props, so the loader must validate and authorize its props, `params` and
  * `search` against what middleware put in `context`.
  */
-export type LoaderArgs<_Module, AppStore = DefaultStore, Inputs extends object = never> = CallerArgs<Inputs> &
-  UrlInputs &
-  ServerArgs<RequestContext> & { store: AppStore }
+export type ComponentLoaderArgs<Inputs extends object, AppStore = DefaultStore> = HandlerArgs<AppStore> & {
+  props: Inputs
+}
 
 /**
  * The second argument of an action handler: the decoded URL inputs, the request, the request context and a store
@@ -104,8 +109,7 @@ export type LoaderArgs<_Module, AppStore = DefaultStore, Inputs extends object =
  * `request.signal` aborts when the client disconnects, but the handler keeps running. Pass the signal only to work
  * that is safe to stop partway through.
  */
-export type ActionArgs<_Module = unknown, AppStore = DefaultStore> = UrlInputs &
-  ServerArgs<RequestContext> & { store: AppStore }
+export type ActionArgs<AppStore = DefaultStore> = HandlerArgs<AppStore>
 
 /**
  * A validation failure for one part of the input. `path` names the field, for example `['name']`. Issues reach the
@@ -191,7 +195,7 @@ type RouteAction<Declared> =
   Declared extends Action<infer Input, infer Result, infer Args, infer Field>
     ? AcceptsUrlInputs<Args> extends true
       ? ActionCall<CallerInput<Input>, Exclude<Awaited<Result>, HostInstance<'Response'> | SomeResponseRecord>, Field>
-      : Invalid<'Use ActionArgs<Module> and narrow the raw params and search in the handler.'>
+      : Invalid<'Use ActionArgs and narrow the raw params and search in the handler.'>
     : never
 
 /** A module that exports `actions` receives a callable for each one. */

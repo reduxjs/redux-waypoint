@@ -20,7 +20,7 @@ const routes = defineRoutes([route('notes', 'notes'), route('settings', 'setting
 function createApp(middleware: RequestMiddleware[] = [], settingsMiddleware: RequestMiddleware[] = []) {
   const reads: string[] = []
 
-  function loader({ context }: LoaderArgs<unknown>) {
+  function loader({ context }: LoaderArgs) {
     reads.push(context.get(documentRendering))
     return {}
   }

@@ -16,7 +16,7 @@ function readSummary(response: Response): ActivitySummary {
   }
 }
 
-export async function loader({ request }: LoaderArgs<Module>) {
+export async function loader({ request }: LoaderArgs) {
   const endpoint = new URL('/activity/summary', request.url)
   return readSummary(await fetch(endpoint))
 }
