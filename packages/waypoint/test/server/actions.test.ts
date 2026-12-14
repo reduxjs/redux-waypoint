@@ -6,7 +6,16 @@ import type { DocumentStore } from '../../src/server/module-binding'
 
 import { describe, expect, test, vi } from 'vitest'
 
-import { action, createContextKey, defineRoutes, index, layout, response as record, route } from '../../src'
+import {
+  action,
+  createContextKey,
+  createCookie,
+  defineRoutes,
+  index,
+  layout,
+  response as record,
+  route,
+} from '../../src'
 import { actionIdentity } from '../../src/actions/protocol'
 import { releaseQueries } from '../../src/internal/query-cache'
 import { actionOwnerId } from '../../src/server/actions'
@@ -365,6 +374,39 @@ describe('a declared action', () => {
 
     expect(response.status).toBe(403)
     expect(app.names.get('alpha')).toBe('Alpha')
+  })
+
+  test('a native action response keeps cookies from the handler and outer middleware', async () => {
+    const routes = defineRoutes([index('home')])
+    const handle = createDocumentHandler(routes, {
+      home: {
+        middleware: [
+          async (_args, next) => {
+            const answer = await next()
+            createCookie('notice').clear(answer.headers)
+            return answer
+          },
+        ],
+        actions: {
+          save: action({
+            handler() {
+              const answer = new Response('Saved')
+              createCookie('theme').set(answer.headers, 'dark')
+              return answer
+            },
+          }),
+        },
+        default: () => null,
+      },
+    })
+
+    const answer = await handle(post('/', await actionOf(routes, 'home', 'save')))
+    expect(answer.headers.get('X-Waypoint-Action-Result')).toBe('native')
+    expect(answer.headers.getSetCookie()).toEqual([
+      'theme=dark; Path=/; HttpOnly; SameSite=Lax',
+      'notice=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax',
+    ])
+    expect(await answer.text()).toBe('Saved')
   })
 
   test('a redirect keeps the headers middleware set and names its location in a header', async () => {

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { action, defineRoutes, index, layout, redirect, response } from '../../src'
+import { action, createCookie, defineRoutes, index, layout, redirect, response } from '../../src'
 import { actionFieldName } from '../../src/actions/form-fields'
 import { actionHeader, actionIdentity, redirectHeader } from '../../src/actions/protocol'
 import { actionOwnerId } from '../../src/server/actions'
@@ -42,13 +42,21 @@ test('a thrown action redirect follows the existing form and fetch response rule
       actions: {
         leave: action({
           handler() {
-            throw redirect('/sign-in', { status: 308, headers: { 'Set-Cookie': 'session=; Max-Age=0' } })
+            const answer = redirect('/sign-in', { status: 308 })
+            createCookie('session').clear(answer.headers)
+            createCookie('notice').set(answer.headers, 'Signed out')
+            throw answer
           },
         }),
       },
       default: () => null,
     },
   })
+
+  const cookies = [
+    'session=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax',
+    'notice=Signed%20out; Path=/; HttpOnly; SameSite=Lax',
+  ]
 
   const origin = 'https://example.com'
   const form = await handle(
@@ -60,7 +68,7 @@ test('a thrown action redirect follows the existing form and fetch response rule
   )
   expect(form.status).toBe(303)
   expect(form.headers.get('Location')).toBe('/sign-in')
-  expect(form.headers.getSetCookie()).toEqual(['session=; Max-Age=0'])
+  expect(form.headers.getSetCookie()).toEqual(cookies)
 
   const fetched = await handle(
     new Request(origin, {
@@ -71,5 +79,5 @@ test('a thrown action redirect follows the existing form and fetch response rule
   expect(fetched.status).toBe(204)
   expect(fetched.headers.has('Location')).toBe(false)
   expect(fetched.headers.get(redirectHeader)).toBe('/sign-in')
-  expect(fetched.headers.getSetCookie()).toEqual(['session=; Max-Age=0'])
+  expect(fetched.headers.getSetCookie()).toEqual(cookies)
 })

@@ -246,9 +246,14 @@ try {
         assert.equal(denied.headers.get('x-packed-middleware'), explicit ? 'app' : null)
         assert.equal(await denied.text(), method === 'GET' ? 'packed-middleware-only' : '')
 
-        const allowed = await send('/guarded', { method, headers: { 'x-packed-viewer': 'Ada' } })
+        const headers = { 'x-packed-viewer': 'Ada', Cookie: 'packed-theme=dark' }
+        const allowed = await send('/guarded', { method, headers })
         assert.equal(allowed.status, 200)
         assert.equal(allowed.headers.get('x-packed-middleware'), explicit ? 'app' : null)
+        assert.deepEqual(allowed.headers.getSetCookie(), explicit ? [
+          'packed-theme=dark; Path=/; HttpOnly; SameSite=Lax',
+          'packed-notice=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax',
+        ] : [])
         if (method === 'GET') assert.match(await allowed.text(), /Signed in as Ada/)
         else assert.equal(await allowed.text(), '')
       }
@@ -353,7 +358,9 @@ try {
     await checkGuarded((path, init) => handle(new Request('https://example.test' + path, init)), explicit)
     for (const asset of await readdir('client', { recursive: true })) {
       if (asset.endsWith('.js')) {
-        assert.doesNotMatch(await readFile('./client/' + asset, 'utf8'), /packed-loader-only|packed-middleware-only|packed-query-implementation-only|component-loader-only|__vite-browser-external/)
+        const code = await readFile('./client/' + asset, 'utf8')
+        assert.doesNotMatch(code, /packed-loader-only|packed-middleware-only|packed-query-implementation-only/)
+        assert.doesNotMatch(code, /packed-theme|cookie maxAge is invalid|component-loader-only|__vite-browser-external/)
       }
     }
     const css = html.match(/href="([^"]+\\.css)"/)?.[1]
