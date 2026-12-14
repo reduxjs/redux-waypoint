@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, expect, test } from 'vitest'
 
+import { checkExamples } from '../../../tools/docs-typecheck/compiler'
 import { pageExamples } from '../../../tools/docs-typecheck/examples'
 
 const root = join(import.meta.dirname, '../../..')
@@ -61,6 +62,9 @@ test('keeps captions and highlighted text separate from checker options', () => 
 
 test.each([
   'no-check=true',
+  'checkpoint=starter',
+  'checkpoint=starter title="routes.ts" group=shop',
+  'checkpoint=../outside title="routes.ts"',
   'group',
   'group=""',
   'group=one group=two',
@@ -77,4 +81,20 @@ test.each([
 test('rejects duplicate filenames within a group', () => {
   const fence = '```ts group=cart title="item.ts"\nexport const item = 1\n```'
   expect(() => pageExamples('page.md', fence + '\n\n' + fence)).toThrow('page.md:5: Duplicate file "item.ts"')
+})
+
+test('checks repeated excerpts against their checkpoint and reports drift at the opening fence', () => {
+  const header = '```ts title="routes.ts" checkpoint="starter"'
+  const source = [
+    header,
+    "import { defineRoutes, index } from '@reduxjs/waypoint'",
+    '```',
+    '',
+    header,
+    'export const routes = []',
+    '```',
+  ]
+  const groups = pageExamples('shop.md', source.join('\n'))
+  expect(groups).toHaveLength(1)
+  expect(() => checkExamples(groups)).toThrow('shop.md:5: Example differs from starter/routes.ts')
 })

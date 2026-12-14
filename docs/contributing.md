@@ -76,7 +76,8 @@ Run `pnpm docs:typecheck` from the repository root to check `ts`, `typescript`, 
 The checker also runs as part of `pnpm check`. Include imports and enough context for each example to
 compile. Reserve `no-check` for intentionally incomplete excerpts and explain what the excerpt leaves out.
 See the [example authoring instructions](../tools/docs-typecheck/README.md#writing-examples) for file
-names, groups, hidden setup, and intentional errors.
+names, groups, hidden setup, and intentional errors. For storefront chapters, check focused
+[excerpts against a checkpoint](../tools/docs-typecheck/README.md#storefront-excerpts).
 
 Prefer inferred types. For instance, let TypeScript infer a loader's return type and use `RouteProps`
 to connect it to the view. Keep imports together in short examples. You can use inline `type` specifiers

@@ -51,7 +51,9 @@ function metadata(info: string, location: string) {
   }
 
   const checkpoint = option('checkpoint')
-  if (checkpoint && (group || !title)) throw new Error(`${location}: A checkpoint needs a title and no group.`)
+  if (checkpoint && (group || title !== name || !/^[a-z0-9-]+$/.test(checkpoint))) {
+    throw new Error(`${location}: Use a checkpoint slug with a filename and no group.`)
+  }
   return { group, name, checkpoint }
 }
 
@@ -82,10 +84,14 @@ export function pageExamples(page: string, source: string): Example[] {
       const options = metadata(token.info, location)
       if (!options) continue
 
-      const key = options.checkpoint ? 'checkpoint:' + options.checkpoint : (options.group ?? fenceLine)
+      const key = options.checkpoint
+        ? 'checkpoint:' + options.checkpoint
+        : options.group
+          ? 'group:' + options.group
+          : fenceLine
       const files: Example = groups.get(key) ?? []
       if (!options.checkpoint && files.some((file) => file.name === options.name)) {
-        throw new Error(`${location}: Duplicate file "${options.name}" in group "${key}".`)
+        throw new Error(`${location}: Duplicate file "${options.name}" in group "${options.group}".`)
       }
 
       // Markdown strips indentation and blockquote markers. Restore them when reporting compiler columns.

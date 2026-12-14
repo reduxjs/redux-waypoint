@@ -108,9 +108,14 @@ export function checkExamples(examples: Example[]) {
   try {
     const sources = new Map<string, ExampleFile>()
     const references = examples.map((files, index) => {
-      const folder = `example-${index}`
-      // Checkpoint diagnostics refer to the full file, not the excerpt's line numbers.
-      if (!files[0]?.checkpoint) for (const file of files) sources.set(`${folder}/${file.name}`, file)
+      const checkpoint = files[0]?.checkpoint
+      const folder = checkpoint ? `example-${index}/${checkpoint}` : `example-${index}`
+
+      // Use the full checkpoint's line numbers when several excerpts share one file.
+      if (checkpoint) mkdirSync(join(directory, `example-${index}`))
+      else {
+        for (const file of files) sources.set(`${folder}/${file.name}`, file)
+      }
 
       const config = writeProject(join(directory, folder), files)
       return { path: `./${folder}/${config}` }
