@@ -17,15 +17,19 @@ and open `.work/shipping`. Stop Vite. Use only fictional data.
 
 ## Prepare the two pages
 
-In the project root, open `checkpoints/forms-and-validation`. Copy its `session.server.ts`
-and `routes/review.tsx` to the matching paths in your copy. The helper adds a `Shipping` type
-and an optional address to the session. Sign-out removes it. The supplied review page checks
-the cart and address before displaying them.
+The starter's `session.server.ts` already has room for a shipping address. Sign-out removes it.
 
-Look at the guards in the supplied page. Opening a bookmark before completing the form
-returns the shopper to the first missing step.
+Create `routes/review.tsx`. We'll show the saved address here before adding the order
+summary in Chapter 12. A shopper who opens a bookmark too soon goes back to the first
+missing step.
 
 ```tsx title="routes/review.tsx" checkpoint="forms-and-validation"
+import { Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
+
+import { requireCustomer, shopper } from '../session.server'
+
+type Module = typeof import('./review')
+
 export const middleware = [requireCustomer]
 
 export function loader({ context }: LoaderArgs<Module>) {
@@ -33,6 +37,24 @@ export function loader({ context }: LoaderArgs<Module>) {
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')
   return { shipping }
+}
+
+export default function Review({ data }: RouteProps<Module>) {
+  const address = data.shipping
+  return (
+    <main className="page narrow">
+      <title>Review order | Waypoint Outfitters</title>
+      <h1>Review order</h1>
+      <h2>Ship to</h2>
+      <p>
+        {address.name} · {address.email}
+      </p>
+      <p>
+        {address.street}, {address.city}, {address.region} {address.postal}
+      </p>
+      <Link to="/checkout">Edit shipping</Link>
+    </main>
+  )
 }
 ```
 
@@ -203,7 +225,7 @@ again, while success redirects. The live pending indicator needs JavaScript. Re-
 before continuing.
 
 You've connected server validation to a form that can redisplay an address or move on to
-review. Compare the route list, session helper and three pages using
+review. Compare the route list and changed pages using
 `node checkpoints/create.ts forms-and-validation check-eleven`.
 
 Continue to [12. Completing an Order](./completing-an-order.md).

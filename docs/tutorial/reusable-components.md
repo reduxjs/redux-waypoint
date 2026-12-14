@@ -18,7 +18,8 @@ Start with `progressive-rendering`. For a new copy run
 
 ## Extract the card first
 
-Create `components/ProductCard.tsx`. Move the catalog's formatter and list item into it.
+Create `components/ProductCard.tsx` alongside the supplied `OrderSummary.tsx`.
+Move the catalog's formatter and list item into it.
 The type import describes the product without importing any server code into the browser.
 
 ```tsx title="components/ProductCard.tsx" checkpoint="reusable-components"

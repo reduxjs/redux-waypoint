@@ -17,11 +17,25 @@ and edit `.work/basket`. Stop Vite while adding files.
 
 ## Give each shopper a cart
 
-Use the supplied files in `checkpoints/updating-data` at the project root. Copy `session.server.ts`,
-`cart.server.ts` and `middleware.server.ts` into your copy, replacing the existing middleware.
-The server gives each new visitor a random cookie and keeps a separate map of product IDs to
-quantities. We'll open up that code in Chapter 10. For now, `context.get(shopper)` finds the
-current session. Restarting the server clears the maps.
+The starter's `session.server.ts` uses a random cookie to find a separate cart for each
+visitor. Each cart is a map of product IDs to quantities. The functions in `cart.server.ts`
+count the items and calculate prices. Restarting the server clears the carts.
+
+Let's make the cart available to every route. In `middleware.server.ts`, import `openSession`
+from `./session.server`. Put it first in the middleware array, keeping the document language
+setting below it.
+
+```ts title="middleware.server.ts" checkpoint="updating-data"
+export const middleware: RequestMiddleware[] = [
+  openSession,
+  ({ context }) => {
+    context.set(documentAttributes, { html: { lang: 'en' } })
+  },
+]
+```
+
+Now `context.get(shopper)` finds the session for the current request. We'll look inside
+`openSession` in Chapter 10.
 
 ## Count items in the layout
 
@@ -102,15 +116,31 @@ After the availability paragraph inside the article, add the button and status m
 
 ## Edit the cart
 
-Copy the supplied `routes/cart.tsx` from the same chapter directory into `routes/`. In `routes.ts`,
-append this child of the layout.
+In `routes.ts`, add the cart after the product detail route.
 
 ```ts title="routes.ts" checkpoint="updating-data"
 route('cart', './routes/cart.tsx'),
 ```
 
-Open the new route file. Its loader calls `readCart` to get the items and subtotal. Find the
-`update` action. Here we send an absolute quantity and an ID because the cart URL names no product.
+Create `routes/cart.tsx`. Begin with the imports and a loader for the current shopper's cart.
+
+```tsx title="routes/cart.tsx" checkpoint="updating-data"
+import { action, Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
+import { useState } from 'react'
+
+import { readCart } from '../cart.server'
+import { findProduct } from '../catalog.server'
+import { shopper } from '../session.server'
+
+type Module = typeof import('./cart')
+
+export function loader({ context }: LoaderArgs<Module>) {
+  return readCart(context.get(shopper).cart)
+}
+```
+
+Next, add an `update` action. The cart URL names no product, so the caller supplies an ID
+along with the quantity. Check that the item belongs to this cart before changing it.
 
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
 export const actions = {
@@ -138,12 +168,62 @@ export const actions = {
 }
 ```
 
-Find the buttons at the end of the file. If there are two packs, clicking **+** calls
+Zero removes the line. Every other accepted quantity is a whole number within inventory.
+The caller never sets a price. Each time the loader runs, `readCart` looks up current prices
+and returns the items with their line totals and the subtotal.
+
+## Show the cart and change a quantity
+
+Finish the file with the formatter and view. If there are two packs, clicking **+** calls
 `actions.update({ id, quantity: 3 })` through the local `update` function. The product page
 adds to the previous quantity. The cart replaces it.
 
-A zero removes the line. Every other accepted quantity is a whole number within inventory.
-Notice what's missing from the input. Prices come from the catalog and the server computes every line total.
+```tsx title="routes/cart.tsx" checkpoint="updating-data"
+const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
+export default function Cart({ data, actions }: RouteProps<Module>) {
+  const [message, setMessage] = useState('')
+
+  async function update(id: string, quantity: number) {
+    const result = await actions.update({ id, quantity })
+    setMessage(result.status === 'success' ? '' : 'Could not change quantity.')
+  }
+
+  return (
+    <main className="page">
+      <title>Cart | Waypoint Outfitters</title>
+      <h1>Shopping cart</h1>
+      {data.items.length === 0 && <p>Your cart is empty.</p>}
+      {data.items.map(({ product, quantity, lineCents }) => (
+        <section className="line" key={product.id}>
+          <img src={product.image} alt="" width="100" height="84" />
+          <Link to="/products/:productId" params={{ productId: product.id }}>
+            {product.name}
+          </Link>
+          <div className="quantity">
+            <button
+              aria-label={'Decrease ' + product.name}
+              disabled={quantity === 1}
+              onClick={() => update(product.id, quantity - 1)}
+            >
+              −
+            </button>
+            {quantity}
+            <button aria-label={'Increase ' + product.name} onClick={() => update(product.id, quantity + 1)}>
+              +
+            </button>
+            <button onClick={() => update(product.id, 0)}>Remove</button>
+          </div>
+          <strong>{price.format(lineCents / 100)}</strong>
+        </section>
+      ))}
+      <p role="status">{message}</p>
+      <p className="price">Subtotal {price.format(data.subtotal / 100)}</p>
+      <Link to="/products">Continue shopping</Link>
+    </main>
+  )
+}
+```
 
 ## Watch the header
 

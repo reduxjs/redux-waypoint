@@ -29,6 +29,9 @@ and build output. All copies share the packages installed in `waypoint-outfitter
   [`vite.config.ts`](./vite.config.ts) passes the route list to the Waypoint plugin.
 - [`storefront.css`](./storefront.css) and `public/` supply the styles and original illustrations.
 - [`catalog.server.ts`](./catalog.server.ts) holds 15 products and their reviews. Prices are in US cents.
+- The starter supplies [cart calculations](./cart.server.ts), [demo sessions](./session.server.ts),
+  [order storage](./orders.server.ts) and a [summary component](./components/OrderSummary.tsx).
+  You'll connect them to routes as you go.
 - [`middleware.server.ts`](./middleware.server.ts) sets the document language for screen readers.
 
 From your copy, check the types with `pnpm typecheck`. To try a production build, stop the development

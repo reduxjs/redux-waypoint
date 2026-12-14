@@ -13,12 +13,11 @@ ordering a second tent. The demo keeps that order until the session ends or the 
 - Look up orders within the signed-in customer's history.
 
 Start with your checkout from Chapter 11 or run `node checkpoints/create.ts forms-and-validation orders`
-and open `.work/orders`. Stop the server. In the project root open
-[`checkpoints/completing-an-order`](../../examples/storefront/checkpoints/completing-an-order/).
+and open `.work/orders`. Stop the server while changing the routes.
 
 ## Show the final total
 
-Copy `orders.server.ts` and `components/OrderSummary.tsx` to the same paths in your copy.
+Open `orders.server.ts` and `components/OrderSummary.tsx` in your working copy.
 The first keeps orders grouped by customer and assigns a random order ID. The second is an
 ordinary component we can use with either the current cart or a saved order.
 
@@ -77,13 +76,23 @@ The last checks, save and cleanup run synchronously after the read. A second sub
 an empty cart and goes to the account. This works in one process. A real checkout needs a
 durable transaction and a way to recognize a repeated request.
 
-Replace everything from the default export onward with the `OrderButton` and `Review` components
-in the [finished review file](../../examples/storefront/checkpoints/completing-an-order/routes/review.tsx).
 Import `useFormStatus` from `react-dom` and `OrderSummary` from `../components/OrderSummary`.
-Notice how the view passes the server total to `OrderSummary`. Then it connects
-the button to `actions.place` through this form.
+Add this component above `Review`. Disabling the button gives immediate feedback. The server
+checks still matter when two tabs are open.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
+function OrderButton() {
+  const { pending } = useFormStatus()
+  return <button disabled={pending}>{pending ? 'Placing order…' : 'Pay with WayPal'}</button>
+}
+```
+
+Destructure `actions` alongside `data` in `Review`. Keep the shipping details. Insert the
+following below the **Edit shipping** link, inside `main`.
+
+```tsx title="routes/review.tsx" checkpoint="completing-an-order"
+<OrderSummary {...data.summary} />
+<p>Demo order only. No money will change hands.</p>
 <Form action={actions.place}>
   {(result) => (
     <>
@@ -164,9 +173,36 @@ export function loader({ context }: LoaderArgs<Module>) {
 }
 ```
 
-Replace the static “No orders yet” paragraph with the list in the
-[account component](../../examples/storefront/checkpoints/completing-an-order/routes/account.tsx).
-Keep the sign-out form. Only the ID and subtotal are needed for each history link.
+In `Account`, show the empty message only when there are no orders. Map the orders to
+links, keeping the existing sign-out form. Each link uses the full ID in its URL and a
+shorter label on screen. Here's the updated component.
+
+```tsx title="routes/account.tsx" checkpoint="completing-an-order"
+export default function Account({ data, actions }: RouteProps<Module>) {
+  return (
+    <main className="page narrow">
+      <title>Account | Waypoint Outfitters</title>
+      <h1>Welcome, {data.name}</h1>
+      <p>Demo account for this session only.</p>
+      <h2>Your orders</h2>
+      {data.orders.length === 0 && <p>No orders yet.</p>}
+      {data.orders.map((order) => (
+        <p key={order.id}>
+          <Link to="/orders/:orderId" params={{ orderId: order.id }}>
+            Order {order.id.slice(0, 8)} · USD {(order.subtotal / 100).toFixed(2)}
+          </Link>
+        </p>
+      ))}
+      <div className="actions">
+        <Link to="/cart">View cart</Link>
+        <Form action={actions.leave}>
+          <button>Sign out</button>
+        </Form>
+      </div>
+    </main>
+  )
+}
+```
 
 ## Try to order twice
 

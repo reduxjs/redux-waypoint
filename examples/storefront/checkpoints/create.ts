@@ -46,11 +46,15 @@ export function overlaysThrough(name: string, sequence = checkpoints) {
 
 // Copy only application sources. Build output, other working copies and the checkpoint tools stay behind.
 export const starterFiles = [
+  'cart.server.ts',
   'catalog.server.ts',
+  'components',
   'middleware.server.ts',
+  'orders.server.ts',
   'public',
   'routes',
   'routes.ts',
+  'session.server.ts',
   'storefront.css',
   'tsconfig.json',
   'tsconfig.node.json',

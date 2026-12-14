@@ -123,9 +123,9 @@ Run every `node checkpoints/create.ts` command in `waypoint-outfitters`. Run `pn
 `pnpm typecheck` inside the working copy. Stop Vite with Ctrl+C before switching copies.
 A new server starts with fresh sample data.
 
-Later chapters show just the parts of longer files that change. Keep the rest. When we supply
-a helper, copy it from the named folder under `waypoint-outfitters/checkpoints/` into the same
-relative path in your working copy. Those folders contain only the changes for one chapter.
+Later chapters show just the parts of longer files that change. Keep the rest. You'll find
+supporting code for the cart, sessions and orders in your working copy when you need it.
+Each folder under `waypoint-outfitters/checkpoints/` contains only that chapter's changes.
 Use the copy command when you want a whole running app.
 
 ## What you learned

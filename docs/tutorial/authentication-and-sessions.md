@@ -19,9 +19,8 @@ and open `.work/accounts`. Stop Vite. The changed files for this chapter are in
 
 ## Follow the cookie
 
-Remember the helper we installed with the cart? Open `middleware.server.ts`. Its first entry,
-`openSession`, runs for every application request. Replace `session.server.ts` with the supplied
-version from this chapter. Here's the part to look at first.
+Remember the helper we connected to the cart? Open `middleware.server.ts`. Its first entry,
+`openSession`, runs for every application request. Find it in the starter's `session.server.ts`.
 
 ```ts title="session.server.ts" checkpoint="authentication-and-sessions"
 export const openSession: RequestMiddleware = async ({ request, context }, next) => {
