@@ -28,6 +28,7 @@ export const checkpoints: Checkpoint[] = [
   { name: 'reusable-components', path: '/products/alder-2', content: 'Firefly Camp Lantern' },
   { name: 'authentication-and-sessions', path: '/sign-in', content: 'Continue as Robin' },
   { name: 'forms-and-validation', path: '/cart', content: 'Shopping cart' },
+  { name: 'completing-an-order', path: '/sign-in', content: 'Continue as Robin' },
 ]
 
 /** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */

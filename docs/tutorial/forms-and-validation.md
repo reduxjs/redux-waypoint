@@ -187,3 +187,5 @@ before continuing.
 You've connected server validation to a form that can redisplay an address or move on to
 review. Compare the four changed files and new review page using
 `node checkpoints/create.ts forms-and-validation check-eleven`.
+
+Continue to [12. Completing An Order](./completing-an-order.md).

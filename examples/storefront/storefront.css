@@ -479,3 +479,9 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+.receipt {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
