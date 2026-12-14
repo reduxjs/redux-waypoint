@@ -66,8 +66,6 @@ Keep guide pages directly in `guides/` alongside `index.md`. The headings below 
 - `middleware.md` orders application and route middleware, shares request context, and reports failures.
 - `authentication-and-authorization.md` connects the app's identity provider to middleware and checks access
   before loading private data.
-- `sessions-and-cookies.md` integrates application-managed sessions with the `Cookie` and `Set-Cookie` headers.
-  The [notebook's demo cookie](../examples/middleware/session.ts) is unsigned and unsuitable for real sign-in.
 - `responses-and-redirects.md` sets page status and headers, sends redirects, and returns native responses.
 - `document-rendering.md` chooses streaming or complete HTML and sets document attributes and a script nonce.
 

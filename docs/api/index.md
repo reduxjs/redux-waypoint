@@ -18,6 +18,7 @@ types used by a Waypoint application.
 | Read an enclosing route                | `useRouteData`, `RouteData`                                 |
 | Submit changes                         | `action`, `useAction`, `Form`, `ActionResult`, `FormResult` |
 | Set a page's status or send a redirect | `response`, `redirect`                                      |
+| [Use cookies](../guides/cookies.md)    | `createCookie`, `Cookie`, `CookieOptions`                   |
 | Share values during a request          | `createContextKey`, `RequestMiddleware`, `requestContext`   |
 | Configure the HTML document            | `documentRendering`, `documentAttributes`, `documentNonce`  |
 | Configure Redux                        | `defineStore`, `RouteState`                                 |

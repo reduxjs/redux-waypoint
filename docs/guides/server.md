@@ -15,8 +15,9 @@ three files.
 3. [Note middleware](../../examples/middleware/routes/note.tsx) checks ownership. It can answer with a
    `403` or `404` response before the loader runs.
 
-The [demo cookie](../../examples/middleware/session.ts) is unsigned. Anyone can edit it. A real application
-needs to verify the session before trusting the user's identity.
+The [demo cookie](../../examples/middleware/session.ts) holds a random ID. The notebook looks it up in
+its own in-memory Map. Anyone can choose a demo user without credentials. See [Reading and writing
+cookies](./cookies.md) for how to use `createCookie` in middleware, loaders and actions.
 
 To see a page render with a custom HTTP status, look at the [missing todo](../../examples/basic/routes/todo.tsx).
 For cache headers, see the [book catalog](../../examples/file-routing/routes/books/index.tsx).
