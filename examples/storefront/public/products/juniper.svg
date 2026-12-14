@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Juniper mummy sleeping bag with a fitted hood</title>
+  <ellipse cx="102" cy="176" rx="50" ry="6" fill="#163d32" opacity=".13"/>
+  <g transform="rotate(18 120 100)" stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M75 62q0-46 45-46t45 46q0 41-19 102-4 22-26 22t-26-22Q75 103 75 62z" fill="#447c74"/>
+    <ellipse cx="120" cy="49" rx="31" ry="22" fill="#163d32"/>
+    <path d="M91 48q20-18 54-9 12 21-17 30H99Z" fill="#28594c" stroke="none"/>
+    <path d="M76 65q41 17 88-7l-2 16q-40 24-84 6z" fill="#efb653"/>
+    <path d="M77 83q29 11 69 0l-13 85q-15 13-37-2z" fill="#75a699" stroke="none"/>
+    <path d="M80 99q42 15 80-7m-76 26q36 13 72-6m-67 25q33 11 63-5m-59 24q30 8 55-4" fill="none"/>
+    <path d="M154 64q-2 54-19 111m13-95 2 12" stroke-linecap="round" fill="none"/>
+    <path d="M96 166q28 7 48-4-3 22-24 22-19 0-24-18z" fill="#28594c" stroke="none"/>
+  </g>
+</svg>

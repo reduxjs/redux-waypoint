@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Meadow family tent with a rust orange rainfly</title>
+  <ellipse cx="120" cy="176" rx="106" ry="7" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M36 84 9 166m197-79 25 69" stroke="#cd8038"/>
+    <path d="M37 76 85 33l118 36 9 83-68 23-116-12z" fill="#75a699"/>
+    <path d="M85 33 204 67l8 85-68 23-8-93z" fill="#447c74"/>
+    <path d="M58 164V99q0-21 23-21t28 21l4 71z" fill="#163d32"/>
+    <path d="m83 78 5 90 25 2-4-71q-3-21-26-21z" fill="#28594c"/>
+    <path d="m155 93 38-10 3 35-38 10z" fill="#163d32"/>
+    <path d="m157 96 35-9 1 13-35 9z" fill="#ffdc87" stroke="none"/>
+    <path d="M22 85 83 28l77 8 57 39-79 21L83 52z" fill="#d96939"/>
+    <path d="M22 85 83 28l55 68L83 52z" fill="#ed9250"/>
+    <path d="m28 154 115 11 68-23 1 10-68 23-116-12z" fill="#163d32"/>
+    <path d="M50 65q31 8 61 6" fill="none" stroke="#fff9e9" stroke-dasharray="5 5"/>
+  </g>
+</svg>

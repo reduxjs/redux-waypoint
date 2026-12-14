@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Teal Firefly camp lantern with wire handle</title>
+  <ellipse cx="120" cy="177" rx="63" ry="7" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M70 76V52q0-40 50-40t50 40v24" fill="none" stroke-width="5"/>
+    <path d="M110 37h20v17h-20z" fill="#d96939"/>
+    <rect x="80" y="74" width="80" height="73" rx="9" fill="#efb653"/>
+    <path d="M89 80h58v60H89z" fill="#ffdc87" stroke="none"/>
+    <path d="M105 135q0-40 15-40t15 40" fill="#fff9e9" stroke="none"/>
+    <path d="M94 80v59m52-59v59M66 70q6-23 54-23t54 23z" fill="#447c74"/>
+    <rect x="63" y="69" width="114" height="12" rx="6" fill="#28594c"/>
+    <rect x="70" y="137" width="100" height="39" rx="11" fill="#447c74"/>
+    <path d="M82 166h76" stroke="#28594c" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="120" cy="155" r="12" fill="#d96939"/>
+    <path d="m120 155 6-9m-35-46v12" stroke="#fff9e9" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

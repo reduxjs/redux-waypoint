@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Cream Alder enamel mug with green mountain motif</title>
+  <ellipse cx="111" cy="172" rx="78" ry="8" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M162 78q52-14 52 27t-55 40v-13q41 0 41-27t-38-14z" fill="#447c74"/>
+    <path d="M39 67h132l-6 84q0 22-60 22t-60-22z" fill="#fff9e9"/>
+    <path d="M146 76h23l-5 75q-2 13-31 18 18-15 13-93z" fill="#e5d8bb" stroke="none"/>
+    <path d="M46 143q55 20 118 0v9q0 20-59 20t-59-20z" fill="#447c74"/>
+    <ellipse cx="105" cy="65" rx="70" ry="18" fill="#28594c"/>
+    <ellipse cx="105" cy="65" rx="61" ry="11" fill="#e5d8bb"/>
+    <g stroke="none">
+      <path d="M45 66q59-8 120 0-12 8-60 8t-60-8z" fill="#fff9e9"/>
+      <circle cx="119" cy="102" r="11" fill="#d96939"/>
+      <path d="m67 135 25-34 12 15 7-10 29 29z" fill="#28594c"/>
+      <path d="m84 117 8-11 9 12-7-3-3 4z" fill="#fff9e9"/>
+      <path d="m99 135 14-20 18 20z" fill="#75a699"/>
+    </g>
+  </g>
+</svg>

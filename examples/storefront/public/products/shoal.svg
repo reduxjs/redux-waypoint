@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Gold and green Shoal sandal with adjustable straps</title>
+  <ellipse cx="120" cy="159" rx="97" ry="7" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M48 112 33 70l14-4 15 43zm59-45 16 52h-14L94 73zm49 33 30 21 10-13-38-24z" fill="#28594c"/>
+    <path d="M29 121h182l4 12q-7 18-35 22h-28l-7-7-7 7h-22l-7-7H83l-6 8H58l-6-6-6 6H31l-6-9z" fill="#163d32"/>
+    <path d="M26 121q11-16 39-15l62 5q52-15 83-3 8 4 4 15-11 21-46 21H27z" fill="#447c74"/>
+    <path d="M26 121q11-16 39-15l62 5q52-15 83-3 8 4 4 11-25 17-80 13z" fill="#e1b476"/>
+    <path d="m43 119 12-6m7 7 10-6m7 8 10-6m80 7 17-11m-6 12 15-11" fill="none" stroke="#b85432"/>
+    <path d="m54 129 24-69 15 6-24 65zm39-59 14-6 30 57 8-37 19 5-8 48-30-1z" fill="#efb653"/>
+    <path d="M31 63q36-1 75-18l7 21q-32 15-80 17z" fill="#447c74"/>
+    <path d="m73 57 25-8 7 19-25 9z" fill="#fff9e9"/>
+    <path d="m81 61 12-4 2 7-12 4z" fill="#163d32"/>
+    <path d="m141 79 23 6-4 14-23-6z" fill="#df7549"/>
+  </g>
+</svg>

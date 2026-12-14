@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Rust orange Switchback daypack</title>
+  <ellipse cx="120" cy="177" rx="66" ry="7" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M103 39v-9a17 15 0 0 1 34 0v9h-8v-9a9 8 0 0 0-18 0v9z" fill="#447c74"/>
+    <path d="M62 88q0-58 58-58t58 58v62q0 26-25 26H87q-25 0-25-26z" fill="#b85432"/>
+    <path d="M73 155V93q0-53 47-53t47 53v62z" fill="#df7549"/>
+    <path d="M81 87q0-39 39-39t39 39" fill="none"/>
+    <path d="m107 75 13-13 13 13-13 13z" fill="#efb653"/>
+    <path d="M117 71v8m6-8v8"/>
+    <path d="M62 113h21v48H62q-6-17 0-48zm116 0h-21v48h21q6-17 0-48z" fill="#447c74"/>
+    <rect x="78" y="99" width="84" height="70" rx="16" fill="#ed9250"/>
+    <path d="M79 116q41 8 82 0m-70 3v10" fill="none"/>
+    <path d="M93 106h54" stroke="#fff9e9" stroke-linecap="round" opacity=".6"/>
+    <path d="M68 155h104q0 21-19 21H87q-19 0-19-21z" fill="#163d32"/>
+  </g>
+</svg>

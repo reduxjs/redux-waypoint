@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Gold Ridgeline solo tent with trekking poles</title>
+  <ellipse cx="120" cy="173" rx="108" ry="9" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M75 47 7 166M166 68l65 86" fill="none" stroke="#cd8038"/>
+    <path d="m18 156 57-109q54 18 91 21l48 79-76 28z" fill="#efb653"/>
+    <path d="M75 47q54 18 91 21l48 79-76 28Q100 88 75 47z" fill="#d96939"/>
+    <path d="m42 159 33-92 37 102z" fill="#28594c"/>
+    <path d="M75 67q12 90 37 102z" fill="#163d32"/>
+    <path d="M75 47q-27 73-57 109l24 3z" fill="#ffdc87"/>
+    <path d="m121 107 41-16 12 22-40 17z" fill="#447c74"/>
+    <path d="m118 109 44-18 8 13-45 17z" fill="#efb653"/>
+    <path d="M75 39v122m91-101v8" stroke-linecap="round"/>
+    <path d="m18 156 120 10 73-25 3 6-76 28-120-13z" fill="#163d32"/>
+  </g>
+</svg>

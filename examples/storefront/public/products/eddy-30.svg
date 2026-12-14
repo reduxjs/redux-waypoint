@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <title>Gold Eddy rolltop pack</title>
+  <ellipse cx="120" cy="177" rx="66" ry="7" fill="#163d32" opacity=".13"/>
+  <g stroke="#163d32" stroke-width="3" stroke-linejoin="round">
+    <path d="M77 59Q45 48 50 107t33 50l2-14q-14 3-17-39t19-27zm86 0q32-11 27 48t-33 50l-2-14q14 3 17-39t-19-27z"
+      fill="#447c74"/>
+    <path d="M62 44h116l-11 37 7 73q1 22-24 22H90q-25 0-24-22l7-73z" fill="#efb653"/>
+    <path d="m162 63-8 18 7 76h11l-7-76 7-18z" fill="#cd8038" stroke="none"/>
+    <path d="M64 34h112v16q-56 13-112 0z" fill="#447c74"/>
+    <rect x="54" y="22" width="132" height="20" rx="9" fill="#28594c"/>
+    <path d="M120 24v59" stroke-width="10"/>
+    <rect x="111" y="46" width="18" height="15" rx="3" fill="#fff9e9"/>
+    <path d="m70 102 99-17 5 69q1 22-24 22H90q-25 0-24-22z" fill="#447c74"/>
+    <path d="M86 105v15" stroke="#efb653" stroke-width="5" stroke-linecap="round"/>
+    <path d="m105 137 11-16 6 8 6-11 11 19z" fill="#fff9e9" stroke="none"/>
+    <path d="M66 151q54 7 108 0v4q0 21-24 21H90q-24 0-24-21z" fill="#163d32"/>
+  </g>
+</svg>
