@@ -107,10 +107,11 @@ Robin have different IDs. This is a demonstration of the sign-in flow. We haven'
 identity. A real authentication system would
 verify the person before putting a customer in the session.
 
-## Decide who gets in
+## Protect the account route
 
-Authorization asks a different question. May this visitor read this page? Here's the last
-function in the supplied `session.server.ts`.
+Authentication tells us who the visitor is. Authorization determines what they're allowed to
+do. For the account page, we want to redirect signed-out visitors before the loader runs.
+Look at the last function in `session.server.ts`.
 
 ```ts title="session.server.ts" checkpoint="authentication-and-sessions"
 export const requireCustomer: RequestMiddleware = ({ context }) => {
@@ -185,11 +186,15 @@ Replace the navigation block in that same file, keeping the wordmark above it.
 </nav>
 ```
 
-## Check both sides of the door
+## Test account access before and after sign-in
 
-Run `pnpm dev`. Add a pack, then type `/account` in the address bar. You should land at
-`/sign-in`. Continue as Robin and look for the cart count you already had. Visit `/account` in a private window. It
-should still redirect. Sign out in the first window and try the account URL again.
+Run `pnpm dev` and add a pack to your cart. Try opening `/account` a few different ways.
+
+1. While signed out, type `/account` in the address bar. You should land at `/sign-in`.
+2. Click **Continue as Robin**. You should see the account page with the same cart count.
+3. Open `/account` in a private window. That window has its own session, so it should still
+   take you to `/sign-in`.
+4. Sign out in the original window and open `/account` again. You should be back at sign-in.
 
 The links help the visitor find their way. Middleware enforces access even when someone skips
 the links. Signing out ends this demo identity and clears the cart. Restarting the process loses

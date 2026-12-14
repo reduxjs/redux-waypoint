@@ -56,15 +56,18 @@ enter the path directly in your editor's **Open Folder** dialog.
 local URL it prints, usually `http://localhost:5173/`. You should see the Waypoint Outfitters name, a
 tent by a lake, and the heading **Take the long way.**
 
-## Make it yours
+## Edit the homepage heading
 
-Open `routes/home.tsx` in your working copy. Replace the text inside `<h1>` with `Meet me at camp.`
-Save the file and watch the heading change in your browser. If it doesn't, check that you're editing
-`.work/my-shop/routes/home.tsx` and running the server from `.work/my-shop`.
+Leave Vite running and keep the homepage open in your browser. In your editor, open
+`routes/home.tsx` and find the `<h1>` that says “Take the long way.”
 
-Change the heading back and save again. We'll use the original homepage in the next chapter.
+Change the heading to “Meet me at camp.” and save the file. Vite updates the page in your
+browser as soon as you save. If you still see the old heading, check that the file you're
+editing and the terminal running Vite are both in `.work/my-shop`.
 
-## Find the homepage
+Undo the edit and save again. You should see “Take the long way.” back on the page.
+
+## How Waypoint finds the homepage
 
 How did Waypoint know to show that component at `/`? Open `routes.ts` in your copy. Here's the
 entire route configuration.

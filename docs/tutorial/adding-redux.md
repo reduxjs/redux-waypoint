@@ -87,7 +87,7 @@ useEffect(() => {
 product in the browser. A loader can run during a refresh, and a missing product shouldn't
 count. The effect uses the ID and the reducer handles repeated visits.
 
-## Put the names back
+## Show recently viewed products in the catalog
 
 In `routes/products.tsx`, import `type AppState` from `../store` and add `type SelectArgs` to
 the Waypoint import. After the loader, add this selector.

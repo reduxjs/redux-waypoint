@@ -94,13 +94,19 @@ The build is ready to run. Our demo store still makes important simplifications.
   An application middleware module can export `reportError` for server errors.
 - A real purchase needs actual payment processing. Our button only creates a demonstration order.
 
-## You built a storefront
+## You built a storefront!
 
-You connected URLs to pages, shared navigation across them, and loaded products and reviews
-at different speeds. You updated a cart on the server, validated shipping details and protected each
-customer's orders. Finally you used Redux for the small piece of browser history that needed it.
+Congratulations on finishing all 14 chapters! Remember when the biggest change we made
+to Waypoint Outfitters was editing the heading on the homepage?
 
-For your next project, explore the [routing guide](../guides/routing.md),
-[server guide](../guides/server.md), [deployment guide](../guides/deployment.md) and
-[runnable examples](../examples/index.md). Keep the [API reference](../api/index.md) handy when
-you need the exact name of an export.
+Think back to the weekend trip in Chapter 1. Now you can filter the catalog to tents,
+compare prices, read reviews, and find your way back to a tent you looked at earlier.
+You can even place a demo order and pull up the receipt in your account.
+
+You took Waypoint Outfitters from a single page to a working checkout, and you just ran
+the whole store from a production build. That's worth celebrating!
+
+When you're ready to build something of your own, the [runnable examples](../examples/index.md)
+and the guides to [routing](../guides/routing.md), [server requests](../guides/server.md),
+and [deployment](../guides/deployment.md) are good places to start. Keep the
+[API reference](../api/index.md) handy as you go.

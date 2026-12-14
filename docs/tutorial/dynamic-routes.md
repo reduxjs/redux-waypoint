@@ -16,7 +16,7 @@ Continue from `loading-data`. To start fresh, run `node checkpoints/create.ts lo
 from `waypoint-outfitters` and open `.work/details`. Stop Vite while changing the route list.
 All file paths in the steps below start at your working copy.
 
-## Name the changing part
+## Add a route parameter for the product ID
 
 Keep the existing children of the layout in `routes.ts`. Add this entry after the catalog route.
 
@@ -89,7 +89,7 @@ direction. It follows both return paths into the component, so TypeScript asks u
 Run `pnpm dev`. Open `/products/alder-2` directly. Then change just the last segment to
 `firefly` and finally to `missing`. Check the document status in the Network panel on refresh.
 
-## Give the names a destination
+## Link to the product
 
 In `routes/products.tsx`, add `Link` to the Waypoint import, keeping `type RouteProps`.
 Replace the product name's `h2` inside the list with this one.

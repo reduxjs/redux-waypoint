@@ -95,14 +95,17 @@ the field.
 The sort links use client navigation. Each `search` object describes the whole next query,
 so we include the current name and category. **Clear filters** links to the bare path.
 
-## Send someone a search
+## Reopen a filtered catalog in a new tab
 
-Search for `tent`, choose Tents, apply, and click **Price**. Copy the URL into a new tab.
-Try `/products?q=tent&category=Tents&sort=price` yourself. Choose **Name**, then try Back and
-Forward. Can you get an empty list by changing only `q` to `lantern`?
+Search for `tent`, choose **Tents**, click **Apply**, then sort by **Price**. Copy the address
+and open it in a new tab. At `/products?q=tent&category=Tents&sort=price`, you should see
+the same three tents with the Ridgeline Solo Tent first.
 
-The address now holds everything we need to reproduce the list. The loader turns those choices
-into results and the controls reflect the same choices.
+Now sort by **Name**. The Alder Two-Person Tent moves to the top. Use Back and Forward to
+switch between the two orders. Notice that the search term and category stay the same.
+
+What happens if you change just `q` to `lantern` in the address bar? The category is still
+Tents, so the list should be empty. Click **Clear filters** to see all 15 products again.
 
 Compare `routes/products.tsx` with the
 [working-with-urls copy](../../examples/storefront/checkpoints/working-with-urls/routes/products.tsx)

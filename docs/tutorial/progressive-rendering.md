@@ -68,7 +68,7 @@ reviews. The synchronous `select` function chooses only `product` for `data`. Th
 record, including its pending promise, remains available as `loaderData`. We don't need the
 first argument of `select` here.
 
-## Put the wait inside the page
+## Render reviews with Suspense
 
 Add `Suspense` and `use` to the React import. Insert this ordinary React component before
 `actions`. Its prop has the return type of our asynchronous helper.
