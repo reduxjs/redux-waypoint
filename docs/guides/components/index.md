@@ -1,5 +1,7 @@
 ---
 title: Components and rendering
+sidebar:
+  label: Components and Rendering
 ---
 
 - **Render a page for a URL.** The [todo detail route](../../../examples/basic/routes/todo.tsx) loads a

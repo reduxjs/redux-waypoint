@@ -1,0 +1,18 @@
+:root {
+  --waypoint-purple: #764abc;
+  --waypoint-lavender: #cbb4ff;
+  --waypoint-ink: #35205c;
+  --waypoint-font: ui-sans-serif, system-ui, sans-serif;
+
+  --sl-font: var(--waypoint-font);
+  --sl-content-width: 46rem;
+  --sl-color-accent-low: var(--waypoint-ink);
+  --sl-color-accent: #a77bea;
+  --sl-color-accent-high: var(--waypoint-lavender);
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f0e9ff;
+  --sl-color-accent: var(--waypoint-purple);
+  --sl-color-accent-high: var(--waypoint-ink);
+}

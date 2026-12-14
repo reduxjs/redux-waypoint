@@ -1,0 +1,5 @@
+{
+  "extends": ["astro/tsconfigs/strict", "../../tsconfig.base.json"],
+  "compilerOptions": { "types": ["node", "astro/client"] },
+  "include": ["astro.config.ts", "src/**/*.ts", "test/**/*.ts"]
+}

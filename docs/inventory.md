@@ -13,7 +13,7 @@ In `getting-started/`, keep these three entry points distinct.
 - `quick-start.md` introduces the programming model in 5 to 10 minutes on a single page. Define a route,
   load a record, render it, and follow a link. Use the default store.
 
-## Tutorial: Waypoint Essentials
+## Tutorial: Storefront App
 
 Build Waypoint Outfitters, an outdoor equipment store, in `tutorial/`. Each chapter starts with the
 previous chapter's app. Use this order for the eventual navigation or chapter metadata. Keep numbers

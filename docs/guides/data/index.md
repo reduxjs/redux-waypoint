@@ -1,5 +1,7 @@
 ---
 title: Loading and updating data
+sidebar:
+  label: Loading and Updating Data
 ---
 
 Start with the [contact editor](../../../examples/forms/routes/contact.tsx). In the same file, `loader` reads

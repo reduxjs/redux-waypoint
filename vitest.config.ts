@@ -8,7 +8,7 @@ process.env.VITEST_DISABLE_EXPERIMENTAL_LOG = '1'
 export default defineConfig({
   resolve: { tsconfigPaths: true, alias: sourceAliases },
   test: {
-    include: ['packages/*/test/**/*.test.ts'],
+    include: ['packages/*/test/**/*.test.ts', 'website/docs/test/**/*.test.ts'],
     // Browser suites start built servers with node:test and run under pnpm test:browser.
     exclude: [...configDefaults.exclude, 'packages/waypoint-vite/test/browser/**'],
     // Keep unexpected test output visible with Vitest's non-interactive reporter too.

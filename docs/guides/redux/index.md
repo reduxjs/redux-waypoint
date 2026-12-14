@@ -1,5 +1,7 @@
 ---
 title: Sharing state with Redux
+sidebar:
+  label: Redux Integration
 ---
 
 Try hiding completed todos, opening a todo, and returning to the list. The app remembers your preference

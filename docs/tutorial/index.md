@@ -1,5 +1,7 @@
 ---
-title: Waypoint Essentials
+title: 'Tutorial: Storefront App'
+sidebar:
+  order: 0
 ---
 
 In this planned tutorial, you'll build **Waypoint Outfitters**, an outdoor equipment store. You'll start
