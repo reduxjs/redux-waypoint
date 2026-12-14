@@ -47,7 +47,7 @@ We need the product to decide whether to render a page or return a 404. Once we 
 we can start loading reviews without waiting for them.
 
 ```tsx title="routes/product.tsx" checkpoint="progressive-rendering"
-export async function loader({ params }: LoaderArgs<Module>) {
+export async function loader({ params }: LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 

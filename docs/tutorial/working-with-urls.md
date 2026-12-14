@@ -24,7 +24,7 @@ how to view the same catalog. Waypoint puts those values in `search`.
 Add `type LoaderArgs` to the Waypoint import. Replace the loader, leaving `Module` in place.
 
 ```tsx title="routes/products.tsx" checkpoint="working-with-urls"
-export async function loader({ search }: LoaderArgs<Module>) {
+export async function loader({ search }: LoaderArgs) {
   const all = await listProducts()
   const categories = [...new Set(all.map((product) => product.category))]
   const q = typeof search.q === 'string' ? search.q.trim() : ''

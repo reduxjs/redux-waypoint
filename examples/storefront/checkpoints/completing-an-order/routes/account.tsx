@@ -5,7 +5,7 @@ import { shopper, signedIn, signOut } from '../session.server'
 
 type Module = typeof import('./account')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const customer = context.get(signedIn)
   const orders = ordersFor(customer.id).map(({ id, subtotal }) => ({ id, subtotal }))
   return { name: customer.name, orders }

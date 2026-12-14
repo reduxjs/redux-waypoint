@@ -6,7 +6,7 @@ import { type Shipping, shippingFields, validateShipping } from '../shipping'
 
 type Module = typeof import('./checkout')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const { cart, shipping } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   return { shipping: shipping ?? null }

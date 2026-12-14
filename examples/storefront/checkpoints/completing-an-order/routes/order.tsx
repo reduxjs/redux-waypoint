@@ -6,7 +6,7 @@ import { signedIn } from '../session.server'
 
 type Module = typeof import('./order')
 
-export function loader({ context, params }: LoaderArgs<Module>) {
+export function loader({ context, params }: LoaderArgs) {
   const customer = context.get(signedIn)
   const order = ordersFor(customer.id).find((item) => item.id === params.orderId)
   if (!order) return response({ order: null }, { status: 'not_found' })

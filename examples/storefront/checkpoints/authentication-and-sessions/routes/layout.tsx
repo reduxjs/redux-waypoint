@@ -6,7 +6,7 @@ import '../storefront.css'
 
 type Module = typeof import('./layout')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart), name: session.customer?.name ?? null }
 }

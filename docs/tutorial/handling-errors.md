@@ -91,7 +91,7 @@ If the product lookup itself throws, the route can't render its usual view. Add
 the price formatter.
 
 ```tsx title="routes/product.tsx" checkpoint="handling-errors"
-export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module>) {
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   return (
     <main className="page" role="alert">
       <h1>We couldn't load this product.</h1>

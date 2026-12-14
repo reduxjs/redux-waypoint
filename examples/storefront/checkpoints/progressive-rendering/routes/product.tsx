@@ -7,7 +7,7 @@ import { shopper } from '../session.server'
 
 type Module = typeof import('./product')
 
-export async function loader({ params }: LoaderArgs<Module>) {
+export async function loader({ params }: LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
@@ -60,7 +60,7 @@ export const actions = {
   }),
 }
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps<Module>) {
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   return (
     <main className="page" role="alert">
       <h1>We couldn't load this product.</h1>

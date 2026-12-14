@@ -70,7 +70,7 @@ Waypoint starts its loader when the page renders the recommendation. A card adde
 the browser can request its own data without loading the whole page again.
 
 ```tsx title="components/Recommendation.tsx" checkpoint="reusable-components"
-import type { ComponentProps, LoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 
 import { findProduct } from '../catalog.server'
 import ProductCard from './ProductCard'
@@ -78,7 +78,7 @@ import ProductCard from './ProductCard'
 type Module = typeof import('./Recommendation')
 type Inputs = { productId: string }
 
-export async function loader({ props }: LoaderArgs<Module, unknown, Inputs>) {
+export async function loader({ props }: ComponentLoaderArgs<Inputs>) {
   if (typeof props.productId !== 'string' || !props.productId) throw new Error('Missing product ID')
   const product = await findProduct(props.productId)
   if (!product) throw new Error('Unknown recommendation')
@@ -98,10 +98,10 @@ export default function Recommendation({ data }: ComponentProps<Module, Inputs>)
 }
 ```
 
-`Inputs` describes what a caller writes in JSX. The third type argument to `LoaderArgs`
-makes those values available as `props`. We use `unknown` for the store because the loader
-doesn't read it. An independent request can arrive from the browser, so check the ID at
-runtime and confirm the product exists.
+`Inputs` describes what a caller writes in JSX. A route loader reads the ID from the URL.
+Here the parent chooses the ID, so we use `ComponentLoaderArgs<Inputs>` to type `props.productId`.
+An independent request can arrive from the browser, so check the ID at runtime and confirm
+the product exists.
 
 `ComponentProps` tells the view about `data`. The starter includes `components/` in the app's
 TypeScript project and sets `jsxImportSource` to `@reduxjs/waypoint`. That lets TypeScript

@@ -4,7 +4,7 @@ import { findProduct } from '../catalog.server'
 
 type Module = typeof import('./product')
 
-export async function loader({ params }: LoaderArgs<Module>) {
+export async function loader({ params }: LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 

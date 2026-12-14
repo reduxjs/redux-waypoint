@@ -4,7 +4,7 @@ import { shopper } from '../session.server'
 
 type Module = typeof import('./review')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const { shipping, cart } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')

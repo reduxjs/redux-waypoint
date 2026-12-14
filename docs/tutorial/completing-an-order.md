@@ -25,7 +25,7 @@ In `routes/review.tsx`, import `readCart` from `../cart.server` and replace the 
 The customer layout already protects this page and the action we'll add next.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
-export async function loader({ context }: LoaderArgs<Module>) {
+export async function loader({ context }: LoaderArgs) {
   const { shipping, cart } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')
@@ -136,7 +136,7 @@ import { signedIn } from '../session.server'
 
 type Module = typeof import('./order')
 
-export function loader({ context, params }: LoaderArgs<Module>) {
+export function loader({ context, params }: LoaderArgs) {
   const customer = context.get(signedIn)
   const order = ordersFor(customer.id).find((item) => item.id === params.orderId)
   if (!order) return response({ order: null }, { status: 'not_found' })
@@ -171,7 +171,7 @@ only this customer's orders. An unknown ID and someone else's ID both get the sa
 In `routes/account.tsx` import `ordersFor` from `../orders.server`. Replace the loader.
 
 ```tsx title="routes/account.tsx" checkpoint="completing-an-order"
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const customer = context.get(signedIn)
   const orders = ordersFor(customer.id).map(({ id, subtotal }) => ({ id, subtotal }))
   return { name: customer.name, orders }

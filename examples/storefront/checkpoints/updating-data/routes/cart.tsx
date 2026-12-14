@@ -7,7 +7,7 @@ import { shopper } from '../session.server'
 
 type Module = typeof import('./cart')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   return readCart(context.get(shopper).cart)
 }
 

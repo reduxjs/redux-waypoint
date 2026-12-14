@@ -4,7 +4,7 @@ import { listProducts } from '../catalog.server'
 
 type Module = typeof import('./products')
 
-export async function loader({ search }: LoaderArgs<Module>) {
+export async function loader({ search }: LoaderArgs) {
   const all = await listProducts()
   const categories = [...new Set(all.map((product) => product.category))]
   const q = typeof search.q === 'string' ? search.q.trim() : ''

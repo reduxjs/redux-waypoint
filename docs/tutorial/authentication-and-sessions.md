@@ -154,7 +154,7 @@ import { shopper, signedIn, signOut } from '../session.server'
 
 type Module = typeof import('./account')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const customer = context.get(signedIn)
   return { name: customer.name }
 }
@@ -190,7 +190,7 @@ export default function Account({ data, actions }: RouteProps<Module>) {
 Finally, change the loader in `routes/layout.tsx`.
 
 ```tsx title="routes/layout.tsx" checkpoint="authentication-and-sessions"
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart), name: session.customer?.name ?? null }
 }

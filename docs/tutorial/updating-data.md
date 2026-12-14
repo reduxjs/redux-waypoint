@@ -43,7 +43,7 @@ In `routes/layout.tsx`, add `type LoaderArgs` to the Waypoint import. Import `co
 `../cart.server` and `shopper` from `../session.server`. After `type Module`, add this loader.
 
 ```tsx title="routes/layout.tsx" checkpoint="updating-data"
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart) }
 }
@@ -134,7 +134,7 @@ import { shopper } from '../session.server'
 
 type Module = typeof import('./cart')
 
-export function loader({ context }: LoaderArgs<Module>) {
+export function loader({ context }: LoaderArgs) {
   return readCart(context.get(shopper).cart)
 }
 ```
