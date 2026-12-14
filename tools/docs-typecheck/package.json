@@ -1,0 +1,22 @@
+{
+  "name": "waypoint-docs-typecheck",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@reduxjs/toolkit": "catalog:",
+    "@reduxjs/waypoint": "workspace:*",
+    "@reduxjs/waypoint-node": "workspace:*",
+    "@reduxjs/waypoint-server": "workspace:*",
+    "@reduxjs/waypoint-vite": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-rsc": "catalog:",
+    "markdown-it": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-redux": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}
