@@ -2,7 +2,7 @@
 
 | Example                                    | Application              | What it shows                                                                          |
 | ------------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
-| [`storefront`](storefront)                 | Waypoint Outfitters      | Tutorial checkpoints for shared navigation and a server-loaded product catalog         |
+| [`storefront`](storefront)                 | Waypoint Outfitters      | 14 tutorial checkpoints from a homepage to checkout, order history and Redux           |
 | [`basic`](basic)                           | Todo list                | Explicit routes, loaders, actions, `select`, Redux state and navigation                |
 | [`file-routing`](file-routing)             | Book catalog             | Routes discovered from files, shared layouts, dynamic parameters and validated search  |
 | [`rsc`](rsc)                               | Article reader           | Server-only components composed with interactive client components                     |

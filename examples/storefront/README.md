@@ -1,7 +1,7 @@
 # Waypoint Outfitters
 
 This is the starter for **Tutorial: Storefront App**. You'll turn one homepage into an outdoor
-equipment store. The illustrations, styling, and sample products are ready to use.
+equipment store. All 14 checkpoints share one installation.
 
 ## Download starter project
 
@@ -39,19 +39,36 @@ server, run `pnpm build`, then run `pnpm start`.
 From `waypoint-outfitters`, run `node checkpoints/create.ts <checkpoint> <new-folder>`. Choose the
 previous chapter's checkpoint to resume or the current chapter's checkpoint to compare your work.
 
-| Completed chapter        | Checkpoint              | What to look for                                        |
-| ------------------------ | ----------------------- | ------------------------------------------------------- |
-| 1. Getting Started       | `starter`               | Homepage at `/`                                         |
-| 2. Routes and Navigation | `routes-and-navigation` | Shared header and a catalog introduction at `/products` |
-| 3. Loading Data          | `loading-data`          | 15 products with prices and availability                |
+| Completed chapter               | Checkpoint                    | What to try                                              |
+| ------------------------------- | ----------------------------- | -------------------------------------------------------- |
+| 1. Getting Started              | `starter`                     | Run the homepage and make your first edit.               |
+| 2. Routes and Navigation        | `routes-and-navigation`       | Share a header between the homepage and catalog.         |
+| 3. Loading Data                 | `loading-data`                | Display products, prices and availability.               |
+| 4. Dynamic Routes               | `dynamic-routes`              | Give each product a URL and handle missing items.        |
+| 5. Working with URLs            | `working-with-urls`           | Share a filtered catalog sorted by price.                |
+| 6. Updating Data                | `updating-data`               | Change a cart and refresh the count in the header.       |
+| 7. Handling Errors              | `handling-errors`             | Recover from invalid quantities and failed lookups.      |
+| 8. Progressive Rendering        | `progressive-rendering`       | Show the product while its reviews load.                 |
+| 9. Reusable Components          | `reusable-components`         | Reuse catalog cards and load related gear independently. |
+| 10. Authentication and Sessions | `authentication-and-sessions` | Sign in as a demo customer and protect account pages.    |
+| 11. Forms and Validation        | `forms-and-validation`        | Correct a shipping form without losing the address.      |
+| 12. Completing an Order         | `completing-an-order`         | Place an order and revisit a private receipt.            |
+| 13. Adding Redux                | `adding-redux`                | Remember the last three products across pages.           |
+| 14. Going to Production         | `going-to-production`         | Build and run the store with the standalone server.      |
 
-For example, compare the routes in your copy with the completed catalog.
+To try the complete shop, run these commands from the project root after the initial install.
 
 ```sh
-node checkpoints/create.ts loading-data reference
-git diff --no-index .work/reference/routes .work/my-shop/routes
+node checkpoints/create.ts going-to-production finished
+cd .work/finished
+pnpm dev
 ```
 
-You can also compare the folders in your editor. To recover, copy back the files you need or continue
+Sign in with the demo button and use fictional shipping details. **Pay with WayPal** creates a
+demo order in the app. Restarting the server resets sessions, carts and orders. Signing out ends
+that demo identity.
+
+For a file comparison, run `git diff --no-index .work/finished/routes .work/my-shop/routes` from
+the project root. You can also compare the folders in your editor. To recover, copy back the files you need or continue
 in the fresh folder. The command refuses to replace an existing folder. Git ignores `.work/`, so keep
 a separate backup of changes you want to save.

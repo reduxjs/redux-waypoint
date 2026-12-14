@@ -22,9 +22,12 @@ can hide an earlier fix, so check later copies of a file when changing it.
    when adding an install requirement. Keep dependencies shared and leave generated copies out of Git.
 
 Chapter 1 ends at `starter`. Compare [Chapter 2](./routes-and-navigation/) with
-[Chapter 3](./loading-data/) to see how the second overlay replaces just the products page. Keep the
-last complete code block for each changed route file identical to its overlay. The example suite
-compares the two and builds the app with the real catalog module.
+[Chapter 3](./loading-data/) to see how the second overlay replaces just the products page. For a complete listing, keep the last named fence identical to the file.
+For changes to a longer route, mark each excerpt with `checkpoint="dynamic-routes"` (using the actual
+chapter name) and the file path in `title`. Include enough surrounding code to place it unambiguously.
+The [checker](../../../tools/docs-typecheck/README.md#storefront-excerpts) matches consecutive source
+lines and compiles the whole checkpoint. The smoke suite requires coverage of every changed route.
+Chapter 14 removes the delay in `reviews.server.ts` and leaves the streaming behavior intact.
 
 The [test fixtures](../../../test/fixtures/storefront) exercise file removal without adding tutorial
 steps. If the starter gains a new top-level source file or directory, add it to `starterFiles` in
@@ -49,7 +52,10 @@ node --test --test-name-pattern="fresh checkpoint loading-data builds" test/stor
 The [suite](../../../test/storefront.smoke.ts) creates a new directory under `examples/storefront/.artifacts/`
 for each build. It runs the copy's type check and production build with `node --run`, serves the result with
 `waypoint-server`, and checks the rendered HTML. It cleans up its temporary directories and leaves reader
-copies alone. The full suite also runs with `pnpm test:examples` after `pnpm build`.
+copies alone. Run `pnpm test:examples` after `pnpm build` for all 14 checkpoints.
+The [browser journey](../../../packages/waypoint-vite/test/browser/storefront.test.ts) runs once on
+the finished shop with `pnpm test:browser`. Use the application directory for each checkpoint when
+following the tutorial. The numbered chapter titles and sidebar order are independent of the filenames.
 
 To preview the unmodified starter, run `pnpm --dir examples/storefront dev`. To work on a checkpoint,
 run `node checkpoints/create.ts starter my-shop` from `examples/storefront/`, then run `node --run dev`

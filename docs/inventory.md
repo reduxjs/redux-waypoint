@@ -4,26 +4,8 @@ This is the contributor backlog. The [docs README](./README.md) links to the pag
 today. The filenames below are proposals, relative to the directory named in each section. Follow the
 [authoring conventions](./contributing.md) when turning a proposal into a page.
 
-## Tutorial: Storefront App
-
-Continue the [published tutorial](./tutorial/index.md) from the `loading-data` checkpoint. Use
-`sidebar.order` to number the remaining chapters and keep numbers out of the filenames.
-
-| Order | Chapter                     | File                             | What changes in the store                |
-| ----- | --------------------------- | -------------------------------- | ---------------------------------------- |
-| 4     | Dynamic Routes              | `dynamic-routes.md`              | Give each product a detail page.         |
-| 5     | Working with URLs           | `working-with-urls.md`           | Share a filtered catalog by URL.         |
-| 6     | Updating Data               | `updating-data.md`               | Add an item to the cart.                 |
-| 7     | Handling Errors             | `handling-errors.md`             | Handle a missing product or failed load. |
-| 8     | Progressive Rendering       | `progressive-rendering.md`       | Stream slower product details.           |
-| 9     | Reusable Components         | `reusable-components.md`         | Reuse a product card.                    |
-| 10    | Authentication and Sessions | `authentication-and-sessions.md` | Remember a signed-in shopper.            |
-| 11    | Forms and Validation        | `forms-and-validation.md`        | Check a shipping address.                |
-| 12    | Completing an Order         | `completing-an-order.md`         | Place an order and show confirmation.    |
-| 13    | Adding Redux                | `adding-redux.md`                | Share a preference across pages.         |
-| 14    | Going to Production         | `going-to-production.md`         | Build and serve the store.               |
-
-The **Pay with WayPal** button completes the order and shows the confirmation page. No payment service is involved.
+All 14 [storefront chapters](./tutorial/index.md) are published. Follow the
+[checkpoint instructions](../examples/storefront/checkpoints/README.md) when changing the store.
 
 ## Guides
 
