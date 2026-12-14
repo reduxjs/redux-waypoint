@@ -41,6 +41,10 @@ jobs:
       # Check formatting, linting, types, and tests.
       - run: pnpm check
 
+      # Generate the static documentation and validate its links once on the default Node version.
+      - run: pnpm docs:build
+        if: matrix.node == ''
+
       # Build and validate the tarballs, then serve a fixture with the packed runner.
       - run: pnpm pack:check
 
