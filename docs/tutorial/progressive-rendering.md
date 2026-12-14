@@ -117,3 +117,5 @@ error inside the helper's `try` block. Undo that edit after checking the product
 Our loader starts both reads, `select` limits the main view's dependencies, and React
 waits at the point of use. Compare `reviews.server.ts` and `routes/product.tsx` with
 `node checkpoints/create.ts progressive-rendering check-eight`.
+
+Continue to [9. Reusable Components](./reusable-components.md).
