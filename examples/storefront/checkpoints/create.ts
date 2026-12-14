@@ -21,6 +21,7 @@ export const checkpoints: Checkpoint[] = [
   { name: 'routes-and-navigation', path: '/products', content: 'Gear catalog' },
   { name: 'loading-data', path: '/products', content: 'Switchback 22L Daypack' },
   { name: 'dynamic-routes', path: '/products/switchback-22', content: 'A compact pack' },
+  { name: 'working-with-urls', path: '/products?category=Tents&sort=price', content: 'Ridgeline Solo Tent' },
 ]
 
 /** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */

@@ -317,3 +317,43 @@ button:hover,
     gap: 0.5rem;
   }
 }
+
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--muted);
+  border-radius: 0.35rem;
+  padding: 0.6rem 0.75rem;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+.filters,
+.sort {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-block: 1.5rem;
+}
+.filters {
+  align-items: end;
+}
+.filters label:first-child {
+  flex: 1 1 16rem;
+}
+.filters a {
+  padding-block: 0.7rem;
+}
+.sort [aria-current='true'] {
+  color: var(--accent);
+  font-weight: 750;
+  text-decoration-thickness: 2px;
+}

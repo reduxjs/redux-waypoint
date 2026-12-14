@@ -108,3 +108,5 @@ for the URL. Try opening two products in separate tabs and use **Back to catalog
 One route can serve all 15 products. The URL identifies the record, and the loader decides
 whether it exists. Compare your three changed files with the [completed chapter](../../examples/storefront/checkpoints/dynamic-routes/)
 or run `node checkpoints/create.ts dynamic-routes check-four` at the project root.
+
+Continue to [5. Working with Urls](./working-with-urls.md).
