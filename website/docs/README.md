@@ -26,8 +26,8 @@ Starlight also omits pages with `draft: true` from production.
 
 The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections and guide categories. Each
 `section()` uses Starlight's automatic discovery with paths relative to this workspace. Add new categories there.
-Use `sidebar.label` for a shorter navigation label and `sidebar.order` for a reading sequence. Getting Started and
-Waypoint Essentials reserve order 0 for their introductions. Start chapters at 1 and keep numbers out of filenames.
+Use `sidebar.label` for a shorter navigation label and `sidebar.order` for a reading sequence. The introductions to
+**Getting Started** and **Tutorial: Storefront App** use order 0. Start chapters at 1 and keep numbers out of filenames.
 
 Link to the actual file, for example `[Routing](../guides/routing/index.md#file-based-routing)`. The
 [remark plugin](./src/links.ts) resolves relative links from the source page, checks local targets, and converts

@@ -1,5 +1,5 @@
 ---
-title: Waypoint Essentials
+title: 'Tutorial: Storefront App'
 sidebar:
   order: 0
 ---

@@ -12,7 +12,7 @@ also runnable if you want to try them.
 ## Where to start
 
 - Follow a request through a single page in [Getting started](./getting-started/index.md).
-- Preview [Waypoint Essentials](./tutorial/index.md), a tutorial about building an outdoor equipment store.
+- Preview [Tutorial: Storefront App](./tutorial/index.md) to see what you'll build for Waypoint Outfitters.
 - Browse the [guides](./guides/index.md) for tasks like nesting routes or handling a form.
 - Look up packages, functions, types, and module conventions in the [API reference](./api/index.md).
 - Explore the [runnable examples](./examples/index.md). Each has something to try and a file to read.
