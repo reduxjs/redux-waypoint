@@ -4,15 +4,6 @@ This is the contributor backlog. The [documentation home](./index.md) links to t
 today. The filenames below are proposals, relative to the directory named in each section. Follow the
 [authoring conventions](./README.md) when turning a proposal into a page.
 
-## Getting Started
-
-In `getting-started/`, keep these three entry points distinct.
-
-- `introduction.md` explains the connection between a URL, a route module, server data, and a React view.
-- `installation.md` covers prerequisites, packages, Vite setup, and starting the development server.
-- `quick-start.md` introduces the programming model in 5 to 10 minutes on a single page. Define a route,
-  load a record, render it, and follow a link. Use the default store.
-
 ## Tutorial: Storefront App
 
 Build Waypoint Outfitters, an outdoor equipment store, in `tutorial/`. Each chapter starts with the
