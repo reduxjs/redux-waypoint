@@ -21,12 +21,11 @@
     "test:watch": "vitest --watch",
     "typecheck": "pnpm build:packages && pnpm -r run typecheck && tsc -p tsconfig.tools.json && node tools/docs-typecheck/index.ts",
     "website:build": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website build",
-    "website:bundle": "pnpm dlx esbuild@0.28.2 website/worker/index.ts --bundle --platform=node --format=esm --target=es2022 --minify --outfile=website/worker/dist/worker.mjs",
     "website:dev": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website dev",
     "website:start": "pnpm --filter waypoint-website start",
     "website:test": "node --test test/website.smoke.ts",
     "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck",
-    "website:worker": "pnpm website:build && pnpm docs:build && pnpm website:test && pnpm website:bundle && node website/worker/build.ts"
+    "website:worker": "pnpm build:packages && pnpm docs:build && pnpm --filter waypoint-website build:worker && pnpm website:test"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
