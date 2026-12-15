@@ -4,44 +4,43 @@ sidebar:
   order: 3
 ---
 
-We can reach the catalog two ways. A shopper might click **Catalog** on the homepage or open
-`/products` from a bookmark. Either way, we need the same list of products. Let's make the route
-responsible for getting it.
+Open the catalog from the homepage, then paste its URL into a fresh tab. In both cases
+Waypoint knows to render `Products`. How do we make sure that component also has the
+products it needs, whichever way we got there?
 
-## What you'll learn
-
-- How to read data on the server with a route's `loader`.
-- How `RouteProps` connects the loader's return value to the component's `data` prop.
-- How to show products, prices, and availability, including what to show when the catalog is empty.
+We'll give the route a server function called a **loader**. We'll start by displaying a
+count, follow the data from the loader into our component's props, and then turn the count
+into a grid of products.
 
 ## Start with the catalog page
 
-Continue in the working copy from [Chapter 2](./routes-and-navigation.md). If you need a fresh copy,
-run these commands from `waypoint-outfitters` after [setting up the starter](./getting-started.md#start-the-storefront).
+Keep using the copy from [Chapter 2](./routes-and-navigation.md). If you're starting here,
+[set up the starter](./getting-started.md#start-the-storefront) and run these commands
+from `waypoint-outfitters`.
 
 ```sh
 node checkpoints/create.ts routes-and-navigation my-catalog
 cd .work/my-catalog
 ```
 
-Run `pnpm dev` in the copy you're using. Open `/products` and look for **Gear catalog**. We'll only
-change `routes/products.tsx` in this chapter.
+Run `pnpm dev` in your working copy and open `/products`. We'll only edit `routes/products.tsx`.
 
 ## Where should we load the products?
 
-You may have written a component that starts a fetch in an effect, stores the result in React state,
-and renders again when the request finishes. For this page, we already know when we'll need the
-products. As soon as Waypoint matches `/products`, it can start reading the catalog on the server.
+If you've fetched data from a React component before, you might be thinking about an effect
+that runs when `Products` mounts. We'd need a URL to fetch from, a place to keep the result,
+and something to display until it arrives.
 
-The starter's `catalog.server.ts` exports an asynchronous function called `listProducts`. It reads
-the sample data that came with the app. In a store with a database, this is where we'd put the query.
+But we already know which page the shopper is asking for when Waypoint matches the URL.
+Why wait for the component to mount in the browser before we start reading the catalog?
 
-To have Waypoint call that function for us, we'll export a **loader** from the route module. Let's
-first make sure the data gets all the way to the component by showing a count.
+Open `catalog.server.ts`. At the bottom you'll find an async function called `listProducts`.
+That's the function we'll call from our loader. The sample returns a fresh copy of an array.
+In an app with a database, you could put the query in that same function.
 
 ## Count the products
 
-Replace `routes/products.tsx` with this version.
+Replace `routes/products.tsx` with the following.
 
 <!-- typecheck
 ```ts title="catalog.server.ts" group="count"
@@ -72,43 +71,42 @@ export default function Products({ data }: RouteProps<Module>) {
 }
 ```
 
-Save the file and reload `/products`. You should see **We carry 15 products.** Go home and click
-**Browse gear**. You should see the same count.
+Save and refresh the catalog. You should see “We carry 15 products.” Go home and follow
+**Browse gear**. There's the same count again.
 
-Follow the value from one function to the other.
+Take a closer look at the two exports. Waypoint calls `loader` on the server when it loads
+this route. We're awaiting the array because we want it ready when the component renders.
+The loader returns a **record**, an object with named fields. We called the field `products`,
+so the component reads it from `data.products`.
 
-1. Waypoint runs `loader` on the server for the matched route.
-2. `await listProducts()` gives us the array we need before we render the list.
-3. The loader returns a **record**, an object with named fields. We put the array in a field
-   called `products` so the component can read it as `data.products`.
-
-We didn't need a separate API endpoint, a loading effect, or a second copy of the list in component
-state. Effects are still useful for things like connecting a browser widget to the page. Here, the
-URL already tells Waypoint when to load the data.
+If you open the catalog in a new tab, the count is already in the HTML. If you follow
+**Browse gear**, Waypoint gets the loader result as part of that navigation. Either way,
+we don't have to start a fetch from an effect or keep a second copy of the products in
+React state. We'll use an effect later for something we can only observe in the browser.
 
 ### See what TypeScript knows
 
-Hover over `data.products` in your editor. TypeScript knows it's an array of `Product` objects.
-Where did that type come from?
+Hover over `data.products`. Your editor should show `Product[]`, even though we didn't
+import `Product` or write a props interface.
 
-Just as in our layout, `Module` is the type of this file's exports. This time the file exports a
-`loader`, so `RouteProps<Module>` can infer the shape of `data` from what the loader returns.
-
-Try changing `return { products }` to `return { items: products }`. Your editor should flag
-`data.products` because the field is now named `items`. Undo that change before continuing.
+Remember the `Module` type from our layout? This module exports a loader, so
+`RouteProps<Module>` can use its return type to work out what's inside `data`. Try changing
+`return { products }` to `return { items: products }`. TypeScript should point you to the
+old field name in the component. Undo the edit before you continue.
 
 ## Show the gear
 
-Open `catalog.server.ts` and look at the first product. The Switchback daypack costs `7900` cents.
-We want the shopper to see `$79.00`. We'll use `Intl.NumberFormat` to format US dollars and divide
-the price by 100 before formatting it.
+Look at the first record in `catalog.server.ts`. The Switchback daypack costs `7900` cents.
+We'll divide by 100 and use `Intl.NumberFormat` to display `$79.00`. The illustration is
+already in `public/products/`, and the `image` field holds the URL we need.
 
-Each product has an image in `public/products/` and an inventory count. A tent with zero units left
-still belongs in the catalog. We'll label it **Out of stock**. An empty catalog needs a different
-message because there are no products to show at all.
+There's one detail worth thinking about before we write the JSX. If a tent sells out, we
+still want shoppers to be able to see it. If the catalog itself is empty, we need to say
+so in place of the grid. Those are two different decisions, one for the list and one for
+each item.
 
-Replace `routes/products.tsx` with the complete file below. The loader stays the same. We're adding
-a price formatter and replacing the count with a list.
+Here's the complete `routes/products.tsx`. Keep the imports, module type and loader. Add
+the price formatter and replace the component.
 
 <!-- typecheck
 ```ts title="catalog.server.ts" group="catalog"
@@ -168,48 +166,44 @@ export default function Products({ data }: RouteProps<Module>) {
 }
 ```
 
-The starter's stylesheet arranges the list in a grid. Each image sits next to a heading with the
-product's name, so we used an empty `alt` to avoid repeating the name for screen readers.
+The stylesheet takes care of the grid. Each heading already tells the shopper which
+product they're looking at, so the illustration has an empty `alt` to avoid announcing
+the same name twice.
 
 ### Check the result
 
-- Open `/products` directly. Look for the **Switchback 22L Daypack** at **$79.00**.
-- Find the **Ridgeline Solo Tent**. It's out of stock, but you can still see its picture and price.
-- Narrow your browser window. The grid should adapt without making you scroll sideways.
+Find the Switchback pack and check its price. Then find the Ridgeline Solo Tent. Its
+inventory is zero, so you should see **Out of stock** next to its price. Narrow the
+window to see how the list fits a smaller screen.
 
-To try the empty state, temporarily add `products.length = 0` just before `return { products }` in
-the loader. The sample function returns a fresh array, so this only empties the copy for this
-request. Save and refresh. You should see the message in place of the grid. Remove the line, save,
-and refresh again to bring the products back.
+To try the empty catalog, temporarily add `products.length = 0` just before the loader's
+`return`. Save and refresh. Since `listProducts` gives us a fresh array, we've only emptied
+the copy for this request. Remove the line and reload to get the products back.
 
 ## What reaches the browser?
 
-The `.server.ts` suffix keeps the catalog module on the server. Waypoint's Vite plugin separates
-the loader from the component, even though we wrote them in the same file.
+The `.server.ts` suffix keeps the catalog module on the server. Waypoint's Vite plugin
+also keeps the loader there, even though it lives in the same file as the React component.
 
-The **result** of the loader does reach the browser. Consider the daypack. We display “In stock”,
-but we returned the entire product, including the exact number available. A shopper could read that
-number even though we didn't print it on the page.
+What about the exact number of daypacks in stock? We only displayed “In stock”, but we
+returned the entire product. The browser received the inventory count too.
 
-All the sample fields are public. If your database includes a supplier's cost or an internal note,
-choose the fields you want to share before returning the record. Leaving a field out of the JSX
-doesn't keep it private.
+That's fine for our sample catalog. If your product records include a supplier's cost or a
+private note, choose the fields you're willing to share **before returning the record**.
+Leaving a field out of the JSX doesn't keep it private.
 
-## What you learned
+## Compare your catalog
 
-We used a server loader to get the products whenever Waypoint matches `/products`. TypeScript followed
-the record we returned into `data`, and the same component handles a full catalog, an unavailable
-item, and an empty list.
-
-Stop the development server and run `pnpm typecheck` in your working copy. To compare your result
-with the [completed `loading-data` checkpoint](../../examples/storefront/checkpoints/loading-data/),
-run this command from `waypoint-outfitters`.
+Stop Vite and run `pnpm typecheck`. To check your version against the completed chapter,
+run this from the project root.
 
 ```sh
 node checkpoints/create.ts loading-data chapter-three
 ```
 
-Compare your `routes/products.tsx` with `.work/chapter-three/routes/products.tsx`. You can also run
-`pnpm dev` in `.work/chapter-three` to try the completed catalog.
+Compare your page with `.work/chapter-three/routes/products.tsx`. You can run `pnpm dev`
+from either copy.
 
-Continue to [4. Dynamic Routes](./dynamic-routes.md).
+So far one URL has been enough to load the whole list. What if you want to bookmark just
+the tent you're considering? We'll give each product its own URL in
+[4. Dynamic Routes](./dynamic-routes.md).

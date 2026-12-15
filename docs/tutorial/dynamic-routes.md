@@ -4,35 +4,44 @@ sidebar:
   order: 4
 ---
 
-The catalog shows what a tent costs. Before buying one, I'd like to read its description and send
-a friend a link. Let's give every product a permanent address using a single new page.
+Find the Alder Two-Person Tent in the catalog. We can see the price and whether it's in
+stock, but there's a description in the product record that we haven't shown anywhere yet.
+Let's give the tent a page where we can read it.
 
-## What you'll learn
+We could add a route for `/products/alder-2`. What would we do for the other 14 products?
+Since the page should work the same way for each of them, we'll write one route that
+matches all 15 URLs and use part of the path to decide which record to load.
 
-- Match a changing part of a path and read it in a loader.
-- Build a link with a parameter and render a useful 404 page.
-
-Continue from `loading-data`. To start fresh, run `node checkpoints/create.ts loading-data details`
-from `waypoint-outfitters` and open `.work/details`. Stop Vite while changing the route list.
-All file paths in the steps below start at your working copy.
+Start with `loading-data`. For a fresh copy, run `node checkpoints/create.ts loading-data details`
+at the project root and open `.work/details`. Stop Vite while we change the route list.
 
 ## Add a route parameter for the product ID
 
-Keep the existing children of the layout in `routes.ts`. Add this entry after the catalog route.
+In `routes.ts`, add this entry after the catalog route, inside the same layout.
 
 ```ts title="routes.ts" checkpoint="dynamic-routes"
 route('products/:productId', './routes/product.tsx'),
 ```
 
-The colon marks a **route parameter**. The name that follows becomes a key in `params`. At
-`/products/alder-2`, Waypoint gives the loader
-`params.productId` with the value `'alder-2'`. Even a segment like `42` arrives as a string.
-Our catalog already uses string IDs.
+The colon marks a **route parameter**. Waypoint matches one segment of the path and puts
+its value in `params` under the name we chose. Here's what our loader will see.
+
+| Address             | `params.productId` |
+| ------------------- | ------------------ |
+| `/products/alder-2` | `'alder-2'`        |
+| `/products/firefly` | `'firefly'`        |
+| `/products/42`      | `'42'`             |
+
+Even the last value is a string. Our catalog uses string IDs, so we can pass the value
+straight to `findProduct` once we've checked that it's there.
 
 ## Look up the product
 
-Create `routes/product.tsx`. The starter supplies `findProduct`. It can return `undefined`,
-so decide what someone following an old link should see before reading any product fields.
+Matching a URL doesn't tell us whether the item exists. Someone could type any of those
+three addresses, and our catalog only has records for the first two. What should the
+person who opens the third one see?
+
+Create `routes/product.tsx`. Notice the singular filename. `products.tsx` still handles the list.
 
 ```tsx title="routes/product.tsx" checkpoint="dynamic-routes"
 import { Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
@@ -81,18 +90,23 @@ export default function ProductPage({ data }: RouteProps<Module>) {
 }
 ```
 
-`LoaderArgs` describes what Waypoint passes to the loader. `RouteProps` works in the other
-direction. It follows both return paths into the component, so TypeScript asks us to handle
-`null`. The `response` helper lets us render that case inside the store while sending an HTTP
-404 on a direct visit. The component still reads `data.product`.
+`LoaderArgs` describes the information Waypoint gives the loader. `RouteProps<Module>`
+describes what the view receives after the loader runs.
 
-Run `pnpm dev`. Open `/products/alder-2` directly. Then change just the last segment to
-`firefly` and finally to `missing`. Check the document status in the Network panel on refresh.
+For a missing product, we'd like to keep the header and give the shopper a way back to
+the catalog. `response` lets us return a record for the page to render and set the HTTP
+status of the document. Here `'not_found'` gives us a 404. TypeScript includes `null` in
+the type of `data.product`, which is why we handle that case before reading the name or price.
+
+Start Vite with `pnpm dev` and open `/products/alder-2`. Try the other two addresses in
+the table. On the last one, refresh with the Network panel open. You should see both a
+404 document response and our own product-not-found page.
 
 ## Link to the product
 
-In `routes/products.tsx`, add `Link` to the Waypoint import, keeping `type RouteProps`.
-Replace the product name's `h2` inside the list with this one.
+Let's make those URLs easier to visit. In `routes/products.tsx`, change the type-only
+import to `import { Link, type RouteProps } from '@reduxjs/waypoint'`. Replace the
+`h2` inside the list with this one.
 
 ```tsx title="routes/products.tsx" checkpoint="dynamic-routes"
 <h2>
@@ -102,17 +116,17 @@ Replace the product name's `h2` inside the list with this one.
 </h2>
 ```
 
-The template names the same parameter as the route. Try renaming the key in `params`
-to `id`. TypeScript can tell from `to` that the link needs `productId`. Change it back.
-[Registering the route list](../guides/typescript.md) is optional if you also want to check
-templates against your configuration. `Link` fills in the value and encodes it
-for the URL. Try opening two products in separate tabs and use **Back to catalog** on either page.
+Look at the link for the first pack in your browser's Elements panel. Its `href` ends in
+`/products/switchback-22`. We supplied a template and an ID, and `Link` filled in the
+segment and encoded the value.
 
-## What you learned
+Try changing the key in `params` from `productId` to `id`. TypeScript can tell from the
+template that `productId` is required. Change it back. If you also want TypeScript to check
+templates against your route list, you can [register the routes](../guides/typescript.md).
 
-One route can serve all 15 products. The URL identifies the record, and the loader decides
-whether it exists. Compare your three changed files with the
-[completed chapter](../../examples/storefront/checkpoints/dynamic-routes/)
-or run `node checkpoints/create.ts dynamic-routes check-four` at the project root.
+Open two products in separate tabs, then follow **Back to catalog**. If your links or the
+missing-product page behave differently, run `node checkpoints/create.ts dynamic-routes check-four`
+from the project root and compare `routes.ts` and the two product modules.
 
-Continue to [5. Working with URLs](./working-with-urls.md).
+Now we can link to one tent or to everything in the store. In [5. Working with URLs](./working-with-urls.md)
+we'll make it possible to link to just the tents, with the least expensive one first.
