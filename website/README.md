@@ -40,7 +40,7 @@ to browse between sites locally.
 It renders on the server. [Request middleware](app/middleware.server.ts) reads the theme
 cookie and sets the document's language and color preference before first paint.
 The [theme switcher](app/components/ThemeSwitcher.tsx) is the only interactive component.
-Choosing System clears the override and lets CSS follow the device.
+Choosing Auto clears the override and lets CSS follow the device.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)

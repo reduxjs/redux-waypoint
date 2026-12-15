@@ -11,7 +11,7 @@ export default function ThemeSwitcher({ theme }: { theme: string }) {
           document.cookie = `waypoint-theme=${value}; Path=/; Max-Age=${lifetime}; SameSite=Lax`
         }}
       >
-        <option value="system">System</option>
+        <option value="system">Auto</option>
         <option value="light">Light</option>
         <option value="dark">Dark</option>
       </select>

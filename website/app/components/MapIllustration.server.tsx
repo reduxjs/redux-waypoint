@@ -41,7 +41,7 @@ export default function MapIllustration() {
             </text>
           </g>
           <path d="M-6 -158L0 -172L6 -158Z" stroke="none" fill="var(--marker)" />
-          <image href="/redux-waypoint-compass.svg" width="380" height="380" x="-190" y="-180" />
+          <image href="/redux-waypoint-compass.svg" width="380" height="380" x="-190" y="-190" />
         </g>
       </svg>
     </div>
