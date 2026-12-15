@@ -4,27 +4,42 @@ sidebar:
   order: 10
 ---
 
-Our cart already remembers a visitor. Now we'll give that visitor a private account page.
-We'll use a sample customer named Robin. You never need to supply a password.
+Try opening the store in two tabs. Open the cart in one, add a pack from a product
+page in the other, then refresh the cart. There's your pack. Now open the cart in a
+private window. Where did the pack go?
 
-## What you'll learn
+We've been relying on the server to recognize a returning shopper since Chapter 6.
+Let's follow a request through the code that makes that work. Then we'll use what we
+learn to give each shopper an account page and decide who can open it.
 
-- Follow a cookie through application middleware into request context.
-- Protect a route before its loaders or actions run.
-- Change the session and redirect after signing in or out.
-
-Continue from `reusable-components` or run `node checkpoints/create.ts reusable-components accounts`
-and open `.work/accounts`. Stop Vite. The changed files for this chapter are in
-[authentication-and-sessions](../../examples/storefront/checkpoints/authentication-and-sessions/).
+Continue with your copy from Chapter 9, or run
+`node checkpoints/create.ts reusable-components accounts` at the project root and open
+`.work/accounts`. Run `pnpm dev` if you'd like to try the experiment above.
 
 ## Follow the cookie
 
-Remember the helper we connected to the cart? Open `middleware.server.ts`. Its first entry,
-`openSession`, runs for every application request. Find it in the starter's `session.server.ts`.
+In your browser's developer tools, find the cookies for the storefront under Application
+or Storage. You should see one named `outfitters`. Its value looks like a random string.
+How can the server tell which products are in your cart from that?
+
+Open `session.server.ts`. These lines were already in the starter.
+
+```ts title="session.server.ts" checkpoint="authentication-and-sessions"
+const sessionId = createCookie('outfitters')
+const sessions = new Map<string, Session>()
+```
+
+`createCookie` gives us a way to read and write a named cookie. We chose to put just an
+ID in it. The ID is a key into `sessions`, where the server keeps the cart and, soon, the
+customer. The two tabs send the same cookie. A private window has its own cookies, so
+the server gives it a different cart.
+
+Here's where those pieces come together. Remember adding `openSession` to the middleware
+in Chapter 6? Find it near the bottom of the same file.
 
 ```ts title="session.server.ts" checkpoint="authentication-and-sessions"
 export const openSession: RequestMiddleware = async ({ request, context }, next) => {
-  const cookie = request.headers.get('Cookie')?.match(/(?:^|; *)outfitters=([^;]+)/)?.[1]
+  const cookie = sessionId.get(request)
   const existing = cookie ? sessions.get(cookie) : undefined
   const session: Session = existing ?? { cart: new Map() }
   const before = session.customer
@@ -39,27 +54,40 @@ export const openSession: RequestMiddleware = async ({ request, context }, next)
 
     const id = randomUUID()
     sessions.set(id, session)
-    const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : ''
-    result.headers.append('Set-Cookie', 'outfitters=' + id + '; Path=/; HttpOnly; SameSite=Lax' + secure)
+    sessionId.set(result.headers, id, { secure: new URL(request.url).protocol === 'https:' })
   }
   return result
 }
 ```
 
-The cookie contains a random ID. The server looks it up, creates an empty cart for an unknown
-visitor, and puts the session in `context`. The context lasts one request. The map behind the
-cookie lasts across requests. We import the same `shopper` key everywhere because keys match
-by identity.
+Read this function in two parts, with `await next()` in the middle.
 
-`await next()` lets the matched routes run. On the way back we prevent caching personalized
-responses and set a fresh ID for a new session or a change in identity. `HttpOnly` keeps the
-cookie out of page scripts. `SameSite=Lax` limits cross-site sends, and we use `Secure` over
-HTTPS. Use HTTPS in production.
+1. On the way in, `sessionId.get(request)` reads the cookie. If the server doesn't
+   recognize it, we start with an empty cart. We put the session in the request's
+   `context` under the `shopper` key, then let Waypoint run the rest of the middleware
+   and the matched routes.
+2. On the way out, we have a response. We tell caches to skip storing this shopper's
+   page. If we started a session or the customer changed, we retire the old ID and
+   write a new one to the response with `sessionId.set`. The browser will send that
+   ID on its next request.
 
-## Sign in without credentials
+The context lasts for one request. The session can live through many of them. That's
+why we can change the ID at sign-in and keep the cart that the shopper was using all
+along. We import the same `shopper` key wherever we need it because context keys are
+matched by identity.
 
-Create `routes/sign-in.tsx`. `Form` connects the submit button to an action. We'll work with
-fields in the next chapter.
+> The cookie defaults to `Path=/`, `HttpOnly` and `SameSite=Lax`. It works across the
+> store, page scripts can't read it, and the browser limits when it sends it across
+> sites. We set `Secure` for HTTPS requests so we can also run the demo over local HTTP.
+> Treat the ID as private. Anyone who has a copy can use that session.
+
+## Sign in as a sample customer
+
+We could spend an entire tutorial on verifying someone's identity. We'll use the
+starter's `signIn` function to skip that part. It creates a demo customer named Robin
+on the server. Two shoppers may see the same name, but they get different customer IDs.
+
+Stop the dev server while we add the new routes. Create `routes/sign-in.tsx`.
 
 ```tsx title="routes/sign-in.tsx" checkpoint="authentication-and-sessions"
 import { action, Form, redirect, type RouteProps } from '@reduxjs/waypoint'
@@ -94,28 +122,32 @@ export default function SignIn({ actions }: RouteProps<Module>) {
 }
 ```
 
-`signIn` creates a fresh demo identity on the server and keeps the cart. Two visitors named
-Robin have different IDs. This is a demonstration of the sign-in flow. We haven't proved anyone's
-identity. A real authentication system would verify the person before putting a customer in the session.
+When we used `Form` for search, we asked the browser to visit a URL with a new query
+string. Signing in changes the session, so here we give `Form` an action. Clicking
+**Continue as Robin** submits a POST. We don't need any fields to choose the sample
+customer, which is why the handler's input is `undefined`.
+
+After updating the session, the action returns a `redirect`. When Waypoint loads
+`/account`, the browser will already have the new cookie.
 
 ## Protect the account route
 
-Authentication tells us who the visitor is. Authorization determines what they're allowed to
-do. For the account page, we want to redirect signed-out visitors before the loader runs.
+What if someone types `/account` into the address bar without signing in? We could
+check the session in the account loader, but we'll also need to check it when someone
+submits an action on that page. And pretty soon we'll want the same rule at checkout.
 
-The account is the first page that needs a signed-in customer. Checkout and order history
-will need the same check. Let's group those pages under one **pathless layout** so each new
-page can inherit the rule.
-
-Add these two entries after the cart in `routes.ts`, inside the existing storefront layout.
+This is a good use for another layout. In `routes.ts`, add these entries after the cart
+inside the storefront layout.
 
 ```ts title="routes.ts" checkpoint="authentication-and-sessions"
 route('sign-in', './routes/sign-in.tsx'),
 layout('./routes/customer.tsx', [route('account', './routes/account.tsx')]),
 ```
 
-The sign-in page stays public. The new layout adds no URL segment, so the account is still at
-`/account`. Create `routes/customer.tsx`.
+The sign-in page stays public. Anything we put inside the new layout will share its
+middleware. Like the layout we used for the header, it adds nothing to the URL.
+
+Create `routes/customer.tsx`.
 
 ```tsx title="routes/customer.tsx" checkpoint="authentication-and-sessions"
 import { redirect, type RequestMiddleware, type RouteProps } from '@reduxjs/waypoint'
@@ -138,14 +170,18 @@ export default function CustomerLayout({ children }: RouteProps<Module>) {
 }
 ```
 
-The component returns `children` unchanged. This layout shares a request check instead of
-adding more UI. When Waypoint matches `/account`, the application middleware opens the
-session, then `requireCustomer` checks it. A redirect stops the request before any loaders run.
-Otherwise the middleware sets `signedIn` for the rest of the request.
+Why does the component just return `children`? We already have the header we want.
+What we need to share this time is the access check. When a request matches
+`/account`, `openSession` runs first. If `requireCustomer` returns a redirect,
+Waypoint stops there. Otherwise it puts the customer in context and lets the
+request continue.
 
-Create `routes/account.tsx`. The loader can now read `signedIn` directly. Posting the sign-out
-form runs the same middleware before the `leave` action. The server checks access even if
-someone sends the request without opening the page first.
+**Authentication** establishes who a visitor is. That's the part we're simulating with
+Robin. **Authorization** decides what that person can do. Here we require a signed-in
+customer. Later we'll also check which orders that customer is allowed to see.
+
+Create `routes/account.tsx`. Notice how the loader can rely on `signedIn`. Even if
+somebody submits the sign-out form directly, the same middleware runs before `leave`.
 
 ```tsx title="routes/account.tsx" checkpoint="authentication-and-sessions"
 import { action, Form, Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
@@ -187,7 +223,13 @@ export default function Account({ data, actions }: RouteProps<Module>) {
 }
 ```
 
-Finally, change the loader in `routes/layout.tsx`.
+## Show the account in the header
+
+We'd like Robin to be able to reach this page from anywhere in the store. The
+header also appears on public pages, where the customer might be signed out. Can
+you see why the layout loader should read `shopper` here instead of `signedIn`?
+
+In `routes/layout.tsx`, replace the loader with this one.
 
 ```tsx title="routes/layout.tsx" checkpoint="authentication-and-sessions"
 export function loader({ context }: LoaderArgs) {
@@ -196,7 +238,7 @@ export function loader({ context }: LoaderArgs) {
 }
 ```
 
-Replace the navigation block in that same file, keeping the wordmark above it.
+Replace the `nav` in that file, keeping the wordmark above it.
 
 ```tsx title="routes/layout.tsx" checkpoint="authentication-and-sessions"
 <nav aria-label="Main">
@@ -209,18 +251,21 @@ Replace the navigation block in that same file, keeping the wordmark above it.
 
 ## Test account access before and after sign-in
 
-Run `pnpm dev` and add a pack to your cart. Try opening `/account` a few different ways.
+Run `pnpm dev` again and add a pack to your cart. While you're signed out, type
+`/account` in the address bar. You should end up at `/sign-in`.
 
-1. While signed out, type `/account` in the address bar. You should land at `/sign-in`.
-2. Click **Continue as Robin**. You should see the account page with the same cart count.
-3. Open `/account` in a private window. That window has its own session, so it should still
-   take you to `/sign-in`.
-4. Sign out in the original window and open `/account` again. You should be back at sign-in.
+With the cookie visible in developer tools, click **Continue as Robin**. Look at
+the ID again. It changed, and yet the header on the account page still says **Cart (1)**.
+Now sign out. That ends this demo identity and clears the cart.
+Try the account URL again to check that the middleware still protects it.
 
-The links help the visitor find their way. Middleware enforces access even when someone skips
-the links. Signing out ends this demo identity and clears the cart. Restarting the process loses
-all sessions. A real store needs verified accounts, expiring sessions and shared durable storage.
+If you restart the server you'll lose every session. A real store would verify
+the customer's identity and keep expiring sessions in storage that all its servers
+can use. For this project we can already follow a request from the cookie to the
+account page and see where the server enforces access.
 
-Compare with `node checkpoints/create.ts authentication-and-sessions check-ten`.
+To compare your work, run `node checkpoints/create.ts authentication-and-sessions check-ten`
+at the project root.
 
-Continue to [11. Forms and Validation](./forms-and-validation.md).
+We're ready to let Robin check out. We'll start by asking for a shipping address in
+[11. Forms and Validation](./forms-and-validation.md).

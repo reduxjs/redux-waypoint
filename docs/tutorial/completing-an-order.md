@@ -4,25 +4,26 @@ sidebar:
   order: 12
 ---
 
-After placing an order, a shopper should be able to refresh the confirmation page without
-ordering a second tent. The demo keeps that order until the session ends or the server restarts.
+Robin's ready to place an order. We'll show the contents of the cart and the
+total on the review page, then show the same items and total on the receipt.
+There's a catch. By the time we display the receipt, the cart should be empty.
 
-## What you'll learn
+Let's decide which information to save when Robin clicks the button, give the
+receipt its own URL and make sure only the customer who placed the order can
+open it.
 
-- Recheck an order on the server, save it once, and redirect to a URL you can reload.
-- Look up orders within the signed-in customer's history.
-
-Start with your checkout from Chapter 11 or run `node checkpoints/create.ts forms-and-validation orders`
-and open `.work/orders`. Stop the server while changing the routes.
+Continue from Chapter 11, or run `node checkpoints/create.ts forms-and-validation orders`
+and open `.work/orders`. Stop the dev server while we change the routes.
 
 ## Show the final total
 
-Open `orders.server.ts` and `components/OrderSummary.tsx` in your working copy.
-The first keeps orders grouped by customer and assigns a random order ID. The second is an
-ordinary component we can use with either the current cart or a saved order.
+Open the starter's `components/OrderSummary.tsx`. The props type,
+`Awaited<ReturnType<typeof readCart>>`, might look a little intimidating. Read
+it from the inside out. What does `readCart` return? A promise. What do we get
+when we await it? The items and subtotal we displayed on the cart page in Chapter 6.
+We can pass that same result straight to this component.
 
 In `routes/review.tsx`, import `readCart` from `../cart.server` and replace the loader.
-The customer layout already protects this page and the action we'll add next.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 export async function loader({ context }: LoaderArgs) {
@@ -33,10 +34,25 @@ export async function loader({ context }: LoaderArgs) {
 }
 ```
 
+We'll use `OrderSummary` twice, once with this loader's data and once with a copy
+we save when Robin places the order. Open `orders.server.ts` to see how the starter
+keeps those copies. Each customer has a list of orders, and `saveOrder` assigns a
+new ID to each one.
+
 ## Turn the cart into an order
 
-Add `action`, `Form` and `response` to the Waypoint import. Import `saveOrder` from
-`../orders.server` and add `signedIn` to the session import. Insert this export after the loader.
+It's tempting to send the items and the total we just displayed back to the
+server when Robin clicks the button. But how would the server know if someone had
+edited the price? Even if nobody touched it, the store could have run out of tents
+while Robin was deciding.
+
+We already have everything we need on the server. The customer layout tells us
+who's signed in. The session holds the address and cart. We can read the catalog
+again when we get the request.
+
+In `routes/review.tsx`, add `action`, `Form` and `response` to the Waypoint import.
+Import `saveOrder` from `../orders.server` and add `signedIn` to the import from
+`../session.server`. Insert this action after the loader.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 export const actions = {
@@ -67,18 +83,21 @@ export const actions = {
 }
 ```
 
-The button sends no prices, quantities or customer ID. We read the current cart again, using
-the catalog's prices and checking for unavailable items. Our catalog has fixed sample stock.
-It doesn't reserve units across shoppers. Editing the cart in another tab changes what gets
-ordered, so a real store would also check that the shopper approved the latest version.
+Notice where the last `await` is. While we're reading the cart, another request
+could finish placing the order. When we get back, we check that the same customer
+is still signed in and that there's still a checkout to complete. Then we check
+the items and quantities, save the order and clear the cart and shipping details
+without pausing again. A second submission for that checkout will find an empty cart.
 
-The last checks, save and cleanup run synchronously after the read. A second submission finds
-an empty cart and goes to the account. This works in one process. A real checkout needs a
-durable transaction and a way to recognize a repeated request.
+That's enough for our single server process. The sample stock is fixed, and we
+order whatever is in the cart when we read it. A real store would also verify
+that the shopper approved the latest cart, reserve stock and save the order in a
+transaction, and recognize a repeat submission across servers.
 
-Import `useFormStatus` from `react-dom` and `OrderSummary` from `../components/OrderSummary`.
-Add this component above `Review`. Disabling the button gives immediate feedback. The server
-checks still matter when two tabs are open.
+### Let Robin place the order
+
+Import `useFormStatus` from `react-dom` and the default export `OrderSummary` from
+`../components/OrderSummary`. Add this component above `Review`.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 function OrderButton() {
@@ -87,8 +106,11 @@ function OrderButton() {
 }
 ```
 
-Destructure `actions` alongside `data` in `Review`. Keep the shipping details. Insert the
-following below the **Edit shipping** link, inside `main`.
+**Pay with WayPal** is just the label on our demo button. All it does is submit
+the order to our own action. There's no payment service involved.
+
+Destructure `actions` alongside `data` in `Review`. Keep the address and add this
+below the **Edit shipping** link, inside `main`.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 <OrderSummary {...data.summary} />
@@ -109,12 +131,17 @@ following below the **Edit shipping** link, inside `main`.
 </Form>
 ```
 
-**Pay with WayPal** is simply the submit button. No payment service is involved.
+Remember the `unanswered` result from Chapter 7? This is a particularly good
+example of why we'd want to check before trying again. The server could have
+saved the order even if the connection dropped before we got the receipt.
 
-## Give the receipt an address
+## Load a receipt by its URL
 
-In `routes.ts`, add the order route after `review` inside the customer layout. The protected
-part of the tree should now look like this.
+We've used a dynamic route for a product before. A receipt works much the same
+way, with one important difference. Anyone can look up a tent. Knowing an order
+ID shouldn't let someone see what another customer bought.
+
+In `routes.ts`, add the order route after `review` inside the customer layout.
 
 ```ts title="routes.ts" checkpoint="completing-an-order"
 layout('./routes/customer.tsx', [
@@ -164,11 +191,15 @@ export default function Confirmation({ data }: RouteProps<Module>) {
 }
 ```
 
-The layout checks that a customer is signed in. We still need to check which orders
-that customer can see. An order ID identifies a record. It doesn't grant permission to read it. The loader searches
-only this customer's orders. An unknown ID and someone else's ID both get the same 404.
+The middleware checks that we have a customer. The loader takes care of ownership
+by searching only that customer's orders. Someone else's order ID gets the same
+404 as an ID that doesn't exist.
 
-In `routes/account.tsx` import `ordersFor` from `../orders.server`. Replace the loader.
+## Find an order again
+
+In `routes/account.tsx`, import `ordersFor` from `../orders.server` and replace the
+loader. We only need enough information to build a list of links. There's no
+reason to send a whole collection of shipping addresses to the browser.
 
 ```tsx title="routes/account.tsx" checkpoint="completing-an-order"
 export function loader({ context }: LoaderArgs) {
@@ -178,9 +209,9 @@ export function loader({ context }: LoaderArgs) {
 }
 ```
 
-In `Account`, show the empty message only when there are no orders. Map the orders to
-links, keeping the existing sign-out form. Each link uses the full ID in its URL and a
-shorter label on screen. Here's the updated component.
+Replace the `Account` component below the sign-out action. We've kept the empty
+message for new customers and shortened each order number for display. Follow
+the `params` prop to see which ID goes in the URL.
 
 ```tsx title="routes/account.tsx" checkpoint="completing-an-order"
 export default function Account({ data, actions }: RouteProps<Module>) {
@@ -209,14 +240,31 @@ export default function Account({ data, actions }: RouteProps<Module>) {
 }
 ```
 
-## Try to order twice
+## Try placing the same order twice
 
-Run `pnpm dev`. Sign in, add a tent, and use fictional shipping details. Open the review
-in two tabs. Submit in one, then the other. Look for a zero cart count and a single entry
-in your account. Refresh the confirmation URL. Sign in separately in a private window and
-paste the URL there to check the 404.
+Run `pnpm dev`, put a tent in your cart and go through checkout with a fictional
+address. When you reach `/review`, open the same URL in a second tab. Leave that
+tab alone for a moment.
 
-A mutation changed the server's records. A redirect took us to a page that only reads them.
-Compare your result with `node checkpoints/create.ts completing-an-order check-twelve`.
+In the first tab, click **Pay with WayPal**. Check the order number and the cart
+count, then refresh. Did you just buy another tent?
 
-Continue to [13. Adding Redux](./adding-redux.md).
+Open **All orders**. There should be one entry. When you submitted the form, the
+browser sent a POST to the review page. The action saved the order and redirected
+you to `/orders/` followed by the new ID. By the time you clicked Refresh, the
+browser was asking for that receipt with a GET. You could refresh it all afternoon
+without ever calling `place` again.
+
+Now click **Pay with WayPal** in the second tab. This time you really _are_ submitting
+the form again. The server should send you to your account, where you'll still
+find just one order. That's the check for an empty cart doing its job.
+
+Finally, open the order from the account page and copy its URL. Sign in separately
+in a private window and paste the URL there. Even though both accounts say “Robin”,
+you should see **Order not found**.
+
+Compare with `node checkpoints/create.ts completing-an-order check-twelve` at the
+project root. You've now taken a shopper all the way from browsing to a saved order.
+
+We've given Robin a history of past orders. A short history of products would
+also come in handy while browsing. We'll add one in [13. Adding Redux](./adding-redux.md).
