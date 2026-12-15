@@ -1,0 +1,44 @@
+@import '../shared/tokens.css';
+@import '../shared/plex.css';
+
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--paper);
+  font-family: var(--font-body);
+}
+
+h1 {
+  color: var(--ink);
+  font-family: var(--font-heading);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  &::before {
+    content: '';
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid;
+    border-inline-start-width: 0.55rem;
+    box-sizing: border-box;
+    border-radius: 50%;
+  }
+
+  select {
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+    min-height: 2.75rem;
+    border: none;
+  }
+}

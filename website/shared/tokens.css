@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light dark;
+
+  --paper: light-dark(#faf9f6, #1b1822);
+  --surface: light-dark(#fff, #24202e);
+  --ink: light-dark(#261b3d, #f6f1ff);
+  --text: light-dark(#35313d, #e0dce8);
+  --muted: light-dark(#665f72, #bdb5cb);
+  --grid: light-dark(#e3dfe7, #41394f);
+  --accent: light-dark(#764abc, #c8a9fc);
+  --accent-hover: light-dark(#593294, #e0ccff);
+  --on-accent: light-dark(#fff, #261b3d);
+  --tint: light-dark(#ede6fa, #35294a);
+  --marker: light-dark(#d94a45, #ff7873);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

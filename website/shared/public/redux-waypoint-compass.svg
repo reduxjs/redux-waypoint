@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254" role="img" aria-labelledby="title">
+  <title id="title">Redux Waypoint</title>
+  <defs>
+    <filter id="needle-shadow" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+  <g id="loops" fill="#60299c">
+    <path d="M433.8 489.3 C411.5 370.6 509.0 263.4 623.9 262.4 C741.9 263.0 830.3 371.3 812.7 479.7 Q792.0 456.6 768.1 436.3 C758.2 362.7 697.2 305.9 623.6 305.6 C545.3 306.8 482.7 363.6 475.2 446.3 Q451.1 465.0 433.8 489.3Z"/>
+    <path d="M401.5 556.0 C334.7 583.2 290.9 651.0 289.2 722.4 C289.7 823.2 370.7 911.1 472.9 910.6 C517.5 910.3 560.6 893.9 586.8 867.5 Q559.6 861.3 529.8 848.5 C442.9 894.8 337.6 823.1 337.5 722.0 C337.5 678.7 359.5 638.8 392.1 614.6 Q395.7 583.8 401.5 556.0Z"/>
+    <path d="M847.6 553.9 C915.6 582.4 960.7 648.8 962.7 722.7 C963.1 828.2 877.2 911.6 778.2 911.6 C730.6 910.5 689.1 893.2 663.9 867.3 Q691.4 860.8 721.1 849.1 C812.2 896.6 915.5 821.1 914.9 722.2 C913.7 687.3 898.7 650.9 874.6 628.1 L853.3 590.1 Q851.9 575.5 847.6 553.9Z"/>
+  </g>
+  <g id="dial">
+    <ellipse cx="625.2" cy="628.4" rx="216.9" ry="223.4" fill="#622b9f"/>
+    <ellipse cx="625.8" cy="627.9" rx="189.5" ry="195.9" fill="white"/>
+    <ellipse cx="625.9" cy="627.8" rx="177.1" ry="183.6" fill="#e6d7fc"/>
+  </g>
+  <g id="nodes" fill="#60299c" stroke="white" stroke-width="11.8">
+    <ellipse cx="525.7" cy="441.4" rx="45.3" ry="45.1"/>
+    <ellipse cx="823.8" cy="637.1" rx="45.3" ry="45"/>
+    <ellipse cx="486.2" cy="786.6" rx="45.1" ry="45"/>
+  </g>
+  <g id="needle">
+    <path d="M524 742 L609 597 L742 494 L652 638Z" transform="translate(11 16)" fill="#261535" opacity=".39" filter="url(#needle-shadow)"/>
+    <path d="M524 742 L609 597 L652 638Z" fill="#632ba0"/>
+    <path d="M524 742 L630 617 L652 638Z" fill="#481b79"/>
+    <path d="M742 494 L609 597 L652 638Z" fill="#f44343"/>
+    <path d="M742 494 L630 617 L652 638Z" fill="#da292e"/>
+    <ellipse cx="629.8" cy="617.5" rx="24.5" ry="24.2" fill="#60299c" stroke="white" stroke-width="9.6"/>
+  </g>
+</svg>

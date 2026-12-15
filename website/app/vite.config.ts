@@ -4,5 +4,6 @@ import { defineConfig } from 'vite'
 import { routes } from './routes'
 
 export default defineConfig({
+  publicDir: '../shared/public',
   plugins: [waypoint({ routes })],
 })
