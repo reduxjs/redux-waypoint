@@ -23,6 +23,7 @@
     "website:build": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website build",
     "website:dev": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website dev",
     "website:start": "pnpm --filter waypoint-website start",
+    "website:test": "node --test test/website.smoke.ts",
     "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck"
   },
   "devDependencies": {

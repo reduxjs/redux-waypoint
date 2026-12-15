@@ -25,6 +25,7 @@ and the root `packageManager` field and regenerate the lockfile.
 | `pnpm pack:check`                   | Build, pack, and validate the actual npm tarballs                 |
 | `pnpm clean`                        | Remove ignored files inside workspace packages                    |
 
+To work on the homepage, see the [website guide](website/README.md).
 For documentation changes, follow the [authoring guide](docs/contributing.md) and the
 [site development instructions](website/docs/README.md).
 
