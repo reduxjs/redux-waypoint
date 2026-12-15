@@ -2,6 +2,7 @@ packages:
   - 'packages/*'
   - 'examples/*'
   - 'tools/docs-typecheck'
+  - 'website/app'
   - 'website/docs'
 
 linkWorkspacePackages: false
@@ -31,6 +32,7 @@ catalog:
   react-dom: 19.3.1
   react-redux: 9.3.1
   rsc-html-stream: ~0.0.8
+  shiki: 4.6.1
   starlight-links-validator: 0.27.2
   tsdown: 0.23.7
   typescript: 7.0.2
