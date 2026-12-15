@@ -24,7 +24,8 @@
     "website:dev": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website dev",
     "website:start": "pnpm --filter waypoint-website start",
     "website:test": "node --test test/website.smoke.ts",
-    "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck"
+    "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck",
+    "website:worker": "pnpm build:packages && pnpm docs:build && pnpm --filter waypoint-website build:worker && pnpm website:test"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",

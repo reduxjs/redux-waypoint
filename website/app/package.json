@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
+    "build:worker": "vite build --mode cloudflare",
     "dev": "vite",
     "start": "waypoint-server",
     "typecheck": "tsc -b"
@@ -18,6 +19,7 @@
     "shiki": "catalog:"
   },
   "devDependencies": {
+    "@reduxjs/waypoint-cloudflare": "workspace:*",
     "@reduxjs/waypoint-vite": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",

@@ -59,3 +59,27 @@ files from Fontsource under the SIL Open Font License. The sans and serif famili
 variable weight files and code uses regular weight. Keep the accompanying licenses when
 updating the fonts. The [compass SVG](shared/public/redux-waypoint-compass.svg) is served
 unchanged from Vite’s public directory.
+
+## Deploy waypoint.reduxjs.org
+
+Run `pnpm website:worker` from the repository root. It builds the framework packages and Starlight, runs
+Vite in Cloudflare mode, and checks the homepage against the generated docs. The
+[Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the server and client outputs
+according to [vite.config.ts](app/vite.config.ts). The ordinary `pnpm website:build` still works without
+building Starlight.
+
+From the repository root, inspect the build with the Cloudflare CLI before publishing:
+
+```sh
+cd website/app/dist
+cf deploy --prebuilt --dry-run
+```
+
+To publish, authenticate with the Cloudflare account that owns `reduxjs.org`. From the same directory,
+run `cf deploy --prebuilt`. This updates the production Worker. Deployment is manual and requires no
+Cloudflare credentials in the repository or CI.
+
+Check [the homepage](https://waypoint.reduxjs.org/), [Getting Started](https://waypoint.reduxjs.org/docs/getting-started/introduction/)
+and [the tutorial](https://waypoint.reduxjs.org/docs/tutorial/). Confirm the theme survives a reload
+and the tutorial starter ZIP downloads. To roll back, select the previous version in the Worker's
+Deployments tab.
