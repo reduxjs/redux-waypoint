@@ -22,7 +22,7 @@ function recordResults(page: Page) {
 }
 
 function results(page: Page) {
-  return page.evaluate('window.formResults')
+  return page.evaluate('window.formResults.map(({ field, ...answer }) => answer)')
 }
 
 /** Open a project and wait until the app hydrates, so its forms submit through Waypoint. */
@@ -125,6 +125,12 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
 
         // React reset the form, and the field's default is the name the action preserved.
         assert.equal(await nameField.inputValue(), tooLong)
+        assert.equal(await nameField.getAttribute('aria-describedby'), 'rename-result')
+        assert.deepEqual(await page.evaluate("window.formResults[0].field('name')"), {
+          value: tooLong,
+          values: [tooLong],
+          error: 'Use at most 40 characters.',
+        })
         assert.equal(await focusedField(page), 'name')
         assert.equal(await text(page, '#project-name'), 'Project invalid')
         assert.equal(record.refreshes, 0)
@@ -136,6 +142,8 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
 
         assert.equal(await text(page, '#project-name'), 'Apollo')
         assert.equal(await nameField.inputValue(), '')
+        assert.equal(await nameField.getAttribute('aria-invalid'), 'false')
+        assert.equal(await nameField.getAttribute('aria-describedby'), null)
         assert.equal(await focusedField(page), 'name')
 
         await page.keyboard.type('Orion')
@@ -573,6 +581,12 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       const answered = page.waitForResponse((response) => response.request().method() === 'POST')
       await name.press('Enter')
       assert.equal((await answered).status(), 422)
+
+      // Check the server's markup before any client code can supply the field result.
+      await waitForText(page, '#rename-result', 'Enter a name.')
+      assert.equal(await name.getAttribute('aria-invalid'), 'true')
+      assert.equal(await name.inputValue(), '   ')
+
       scripts.resolve()
       await hydrated(page)
       await waitForText(page, '#rename-result', 'Enter a name.')
@@ -608,6 +622,17 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
           values: { name: ['First', 'Second'] },
         },
       ])
+      assert.equal(await page.getByLabel('New name').inputValue(), '')
+      assert.deepEqual(await page.evaluate("window.formResults[0].field('name')"), {
+        value: undefined,
+        values: ['First', 'Second'],
+        error: 'Enter a name.',
+      })
+      assert.deepEqual(await page.evaluate("window.formResults[0].field('secret')"), {
+        value: undefined,
+        values: [],
+        error: undefined,
+      })
       assert.equal(await text(page, '#project-name'), 'Project repeated')
       assert.equal(record.actions, 1)
       assert.equal(record.refreshes, 0)

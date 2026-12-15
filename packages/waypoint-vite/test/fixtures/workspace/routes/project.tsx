@@ -112,15 +112,25 @@ declare global {
 function RenameForm({ rename }: { rename: ProjectActions['rename'] }) {
   return (
     <Form action={rename} onResult={(result) => globalThis.observeFormResult?.(result)}>
-      {(result) => (
-        <>
-          <label>
-            New name <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
-          </label>
-          <SubmitButton label="Rename" pendingLabel="Renaming…" />
-          <output id="rename-result">{describe(result, ({ name }) => `Renamed to ${name}`)}</output>
-        </>
-      )}
+      {(result) => {
+        const name = result?.field('name')
+
+        return (
+          <>
+            <label>
+              New name
+              <input
+                name="name"
+                defaultValue={name?.value ?? ''}
+                aria-invalid={!!name?.error}
+                aria-describedby={name?.error ? 'rename-result' : undefined}
+              />
+            </label>
+            <SubmitButton label="Rename" pendingLabel="Renaming…" />
+            <output id="rename-result">{name?.error ?? describe(result, ({ name }) => `Renamed to ${name}`)}</output>
+          </>
+        )
+      }}
     </Form>
   )
 }
