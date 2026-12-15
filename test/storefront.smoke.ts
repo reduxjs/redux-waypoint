@@ -201,6 +201,8 @@ async function submit(
 async function prepareCart(origin: string) {
   const path = '/products/eddy-flask'
   const product = await fetch(origin + path)
+  assert.match(product.headers.get('set-cookie') ?? '', /^outfitters=[^;]+; Path=\/; HttpOnly; SameSite=Lax$/)
+  assert.equal(product.headers.get('cache-control'), 'private, no-store')
   const cookie = product.headers.get('set-cookie')?.split(';')[0]
   assert.ok(cookie)
   // The Add button calls a JSON action. Read the owner that the server sent for this page.

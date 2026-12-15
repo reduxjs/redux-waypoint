@@ -1,5 +1,13 @@
-import { action, type ErrorBoundaryProps, Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
-import { Suspense, use, useEffect, useState } from 'react'
+import {
+  action,
+  type ErrorBoundaryProps,
+  Link,
+  type LoaderArgs,
+  response,
+  type RouteProps,
+  useAction,
+} from '@reduxjs/waypoint'
+import { Suspense, use, useEffect } from 'react'
 import { useDispatch } from 'react-redux'
 
 import { findProduct } from '../catalog.server'
@@ -85,23 +93,7 @@ export default function ProductPage({ data, actions }: RouteProps<Module>) {
     if (id) dispatch(viewed(id))
   }, [dispatch, id])
 
-  const [message, setMessage] = useState('')
-
-  async function addOne() {
-    try {
-      const result = await actions.add(1)
-      if (result.status === 'invalid') {
-        setMessage(result.issues[0]?.message ?? 'Check the quantity.')
-      } else if (result.status === 'failed') {
-        setMessage('The change failed. Refresh your cart before trying again.')
-      } else if (result.status === 'success') {
-        setMessage('Added to cart.')
-      }
-    } catch {
-      setMessage('No answer arrived. Check your cart before trying again.')
-    }
-  }
-
+  const { submit, pending, result } = useAction(actions.add)
   const { product } = data
   if (!product) {
     return (
@@ -125,10 +117,15 @@ export default function ProductPage({ data, actions }: RouteProps<Module>) {
           <p className="price">{price.format(product.priceCents / 100)}</p>
           <p>{product.description}</p>
           <p>{product.inventory > 0 ? 'In stock' : 'Out of stock'}</p>
-          <button disabled={!product.inventory} onClick={addOne}>
-            Add to cart
+          <button disabled={pending || !product.inventory} onClick={() => submit(1)}>
+            {pending ? 'Adding…' : 'Add to cart'}
           </button>
-          <p role="status">{message}</p>
+          <p role="status" hidden={pending}>
+            {result?.status === 'success' && 'Added to cart.'}
+            {result?.status === 'invalid' && result.issues[0]?.message}
+            {result?.status === 'failed' && 'Could not add this item.'}
+            {result?.status === 'unanswered' && 'Check your cart before adding this item again.'}
+          </p>
         </div>
       </article>
       <h2>Customer reviews</h2>

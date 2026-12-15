@@ -1,5 +1,4 @@
-import { action, Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
-import { useState } from 'react'
+import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
 
 import { findProduct } from '../catalog.server'
 import { shopper } from '../session.server'
@@ -36,13 +35,7 @@ export const actions = {
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 export default function ProductPage({ data, actions }: RouteProps<Module>) {
-  const [message, setMessage] = useState('')
-
-  async function addOne() {
-    const result = await actions.add(1)
-    setMessage(result.status === 'success' ? 'Added to cart.' : 'Could not add this item.')
-  }
-
+  const { submit, pending, result } = useAction(actions.add)
   const { product } = data
   if (!product) {
     return (
@@ -66,10 +59,12 @@ export default function ProductPage({ data, actions }: RouteProps<Module>) {
           <p className="price">{price.format(product.priceCents / 100)}</p>
           <p>{product.description}</p>
           <p>{product.inventory > 0 ? 'In stock' : 'Out of stock'}</p>
-          <button disabled={!product.inventory} onClick={addOne}>
-            Add to cart
+          <button disabled={pending || !product.inventory} onClick={() => submit(1)}>
+            {pending ? 'Adding…' : 'Add to cart'}
           </button>
-          <p role="status">{message}</p>
+          <p role="status" hidden={pending}>
+            {result && (result.status === 'success' ? 'Added to cart.' : 'Could not add this item.')}
+          </p>
         </div>
       </article>
     </main>

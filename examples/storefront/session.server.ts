@@ -1,11 +1,12 @@
 import type { Shipping } from './shipping'
 
-import { createContextKey, type RequestMiddleware } from '@reduxjs/waypoint'
+import { createContextKey, createCookie, type RequestMiddleware } from '@reduxjs/waypoint'
 import { randomUUID } from 'node:crypto'
 
 type Customer = { id: string; name: string }
 type Session = { cart: Map<string, number>; customer?: Customer; shipping?: Shipping }
 
+const sessionId = createCookie('outfitters')
 const sessions = new Map<string, Session>()
 
 export const shopper = createContextKey<Session>('shopper')
@@ -24,7 +25,7 @@ export function signOut(session: Session) {
 }
 
 export const openSession: RequestMiddleware = async ({ request, context }, next) => {
-  const cookie = request.headers.get('Cookie')?.match(/(?:^|; *)outfitters=([^;]+)/)?.[1]
+  const cookie = sessionId.get(request)
   const existing = cookie ? sessions.get(cookie) : undefined
   const session: Session = existing ?? { cart: new Map() }
   const before = session.customer
@@ -39,8 +40,7 @@ export const openSession: RequestMiddleware = async ({ request, context }, next)
 
     const id = randomUUID()
     sessions.set(id, session)
-    const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : ''
-    result.headers.append('Set-Cookie', 'outfitters=' + id + '; Path=/; HttpOnly; SameSite=Lax' + secure)
+    sessionId.set(result.headers, id, { secure: new URL(request.url).protocol === 'https:' })
   }
   return result
 }

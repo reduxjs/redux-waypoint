@@ -1,11 +1,10 @@
-import { action, Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
-import { useState } from 'react'
+import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
 
 import { readCart } from '../cart.server'
 import { findProduct } from '../catalog.server'
 import { shopper } from '../session.server'
 
-type Module = typeof import('./cart')
+type CartProps = RouteProps<typeof import('./cart')>
 
 export function loader({ context }: LoaderArgs) {
   return readCart(context.get(shopper).cart)
@@ -37,43 +36,58 @@ export const actions = {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function Cart({ data, actions }: RouteProps<Module>) {
-  const [message, setMessage] = useState('')
+type RowProps = {
+  item: CartProps['data']['items'][number]
+  update: CartProps['actions']['update']
+}
 
-  async function update(id: string, quantity: number) {
-    const result = await actions.update({ id, quantity })
-    setMessage(result.status === 'success' ? '' : 'Could not change quantity.')
+function CartRow({ item, update }: RowProps) {
+  const { product, quantity, lineCents } = item
+  const { submit, pending, result } = useAction(update)
+
+  function setQuantity(quantity: number) {
+    return submit({ id: product.id, quantity })
   }
 
+  return (
+    <section className="line">
+      <img src={product.image} alt="" width="100" height="84" />
+      <Link to="/products/:productId" params={{ productId: product.id }}>
+        {product.name}
+      </Link>
+      <div className="quantity">
+        <button
+          aria-label={'Decrease ' + product.name}
+          disabled={pending || quantity === 1}
+          onClick={() => setQuantity(quantity - 1)}
+        >
+          −
+        </button>
+        {pending ? 'Updating…' : quantity}
+        <button aria-label={'Increase ' + product.name} disabled={pending} onClick={() => setQuantity(quantity + 1)}>
+          +
+        </button>
+        <button disabled={pending} onClick={() => setQuantity(0)}>
+          Remove
+        </button>
+      </div>
+      <strong>{price.format(lineCents / 100)}</strong>
+      <span role="status" hidden={pending}>
+        {result && result.status !== 'success' && 'Could not change quantity.'}
+      </span>
+    </section>
+  )
+}
+
+export default function Cart({ data, actions }: CartProps) {
   return (
     <main className="page">
       <title>Cart | Waypoint Outfitters</title>
       <h1>Shopping cart</h1>
       {data.items.length === 0 && <p>Your cart is empty.</p>}
-      {data.items.map(({ product, quantity, lineCents }) => (
-        <section className="line" key={product.id}>
-          <img src={product.image} alt="" width="100" height="84" />
-          <Link to="/products/:productId" params={{ productId: product.id }}>
-            {product.name}
-          </Link>
-          <div className="quantity">
-            <button
-              aria-label={'Decrease ' + product.name}
-              disabled={quantity === 1}
-              onClick={() => update(product.id, quantity - 1)}
-            >
-              −
-            </button>
-            {quantity}
-            <button aria-label={'Increase ' + product.name} onClick={() => update(product.id, quantity + 1)}>
-              +
-            </button>
-            <button onClick={() => update(product.id, 0)}>Remove</button>
-          </div>
-          <strong>{price.format(lineCents / 100)}</strong>
-        </section>
+      {data.items.map((item) => (
+        <CartRow key={item.product.id} item={item} update={actions.update} />
       ))}
-      <p role="status">{message}</p>
       <p className="price">Subtotal {price.format(data.subtotal / 100)}</p>
       <Link to="/products">Continue shopping</Link>
     </main>

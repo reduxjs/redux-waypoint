@@ -1,4 +1,4 @@
-import { Link, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+import { Form, Link, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
 
 import { listProducts } from '../catalog.server'
 import ProductCard from '../components/ProductCard'
@@ -28,7 +28,7 @@ export default function Products({ data }: RouteProps<Module>) {
       <h1>Gear catalog</h1>
       <p>From a daypack for the trail to a tent for the whole family.</p>
 
-      <form className="filters" method="get" key={JSON.stringify([q, category])}>
+      <Form method="get" className="filters" key={JSON.stringify([q, category, sort])}>
         <label>
           Search gear
           <input type="search" name="q" defaultValue={q} />
@@ -45,7 +45,7 @@ export default function Products({ data }: RouteProps<Module>) {
         <input type="hidden" name="sort" value={sort} />
         <button>Apply</button>
         <Link to="/products">Clear filters</Link>
-      </form>
+      </Form>
       <nav className="sort" aria-label="Sort products">
         Sort by
         <Link to="/products" search={{ q, category, sort: 'name' }} aria-current={sort === 'name'}>

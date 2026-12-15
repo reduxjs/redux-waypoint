@@ -395,6 +395,14 @@ button:disabled {
   font-weight: 700;
 }
 
+.line [role='status']:empty {
+  display: none;
+}
+
+.line [role='status'] {
+  flex-basis: 100%;
+}
+
 .line strong {
   margin-left: auto;
 }

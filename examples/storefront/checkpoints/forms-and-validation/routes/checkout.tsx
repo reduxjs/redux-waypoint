@@ -40,37 +40,34 @@ export default function Checkout({ data, actions }: RouteProps<Module>) {
       <h1>Shipping details</h1>
       <p>Demo checkout. Use fictional details only.</p>
       <Form action={actions.save} noValidate className="shipping" autoComplete="off">
-        {(result) => {
-          const invalid = result?.status === 'invalid' ? result : null
-          return (
-            <>
-              {invalid && <p role="alert">Check the highlighted fields.</p>}
-              {shippingFields.map(([key, label]) => {
-                const issue = invalid?.issues.find((item) => item.path?.[0] === key)
-                const value = invalid ? invalid.values[key] : data.shipping?.[key]
-                return (
-                  <div key={key}>
-                    <label htmlFor={key}>{label}</label>
-                    <input
-                      id={key}
-                      name={key}
-                      type={key === 'email' ? 'email' : 'text'}
-                      required
-                      defaultValue={typeof value === 'string' ? value : ''}
-                      aria-invalid={!!issue}
-                      aria-describedby={issue ? key + '-error' : undefined}
-                    />
-                    {issue && <span id={key + '-error'}>{issue.message}</span>}
-                  </div>
-                )
-              })}
-              <ContinueButton />
-              {(result?.status === 'failed' || result?.status === 'unanswered') && (
-                <p role="alert">Check your connection and try saving again.</p>
-              )}
-            </>
-          )
-        }}
+        {(result) => (
+          <>
+            {result?.status === 'invalid' && <p role="alert">Check the highlighted fields.</p>}
+            {shippingFields.map(([key, label]) => {
+              const field = result?.field(key)
+
+              return (
+                <div key={key}>
+                  <label htmlFor={key}>{label}</label>
+                  <input
+                    id={key}
+                    name={key}
+                    type={key === 'email' ? 'email' : 'text'}
+                    required
+                    defaultValue={field?.value ?? data.shipping?.[key] ?? ''}
+                    aria-invalid={!!field?.error}
+                    aria-describedby={field?.error ? key + '-error' : undefined}
+                  />
+                  {field?.error && <span id={key + '-error'}>{field.error}</span>}
+                </div>
+              )
+            })}
+            <ContinueButton />
+            {(result?.status === 'failed' || result?.status === 'unanswered') && (
+              <p role="alert">Check your connection and try saving again.</p>
+            )}
+          </>
+        )}
       </Form>
     </main>
   )
