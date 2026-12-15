@@ -6,15 +6,14 @@ import type { ActionIssue, ActionResult, PreservedFields } from '../modules/modu
 import type { FormResult } from './form-result'
 import type { GetFormProps } from './get-form'
 
-import { createElement, startTransition, useImperativeHandle, useRef, useState } from 'react'
+import { createElement, startTransition, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 
 import { readFormFields } from '../actions/form-fields'
 import { formResult } from './form-result'
 import { GetForm } from './get-form'
 import { withNativeSubmission } from './native-submission'
 import { ResettableFields } from './resettable-fields'
-import { useSubmission } from './submission'
-import { useCurrentVisit } from './use-navigation'
+import { useSubmission, useSubmissionOwner } from './submission'
 
 // Only hydrated submissions report callback errors. Core also compiles without browser globals.
 declare function reportError(error: unknown): void
@@ -137,8 +136,12 @@ function submittedFields(form: FormData) {
   return readFormFields(entries)
 }
 
-/** The last answer, the visit that submitted it, and a key that changes with each answer. */
-type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: object | undefined; key: number }
+/** The last answer, its submitting action and visit, and a key that changes with each answer. */
+type Answer<Call extends RouteActionCall> = {
+  result: CallResult<Call>
+  owner: ReturnType<typeof useSubmissionOwner>
+  key: number
+}
 
 /**
  * With `method="get"`, navigate to `action` (the current URL by default) with the form's fields as its query.
@@ -162,8 +165,8 @@ type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: o
  * to other types. URL-encoded forms can't send files, so a file field sends its name.
  *
  * The Form renders its contents again from each answer, so default values apply after the reset, including a
- * select's. An answer belongs to the page visit that submitted it. Every Form for the same action starts with the
- * answer to a native submission of that action.
+ * select's. Switching actions or page visits clears the displayed answer. Refreshing the same action keeps it.
+ * Every Form for the same action starts with the answer to a native submission of that action.
  *
  * @example
  * <Form method="get" action="/products">
@@ -202,13 +205,20 @@ function ActionForm<Call extends RouteActionCall>({
   if (!target) throw new TypeError('A Form submits an action from its route component’s actions prop.')
 
   const { url, identity, preserve, submission } = target
-  const visit = useCurrentVisit()
+  const owner = useSubmissionOwner(identity)
   const [answer, setAnswer] = useState<Answer<Call> | undefined>(
-    () => submission && { result: formResult(submission, submission.values, preserve), visit, key: 0 },
+    () => submission && { result: formResult(submission, submission.values, preserve), owner, key: 0 },
   )
   const run = useSubmission()
   const formRef = useRef<HTMLFormElement>(null)
   useImperativeHandle(ref, () => formRef.current!, [])
+
+  // React resets the host form during the answer's commit, before layout effects. Cancel only a stale
+  // submission's reset so it can't erase the new action's draft. Later manual resets still work.
+  const committedAnswer = useRef(answer)
+  useLayoutEffect(() => {
+    committedAnswer.current = answer
+  }, [answer])
 
   /** React calls this with the form's fields after hydration. */
   async function submit(form: FormData) {
@@ -223,7 +233,7 @@ function ActionForm<Call extends RouteActionCall>({
     const result: CallResult<Call> = formResult(outcome, values, preserve)
 
     // Render the answer with React's reset of the form, in the action's transition.
-    startTransition(() => setAnswer((previous) => ({ result, visit, key: (previous?.key ?? 0) + 1 })))
+    startTransition(() => setAnswer((previous) => ({ result, owner, key: (previous?.key ?? 0) + 1 })))
     if (onResult) {
       void Promise.resolve()
         .then(() => onResult(result))
@@ -231,17 +241,29 @@ function ActionForm<Call extends RouteActionCall>({
     }
   }
 
-  const result = answer && answer.visit === visit ? answer.result : null
+  const currentAnswer = answer?.owner === owner ? answer : undefined
+  const result = currentAnswer?.result ?? null
   const contents = typeof children === 'function' ? children(result) : children
 
   return createElement(
     'form',
-    { ...formAttributes, ref: formRef, action: withNativeSubmission(submit, url, identity) },
+    {
+      ...formAttributes,
+      ref: formRef,
+      action: withNativeSubmission(submit, url, identity),
+      onReset(event) {
+        if (!currentAnswer && answer !== committedAnswer.current) return event.preventDefault()
+
+        formAttributes.onReset?.(event)
+      },
+    },
     createElement(
       ResettableFields,
       {
+        // Replace the controls on an action switch, keeping React's pending state on the same host form.
+        key: identity,
         form: formRef,
-        resetKey: answer?.key ?? 0,
+        resetKey: currentAnswer?.key ?? 0,
         restoreFocus: result?.status === 'success' || result?.status === 'invalid',
       },
       contents,

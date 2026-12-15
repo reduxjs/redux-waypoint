@@ -1,11 +1,10 @@
 import type { ActionResult } from '../modules/module-types'
 import type { SubmissionResult } from './submission'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { actionIdentityFor } from './form'
-import { useSubmission } from './submission'
-import { useCurrentVisit } from './use-navigation'
+import { useSubmission, useSubmissionOwner } from './submission'
 
 type ActionState<Args extends unknown[], Data> = {
   /** Resolves with the answer, or undefined if this hook already has a pending submission. */
@@ -33,10 +32,7 @@ export function useAction<Args extends unknown[], Data>(
   const [pending, setPending] = useState(false)
   const run = useSubmission(setPending)
 
-  // Switching away and back must not revive an earlier answer, even if the call finishes after the switch.
-  const identity = actionIdentityFor(action)
-  const visit = useCurrentVisit()
-  const owner = useMemo(() => ({ identity, visit }), [identity, visit])
+  const owner = useSubmissionOwner(actionIdentityFor(action))
   const [answer, setAnswer] = useState<{ owner: typeof owner; result: SubmissionResult<Data> } | null>(null)
 
   const submit = useCallback(
