@@ -25,6 +25,7 @@
     "newlinesBetween": true
   },
   "overrides": [
+    { "files": ["website/app/snippets/*.tsx"], "options": { "printWidth": 65 } },
     {
       "files": ["docs/**/*.md"],
       "options": { "sortImports": false }

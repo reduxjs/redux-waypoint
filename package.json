@@ -19,7 +19,12 @@
     "test:browser": "pnpm -r run test:browser",
     "test:examples": "node --test test/examples.smoke.ts test/storefront.smoke.ts",
     "test:watch": "vitest --watch",
-    "typecheck": "pnpm build:packages && pnpm -r run typecheck && tsc -p tsconfig.tools.json && node tools/docs-typecheck/index.ts"
+    "typecheck": "pnpm build:packages && pnpm -r run typecheck && tsc -p tsconfig.tools.json && node tools/docs-typecheck/index.ts",
+    "website:build": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website build",
+    "website:dev": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website dev",
+    "website:start": "pnpm --filter waypoint-website start",
+    "website:test": "node --test test/website.smoke.ts",
+    "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",

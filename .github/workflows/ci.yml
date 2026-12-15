@@ -45,6 +45,10 @@ jobs:
       - run: pnpm docs:build
         if: matrix.node == ''
 
+      # Check the homepage against the same Starlight output, including links to headings.
+      - run: pnpm --filter waypoint-website build && pnpm website:test
+        if: matrix.node == ''
+
       # Build and validate the tarballs, then serve a fixture with the packed runner.
       - run: pnpm pack:check
 
