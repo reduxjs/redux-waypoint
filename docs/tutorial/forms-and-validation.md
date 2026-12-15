@@ -194,7 +194,7 @@ The render function can now use two parts of the result.
 The `preserve` list comes from the field names we chose in `shippingFields`. An extra field
 sent in the request won't be echoed back. Never include secrets in that list or in an issue message.
 
-## Render all six fields
+## Finish the form
 
 Finish `routes/checkout.tsx` with these components. The loop applies the same steps to each
 field, using the saved address when there hasn't been a validation error.
