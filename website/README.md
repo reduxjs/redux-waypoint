@@ -59,3 +59,30 @@ files from Fontsource under the SIL Open Font License. The sans and serif famili
 variable weight files and code uses regular weight. Keep the accompanying licenses when
 updating the fonts. The [compass SVG](shared/public/redux-waypoint-compass.svg) is served
 unchanged from Vite’s public directory.
+
+## Deploy waypoint.reduxjs.org
+
+Run `pnpm website:worker` from the repository root. This builds the homepage and docs, runs the homepage
+smoke test against the generated docs, then bundles the Fetch handler with a pinned version of esbuild.
+The [packaging script](worker/build.ts) creates Cloudflare Build Output
+under the ignored `website/worker/dist/` directory.
+
+The `redux-waypoint` Worker serves the homepage. Cloudflare serves matching files from the client build
+and the Starlight build under `/docs/` before invoking Waypoint. Keep the server bundle outside the
+assets directory.
+
+With the Cloudflare CLI (`cf` 1.1.0) installed, inspect the package without publishing it:
+
+```sh
+cd website/worker/dist
+cf deploy --prebuilt --dry-run
+```
+
+To publish, authenticate with the Cloudflare account that owns `reduxjs.org`. From the same directory,
+run `cf deploy --prebuilt`. This replaces the production Worker. Deployment is manual and requires no
+Cloudflare credentials in the repository or CI.
+
+Check [the homepage](https://waypoint.reduxjs.org/), [Getting Started](https://waypoint.reduxjs.org/docs/getting-started/introduction/)
+and [the tutorial](https://waypoint.reduxjs.org/docs/tutorial/). Confirm the theme survives a reload
+and that the tutorial starter ZIP downloads. To roll back, select the previous version in the Worker's
+Deployments tab.
