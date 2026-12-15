@@ -14,7 +14,7 @@ test('a Form renders its contents from the action’s last answer', () => {
       id: 'rename',
       onReset: () => {},
       children: (result) => {
-        expectTypeOf(result).toEqualTypeOf<FormResult<Renamed> | null>()
+        expectTypeOf(result).toEqualTypeOf<FormResult<Renamed, string, 'name'> | null>()
         if (result?.status === 'success') expectTypeOf(result.data).toEqualTypeOf<Renamed>()
         // Only the fields the action preserves come back, so any field can be absent.
         if (result?.status === 'invalid') expectTypeOf(result.values).toEqualTypeOf<Partial<FormFields>>()
@@ -25,6 +25,63 @@ test('a Form renders its contents from the action’s last answer', () => {
         return null
       },
     })
+  }
+
+  expectTypeOf(check).toBeFunction()
+})
+
+test('render and onResult accept every input field but only preserved fields can have values', () => {
+  type Input = { city: string; tags?: string | readonly string[]; password: string }
+  type Save = ActionCall<Input, void, 'city' | 'tags'>
+  type Result = Parameters<NonNullable<FormProps<Save>['onResult']>>[0]
+
+  function check(save: Save) {
+    return Form({
+      action: save,
+      onResult(result) {
+        expectTypeOf(result.field('city').value).toEqualTypeOf<string | undefined>()
+        expectTypeOf(result.field('password').error).toEqualTypeOf<string | undefined>()
+        // @ts-expect-error The action has no such input field.
+        result.field('ctiy')
+      },
+      children(result) {
+        expectTypeOf(result).toEqualTypeOf<Result | null>()
+        const city = result?.field('city')
+        expectTypeOf(city?.value ?? 'London').toEqualTypeOf<string>()
+        expectTypeOf(city?.error).toEqualTypeOf<string | undefined>()
+        if (!result) return null
+
+        expectTypeOf(result.field('tags').values).toEqualTypeOf<readonly string[]>()
+        expectTypeOf(result.field('password').value).toEqualTypeOf<undefined>()
+        expectTypeOf(result.field('password').values).toEqualTypeOf<readonly []>()
+        // @ts-expect-error The action has no such input field.
+        result.field('ctiy')
+        if (result.status === 'invalid') {
+          expectTypeOf(result.values.city).toEqualTypeOf<string | readonly string[] | undefined>()
+          // @ts-expect-error The raw values omit unpreserved fields too.
+          void result.values.password
+        }
+
+        return null
+      },
+    })
+  }
+
+  expectTypeOf(check).toBeFunction()
+})
+
+test('field names follow the action input independently of preserve', () => {
+  type Input = { email: string } | { 0: string } | undefined
+  type Result = Parameters<NonNullable<FormProps<ActionCall<Input, void, never>>['onResult']>>[0]
+  type OpenResult = Parameters<NonNullable<FormProps<ActionCall<unknown, void, 'city'>>['onResult']>>[0]
+
+  function check(result: Result, open: OpenResult, name: string) {
+    expectTypeOf(result.field('0').error).toEqualTypeOf<string | undefined>()
+    expectTypeOf(result.field('email').value).toEqualTypeOf<undefined>()
+    // @ts-expect-error Numeric keys are submitted as strings.
+    result.field(0)
+    expectTypeOf(open.field(name).value).toEqualTypeOf<string | undefined>()
+    expectTypeOf(open.field('other').value).toEqualTypeOf<undefined>()
   }
 
   expectTypeOf(check).toBeFunction()

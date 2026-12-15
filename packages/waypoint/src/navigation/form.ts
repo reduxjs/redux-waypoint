@@ -1,13 +1,15 @@
 import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react'
 
 import type { FormFields } from '../actions/form-fields'
+import type { FieldNames } from '../modules/action'
 import type { ActionIssue, ActionResult, PreservedFields } from '../modules/module-types'
+import type { FormResult } from './form-result'
 import type { GetFormProps } from './get-form'
-import type { SubmissionResult } from './submission'
 
 import { createElement, startTransition, useImperativeHandle, useRef, useState } from 'react'
 
-import { preservedFields, readFormFields } from '../actions/form-fields'
+import { readFormFields } from '../actions/form-fields'
+import { formResult } from './form-result'
 import { GetForm } from './get-form'
 import { withNativeSubmission } from './native-submission'
 import { ResettableFields } from './resettable-fields'
@@ -16,27 +18,6 @@ import { useCurrentVisit } from './use-navigation'
 
 // Only hydrated submissions report callback errors. Core also compiles without browser globals.
 declare function reportError(error: unknown): void
-
-/** Raw, pre-validation values. Even a scalar field can have been submitted more than once. */
-type FormValues<Field extends string> = { readonly [Name in Field]?: FormFields[string] }
-
-/**
- * The last answer a Form received.
- *
- * - `success`, `redirect` and `failed` are the action's results, as a call from the `actions` prop returns them.
- * - `invalid` also has the sent values of the fields the action's `preserve` option names, so the form can show them
- *   again: React resets a form after its action finishes, and an input whose `defaultValue` is the sent value keeps
- *   it. A field the action doesn't preserve, or that the form didn't send, is absent.
- * - `unanswered`: no answer arrived, for example after a network failure. The action may still have run, and the Form
- *   doesn't send it again.
- */
-export type FormResult<Data, Field extends string = string> =
-  | Exclude<SubmissionResult<Data>, { status: 'invalid' }>
-  | {
-      readonly status: 'invalid'
-      readonly issues: readonly ActionIssue[]
-      readonly values: FormValues<Field>
-    }
 
 /**
  * What a Form needs to submit a route action natively: the page URL, the action's identity, the fields it preserves
@@ -47,7 +28,7 @@ export type FormTarget = {
   identity: string
   preserve: readonly string[]
   /** The answer to the native submission that rendered this page, if it submitted this action. */
-  submission?: Extract<FormResult<unknown>, { status: 'invalid' }> | undefined
+  submission?: { status: 'invalid'; issues: readonly ActionIssue[]; values: FormFields } | undefined
 }
 
 /** A route action, as a route component receives it in its `actions` prop. */
@@ -55,9 +36,14 @@ export type RouteActionCall = (...args: never) => Promise<ActionResult<unknown>>
 
 type CallData<Call extends RouteActionCall> = Extract<Awaited<ReturnType<Call>>, { status: 'success' }>['data']
 
-type CallFields<Call> = Call extends PreservedFields<infer Field> ? Field : string
+type CallPreservedFields<Call> = Call extends PreservedFields<infer Field> ? Field : string
 
-type CallResult<Call extends RouteActionCall> = FormResult<CallData<Call>, CallFields<Call>>
+// React's createElement can erase the callable's input to never.
+type CallFields<Call extends RouteActionCall> = [Parameters<Call>[0]] extends [never]
+  ? string
+  : FieldNames<Parameters<Call>[0]>
+
+type CallResult<Call extends RouteActionCall> = FormResult<CallData<Call>, CallPreservedFields<Call>, CallFields<Call>>
 
 /**
  * A form sends a string for a field, so the field must accept one. It can also accept an array, for when the field
@@ -187,13 +173,16 @@ type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: o
  *
  * @example
  * <Form action={actions.rename}>
- *   {(result) => (
- *     <>
- *       <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
- *       <button>Rename</button>
- *       {result?.status === 'invalid' && <p>{result.issues.map((issue) => issue.message).join(' ')}</p>}
- *     </>
- *   )}
+ *   {(result) => {
+ *     const name = result?.field('name')
+ *     return (
+ *       <>
+ *         <input name="name" defaultValue={name?.value ?? previousName} />
+ *         {name?.error && <p>{name.error}</p>}
+ *         <button>Rename</button>
+ *       </>
+ *     )
+ *   }}
  * </Form>
  */
 export function Form<Call extends RouteActionCall, const To extends string = string>(
@@ -214,7 +203,9 @@ function ActionForm<Call extends RouteActionCall>({
 
   const { url, identity, preserve, submission } = target
   const visit = useCurrentVisit()
-  const [answer, setAnswer] = useState<Answer<Call> | undefined>(submission && { result: submission, visit, key: 0 })
+  const [answer, setAnswer] = useState<Answer<Call> | undefined>(
+    () => submission && { result: formResult(submission, submission.values, preserve), visit, key: 0 },
+  )
   const run = useSubmission()
   const formRef = useRef<HTMLFormElement>(null)
   useImperativeHandle(ref, () => formRef.current!, [])
@@ -229,11 +220,7 @@ function ActionForm<Call extends RouteActionCall>({
     const outcome = await run(() => call(values))
     if (!outcome) return
 
-    // Keep only the sent fields the action preserves, as a native submission's page does.
-    const result: CallResult<Call> =
-      outcome.status === 'invalid'
-        ? { ...outcome, values: preservedFields(values, preserve) as FormValues<CallFields<Call>> }
-        : outcome
+    const result: CallResult<Call> = formResult(outcome, values, preserve)
 
     // Render the answer with React's reset of the form, in the action's transition.
     startTransition(() => setAnswer((previous) => ({ result, visit, key: (previous?.key ?? 0) + 1 })))

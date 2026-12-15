@@ -21,7 +21,8 @@ export type {
   SelectArgs,
 } from './modules/module-types'
 export type { ResponseRecord } from './modules/response'
-export type { FormProps, FormResult, RouteActionCall } from './navigation/form'
+export type { FormProps, RouteActionCall } from './navigation/form'
+export type { FormResult } from './navigation/form-result'
 export type { LinkProps } from './navigation/link'
 export type { ContextKey, MiddlewareContext, RequestContext } from './request-context'
 export type { Params } from './routing/params'
