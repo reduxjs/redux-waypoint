@@ -4,23 +4,24 @@ sidebar:
   order: 9
 ---
 
-We'd like to show two pieces of gear that go well with a product. The catalog already has
-everything it needs to draw each card. On the detail page we only have IDs for the suggestions.
-Should the same component fetch data in both places?
+If you're buying a tent, you might also want a lantern. We'd like to show a couple of
+suggestions below the reviews, with the same illustration, price and stock information
+as the catalog.
 
-## What you'll learn
+The catalog already has a list of products. On the detail page, we'd like to be
+able to recommend a lantern just by supplying its ID. Let's separate the job of
+displaying a card from the job of looking up an item.
 
-- Reuse a view without repeating its data request.
-- Give a managed component its own server loader and fallbacks.
-
-Start with `progressive-rendering`. For a new copy run
+Start with `progressive-rendering`. For a fresh copy, run
 `node checkpoints/create.ts progressive-rendering cards` and open `.work/cards`.
 
 ## Extract the card first
 
-Create `components/ProductCard.tsx` alongside the supplied `OrderSummary.tsx`.
-Move the catalog's formatter and list item into it.
-The type import describes the product without importing any server code into the browser.
+Open `routes/products.tsx` and find the `li` inside `data.products.map`. Everything it
+displays comes from one product. That's a good candidate for a React component.
+
+Create `components/ProductCard.tsx` alongside the supplied `OrderSummary.tsx`. Move the
+price formatter and list item here.
 
 ```tsx title="components/ProductCard.tsx" checkpoint="reusable-components"
 import type { Product } from '../catalog.server'
@@ -48,8 +49,12 @@ export default function ProductCard({ product }: { product: Product }) {
 }
 ```
 
-In `routes/products.tsx`, import `ProductCard` from `../components/ProductCard`. Remove the price
-formatter and replace the list inside the nonempty branch with this one.
+We import the `Product` type from a server module. TypeScript removes the type import, so
+the browser doesn't get the code that reads the catalog.
+
+In `routes/products.tsx`, import `ProductCard` from `../components/ProductCard`. Remove the
+old price formatter and replace the `ul` in the nonempty branch with this one. Keep `Link`
+in the imports because we still use it for the filters and sorting.
 
 ```tsx title="routes/products.tsx" checkpoint="reusable-components"
 <ul className="products">
@@ -59,15 +64,21 @@ formatter and replace the list inside the nonempty branch with this one.
 </ul>
 ```
 
-Run `pnpm dev` and check `/products`. It's still one catalog lookup. The card just
-renders the object it receives.
+Run `pnpm dev` and visit `/products`. The page should look exactly as it did before.
+The catalog loader still reads the list once. Asking each card to fetch its own
+product here would mean 15 extra lookups for data we already have.
 
 ## Load a suggestion by ID
 
-Create `components/Recommendation.tsx`. The Vite plugin discovers components in `components/`
-by default. A default view with a `loader` export tells Waypoint to manage this component.
-Waypoint starts its loader when the page renders the recommendation. A card added later in
-the browser can request its own data without loading the whole page again.
+For the product page, we could extend its loader to look up both recommendations. But
+then we'd have to decide how to handle a slow or missing recommendation every time
+we wanted to show one on a different page.
+
+Waypoint can manage that part for us. A **managed component** can have a loader of its
+own. The Vite plugin looks in `components/` by default. It left `ProductCard` alone because
+that file just exports a view. This time we'll export both a default view and a loader.
+
+Create `components/Recommendation.tsx`.
 
 ```tsx title="components/Recommendation.tsx" checkpoint="reusable-components"
 import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
@@ -98,24 +109,21 @@ export default function Recommendation({ data }: ComponentProps<Module, Inputs>)
 }
 ```
 
-`Inputs` describes what a caller writes in JSX. A route loader reads the ID from the URL.
-Here the parent chooses the ID, so we use `ComponentLoaderArgs<Inputs>` to type `props.productId`.
-An independent request can arrive from the browser, so check the ID at runtime and confirm
-the product exists.
+There's one new piece of information in the loader arguments. The parent chooses the ID
+by writing `<Recommendation productId="firefly" />`, so the loader reads `props.productId`.
+`ComponentLoaderArgs<Inputs>` describes those caller props. A browser can request a
+recommendation independently, so the loader still checks the ID and looks up the record.
 
-`ComponentProps` tells the view about `data`. The starter includes `components/` in the app's
-TypeScript project and sets `jsxImportSource` to `@reduxjs/waypoint`. That lets TypeScript
-check the props the caller supplies separately from the ones Waypoint supplies. The parent
-passes just `productId`, and Waypoint passes the loaded product to the view in `data`.
-
-The optional `Pending` and `ErrorBoundary` exports apply to one suggestion, so a bad ID
-doesn't need to take down the page.
+How does TypeScript know the parent doesn't have to pass `data` too? The starter includes
+`components/` in the app project and sets `jsxImportSource` to `@reduxjs/waypoint`.
+With those JSX types, `ComponentProps<Module, Inputs>` lets the caller supply just the
+inputs. Inside the view, `data` is inferred from the loader, just like it is on a route.
 
 ## Try two recommendations
 
 In `routes/product.tsx`, import `Recommendation` from `../components/Recommendation`.
-Below the reviews' closing `</Suspense>`, add these suggestions. We'll pair most products
-with a lantern and a mug, substituting a different item to avoid recommending the current one.
+Below the reviews' closing `</Suspense>`, add the following. We'll suggest a lantern
+and a mug most of the time, with a different choice if you're looking at either one.
 
 ```tsx title="routes/product.tsx" checkpoint="reusable-components"
 <h2>Pairs well with</h2>
@@ -125,12 +133,21 @@ with a lantern and a mug, substituting a different item to avoid recommending th
 </ul>
 ```
 
-Run `pnpm typecheck` in another terminal. Visit `/products/alder-2` and follow the lantern link.
-Temporarily pass `productId="missing"` to just the first recommendation. Verify the other
-card still works, then restore the expression.
+Open `/products/alder-2` and follow the lantern link. What replaced the lantern in the
+recommendations? Now try passing `productId="missing"` to just the first recommendation.
 
-Use an ordinary component when the parent already has the data. Choose a managed one when
-it makes sense to load and recover independently. Run `node checkpoints/create.ts reusable-components check-nine`
-at the project root and compare the `routes/` and `components/` folders.
+The other card and the main product should still work. Waypoint can show `Pending` while
+one recommendation loads and its `ErrorBoundary` if the lookup fails. These exports are
+optional, and with our local catalog the pending state may be too brief to notice.
 
-Continue to [10. Authentication and Sessions](./authentication-and-sessions.md).
+Restore the expression and run `pnpm typecheck` in another terminal. You can compare the
+routes and components with `node checkpoints/create.ts reusable-components check-nine`.
+
+The two components have different reasons to exist. `ProductCard` knows how to display
+a product. `Recommendation` knows how to get one from an ID and what to do if it can't.
+That's a useful question to ask the next time you extract a component. Does it already
+have what it needs, or should it be able to load something on its own?
+
+We've spent several chapters working with a cart that remembers us. In
+[10. Authentication and Sessions](./authentication-and-sessions.md), we'll see how that
+works and use the same session to sign in.
