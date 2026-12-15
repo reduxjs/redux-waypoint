@@ -15,6 +15,66 @@ the docs.
   links to a genre using `search`. The [list loader](../../examples/file-routing/routes/books/index.tsx)
   checks the values and chooses a sort order.
 
+## Search a product catalog
+
+Use a GET `Form` when the visitor fills in part of the URL. For example, a search for `wool` should
+open `/products?q=wool` so the visitor can bookmark the results or share them with a friend.
+
+In an app with a `/products` route, put the search in the route's loader. Waypoint passes the decoded
+query to the loader as `search`. A field sent once is a string, a repeated field is an array in submission
+order, and an omitted field is `undefined`. This catalog uses a single search term.
+
+```tsx title="routes/products.tsx"
+import { Form, Link, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+
+type Module = typeof import('./products')
+
+export function loader({ search }: LoaderArgs) {
+  const q = typeof search.q === 'string' ? search.q : ''
+  const products = ['Cotton shirt', 'Wool hat', 'Wool socks']
+
+  return { q, matches: products.filter((name) => name.toLowerCase().includes(q.toLowerCase())) }
+}
+
+export default function Products({ data }: RouteProps<Module>) {
+  return (
+    <>
+      <Form method="get" action="/products">
+        <label>
+          Find a product
+          <input key={data.q} type="search" name="q" defaultValue={data.q} />
+        </label>
+        <button>Search</button>
+      </Form>
+      <Link to="/products">Show all products</Link>
+      <ul>
+        {data.matches.map((name) => (
+          <li key={name}>{name}</li>
+        ))}
+      </ul>
+    </>
+  )
+}
+```
+
+Search for `wool`, then `shirt`. Press Back to see the hat and socks again. The input's `key` applies
+the new default value when the URL's search term changes.
+
+- **Use a GET `Form`** for searches and filters. Write `<Form method="get">` to submit to the current URL.
+  An explicit `action` resolves like a `Link`, including route-relative paths and templates with `params`.
+- **Use a `Link`** when you already know the destination, like “Show all products”.
+- **Use a [mutation `Form`](./data.md#calling-an-action)** such as `<Form action={actions.save}>` to change
+  data and show the action's result. Leave off `method` for these forms.
+
+A GET submission replaces the entire query and keeps the destination's fragment. Use a hidden input to
+carry a filter forward. The browser includes the clicked button's name and value, skips disabled fields
+and unchecked checkboxes, and sends empty text as an empty string.
+
+Before hydration or without JavaScript, the browser loads the results page. After hydration, Waypoint
+handles eligible same-window searches like other navigations. Use `useNavigation` for pending feedback.
+Each search adds a history entry by default. Set `replace` to update the current entry instead. The
+`scroll` option works like it does on `Link`.
+
 ## File-based routing
 
 The [book catalog's Vite config](../../examples/file-routing/vite.config.ts) calls `waypoint()` without a

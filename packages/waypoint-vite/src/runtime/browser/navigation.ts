@@ -12,6 +12,7 @@ import { flushSync } from 'react-dom'
 import { DocumentRequired } from '../shared/flight-model'
 import { createActionLedger } from './action-ledger'
 import { fetchDestination } from './fetch-destination'
+import { getFormNavigation } from './get-form-navigation'
 import { isFragmentOf, linkNavigation, loadsDocument, usesNativeNavigation } from './link-policy'
 import { navigationHistory } from './navigation-history'
 import { presentPage } from './navigation-presentation'
@@ -331,6 +332,14 @@ export function createNavigationController(
       }
 
       void navigateTo(url, replace ? 'replace' : 'push', { scroll })
+    },
+
+    submit(event, replace, scroll) {
+      const href = getFormNavigation(event)
+      if (!href) return
+
+      event.preventDefault()
+      controller.navigate(href, replace, scroll)
     },
 
     /** Intercept an eligible Link click only after the app's click handler has run. */

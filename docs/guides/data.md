@@ -17,7 +17,7 @@ A route with a client view receives a callable for each action in its `actions` 
 - **Use `useAction`** for an interactive control that needs pending state and feedback, like each
   [todo's Done button](../../examples/basic/routes/todos.tsx). Pass the callable to the hook, including
   when a parent passes it down as a prop.
-- **Use `Form`** to submit named fields, keep selected values after validation, or support submissions
+- **Use a mutation `Form`** to submit named fields, keep selected values after validation, or support submissions
   before hydration and without JavaScript. Use React's `useFormStatus` inside the form for pending state.
 
 ```tsx

@@ -128,6 +128,7 @@ function controllerOnPage() {
     revalidateAfterAction: vi.fn(async () => {}),
     navigate: vi.fn(),
     follow: vi.fn(),
+    submit: vi.fn(),
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => listeners.delete(listener)

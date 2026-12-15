@@ -15,6 +15,7 @@ import { visits } from '../../waypoint/test/fixtures/visits'
 import { deferred } from '../../waypoint/test/helpers/async'
 import { createComponentLoads } from '../src/runtime/browser/component-loading'
 import { fetchDestination } from '../src/runtime/browser/fetch-destination'
+import { formQuery } from '../src/runtime/browser/get-form-navigation'
 import { createNavigationController } from '../src/runtime/browser/navigation'
 import { readDeliveryContent } from '../src/runtime/shared/delivery'
 import { DocumentRequired } from '../src/runtime/shared/flight-model'
@@ -1580,4 +1581,19 @@ describe('an action that doesn’t revalidate', () => {
     expect(await saving).toMatchObject({ status: 'success' })
     expect(fetches).toHaveLength(2)
   })
+})
+
+test('GET searches preserve ordered entries, file names and native URL encoding', () => {
+  const entries = new FormData()
+  expect(formQuery(entries)).toBe('?')
+
+  entries.append('tag', 'a +&~*')
+  entries.append('line\nbreak', 'one\rtwo\r\nthree\nfour')
+  entries.append('tag', '')
+  entries.append('$waypoint-action:keep', 'yes')
+  entries.append('file', new File(['contents'], 'my file.txt'))
+
+  expect(formQuery(entries)).toBe(
+    '?tag=a+%2B%26%7E*&line%0D%0Abreak=one%0D%0Atwo%0D%0Athree%0D%0Afour&tag=&%24waypoint-action%3Akeep=yes&file=my+file.txt',
+  )
 })

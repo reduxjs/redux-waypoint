@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react'
+import type { MouseEvent, ReactNode, SubmitEvent } from 'react'
 
 import { createContext, createElement } from 'react'
 
@@ -26,6 +26,8 @@ export interface NavigationController {
    * windows.
    */
   follow(event: MouseEvent<HTMLAnchorElement>, replace: boolean, scroll?: boolean): void
+  /** Navigate for a GET submission when the browser can stay in the same document. */
+  submit(event: SubmitEvent<HTMLFormElement>, replace: boolean, scroll?: boolean): void
   subscribe(listener: () => void): () => void
   getSnapshot(): NavigationState
   /**

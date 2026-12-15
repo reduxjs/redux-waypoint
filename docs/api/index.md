@@ -15,6 +15,7 @@ types used by a Waypoint application.
 | -------------------------------------- | ----------------------------------------------------------- |
 | Declare routes                         | `defineRoutes`, `route`, `layout`, `index`                  |
 | Navigate and refresh                   | `Link`, `useNavigate`, `useNavigation`, `useRevalidate`     |
+| Search or filter by URL                | `Form` with `method="get"`                                  |
 | Read an enclosing route                | `useRouteData`, `RouteData`                                 |
 | Submit changes                         | `action`, `useAction`, `Form`, `ActionResult`, `FormResult` |
 | Set a page's status or send a redirect | `response`, `redirect`                                      |

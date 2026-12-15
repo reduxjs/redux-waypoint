@@ -4,7 +4,7 @@ import type { RouteManifest } from './route-tree'
  * Augment this interface once per TypeScript program to complete and check route patterns.
  * Use the inferred result of `defineRoutes` so the manifest retains its literal patterns.
  *
- * `Link` and `useNavigate` check absolute templates with parameter or splat segments. Concrete URLs
+ * `Link`, GET forms and `useNavigate` check absolute templates with parameter or splat segments. Concrete URLs
  * and relative destinations remain open. `routeData` and `useRouteData` check the full pattern, including
  * static paths. They still need the module type and check ancestry at runtime.
  *

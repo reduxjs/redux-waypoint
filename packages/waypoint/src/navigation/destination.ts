@@ -58,13 +58,15 @@ type ParamsForAll<Fields> = (Fields extends undefined ? never : (params: Fields)
   : never
 
 /** Only absolute path templates declare parameters. Relative paths use the declaring route's concrete URL. */
-export type PathOptions<To extends string> = { search?: Search } & (string extends To
+export type PathParams<To extends string> = string extends To
   ? { params?: Record<string, string> }
   : [RouteParams<Pathname<To>>] extends [undefined]
     ? { params?: never }
-    : { params: ParamsForAll<RouteParams<Pathname<To>>> })
+    : { params: ParamsForAll<RouteParams<Pathname<To>>> }
 
-export type DestinationOptions<To extends string> = {
+export type PathOptions<To extends string> = { search?: Search } & PathParams<To>
+
+export type NavigationOptions = {
   replace?: boolean
 
   /**
@@ -72,7 +74,9 @@ export type DestinationOptions<To extends string> = {
    * The default preserves scroll for a query-only change. Back and Forward restore their own saved positions.
    */
   scroll?: boolean
-} & PathOptions<To>
+}
+
+export type DestinationOptions<To extends string> = NavigationOptions & PathOptions<To>
 
 /**
  * Navigate relative to the route that called the hook. Options are required when the destination has path

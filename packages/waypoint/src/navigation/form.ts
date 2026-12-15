@@ -2,11 +2,13 @@ import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react'
 
 import type { FormFields } from '../actions/form-fields'
 import type { ActionIssue, ActionResult, PreservedFields } from '../modules/module-types'
+import type { GetFormProps } from './get-form'
 import type { SubmissionResult } from './submission'
 
 import { createElement, startTransition, useImperativeHandle, useRef, useState } from 'react'
 
 import { preservedFields, readFormFields } from '../actions/form-fields'
+import { GetForm } from './get-form'
 import { withNativeSubmission } from './native-submission'
 import { ResettableFields } from './resettable-fields'
 import { useSubmission } from './submission'
@@ -101,9 +103,12 @@ type CheckedAction<Call extends RouteActionCall> =
 
 type FormAttributes = Omit<ComponentPropsWithRef<'form'>, 'action' | 'method' | 'encType' | 'target' | 'children'>
 
-/** Use the same checked props when forwarding a route action through a generic Form wrapper. */
-export type FormProps<Call extends RouteActionCall> = FormAttributes &
+type ActionFormProps<Call extends RouteActionCall> = FormAttributes &
   CheckedAction<Call> & {
+    method?: never
+    replace?: never
+    scroll?: never
+    params?: never
     /** A route action from the route component's `actions` prop. */
     action: Call
     /**
@@ -116,6 +121,10 @@ export type FormProps<Call extends RouteActionCall> = FormAttributes &
     /** The form's contents, or a function that renders them from the last answer. */
     children?: ReactNode | ((result: CallResult<Call> | null) => ReactNode)
   }
+
+/** Forward a callable route action or a GET destination through a typed Form wrapper. */
+export type FormProps<Action extends RouteActionCall | string = RouteActionCall | string> =
+  Action extends RouteActionCall ? ActionFormProps<Action> : Action extends string ? GetFormProps<Action> : never
 
 /** Route views register the identity of each callable and the fields needed to submit it natively. */
 const formTargets = new WeakMap<RouteActionCall, FormTarget>()
@@ -146,7 +155,11 @@ function submittedFields(form: FormData) {
 type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: object | undefined; key: number }
 
 /**
- * A form that submits a route action. Its HTML posts the form's fields to the page and names the action in a hidden
+ * With `method="get"`, navigate to `action` (the current URL by default) with the form's fields as its query.
+ * The destination accepts the same templates and route-relative paths as Link. After hydration, useNavigation
+ * reports the pending visit. The browser handles the submission before hydration and without JavaScript.
+ *
+ * Without a method, submit a route action. The HTML posts the fields to the page and names the action in a hidden
  * field, so it works before the app hydrates and without JavaScript. Without JavaScript, a success redirects back to
  * the page, so reloading it doesn't submit the form again, and invalid fields render the page with this Form's
  * `invalid` result. The server leaves every field the action doesn't preserve out of that page.
@@ -167,6 +180,12 @@ type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: o
  * answer to a native submission of that action.
  *
  * @example
+ * <Form method="get" action="/products">
+ *   <input type="search" name="q" />
+ *   <button>Search</button>
+ * </Form>
+ *
+ * @example
  * <Form action={actions.rename}>
  *   {(result) => (
  *     <>
@@ -177,13 +196,19 @@ type Answer<Call extends RouteActionCall> = { result: CallResult<Call>; visit: o
  *   )}
  * </Form>
  */
-export function Form<Call extends RouteActionCall>({
+export function Form<Call extends RouteActionCall, const To extends string = string>(
+  props: ActionFormProps<Call> | GetFormProps<To>,
+): ReactElement {
+  return props.method === 'get' ? createElement(GetForm<To>, props) : createElement(ActionForm<Call>, props)
+}
+
+function ActionForm<Call extends RouteActionCall>({
   action,
   children,
   onResult,
   ref,
   ...formAttributes
-}: FormProps<Call>): ReactElement {
+}: ActionFormProps<Call>): ReactElement {
   const target = formTargets.get(action)
   if (!target) throw new TypeError('A Form submits an action from its route component’s actions prop.')
 
