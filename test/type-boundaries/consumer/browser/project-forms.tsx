@@ -13,10 +13,11 @@ export type RefreshCall = Expect<
   Equal<Actions['refresh'], ActionCall<undefined | Record<string, never>, { path: string }, never>>
 >
 
+type RenameResult = FormResult<Renamed, 'name', 'name' | 'pinned'>
 type RenameCallback = NonNullable<FormProps<Actions['rename']>['onResult']>
-export type RenameCallbackResult = Expect<Equal<Parameters<RenameCallback>[0], FormResult<Renamed, 'name'>>>
+export type RenameCallbackResult = Expect<Equal<Parameters<RenameCallback>[0], RenameResult>>
 
-export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], FormResult<Renamed, 'name'> | null>>
+export type RenameFormResult = Expect<Equal<Parameters<RenderRename>[0], RenameResult | null>>
 
 // Declining the refresh doesn't change how the browser calls the action or what it receives.
 export type NoteCall = Expect<
@@ -30,8 +31,8 @@ export function ProjectForms({ actions }: { actions: Actions }) {
       <Form action={actions.rename} className="rename">
         {(result) => (
           <>
-            <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
-            <input type="checkbox" name="pinned" value="true" />
+            <input name="name" defaultValue={result?.field('name').value ?? ''} />
+            <input type="checkbox" name="pinned" value="true" aria-invalid={!!result?.field('pinned').error} />
             <button>Rename</button>
             {result?.status === 'success' && <output>{result.data.renamedBy}</output>}
           </>

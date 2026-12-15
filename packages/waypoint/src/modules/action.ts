@@ -6,7 +6,7 @@ import type { ResponseRecord, SomeResponseRecord } from './response'
  * The names of an input object's fields, for each object in a union. A form names a numeric key such as `0` with a
  * string. An action that accepts `unknown` can receive any field.
  */
-type FieldNames<Input> = unknown extends Input
+export type FieldNames<Input> = unknown extends Input
   ? string
   : Input extends readonly unknown[]
     ? never

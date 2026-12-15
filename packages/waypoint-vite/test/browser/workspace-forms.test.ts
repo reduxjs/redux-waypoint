@@ -22,7 +22,7 @@ function recordResults(page: Page) {
 }
 
 function results(page: Page) {
-  return page.evaluate('window.formResults')
+  return page.evaluate('window.formResults.map(({ field, ...answer }) => answer)')
 }
 
 /** Open a project and wait until the app hydrates, so its forms submit through Waypoint. */
@@ -57,6 +57,13 @@ function text(page: Page, selector: string) {
 
 function waitForText(page: Page, selector: string, value: string) {
   return page.locator(selector, { hasText: value }).waitFor()
+}
+
+async function draftResult(page: Page) {
+  const contents = await text(page, '#draft-result')
+  assert.ok(contents)
+
+  return JSON.parse(contents)
 }
 
 async function rename(page: Page, name: string) {
@@ -125,6 +132,12 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
 
         // React reset the form, and the field's default is the name the action preserved.
         assert.equal(await nameField.inputValue(), tooLong)
+        assert.equal(await nameField.getAttribute('aria-describedby'), 'rename-result')
+        assert.deepEqual(await page.evaluate("window.formResults[0].field('name')"), {
+          value: tooLong,
+          values: [tooLong],
+          error: 'Use at most 40 characters.',
+        })
         assert.equal(await focusedField(page), 'name')
         assert.equal(await text(page, '#project-name'), 'Project invalid')
         assert.equal(record.refreshes, 0)
@@ -136,6 +149,8 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
 
         assert.equal(await text(page, '#project-name'), 'Apollo')
         assert.equal(await nameField.inputValue(), '')
+        assert.equal(await nameField.getAttribute('aria-invalid'), 'false')
+        assert.equal(await nameField.getAttribute('aria-describedby'), null)
         assert.equal(await focusedField(page), 'name')
 
         await page.keyboard.type('Orion')
@@ -156,6 +171,91 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
         assert.deepEqual(record.errors, [])
       },
     )
+
+    await t.test('switching actions clears raw and field results even after switching back', async () => {
+      const record = await openProject(workspace, 'switch-form')
+      const { page } = record
+      const name = page.getByLabel('Draft name')
+      const entry = page.getByLabel('Draft entry')
+
+      await name.fill('   ')
+      await entry.fill('Not preserved by rename')
+      await button(page, 'Submit draft').click()
+      await waitForText(page, '#draft-result', 'Enter a name.')
+
+      const invalid = {
+        result: { status: 'invalid', issues: [{ path: ['name'], message: 'Enter a name.' }], values: { name: '   ' } },
+        name: { value: '   ', values: ['   '], error: 'Enter a name.' },
+        entry: { values: [] },
+      }
+      assert.deepEqual(await draftResult(page), invalid)
+
+      // A refresh replaces the callable but keeps the registered action and page visit.
+      await button(page, 'Refresh page').click()
+      await page.locator('#draft-result[data-rebound="true"]').waitFor()
+      assert.deepEqual(await draftResult(page), invalid)
+      assert.equal(await name.inputValue(), '   ')
+
+      await button(page, 'Switch to logging').click()
+      assert.deepEqual(await draftResult(page), { result: null })
+      assert.equal(await name.inputValue(), '')
+      await button(page, 'Switch to rename').click()
+      assert.deepEqual(await draftResult(page), { result: null })
+
+      await button(page, 'Switch to logging').click()
+      await name.fill('Not preserved by logging')
+      await entry.fill(' ')
+      await button(page, 'Submit draft').click()
+      await waitForText(page, '#draft-result', 'Describe the progress.')
+      assert.deepEqual(await draftResult(page), {
+        result: {
+          status: 'invalid',
+          issues: [{ path: ['entry'], message: 'Describe the progress.' }],
+          values: { entry: ' ' },
+        },
+        name: { values: [] },
+        entry: { value: ' ', values: [' '], error: 'Describe the progress.' },
+      })
+      assert.equal(await name.inputValue(), '')
+      assert.equal(await entry.inputValue(), ' ')
+      assert.deepEqual(record.errors, [])
+    })
+
+    for (const switchBack of [false, true]) {
+      const destination = switchBack ? 'switching back to the original action' : 'switching to a different action'
+      await t.test(`a late answer cannot reset a draft after ${destination}`, async () => {
+        const record = await openProject(workspace, switchBack ? 'switch-back' : 'switch-pending')
+        const { page } = record
+        const renaming = await holdAction(page, 'rename')
+        await page.getByLabel('Draft name').fill('   ')
+        await button(page, 'Submit draft').click()
+        await renaming.arrived
+        await button(page, 'Switch to logging').click()
+        if (switchBack) await button(page, 'Switch to rename').click()
+
+        const draft = page.getByLabel(switchBack ? 'Draft name' : 'Draft entry')
+        await draft.fill('Keep editing')
+        // A second submission still belongs to the same pending form and must be ignored.
+        if (switchBack) await button(page, 'Submitting draft…').click()
+        await draft.focus()
+
+        renaming.release()
+        await button(page, 'Submit draft').waitFor()
+
+        assert.deepEqual(await draftResult(page), { result: null })
+        assert.equal(await draft.inputValue(), 'Keep editing')
+        assert.equal(await focusedField(page), switchBack ? 'name' : 'entry')
+        assert.equal(record.actions, 1)
+        assert.deepEqual(await results(page), [
+          { status: 'invalid', issues: [{ path: ['name'], message: 'Enter a name.' }], values: { name: '   ' } },
+        ])
+        assert.equal(await page.evaluate("window.formResults[0].field('name').error"), 'Enter a name.')
+
+        await button(page, 'Reset draft').click()
+        assert.equal(await draft.inputValue(), '')
+        assert.deepEqual(record.errors, [])
+      })
+    }
 
     await t.test('moving focus to another form while the action is pending leaves it there', async () => {
       const { page } = await openProject(workspace, 'focus')
@@ -573,9 +673,24 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
       const answered = page.waitForResponse((response) => response.request().method() === 'POST')
       await name.press('Enter')
       assert.equal((await answered).status(), 422)
+
+      // Check the server's markup before any client code can supply the field result.
+      await waitForText(page, '#rename-result', 'Enter a name.')
+      assert.equal(await name.getAttribute('aria-invalid'), 'true')
+      assert.equal(await name.inputValue(), '   ')
+
       scripts.resolve()
       await hydrated(page)
       await waitForText(page, '#rename-result', 'Enter a name.')
+      assert.equal(await name.inputValue(), '   ')
+
+      // Another Form for the same action also starts with the native answer, but only on its first mount.
+      const draft = page.getByLabel('Draft name')
+      assert.equal(await draft.inputValue(), '   ')
+      await button(page, 'Switch to logging').click()
+      assert.equal(await draft.inputValue(), '')
+      await button(page, 'Switch to rename').click()
+      assert.deepEqual(await draftResult(page), { result: null })
       assert.equal(await name.inputValue(), '   ')
       assert.deepEqual(await results(page), [])
       assert.equal(record.submissions, 1)
@@ -608,6 +723,17 @@ test('a hydrated Form calls its route action and refreshes the page', { timeout:
           values: { name: ['First', 'Second'] },
         },
       ])
+      assert.equal(await page.getByLabel('New name').inputValue(), '')
+      assert.deepEqual(await page.evaluate("window.formResults[0].field('name')"), {
+        value: undefined,
+        values: ['First', 'Second'],
+        error: 'Enter a name.',
+      })
+      assert.deepEqual(await page.evaluate("window.formResults[0].field('secret')"), {
+        value: undefined,
+        values: [],
+        error: undefined,
+      })
       assert.equal(await text(page, '#project-name'), 'Project repeated')
       assert.equal(record.actions, 1)
       assert.equal(record.refreshes, 0)

@@ -3,6 +3,7 @@ import type { ActionArgs, FormResult, LoaderArgs, RouteProps, SelectArgs } from 
 import type { AppStore } from '../store'
 
 import { action, Form, Link, response } from '@reduxjs/waypoint'
+import { useState } from 'react'
 import { useFormStatus } from 'react-dom'
 
 import { ActionControls } from '../action-controls'
@@ -112,16 +113,61 @@ declare global {
 function RenameForm({ rename }: { rename: ProjectActions['rename'] }) {
   return (
     <Form action={rename} onResult={(result) => globalThis.observeFormResult?.(result)}>
-      {(result) => (
-        <>
-          <label>
-            New name <input name="name" defaultValue={result?.status === 'invalid' ? (result.values.name ?? '') : ''} />
-          </label>
-          <SubmitButton label="Rename" pendingLabel="Renaming…" />
-          <output id="rename-result">{describe(result, ({ name }) => `Renamed to ${name}`)}</output>
-        </>
-      )}
+      {(result) => {
+        const name = result?.field('name')
+
+        return (
+          <>
+            <label>
+              New name
+              <input
+                name="name"
+                defaultValue={name?.value ?? ''}
+                aria-invalid={!!name?.error}
+                aria-describedby={name?.error ? 'rename-result' : undefined}
+              />
+            </label>
+            <SubmitButton label="Rename" pendingLabel="Renaming…" />
+            <output id="rename-result">{name?.error ?? describe(result, ({ name }) => `Renamed to ${name}`)}</output>
+          </>
+        )
+      }}
     </Form>
+  )
+}
+
+/** One mounted form submits the same fields to two actions with different preserve lists. */
+function SwitchingForm({ actions }: { actions: ProjectActions }) {
+  const [logging, setLogging] = useState(false)
+  const [initialRename] = useState(() => actions.rename)
+
+  return (
+    <section>
+      <button onClick={() => setLogging(!logging)}>{logging ? 'Switch to rename' : 'Switch to logging'}</button>
+      <Form
+        action={logging ? actions.logProgress : actions.rename}
+        onResult={(result) => {
+          if (!logging) return globalThis.observeFormResult?.(result)
+        }}
+      >
+        {(result) => {
+          const name = result?.field('name')
+          const entry = result?.field('entry')
+
+          return (
+            <>
+              <input aria-label="Draft name" name="name" defaultValue={name?.value ?? ''} />
+              <input aria-label="Draft entry" name="entry" defaultValue={entry?.value ?? ''} />
+              <SubmitButton label="Submit draft" pendingLabel="Submitting draft…" />
+              <button type="reset">Reset draft</button>
+              <output id="draft-result" data-rebound={initialRename !== actions.rename}>
+                {JSON.stringify({ result, name, entry })}
+              </output>
+            </>
+          )
+        }}
+      </Form>
+    </section>
   )
 }
 
@@ -177,6 +223,7 @@ export default function Project({ data, actions, children }: RouteProps<Module>)
       <Form action={actions.archive} onResult={(result) => globalThis.observeFormResult?.(result)}>
         <button>Archive</button>
       </Form>
+      <SwitchingForm actions={actions} />
       <ActionControls actions={actions} />
       {children}
     </article>

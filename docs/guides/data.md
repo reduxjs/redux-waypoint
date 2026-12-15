@@ -57,6 +57,88 @@ Switching actions or committing a new page visit clears the result and hides lat
 Passing `{ signal }` as the second argument stops the wait on abort. Before the answer arrives this
 gives `unanswered`. After a success arrives, you get that success and the refresh continues.
 
+## Keep edits visible after validation
+
+Suppose a customer has a saved delivery city. If they clear the input and press Save, show the empty
+input and a message so they can correct it. The saved city should only reappear if there's no edit to show.
+
+Here `readCity` and `saveCity` read and update the current customer's address on the server.
+
+<!-- typecheck
+```ts group="city" title="address.server.ts"
+export declare function readCity(): Promise<string>
+export declare function saveCity(city: string): Promise<void>
+```
+-->
+
+```tsx group="city" title="address.tsx"
+import type { RouteProps } from '@reduxjs/waypoint'
+
+import { action, Form, response } from '@reduxjs/waypoint'
+
+import { readCity, saveCity } from './address.server'
+
+type Module = typeof import('./address')
+
+export async function loader() {
+  return { city: await readCity() }
+}
+
+export const actions = {
+  save: action({
+    preserve: ['city'],
+    async handler(input: { city: string }) {
+      if (typeof input?.city !== 'string' || !input.city.trim()) {
+        const issues = [{ path: ['city'], message: 'Enter a city.' }]
+        return response({ issues }, { status: 'unprocessable_content' })
+      }
+
+      await saveCity(input.city.trim())
+    },
+  }),
+}
+
+export default function Address({ data, actions }: RouteProps<Module>) {
+  return (
+    <Form action={actions.save}>
+      {(result) => {
+        const city = result?.field('city')
+
+        return (
+          <>
+            <label htmlFor="city">City</label>
+            <input
+              id="city"
+              name="city"
+              defaultValue={city?.value ?? data.city}
+              aria-invalid={!!city?.error}
+              aria-describedby={city?.error ? 'city-error' : undefined}
+            />
+            {city?.error && <span id="city-error">{city.error}</span>}
+            <button>Save</button>
+          </>
+        )
+      }}
+    </Form>
+  )
+}
+```
+
+Before submission, `result` is `null` and the input shows the saved city. React resets the form after
+submission. On a validation error, `defaultValue` supplies the submitted text again. The `??` keeps
+an empty string intact. After a successful save, the refreshed loader supplies the new city.
+
+- **`value`** is the preserved string when the field was sent once. If it was sent more than once,
+  `value` is `undefined`. Use **`values`** for all preserved strings in submission order, including duplicates.
+- Missing fields and fields left out of `preserve` have `value: undefined` and `values: []`. Both can still
+  have an **`error`**. Leave passwords out of `preserve` and keep secrets out of validation messages.
+- `error` is the first message whose path starts with the field name. For example, `['tags', 1]` belongs
+  to `field('tags')`. Names are literal. An issue with no path or an empty path belongs to the whole form.
+  For a summary or finer control, read `result.issues` and `result.values` when `result.status === 'invalid'`.
+- Other answers have no field errors or preserved values. A native submission can render validation
+  feedback without JavaScript. After hydration, `onResult` receives the same field accessor as the render
+  function for each new submission.
+
 ## Where does the next value come from?
 
 - **After a change**, Waypoint normally refreshes the page's loaders. The

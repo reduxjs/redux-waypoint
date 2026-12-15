@@ -76,30 +76,56 @@ export default function ContactPage({ data, actions }: RouteProps<Module>) {
       {/* The Form posts to this page before the app hydrates or without JavaScript, and calls the action after. */}
       <Form action={actions.save}>
         {(result) => {
-          // After an invalid submission, show what the visitor sent. Otherwise, show the saved contact.
-          const values = result?.status === 'invalid' ? result.values : contact
-          const issues = result?.status === 'invalid' ? result.issues : []
-          const problem = (field: string) => issues.find((issue) => issue.path?.[0] === field)?.message
+          const name = result?.field('name')
+          const email = result?.field('email')
+          const phone = result?.field('phone')
 
           return (
             <>
               <label>
                 Name
-                <input name="name" defaultValue={values.name ?? ''} aria-invalid={!!problem('name')} />
+                <input
+                  name="name"
+                  defaultValue={name?.value ?? contact.name}
+                  aria-invalid={!!name?.error}
+                  aria-describedby={name?.error ? 'name-error' : undefined}
+                />
               </label>
-              {problem('name') && <p role="alert">{problem('name')}</p>}
+              {name?.error && (
+                <p id="name-error" role="alert">
+                  {name.error}
+                </p>
+              )}
 
               <label>
                 Email
-                <input name="email" defaultValue={values.email ?? ''} aria-invalid={!!problem('email')} />
+                <input
+                  name="email"
+                  defaultValue={email?.value ?? contact.email}
+                  aria-invalid={!!email?.error}
+                  aria-describedby={email?.error ? 'email-error' : undefined}
+                />
               </label>
-              {problem('email') && <p role="alert">{problem('email')}</p>}
+              {email?.error && (
+                <p id="email-error" role="alert">
+                  {email.error}
+                </p>
+              )}
 
               <label>
                 Phone (optional)
-                <input name="phone" defaultValue={values.phone ?? ''} aria-invalid={!!problem('phone')} />
+                <input
+                  name="phone"
+                  defaultValue={phone?.value ?? contact.phone}
+                  aria-invalid={!!phone?.error}
+                  aria-describedby={phone?.error ? 'phone-error' : undefined}
+                />
               </label>
-              {problem('phone') && <p role="alert">{problem('phone')}</p>}
+              {phone?.error && (
+                <p id="phone-error" role="alert">
+                  {phone.error}
+                </p>
+              )}
 
               <SaveButton />
               {result?.status === 'success' && (

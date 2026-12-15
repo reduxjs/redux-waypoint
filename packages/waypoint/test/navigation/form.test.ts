@@ -50,18 +50,44 @@ test('a Form renders its contents from the answer to the native submission that 
     createElement(Form, {
       action,
       onResult,
-      children: (result) =>
-        result?.status === 'invalid'
-          ? [
-              createElement('input', { key: 'name', name: 'name', defaultValue: String(result.values.name) }),
-              createElement('p', { key: 'issues' }, result.issues[0]!.message),
-            ]
-          : null,
+      children: (result) => {
+        const name = result?.field('name')
+
+        return [
+          createElement('input', { key: 'name', name: 'name', defaultValue: name?.value ?? 'Saved' }),
+          createElement('p', { key: 'issues' }, name?.error),
+        ]
+      },
     }),
   )
 
   expect(onResult).not.toHaveBeenCalled()
   expect(html).toContain('<input name="name" value="  "/><p>Enter a name.</p>')
+})
+
+test('a native answer keeps repeated values separate and only exposes fields the action preserves', () => {
+  const submission = {
+    status: 'invalid',
+    issues: [{ path: ['password'], message: 'Try another password.' }],
+    values: { name: ['First', 'Second'], password: 'private' },
+  } as const
+
+  const html = renderToStaticMarkup(
+    createElement(Form, {
+      action: routeAction(submission),
+      children(result) {
+        const name = result?.field('name')
+        const password = result?.field('password')
+        expect(name?.values).toEqual(['First', 'Second'])
+        expect(password).toEqual({ value: undefined, values: [], error: 'Try another password.' })
+
+        return createElement('input', { name: 'name', defaultValue: name?.value ?? 'Saved' })
+      },
+    }),
+  )
+
+  expect(html).toContain('<input name="name" value="Saved"/>')
+  expect(submission).not.toHaveProperty('field')
 })
 
 test('a Form with no earlier answer renders its contents from null', () => {
