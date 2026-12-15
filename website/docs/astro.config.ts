@@ -30,7 +30,7 @@ export default defineConfig({
       plugins: [starlightLinksValidator()],
       sidebar: [
         { label: 'Getting Started', items: [section('getting-started')] },
-        section('tutorial'),
+        { label: 'Tutorial: Storefront App', items: [section('tutorial')] },
         { label: 'Guides', items: [section('guides')] },
         section('api'),
         section('examples'),

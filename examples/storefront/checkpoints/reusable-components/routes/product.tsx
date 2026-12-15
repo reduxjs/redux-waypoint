@@ -1,0 +1,134 @@
+import {
+  action,
+  type ErrorBoundaryProps,
+  Link,
+  type LoaderArgs,
+  response,
+  type RouteProps,
+  useAction,
+} from '@reduxjs/waypoint'
+import { Suspense, use } from 'react'
+
+import { findProduct } from '../catalog.server'
+import Recommendation from '../components/Recommendation'
+import { loadReviews } from '../reviews.server'
+import { shopper } from '../session.server'
+
+type Module = typeof import('./product')
+
+export async function loader({ params }: LoaderArgs) {
+  const product = params.productId && (await findProduct(params.productId))
+  if (!product) return response({ product: null }, { status: 'not_found' })
+
+  return {
+    product,
+    deferred: { feedback: loadReviews(product.id) },
+  }
+}
+
+function Reviews({ feedback }: { feedback: ReturnType<typeof loadReviews> }) {
+  const { reviews, failed } = use(feedback)
+  if (failed) return <p role="alert">Reviews are unavailable. Reload to try again.</p>
+  if (!reviews.length) return <p>No reviews yet.</p>
+
+  return (
+    <div className="reviews">
+      {reviews.map((review) => (
+        <blockquote key={review.author}>
+          <p>{review.text}</p>
+          <footer>
+            {review.author} · {review.rating} out of 5
+          </footer>
+        </blockquote>
+      ))}
+    </div>
+  )
+}
+
+export const actions = {
+  add: action({
+    async handler(quantity: number, { params, context }) {
+      const product = params.productId && (await findProduct(params.productId))
+      if (!product) return response({ issues: [{ message: 'Unknown product.' }] }, { status: 'unprocessable_content' })
+
+      const { cart } = context.get(shopper)
+      const current = cart.get(product.id) ?? 0
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        const issues = [{ message: 'Choose a positive whole number.' }]
+        return response({ issues }, { status: 'unprocessable_content' })
+      }
+      if (current + quantity > product.inventory) {
+        return response(
+          { issues: [{ message: 'Only ' + product.inventory + ' available. Already in your cart: ' + current }] },
+          { status: 'unprocessable_content' },
+        )
+      }
+
+      cart.set(product.id, current + quantity)
+    },
+  }),
+}
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <main className="page" role="alert">
+      <h1>We couldn't load this product.</h1>
+      <div className="actions">
+        {retry && <button onClick={retry}>Try again</button>}
+        <Link to="/products">Browse other gear</Link>
+      </div>
+    </main>
+  )
+}
+
+const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
+export default function ProductPage({ data, actions }: RouteProps<Module>) {
+  const { submit, pending, result } = useAction(actions.add)
+  const { product } = data
+  if (!product) {
+    return (
+      <main className="page">
+        <title>Product not found</title>
+        <h1>Product not found</h1>
+        <Link to="/products">Back to catalog</Link>
+      </main>
+    )
+  }
+
+  return (
+    <main className="page">
+      <title>{product.name}</title>
+      <Link to="/products">Back to catalog</Link>
+      <article className="detail">
+        <img src={product.image} alt="" width="240" height="200" />
+        <div>
+          <p>{product.category}</p>
+          <h1>{product.name}</h1>
+          <p className="price">{price.format(product.priceCents / 100)}</p>
+          <p>{product.description}</p>
+          <p>{product.inventory > 0 ? 'In stock' : 'Out of stock'}</p>
+          <button disabled={pending || !product.inventory} onClick={() => submit(1)}>
+            {pending ? 'Adding…' : 'Add to cart'}
+          </button>
+          <p role="status" hidden={pending}>
+            {result?.status === 'success' && 'Added to cart.'}
+            {result?.status === 'invalid' && result.issues[0]?.message}
+            {result?.status === 'failed' && 'Could not add this item.'}
+            {result?.status === 'unanswered' && 'Check your cart before adding this item again.'}
+          </p>
+        </div>
+      </article>
+      <h2>Customer reviews</h2>
+      <Suspense fallback={<p role="status">Loading reviews…</p>}>
+        {data.deferred && <Reviews feedback={data.deferred.feedback} />}
+      </Suspense>
+
+      <h2>Pairs well with</h2>
+      <ul className="products">
+        <Recommendation productId={product.id === 'firefly' ? 'alder-2' : 'firefly'} />
+        <Recommendation productId={product.id === 'alder-mug' ? 'eddy-flask' : 'alder-mug'} />
+      </ul>
+    </main>
+  )
+}

@@ -10,7 +10,9 @@ across client navigations.
 - Follow [Installation](./getting-started/installation.md) to set up your first app.
 - Build a two-page todo list in the [Quick Start](./getting-started/quick-start.md).
 - Look up Waypoint features and terminology in [Core Concepts](./getting-started/core-concepts.md).
-- Preview [Tutorial: Storefront App](./tutorial/index.md) to see what you'll build for Waypoint Outfitters.
+- Build Waypoint Outfitters in [Tutorial: Storefront App](./tutorial/index.md). Follow 14 chapters from
+  [your first page](./tutorial/getting-started.md) through [checkout](./tutorial/completing-an-order.md)
+  to [running a production build](./tutorial/going-to-production.md).
 - Browse the [guides](./guides/index.md) for tasks like nesting routes or handling a form.
 - Look up packages, functions, types, and module conventions in the [API reference](./api/index.md).
 - Explore the [runnable examples](./examples/index.md). Each has something to try and a file to read.

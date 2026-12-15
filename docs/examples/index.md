@@ -7,11 +7,12 @@ sidebar:
 Each [example application](../../examples/README.md) lives in its own directory under `examples/`.
 Follow the source links below to read the code without running it.
 
-## Tutorial starter
+## Storefront tutorial
 
 Build [Waypoint Outfitters](../tutorial/index.md) from the [storefront starter](../../examples/storefront/README.md)
-(`storefront`). Change the heading on the [homepage](../../examples/storefront/routes/home.tsx) in your
-working copy, then compare it with a fresh copy.
+(`storefront`). Try the complete store with the `going-to-production` checkpoint. Follow a
+[cart update](../tutorial/updating-data.md), place a [demo order](../tutorial/completing-an-order.md)
+and see how [recently viewed products](../tutorial/adding-redux.md) survive client navigation.
 
 ## Run an example as a contributor
 

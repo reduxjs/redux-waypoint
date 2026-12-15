@@ -16,7 +16,22 @@ export type Checkpoint = {
 export const starter = { name: 'starter', path: '/', content: 'Take the long way.' }
 
 /** Append completed chapters in reading order. The starter is the application itself. */
-export const checkpoints: Checkpoint[] = [starter]
+export const checkpoints: Checkpoint[] = [
+  starter,
+  { name: 'routes-and-navigation', path: '/products', content: 'Gear catalog' },
+  { name: 'loading-data', path: '/products', content: 'Switchback 22L Daypack' },
+  { name: 'dynamic-routes', path: '/products/switchback-22', content: 'A compact pack' },
+  { name: 'working-with-urls', path: '/products?category=Tents&sort=price', content: 'Ridgeline Solo Tent' },
+  { name: 'updating-data', path: '/cart', content: 'Your cart is empty' },
+  { name: 'handling-errors', path: '/products/ridgeline-1', content: 'Out of stock' },
+  { name: 'progressive-rendering', path: '/products/switchback-22', content: 'Customer reviews' },
+  { name: 'reusable-components', path: '/products/alder-2', content: 'Firefly Camp Lantern' },
+  { name: 'authentication-and-sessions', path: '/sign-in', content: 'Continue as Robin' },
+  { name: 'forms-and-validation', path: '/checkout', content: 'Shipping details' },
+  { name: 'completing-an-order', path: '/review', content: 'Pay with WayPal' },
+  { name: 'adding-redux', path: '/products', content: 'Recently viewed in this list' },
+  { name: 'going-to-production', path: '/products/alder-2', content: 'Customer reviews' },
+]
 
 /** The starter comes from the app itself. Only subsequent checkpoints have overlay directories. */
 export function overlaysThrough(name: string, sequence = checkpoints) {
@@ -30,12 +45,17 @@ export function overlaysThrough(name: string, sequence = checkpoints) {
 }
 
 // Copy only application sources. Build output, other working copies and the checkpoint tools stay behind.
-const starterFiles = [
+export const starterFiles = [
+  'cart.server.ts',
   'catalog.server.ts',
+  'components',
   'middleware.server.ts',
+  'orders.server.ts',
   'public',
   'routes',
   'routes.ts',
+  'session.server.ts',
+  'shipping.ts',
   'storefront.css',
   'tsconfig.json',
   'tsconfig.node.json',

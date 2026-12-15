@@ -1,13 +1,40 @@
 import type { Example, ExampleFile } from './examples.ts'
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+
+import { createCopy, overlaysThrough } from '../../examples/storefront/checkpoints/create.ts'
 
 const tsc = join(import.meta.dirname, 'node_modules/typescript/bin/tsc')
 
+// Match whole lines so a fragment cannot accidentally match part of an identifier.
+export function containsExcerpt(source: string, excerpt: string) {
+  const lines = (code: string) =>
+    '\n' +
+    code
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trimStart())
+      .join('\n') +
+    '\n'
+  return excerpt.trim() !== '' && lines(source).includes(lines(excerpt))
+}
+
 /** A browser project consumes declarations from its Node project, just like the example applications. */
 function writeProject(directory: string, files: Example) {
+  const checkpoint = files[0]?.checkpoint
+  if (checkpoint) {
+    createCopy(directory, overlaysThrough(checkpoint))
+    for (const file of files) {
+      const source = readFileSync(join(directory, file.name), 'utf8')
+      if (!containsExcerpt(source, file.code)) {
+        throw new Error(`${file.page}:${file.fenceLine}: Example differs from ${checkpoint}/${file.name}`)
+      }
+    }
+    return 'tsconfig.json'
+  }
+
   const node: string[] = []
   const browser: string[] = []
 
@@ -81,8 +108,14 @@ export function checkExamples(examples: Example[]) {
   try {
     const sources = new Map<string, ExampleFile>()
     const references = examples.map((files, index) => {
-      const folder = `example-${index}`
-      for (const file of files) sources.set(`${folder}/${file.name}`, file)
+      const checkpoint = files[0]?.checkpoint
+      const folder = checkpoint ? `example-${index}/${checkpoint}` : `example-${index}`
+
+      // Use the full checkpoint's line numbers when several excerpts share one file.
+      if (checkpoint) mkdirSync(join(directory, `example-${index}`))
+      else {
+        for (const file of files) sources.set(`${folder}/${file.name}`, file)
+      }
 
       const config = writeProject(join(directory, folder), files)
       return { path: `./${folder}/${config}` }

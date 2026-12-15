@@ -1,0 +1,8 @@
+import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([
+  layout('./routes/layout.tsx', [
+    index('./routes/home.tsx'), // /
+    route('products', './routes/products.tsx'), // /products
+  ]),
+])

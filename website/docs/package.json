@@ -13,6 +13,7 @@
     "@astrojs/starlight": "catalog:",
     "@types/node": "catalog:",
     "astro": "catalog:",
+    "fflate": "catalog:",
     "starlight-links-validator": "catalog:",
     "typescript": "catalog:",
     "unist-util-visit": "catalog:"
