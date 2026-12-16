@@ -1,161 +1,111 @@
 ---
-title: Loading and updating data
+title: Loaders and Selectors
 sidebar:
-  label: Loading and Updating Data
-  order: 2
+  order: 20
 ---
 
-Start with the [contact editor](../../examples/forms/routes/contact.tsx). In the same file, `loader`
-reads a contact, `actions.save` handles edits, and `Form` shows validation issues alongside the
-submitted values.
-
-## Calling an action
-
-A route with a client view receives a callable for each action in its `actions` prop.
-
-- **Call the action directly** with `await actions.add(1)` when your code manages the request
-  itself. Handle the returned `ActionResult` and catch rejections, including aborts.
-- **Use `useAction`** for an interactive control that needs pending state and feedback, like each
-  [todo's Done button](../../examples/basic/routes/todos.tsx). Pass the callable to the hook,
-  including when a parent passes it down as a prop.
-- **Use a mutation `Form`** to submit named fields, keep selected values after validation, or
-  support submissions before hydration and without JavaScript. Use React's `useFormStatus` inside
-  the form for pending state.
-
-```tsx
-import type { ActionCall } from '@reduxjs/waypoint'
-
-import { useAction } from '@reduxjs/waypoint'
-
-function AddToCart({ add }: { add: ActionCall<number, { count: number }> }) {
-  const { submit, pending, result, reset } = useAction(add)
-
-  return (
-    <>
-      <button disabled={pending} onClick={() => submit(1)}>
-        {pending ? 'Adding…' : 'Add to cart'}
-      </button>
-      {result?.status === 'success' && <p>Items in cart: {result.data.count}</p>}
-      {result?.status === 'invalid' && <p>{result.issues[0]?.message}</p>}
-      {result?.status === 'failed' && <p>The server returned an error ({result.code}).</p>}
-      {result?.status === 'unanswered' && <p>Check your cart before adding another item.</p>}
-      {result && <button onClick={reset}>Dismiss</button>}
-    </>
-  )
-}
-```
-
-`submit` takes the action's arguments and resolves with the same result, including `redirect`.
-Waypoint handles the navigation. If the call rejects, `submit` resolves with
-`{ status: 'unanswered' }`. The change may have gone through. Waypoint never retries it.
-
-Each hook starts with `pending` false and `result` null. While the action runs, including any wait
-for [revalidation](../getting-started/core-concepts.md#revalidation), it keeps the previous result.
-Another `submit` on that hook sends nothing and resolves to `undefined`. To run code after a
-successful submission, use `const answer = await submit(1)` and check
-`answer?.status === 'success'`.
-
-`reset()` clears the displayed answer. A pending submission can still finish and display its result.
-Switching actions or committing a new page visit clears the result and hides late answers. Passing
-`{ signal }` as the second argument stops the wait on abort. Before the answer arrives this gives
-`unanswered`. After a success arrives, you get that success and the refresh continues.
-
-## Keep edits visible after validation
-
-Suppose a customer has a saved delivery city. If they clear the input and press Save, show the empty
-input and a message so they can correct it. The saved city should only reappear if there's no edit
-to show.
-
-Here `readCity` and `saveCity` read and update the current customer's address on the server.
+A loader reads data on the server for a route or [managed component](./components.md). Return a
+plain object with a field for each value you need. Waypoint passes the data to the default
+component, including on the first visit.
 
 <!-- typecheck
-```ts group="city" title="address.server.ts"
-export declare function readCity(): Promise<string>
-export declare function saveCity(city: string): Promise<void>
+```ts group="books" title="library.server.ts"
+export declare function findBook(id: string): Promise<{ title: string; authors: string[] } | null>
 ```
 -->
 
-```tsx group="city" title="address.tsx"
-import type { RouteProps } from '@reduxjs/waypoint'
+```tsx title="book.tsx" group="books"
+import { response, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+import { findBook } from './library.server'
 
-import { action, Form, response } from '@reduxjs/waypoint'
+type Module = typeof import('./book')
 
-import { readCity, saveCity } from './address.server'
+export async function loader({ params }: LoaderArgs) {
+  const book = params.id && (await findBook(params.id))
+  if (!book) return response({ book: null }, { status: 404 })
 
-type Module = typeof import('./address')
-
-export async function loader() {
-  return { city: await readCity() }
+  return { book }
 }
 
-export const actions = {
-  save: action({
-    preserve: ['city'],
-    async handler(input: { city: string }) {
-      if (typeof input?.city !== 'string' || !input.city.trim()) {
-        const issues = [{ path: ['city'], message: 'Enter a city.' }]
-        return response({ issues }, { status: 'unprocessable_content' })
-      }
-
-      await saveCity(input.city.trim())
-    },
-  }),
-}
-
-export default function Address({ data, actions }: RouteProps<Module>) {
-  return (
-    <Form action={actions.save}>
-      {(result) => {
-        const city = result?.field('city')
-
-        return (
-          <>
-            <label htmlFor="city">City</label>
-            <input
-              id="city"
-              name="city"
-              defaultValue={city?.value ?? data.city}
-              aria-invalid={!!city?.error}
-              aria-describedby={city?.error ? 'city-error' : undefined}
-            />
-            {city?.error && <span id="city-error">{city.error}</span>}
-            <button>Save</button>
-          </>
-        )
-      }}
-    </Form>
-  )
+export default function Book({ data }: RouteProps<Module>) {
+  if (!data.book) return <p>Book unavailable.</p>
+  return <h1>{data.book.title}</h1>
 }
 ```
 
-Before submission, `result` is `null` and the input shows the saved city. React resets the form
-after submission. On a validation error, `defaultValue` supplies the submitted text again. The `??`
-keeps an empty string intact. After a successful save, the refreshed loader supplies the new city.
+For a route like `books/:id`, `findBook` is your server lookup by ID. It returns a title and authors
+or `null`. The [`response` helper](./responses-and-redirects.md) sets the HTTP status while letting
+the component render. TypeScript infers both branches from the loader.
 
-- **`value`** is the preserved string when the field was sent once. If it was sent more than once,
-  `value` is `undefined`. Use **`values`** for all preserved strings in submission order, including
-  duplicates.
-- Missing fields and fields left out of `preserve` have `value: undefined` and `values: []`. Both
-  can still have an **`error`**. Leave passwords out of `preserve` and keep secrets out of
-  validation messages.
-- `error` is the first message whose path starts with the field name. For example, `['tags', 1]`
-  belongs to `field('tags')`. Names are literal. An issue with no path or an empty path belongs to
-  the whole form. For a summary or finer control, read `result.issues` and `result.values` when
-  `result.status === 'invalid'`.
-- Other answers have no field errors or preserved values. A native submission can render validation
-  feedback without JavaScript. After hydration, `onResult` receives the same field accessor as the
-  render function for each new submission.
+## What does a loader receive?
 
-## Where does the next value come from?
+- `params` and `search` contain the [decoded URL values](./parameters.md).
+- `request` is a Fetch `Request`. Read headers or pass `request.signal` to work that can stop when
+  the page is no longer needed.
+- `context` gives you [values set by middleware](./server.md) for this request.
+- `store` is the request's [Redux store](./redux.md). You can ignore it if you're just reading data.
 
-- **After a change**, Waypoint normally refreshes the page's loaders. The
-  [activity feed](../../examples/activity-feed/routes/activity.tsx) opts out with
-  `revalidate: false` and refreshes its [RTK Query cache](./redux.md) after a successful post.
-- **From a parent route**, the [project overview](../../examples/ancestor-data/routes/overview.tsx)
-  reads what the parent displays with `useRouteData`. The
-  [task list](../../examples/ancestor-data/routes/tasks.tsx) uses `routeData` inside `select` to
-  read the parent's loader result.
-- **From a slow request**, the [project dashboard](../../examples/streaming/routes/project.tsx)
-  returns promises for the summary and activity so each can appear when it's ready.
+After middleware, Waypoint starts the matched route loaders together. A child loader can't depend on
+its parent finishing first. Use [parent route data](./parent-route-data.md) in the view or selector,
+or do shared work in middleware if the loaders themselves need it.
 
-[All guides](./index.md)
+The Vite plugin keeps the loader and server-only imports out of browser code. **The complete loader
+record reaches a client view**, even when you display only one field. Pick the public fields on the
+server before returning them.
+
+## Derive the displayed data
+
+Export a synchronous `select` function to change what the component gets in `data`. For example, add
+this export to `book.tsx` to format an author list once for the view.
+
+```ts group="books"
+import type { SelectArgs } from '@reduxjs/waypoint'
+
+type Module = typeof import('./book')
+
+export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
+  const { book } = loaderData
+  return { book, byline: book?.authors.join(', ') ?? '' }
+}
+```
+
+The view can now render `data.byline`. `loaderData.book.authors` still holds the original array. A
+selector's return value **replaces** the default `data`, so include `book` if the view still needs
+it. With no loader, `loaderData` is an empty record.
+
+The first argument is the current Redux state. A selector can combine it with `loaderData`,
+`params`, and `search`. Client views can run selectors again in the browser when state changes. Keep
+them pure. Put network requests in loaders and use selectors to compute values from data you already
+have.
+
+## What happens to promises?
+
+```ts
+import type { LoaderArgs } from '@reduxjs/waypoint'
+
+export function loader({ request }: LoaderArgs) {
+  const status = fetch('https://example.org/status', { signal: request.signal }).then(
+    (reply) => reply.status,
+  )
+
+  return { status }
+}
+```
+
+Here `loaderData.status` is a `Promise<number>`. Without a selector, `data.status` is a number.
+Waypoint waits for the top-level fields of `data` before showing the view. It doesn't recursively
+resolve promises inside arrays or nested objects. A selector can call `read(loaderData.status)` to
+wait for the number, or omit it to let the rest of the view appear sooner. See
+[Streaming and Suspense](./streaming.md).
+
+## Calling an action
+
+To change data, [declare a route action](./actions.md) and call it from an event handler or
+[submit a form](./forms-and-validation.md). A successful change normally
+[refreshes the current loaders](./revalidation.md).
+
+### Keep edits visible after validation
+
+For invalid submissions,
+[preserve selected fields](./forms-and-validation.md#keep-edits-visible-after-validation) so a saved
+loader value doesn't replace the user's corrections.
