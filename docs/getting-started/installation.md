@@ -4,13 +4,14 @@ sidebar:
   order: 2
 ---
 
-Set up a React application with one page at `/`, then run it in development and serve a production build.
-The [Quick Start](./quick-start.md) picks up from this project.
+Create a Redux Waypoint app with React, TypeScript, and Vite.
 
-## Create the project
+## System requirements
 
-Use Node.js 24.20 or newer in the 24.x line, or Node.js 26 or later. These instructions use pnpm 12.
-Start in the directory where you keep your projects.
+- [Node.js](https://nodejs.org/en/download) 24.20.0 or later in the 24.x series, or 26.0.0 or later
+- [pnpm](https://pnpm.io/installation) 12
+
+## Create a project
 
 ```sh
 mkdir waypoint-todos
@@ -18,8 +19,7 @@ cd waypoint-todos
 mkdir routes
 ```
 
-Create `package.json` in `waypoint-todos`. The scripts let you run Vite in development, check your
-TypeScript, and build and serve the app.
+Create `package.json` in the project root (`waypoint-todos`).
 
 ```json title="package.json"
 {
@@ -35,9 +35,9 @@ TypeScript, and build and serve the app.
 }
 ```
 
-## Install the packages
+## Install dependencies
 
-Run the rest of the commands from `waypoint-todos`.
+Run the following commands from the project root.
 
 ```sh
 pnpm add react@19 react-dom@19 @reduxjs/toolkit@2 react-redux@9
@@ -47,17 +47,10 @@ pnpm add -D typescript@7 @types/node@24
 pnpm add -D @types/react@19 @types/react-dom@19
 ```
 
-- `@reduxjs/waypoint` provides the routing APIs and TypeScript presets. It uses Redux Toolkit and React
-  Redux to manage state for you. You can leave the default store in place.
-- `@reduxjs/waypoint-vite` connects Waypoint to Vite. It configures `@vitejs/plugin-rsc` and builds the
-  server and browser parts of your app.
-- `@reduxjs/waypoint-server` provides the `waypoint-server` command for running the production build.
-  It installs the `@reduxjs/waypoint-node` HTTP adapter as a dependency.
+## Configure Vite
 
-## Connect a URL to a page
-
-Create `vite.config.ts` in the project root. Use `defineRoutes` to tell Waypoint which files render
-which URLs. The top-level `index` route handles `/`.
+Create `vite.config.ts` in the project root. The Waypoint plugin configures `@vitejs/plugin-rsc`
+and builds the server and browser code for your routes.
 
 ```ts title="vite.config.ts" group="first-page"
 import { defineRoutes, index } from '@reduxjs/waypoint'
@@ -71,7 +64,9 @@ export default defineConfig({
 })
 ```
 
-Create `routes/home.tsx`. The component you export as the default renders the page.
+## Create a home page
+
+Create `routes/home.tsx`. The `index` route maps `/` to this file's default export.
 
 ```tsx title="routes/home.tsx" group="first-page"
 export default function Home() {
@@ -79,13 +74,10 @@ export default function Home() {
 }
 ```
 
-Waypoint supplies the HTML document and starts React in the browser. You can go straight from the
-route to the component without writing an `index.html` or a client entry file.
-
 ## Configure TypeScript
 
-Create two configuration files in the project root. The first checks the React code with browser types.
-It references the second project so your routes can import typed functions from server files.
+Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoint's
+[browser and server presets](../guides/typescript.md#server-and-browser-types).
 
 ```json title="tsconfig.json"
 {
@@ -94,9 +86,6 @@ It references the second project so your routes can import typed functions from 
   "references": [{ "path": "./tsconfig.node.json" }]
 }
 ```
-
-The Node project checks the Vite config and any `.server.ts` files you add at the project root. It writes
-their type declarations to a local cache. Running `tsc -b` checks both projects in the right order.
 
 ```json title="tsconfig.node.json"
 {
@@ -108,42 +97,27 @@ their type declarations to a local cache. Running `tsc -b` checks both projects 
 }
 ```
 
-## Start development
+## Run the development server
 
-Check that your project has these files.
-
-```text
-waypoint-todos/
-  routes/
-    home.tsx
-  package.json
-  pnpm-lock.yaml
-  tsconfig.json
-  tsconfig.node.json
-  vite.config.ts
-```
-
-Check the types, then start the development server.
+Check the types and start Vite.
 
 ```sh
 pnpm typecheck
 pnpm dev
 ```
 
-Open the local URL Vite prints, usually `http://localhost:5173/`. You should see **Hello, Waypoint!**
-Change the heading in `routes/home.tsx` and save to see the page update.
+Open the URL Vite prints, usually `http://localhost:5173/`. You should see **Hello, Waypoint!**
 
-You can [start building the todo app](./quick-start.md) now or try the production build first.
+Continue to the [Quick Start](./quick-start.md) to build a todo list in this project.
 
-## Run the production build
+## Create a production build (optional)
 
-Stop the development server with Ctrl+C, then run these commands.
+Stop the development server with Ctrl+C. Build the app and start the standalone Node.js server.
 
 ```sh
 pnpm build
 pnpm start
 ```
 
-Open `http://127.0.0.1:3000/`. You should see the same page. The server loads `dist/server.mjs` and
-serves assets from `dist/client/`. Keep the entire `dist/` directory together. Rebuild after editing the
-source to see those changes in production.
+Open `http://127.0.0.1:3000/`. For deployment, keep the entire `dist/` directory together.
+See [Testing and deployment](../guides/deployment.md) for hosting options.
