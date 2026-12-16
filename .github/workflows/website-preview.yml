@@ -1,0 +1,124 @@
+name: Website preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+# Finish any in-flight upload before replacing or deleting the same Preview.
+concurrency:
+  group: website-preview-${{ github.event.number }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: [self-hosted, Linux, X64, home-server]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm website:worker
+        env:
+          WAYPOINT_PREVIEW: 'true'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: website-preview
+          path: website/app/dist/.cloudflare/output/v1/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  preview:
+    needs: build
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event.action == 'closed' || needs.build.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    env:
+      PREVIEW_NAME: pr-${{ github.event.number }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check preview configuration
+        id: config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::warning::Skipping website preview. See website/README.md for Cloudflare setup."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v7
+        if: steps.config.outputs.ready && github.event.action != 'closed'
+        with:
+          node-version: '24'
+
+      - uses: actions/download-artifact@v8
+        if: steps.config.outputs.ready && github.event.action != 'closed'
+        with:
+          name: website-preview
+          path: .cloudflare/output/v1
+
+      - name: Publish the preview
+        if: steps.config.outputs.ready && github.event.action != 'closed'
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          result=$(npx --yes cf@1.1.0 previews deploy --prebuilt --preview-name "$PREVIEW_NAME")
+          url=$(jq -er '.preview_urls[0] // error("Enable workers.dev Preview URLs on redux-waypoint")' <<< "$result")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Remove the preview
+        if: steps.config.outputs.ready && github.event.action == 'closed'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          # A closed PR may never have completed a successful build.
+          endpoint="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/workers/redux-waypoint"
+          status=$(curl -sS -o response.json -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$endpoint/previews/$PREVIEW_NAME")
+          if [[ "$status" != 404 ]]; then
+            jq -e '.success == true' response.json || { cat response.json; exit 1; }
+          fi
+
+      - name: Update the preview link on the pull request
+        if: steps.config.outputs.ready
+        uses: actions/github-script@v9
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+        with:
+          script: |
+            const marker = '<!-- waypoint-website-preview -->'
+            const issue = { ...context.repo, issue_number: context.issue.number }
+            const comments = await github.paginate(github.rest.issues.listComments, issue)
+            const previous = comments.find(comment =>
+              comment.user.login === 'github-actions[bot]' && comment.body.startsWith(marker)
+            )
+
+            const url = process.env.PREVIEW_URL
+            if (!url && !previous) return
+            const links = url && `[Homepage](${url}) · [Documentation](${new URL('/docs/', url)})`
+            const body = marker + '\n' + (links || 'Website preview removed.')
+            if (previous) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: previous.id, body })
+            } else {
+              await github.rest.issues.createComment({ ...issue, body })
+            }
