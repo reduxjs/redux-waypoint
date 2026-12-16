@@ -41,14 +41,16 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [waypoint()] })
 ```
 
-Put `routes.ts` at the Vite project root. Waypoint also recognizes `routes.js`. Having both files or
-an invalid configuration is an error. You can import other modules to build the route list. During
-development the plugin watches the configuration and its local imports.
+Put `routes.ts` at the Vite project root. Relative module filenames resolve from that root, even
+when you import part of the configuration from a subdirectory. Waypoint also recognizes `routes.js`.
+Having both files or an invalid configuration is an error. You can import other modules to build the
+route list. During development the plugin watches the configuration and its local imports.
 
 ## Nest pages under a layout
 
-Give `route` a third argument to add child routes. Each child path extends its parent's path. Use
-`layout` for a shared parent that adds no path segment.
+Use relative paths without a leading slash in `route`. Give it a third argument to add child routes.
+Each child path extends its parent's path. Use `layout` for a shared parent that adds no path
+segment.
 
 ```ts title="routes.ts"
 import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'

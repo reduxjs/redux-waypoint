@@ -34,7 +34,8 @@ so a later change can invalidate just that project's tasks.
 
 ## Register the API
 
-Add the API to `apis` in the store factory. You can keep existing reducers alongside it.
+Export a [store factory](./redux.md) from `store.ts` at the Vite root and include the API in `apis`.
+You can keep existing reducers alongside it.
 
 ```ts title="store.ts" group="query"
 import { defineStore } from '@reduxjs/waypoint'
@@ -45,6 +46,7 @@ const createStore = defineStore({ apis: [tasksApi] })
 export default createStore
 
 export type AppStore = ReturnType<typeof createStore>
+export type AppState = ReturnType<AppStore['getState']>
 ```
 
 Waypoint installs the API reducer at `tasksApi.reducerPath` and adds its Redux middleware. Give each
@@ -77,7 +79,8 @@ that belong on the server.
 
 ## Reuse the browser cache
 
-Add the view to the same route module. Pass the exact argument the loader used.
+Add the view to the same route module, reusing the `tasksApi` import. Pass the exact argument the
+loader used.
 
 ```tsx group="query"
 import type { RouteProps } from '@reduxjs/waypoint'
@@ -106,10 +109,40 @@ the entry. By default the hook finds the successful result without another fetch
 the argument selects a different entry. Clicking **Refresh tasks** calls the API from the browser
 without reloading the route.
 
-A module selector can also read `tasksApi.endpoints.list.select(project)(state).data`. That reads
-the cache without starting a request. For [streaming](./streaming.md), return a promise like
-`lookup.unwrap().then(() => {})` from the loader as a field, where `lookup` is the dispatch handle.
-Call `read` on that field before selecting the cache entry.
+## Read the cache from a selector
+
+If you need a count or filtered list, derive it from the cache in `select`. This alternative route
+also lets the layout [stream](./streaming.md) while the query runs.
+
+```tsx group="query" title="task-count.tsx"
+import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+import type { AppState, AppStore } from './store'
+import { tasksApi } from './tasks-api'
+
+type Module = typeof import('./task-count')
+
+export function loader({ store, params }: LoaderArgs<AppStore>) {
+  const project = params.id
+  if (!project) throw new Response('Missing project', { status: 400 })
+
+  const lookup = store.dispatch(tasksApi.endpoints.list.initiate(project))
+  return { project, loaded: lookup.unwrap().then(() => {}) }
+}
+
+export function select(state: AppState, { loaderData, read }: SelectArgs<Module>) {
+  read(loaderData.loaded)
+  const entry = tasksApi.endpoints.list.select(loaderData.project)(state)
+  return { count: entry.data?.length }
+}
+
+export default function TaskCount({ data }: RouteProps<Module>) {
+  return <p>Tasks: {data.count ?? 'Unavailable'}</p>
+}
+```
+
+`loaded` is a promise that resolves when the query succeeds. The tasks themselves travel in the
+cache entry, so you don't need a second copy in `loaderData`. Calling `read` waits for that entry.
+The endpoint selector reads the cache without starting a request.
 
 ## Invalidate after a route action
 

@@ -65,10 +65,16 @@ In an ESM project on the supported Node versions, run `node start.server.ts` aft
 
 ## Use an existing HTTP server
 
-Install `pnpm add @reduxjs/waypoint-node`. Pass the built Fetch handler to `createNodeHandler`. It
-returns a request listener for Node HTTP or HTTPS servers.
+Install the Node adapter in the application.
 
-```ts title="server.server.ts" group="node"
+```sh
+pnpm add @reduxjs/waypoint-node
+```
+
+Pass the built Fetch handler to `createNodeHandler`. It returns a request listener for Node HTTP or
+HTTPS servers.
+
+```ts title="http.server.ts" group="node"
 import { createNodeHandler } from '@reduxjs/waypoint-node'
 import { createServer } from 'node:http'
 import handleRequest from './dist/server.mjs'
@@ -85,8 +91,8 @@ createServer((request, response) => {
 }).listen(3000, '127.0.0.1')
 ```
 
-The generated JavaScript entry has no declaration file. Include this declaration in your Node
-project to type the import before the first build.
+The generated JavaScript entry has no declaration file. Add `build.server.d.ts` to the `include`
+list in `tsconfig.node.json` to type the import before the first build.
 
 ```ts title="build.server.d.ts" group="node"
 declare module '*/dist/server.mjs' {
@@ -94,7 +100,7 @@ declare module '*/dist/server.mjs' {
 }
 ```
 
-Run `node server.server.ts` after the build. The adapter streams the request and response. It
-doesn't serve assets. Configure your HTTP server or reverse proxy to serve files from `dist/client/`
-first and send remaining requests to Waypoint. Preserve request methods, cookies, and response
-headers and allow streaming through the proxy.
+Run `node http.server.ts` after the build. The adapter streams the request and response. It doesn't
+serve assets. Configure your HTTP server or reverse proxy to serve files from `dist/client/` first
+and send remaining requests to Waypoint. Preserve request methods, cookies, and response headers and
+allow streaming through the proxy.

@@ -54,7 +54,7 @@ describe the handlers. The prop contains the callable functions.
 import { useAction, type RouteProps } from '@reduxjs/waypoint'
 
 export default function Cart({ actions }: RouteProps<typeof import('./cart')>) {
-  const { submit, pending, result } = useAction(actions.add)
+  const { submit, pending, result, reset } = useAction(actions.add)
 
   return (
     <>
@@ -65,6 +65,7 @@ export default function Cart({ actions }: RouteProps<typeof import('./cart')>) {
       {result?.status === 'invalid' && <p>{result.issues[0]?.message}</p>}
       {result?.status === 'failed' && <p>Could not add item ({result.code}).</p>}
       {result?.status === 'unanswered' && <p>Check your cart before adding another item.</p>}
+      {result && <button onClick={reset}>Dismiss</button>}
     </>
   )
 }

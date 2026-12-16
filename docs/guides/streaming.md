@@ -25,9 +25,9 @@ export async function loader() {
 }
 ```
 
-Waypoint waits for **every matched route loader to return** so it can apply status codes, headers,
-and redirects. Even a route with a `Pending` view can't start the response during that `await`. To
-let other parts of the page render sooner, return the promise in a field.
+Before rendering a page, Waypoint waits for **every matched route loader to return** so it can apply
+status codes and headers. Even a route with a `Pending` view can't start the response during that
+`await`. To let other parts of the page render sooner, return the promise in a field.
 
 ```tsx group="activity" title="recent.tsx"
 import { listActivity } from './activity.server'

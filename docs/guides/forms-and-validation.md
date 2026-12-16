@@ -82,13 +82,8 @@ export declare function saveCity(city: string): Promise<void>
 -->
 
 ```tsx group="city" title="address.tsx"
-import type { RouteProps } from '@reduxjs/waypoint'
-
-import { action, Form, response } from '@reduxjs/waypoint'
-
+import { action, response } from '@reduxjs/waypoint'
 import { readCity, saveCity } from './address.server'
-
-type Module = typeof import('./address')
 
 export async function loader() {
   return { city: await readCity() }
@@ -107,8 +102,16 @@ export const actions = {
     },
   }),
 }
+```
 
-export default function Address({ data, actions }: RouteProps<Module>) {
+The named status `'unprocessable_content'` is HTTP 422. Add the view to the same file. Use the
+form's render function to read the last result, including the original text and the first validation
+message for each field.
+
+```tsx group="city"
+import { Form, type RouteProps } from '@reduxjs/waypoint'
+
+export default function Address({ data, actions }: RouteProps<typeof import('./address')>) {
   return (
     <Form action={actions.save}>
       {(result) => {

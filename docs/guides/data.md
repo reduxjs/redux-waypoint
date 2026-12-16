@@ -16,8 +16,6 @@ export declare function findBook(id: string): Promise<{ title: string; authors: 
 import { response, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
 import { findBook } from './library.server'
 
-type Module = typeof import('./book')
-
 export async function loader({ params }: LoaderArgs) {
   const book = params.id && (await findBook(params.id))
   if (!book) return response({ book: null }, { status: 404 })
@@ -25,7 +23,7 @@ export async function loader({ params }: LoaderArgs) {
   return { book }
 }
 
-export default function Book({ data }: RouteProps<Module>) {
+export default function Book({ data }: RouteProps<typeof import('./book')>) {
   if (!data.book) return <p>Book unavailable.</p>
   return <h1>{data.book.title}</h1>
 }
@@ -54,7 +52,7 @@ server before returning them.
 ## Derive the displayed data
 
 Export a synchronous `select` function to change what the component gets in `data`. For example, add
-this export to `book.tsx` to format an author list once for the view.
+this export to `book.tsx` to format the author list for the view.
 
 ```ts group="books"
 import type { SelectArgs } from '@reduxjs/waypoint'
@@ -67,9 +65,9 @@ export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
 }
 ```
 
-The view can now render `data.byline`. `loaderData.book.authors` still holds the original array. A
-selector's return value **replaces** the default `data`, so include `book` if the view still needs
-it. With no loader, `loaderData` is an empty record.
+The view can now render `data.byline`. When a book exists, `loaderData.book.authors` still holds the
+original array. A selector's return value **replaces** the default `data`, so include `book` if the
+view still needs it. With no loader, `loaderData` is an empty record.
 
 The first argument is the current Redux state. A selector can combine it with `loaderData`,
 `params`, and `search`. Client views can run selectors again in the browser when state changes. Keep
@@ -98,9 +96,9 @@ wait for the number, or omit it to let the rest of the view appear sooner. See
 
 ## Where does the next value come from?
 
-A state change can update the selection using the current loader result. To read new server data
-without navigating, call [`useRevalidate`](./revalidation.md#add-a-refresh-button). To write data,
-use an action and let Waypoint refresh the page.
+The loader runs on a direct visit and again when you navigate to a new URL that matches the route.
+Even a layout that stays mounted can receive fresh data. To request an update without navigating,
+call [`useRevalidate`](./revalidation.md#add-a-refresh-button).
 
 ### Calling an action
 
