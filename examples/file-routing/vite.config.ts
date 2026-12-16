@@ -1,7 +1,7 @@
 import { waypoint } from '@reduxjs/waypoint-vite'
 import { defineConfig } from 'vite'
 
-// With no options, Waypoint discovers the pages and layouts in `routes/`.
+// This app has no routes.ts or routes.js, so Waypoint discovers pages and layouts in routes/.
 export default defineConfig({
   plugins: [waypoint()],
 })
