@@ -7,7 +7,7 @@ import { withBuiltExample } from './with-waypoint-server.ts'
 const app = new URL('../website/app/', import.meta.url)
 const docs = new URL('../website/docs/dist/', import.meta.url)
 
-test('the built homepage serves its content, theme and links to the built docs', async () => {
+test('the homepage serves its content and theme, and the docs link back to it', async () => {
   await withBuiltExample(app, async (origin) => {
     const response = await fetch(origin, { headers: { cookie: 'waypoint-theme=dark' } })
     assert.equal(response.status, 200)
@@ -35,6 +35,9 @@ test('the built homepage serves its content, theme and links to the built docs',
       const { pathname, hash } = new URL(href, origin)
       const page = new URL(pathname.slice('/docs/'.length) + 'index.html', docs)
       const content = await readFile(page, 'utf8')
+      const titleLink = content.match(/<a\b[^>]*class="site-title\b[^>]*>/)?.[0]
+      assert.ok(titleLink?.includes('href="/"'), `Expected the site title on ${pathname} to link to the homepage`)
+
       if (hash) assert.ok(content.includes(`id="${hash.slice(1)}"`), href)
     }
 

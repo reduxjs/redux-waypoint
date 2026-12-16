@@ -22,6 +22,7 @@ export default defineConfig({
     starlight({
       title: 'Redux Waypoint',
       logo: { src: './public/favicon.svg', alt: '🧭' },
+      routeMiddleware: './src/route-middleware.ts',
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
       // Starlight appends the source path relative to website/docs/.
       editLink: { baseUrl: `${repository}/edit/main/website/docs/` },
