@@ -90,15 +90,6 @@ when you open, update or reopen a pull request from this repository. Follow the 
 Each push updates the same public Preview, named `pr-<number>`. Closing or merging the PR deletes it.
 Forks and Dependabot PRs skip the workflow because they cannot use the deployment token.
 
-Set up previews once for the `redux-waypoint` Worker.
-
-1. Enable workers.dev Preview URLs under **Domains → Worker URL → Preview**. You can also publish the
-   production build above, which sets `previewUrls: true`. This makes Preview and Version URLs public
-   while keeping the production workers.dev hostname disabled.
-2. In GitHub Actions settings, add the repository variable `CLOUDFLARE_ACCOUNT_ID` and the repository
-   secret `CLOUDFLARE_API_TOKEN`. Use a token scoped to the `redux-waypoint` Worker with Individual Workers
-   Editor permission. Without both settings the build runs and skips publication.
-
 To reproduce the build, run `WAYPOINT_PREVIEW=true pnpm website:worker`. The workflow transfers only the
 Cloudflare build output to a fresh GitHub-hosted runner, which runs `cf previews deploy --prebuilt` with
 the PR's Preview name. The build on the self-hosted runner receives no Cloudflare credentials.
