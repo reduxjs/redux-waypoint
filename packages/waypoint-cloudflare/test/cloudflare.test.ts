@@ -7,7 +7,7 @@ import { assert, expect, onTestFinished, test } from 'vitest'
 
 import { cloudflare } from '../src'
 
-async function fixture() {
+async function fixture(preview = false) {
   const root = await mkdtemp(join(tmpdir(), 'waypoint-cloudflare-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const dist = join(root, 'build')
@@ -42,7 +42,15 @@ async function fixture() {
         await writeFile(join(dist, 'manual/index.html'), 'Guide')
       },
     },
-    plugins: [cloudflare({ name: 'reader', domains: ['reader.example.com'], staticAssets: { docs: 'build/manual' } })],
+    plugins: [
+      cloudflare({
+        name: 'reader',
+        domains: ['reader.example.com'],
+        preview,
+        previewUrls: true,
+        staticAssets: { docs: 'build/manual' },
+      }),
+    ],
   })
   return { builder, dist, worker }
 }
@@ -51,13 +59,32 @@ test('packages the finished server graphs and exposes only the client and mounte
   const { builder, worker } = await fixture()
   await builder.buildApp()
 
+  const output = JSON.parse(await readFile(join(worker, '../../config.json'), 'utf8'))
+  expect(output.buildContext.isPreview).toBe(false)
   const config = JSON.parse(await readFile(join(worker, 'worker.config.json'), 'utf8'))
-  expect(config).toMatchObject({ name: 'reader', domains: ['reader.example.com'], workersDev: false })
+  expect(config).toMatchObject({
+    name: 'reader',
+    domains: ['reader.example.com'],
+    workersDev: false,
+    previewUrls: true,
+  })
   const entry = pathToFileURL(join(worker, 'bundle', config.manifest.mainModule))
   const { default: handler } = await import(entry.href)
   const response = await handler.fetch(new Request('https://reader.example.com/books'))
   expect(await response.text()).toBe('/books')
   expect((await readdir(join(worker, 'assets'))).sort()).toEqual(['docs', 'index.html'])
+  expect(await readFile(join(worker, 'assets/docs/index.html'), 'utf8')).toBe('Guide')
+})
+
+test('marks a preview build for the CLI and leaves out production domains', async () => {
+  const { builder, worker } = await fixture(true)
+  await builder.buildApp()
+
+  const output = JSON.parse(await readFile(join(worker, '../../config.json'), 'utf8'))
+  expect(output.buildContext.isPreview).toBe(true)
+  const config = JSON.parse(await readFile(join(worker, 'worker.config.json'), 'utf8'))
+  expect(config.name).toBe('reader')
+  expect(config).not.toHaveProperty('domains')
   expect(await readFile(join(worker, 'assets/docs/index.html'), 'utf8')).toBe('Guide')
 })
 

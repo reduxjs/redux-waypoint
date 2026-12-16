@@ -9,13 +9,17 @@ export interface CloudflareOptions {
   name: string
   /** Custom hostnames. Supplying domains disables the workers.dev hostname. */
   domains?: string[]
+  /** Build for `cf previews deploy --prebuilt` instead of a production deployment. */
+  preview?: boolean
+  /** Enable workers.dev preview and version URLs even when production uses a custom domain. */
+  previewUrls?: boolean
   /** Vite-root-relative directories keyed by URL segment, e.g. { docs: '../docs/dist' }. */
   staticAssets?: Record<string, string>
   /** Pin the Workers runtime behavior. Defaults to 2026-12-08. */
   compatibilityDate?: string
 }
 
-/** Package the finished Waypoint build for `cf deploy --prebuilt` in the app's output directory. */
+/** Package the finished Waypoint build for the Cloudflare CLI in the app's output directory. */
 export function cloudflare(options: CloudflareOptions): Plugin {
   return {
     name: 'waypoint:cloudflare',
@@ -70,17 +74,19 @@ async function packageWorker(root: string, outDir: string, options: CloudflareOp
     await cp(resolve(root, source), destination, { recursive: true })
   }
 
+  const isPreview = options.preview ?? false
   const config = {
     name: options.name,
     compatibilityDate: options.compatibilityDate ?? '2026-12-08',
     compatibilityFlags: ['nodejs_compat'],
-    domains: options.domains,
+    domains: isPreview ? undefined : options.domains,
     workersDev: !options.domains?.length,
+    previewUrls: options.previewUrls,
     assets: { htmlHandling: 'auto-trailing-slash', notFoundHandling: 'none' },
     // Let cf discover the chunk filenames in bundle/ after Vite has hashed them.
     manifest: { type: 'partial', mainModule: 'worker.mjs', modules: {} },
   }
 
   await writeFile(join(worker, 'worker.config.json'), JSON.stringify(config))
-  await writeFile(join(output, 'config.json'), JSON.stringify({ buildContext: { isPreview: false } }))
+  await writeFile(join(output, 'config.json'), JSON.stringify({ buildContext: { isPreview } }))
 }
