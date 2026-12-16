@@ -13,7 +13,8 @@ Since the page should work the same way for each of them, we'll write one route 
 matches all 15 URLs and use part of the path to decide which record to load.
 
 Start with `loading-data`. For a fresh copy, run `node checkpoints/create.ts loading-data details`
-at the project root and open `.work/details`. Stop Vite while we change the route list.
+at the project root and open `.work/details`. This time we'll add a route before we create
+its page. Stop Vite with Ctrl+C so it won't try to load the missing file.
 
 ## Add a route parameter for the product ID
 

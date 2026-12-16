@@ -78,9 +78,10 @@ on which child route matches.
 - `layout` is useful when you want a shared parent without adding anything to the URL.
   For example, we could wrap all the project pages in a site layout with a navigation bar.
 
-This is config-based routing. We describe the nesting with `defineRoutes` and give the
-result to the Vite plugin. With [file-based routing](../guides/routing.md#file-based-routing),
-the plugin works out the tree from the names of files and directories.
+With **config-based routing**, we describe the nesting with `defineRoutes`. Waypoint
+automatically reads the `routes` export from `routes.ts` at the Vite project root.
+With [file-based routing](../guides/routing.md#file-based-routing), Waypoint works out
+the tree from the names of files and directories.
 
 ### Route modules
 

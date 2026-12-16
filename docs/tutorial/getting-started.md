@@ -65,8 +65,8 @@ Undo the edit and save once more. We'll keep the original heading for the rest o
 ## How Waypoint finds the homepage
 
 Did you notice that we opened `/` in the browser even though the file is called `home.tsx`?
-Take a look at `routes.ts` in your working copy. This is all it takes to describe our routes
-so far.
+Open `routes.ts` next to `vite.config.ts` in your working copy. The `waypoint()` plugin
+automatically reads the `routes` export from this file.
 
 ```ts title="routes.ts"
 import { defineRoutes, index } from '@reduxjs/waypoint'
@@ -77,10 +77,6 @@ export const routes = defineRoutes([index('./routes/home.tsx')])
 The `index` entry tells Waypoint which file to use at the root URL. That file is a
 **route module**, and its default export is the component Waypoint renders. In our case,
 that's the `Home` component you just edited.
-
-Open `vite.config.ts` and you'll see where the exported `routes` list goes. We pass it to
-the Waypoint plugin with `waypoint({ routes })`. As we add pages, we'll keep editing
-`routes.ts` and leave the Vite configuration alone.
 
 ### What's already in the starter?
 

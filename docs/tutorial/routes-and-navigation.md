@@ -14,8 +14,8 @@ see what happens when we follow a link.
 ## Start with the homepage
 
 Continue in `.work/my-shop` from [Chapter 1](./getting-started.md), or
-[make a fresh copy](./getting-started.md#start-the-storefront) of `starter`. Stop Vite with
-Ctrl+C while we create the files and update the route list.
+[make a fresh copy](./getting-started.md#start-the-storefront) of `starter`. If Vite is
+running, leave it open. Waypoint will pick up the new routes when you save `routes.ts`.
 
 ## Give the catalog a page
 
@@ -149,12 +149,7 @@ You can read the two paths straight out of the configuration. At `/` we get `Lay
 
 ## Follow a link, then refresh
 
-Run these commands from your working copy.
-
-```sh
-pnpm typecheck
-pnpm dev
-```
+Run `pnpm typecheck` in your working copy. If Vite isn't running, start it with `pnpm dev`.
 
 Open the homepage and choose **Browse gear**. Look at the address bar and the tab title.
 Try **Home**, then **Catalog**, then the browser's Back and Forward buttons. Finally,

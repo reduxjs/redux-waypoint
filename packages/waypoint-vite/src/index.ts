@@ -25,23 +25,31 @@ export type WaypointOptions = {
   middleware?: string
 } & (
   | {
-      /** Use this normalized route tree. Module filenames resolve from the Vite root. */
+      /**
+       * Supply a manifest from `defineRoutes()` to skip discovery. Module filenames resolve from the Vite root.
+       * Choose either `routes` or `routesDir`.
+       */
       routes: RouteManifest
       routesDir?: never
     }
   | {
       routes?: never
       /**
-       * Discover routes in this Vite-root-relative directory (default: routes/). Both name.tsx and name.server.tsx
-       * declare the same path, as do their .jsx equivalents. Choose one file per route. Colocate non-JSX helpers
-       * in .ts or .js files (use .server.ts or .server.js for server code). Keep reusable JSX outside this
-       * directory or in a dot-prefixed directory, which discovery skips.
+       * Select file-based routing in this Vite-root-relative directory, even if routes.ts or routes.js exists.
+       * Both name.tsx and name.server.tsx declare the same path, as do their .jsx equivalents.
+       * Choose one file per route. Colocate non-JSX helpers in .ts or .js files (use .server.ts or .server.js
+       * for server code). Keep reusable JSX outside this directory or in a dot-prefixed directory, which
+       * discovery skips.
        */
       routesDir?: string
     }
 )
 
-/** Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest. */
+/**
+ * Build the Fetch document handler, server renderer, and browser hydration entry from one route manifest.
+ * By default, read the named `routes` export from routes.ts or routes.js at the Vite root. If neither file
+ * exists, discover routes in routes/. Set `routes` or `routesDir` to override this choice.
+ */
 export function waypoint(options: WaypointOptions = {}): PluginOption[] {
   const application = applicationEntries(options)
 

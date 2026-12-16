@@ -31,9 +31,9 @@ Write for readers who know the basics of React and TypeScript and have no prior 
 a route and its data. Introduce Redux when it solves a concrete problem, such as keeping a preference across
 pages. Explain each new term when it first matters.
 
-Use config-based routing by default. Show `defineRoutes` and pass the result to `waypoint({ routes })`.
-Teach file-based routing separately. The distinction matters because the plugin discovers routes from
-files when called as `waypoint()`.
+Use config-based routing by default. Export `routes` from `routes.ts` using `defineRoutes` and call
+`waypoint()` in `vite.config.ts`. Teach file-based routing separately in an app without a route
+configuration file.
 
 ## Make the Markdown stand on its own
 

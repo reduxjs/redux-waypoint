@@ -26,7 +26,7 @@ and build output. All copies share the packages installed in `waypoint-outfitter
 ## What to edit
 
 - [`routes.ts`](./routes.ts) maps URLs to files such as [`routes/home.tsx`](./routes/home.tsx).
-  [`vite.config.ts`](./vite.config.ts) passes the route list to the Waypoint plugin.
+  The `waypoint()` plugin in [`vite.config.ts`](./vite.config.ts) reads this file automatically.
 - [`storefront.css`](./storefront.css) and `public/` supply the styles and original illustrations.
 - [`catalog.server.ts`](./catalog.server.ts) holds 15 products and their reviews. Prices are in US cents.
 - [`shipping.ts`](./shipping.ts) supplies the shipping field list and validation rules.
