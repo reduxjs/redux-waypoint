@@ -1,5 +1,8 @@
 ---
 title: Deploying to Cloudflare Workers
+description: >-
+  Package a Redux Waypoint app for Cloudflare Workers, serve static assets, and check the production
+  build before deploying it.
 ---
 
 The Waypoint Cloudflare adapter packages the production server as a Worker and the client build as

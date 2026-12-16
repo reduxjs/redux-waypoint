@@ -1,5 +1,8 @@
 ---
 title: Pending States and Error Boundaries
+description: >-
+  Show a loading view or handle a failure close to the affected route or managed component with
+  Pending and ErrorBoundary.
 ---
 
 Export `Pending` or `ErrorBoundary` from a route or managed component to give it a loading or

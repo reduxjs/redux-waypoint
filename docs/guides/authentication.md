@@ -1,5 +1,8 @@
 ---
 title: Authentication and Authorization
+description: >-
+  Identify the current user in request middleware and check permissions before running route loaders
+  and server actions in Redux Waypoint.
 ---
 
 Use application middleware to find out who's making a request. Use route middleware to decide

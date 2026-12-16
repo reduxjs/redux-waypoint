@@ -1,5 +1,8 @@
 ---
 title: '6. Updating Data'
+description: >-
+  Add products to a cart with a server action and keep the item count in the store header in sync
+  with the product page.
 sidebar:
   order: 6
 ---

@@ -6,6 +6,56 @@ import { withBuiltExample } from './with-waypoint-server.ts'
 
 const app = new URL('../website/app/', import.meta.url)
 const docs = new URL('../website/docs/dist/', import.meta.url)
+const site = 'https://waypoint.reduxjs.org'
+const image = '/redux-waypoint.png'
+
+/** Check what a crawler sees in the initial response, before any client code runs. */
+function checkMetadata(html: string, url: string) {
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1]
+  assert.ok(head, url)
+  assert.ok(head.includes(`<link rel="canonical" href="${url}"`), url)
+
+  const tags = new Map<string, string>()
+  for (const [, key, content] of head.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]+)"/g)) {
+    if (!key || !content || !/^(og:|twitter:|description$|robots$)/.test(key)) continue
+    assert.ok(!tags.has(key), `Duplicate ${key} on ${url}`)
+    tags.set(key, content)
+  }
+
+  const description = tags.get('description')
+  assert.ok(description, url)
+  assert.equal(tags.get('og:url'), url)
+  assert.equal(tags.get('og:site_name'), 'Redux Waypoint')
+  assert.ok(tags.get('og:title'), url)
+  assert.equal(tags.get('og:description'), description)
+  assert.equal(tags.get('og:image'), site + image)
+  assert.ok(tags.get('og:image:alt'), url)
+  assert.equal(tags.get('twitter:card'), 'summary_large_image')
+  assert.equal(tags.get('twitter:title'), tags.get('og:title'))
+  assert.equal(tags.get('twitter:description'), description)
+  assert.equal(tags.get('twitter:image'), site + image)
+  assert.equal(tags.get('twitter:image:alt'), tags.get('og:image:alt'))
+  assert.equal(tags.get('robots'), process.env.WAYPOINT_PREVIEW === 'true' ? 'noindex' : 'max-image-preview:large')
+
+  return description
+}
+
+test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
+  const index = await readFile(new URL('sitemap-index.xml', docs), 'utf8')
+  assert.ok(index.includes(`<loc>${site}/docs/sitemap-0.xml</loc>`))
+
+  const sitemap = await readFile(new URL('sitemap-0.xml', docs), 'utf8')
+  const descriptions = new Set<string>()
+  assert.ok(sitemap.includes(`<loc>${site}/docs/guides/</loc>`))
+
+  for (const [, url] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    assert.ok(url && url.startsWith(`${site}/docs/`))
+    const file = new URL(url.slice(`${site}/docs/`.length) + 'index.html', docs)
+    const description = checkMetadata(await readFile(file, 'utf8'), url)
+    assert.ok(!descriptions.has(description), `Duplicate description on ${url}`)
+    descriptions.add(description)
+  }
+})
 
 test('the homepage serves its content and theme, and the docs link back to it', async () => {
   await withBuiltExample(app, async (origin) => {
@@ -15,6 +65,7 @@ test('the homepage serves its content and theme, and the docs link back to it', 
 
     // Inline Flight data can contain the same text even when the HTML is missing.
     const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    checkMetadata(html, `${site}/`)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
     assert.equal(html.match(/<pre\b/g)?.length, 3)
@@ -24,6 +75,18 @@ test('the homepage serves its content and theme, and the docs link back to it', 
 
     const logo = await fetch(new URL('/redux-waypoint-compass.svg', origin))
     assert.equal(await logo.text(), await readFile(new URL('../shared/public/redux-waypoint-compass.svg', app), 'utf8'))
+
+    const robots = await fetch(new URL('/robots.txt', origin))
+    assert.ok((await robots.text()).includes(`Sitemap: ${site}/docs/sitemap-index.xml`))
+
+    const card = await fetch(new URL(image, origin))
+    assert.equal(card.status, 200)
+    assert.equal(card.headers.get('content-type'), 'image/png')
+
+    // The PNG header stores width and height as consecutive big-endian integers.
+    const png = Buffer.from(await card.arrayBuffer())
+    assert.equal(png.readUInt32BE(16), 1200)
+    assert.equal(png.readUInt32BE(20), 630)
 
     const links = new Set<string>()
     for (const [, href] of html.matchAll(/href="(\/docs\/[^"]*)"/g)) {

@@ -1,5 +1,8 @@
 ---
 title: React Server Components
+description: >-
+  Render JSX on the server with Redux Waypoint. Use server-only libraries and include interactive
+  React components where visitors need them.
 ---
 
 Use a Server Component when you want to render some JSX entirely on the server. For example, you can

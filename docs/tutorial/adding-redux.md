@@ -1,5 +1,8 @@
 ---
 title: '13. Adding Redux'
+description: >-
+  Track recently viewed products with a Redux Toolkit slice and display them in the catalog using
+  the store Waypoint already provides.
 sidebar:
   order: 13
 ---

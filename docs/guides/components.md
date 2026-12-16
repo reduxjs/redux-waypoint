@@ -1,5 +1,8 @@
 ---
 title: Managed Components
+description: >-
+  Give a React component its own server loader. Learn how Redux Waypoint passes props to the loader
+  and supplies data when the component renders.
 ---
 
 A managed component is a React component that can load its own data. Render it anywhere in the

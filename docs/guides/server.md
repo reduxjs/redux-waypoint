@@ -1,5 +1,8 @@
 ---
 title: Middleware
+description: >-
+  Run middleware for an entire application or a branch of routes, share context within a request,
+  and report server errors.
 ---
 
 Middleware runs on the server before Waypoint calls your loaders or actions. Use it to check a

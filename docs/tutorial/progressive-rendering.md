@@ -1,5 +1,8 @@
 ---
 title: '8. Progressive Rendering'
+description: >-
+  Show the product price and availability first, then stream slower reviews into the page with React
+  Suspense.
 sidebar:
   order: 8
 ---

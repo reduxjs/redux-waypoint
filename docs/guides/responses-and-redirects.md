@@ -1,5 +1,8 @@
 ---
 title: Responses and Redirects
+description: >-
+  Return an HTTP status with page data, redirect the browser, or send a response directly from a
+  Redux Waypoint route loader.
 ---
 
 A route loader can render a page with a particular HTTP status, send the browser elsewhere, or

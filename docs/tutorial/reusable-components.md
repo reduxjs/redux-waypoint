@@ -1,5 +1,8 @@
 ---
 title: '9. Reusable Components'
+description: >-
+  Reuse product cards across the catalog and detail pages and give a recommendations component its
+  own data loader.
 sidebar:
   order: 9
 ---

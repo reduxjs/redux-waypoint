@@ -39,8 +39,10 @@ example smoke tests.
 
 ## Add a page
 
-Follow the [authoring guide](../../docs/contributing.md). Add a Markdown file with a title in an existing section
-and link it from a related page. The loader excludes `README.md`, `inventory.md`, `docs/contributing.md`,
+Follow the [authoring guide](../../docs/contributing.md). Add a Markdown file in an existing section
+and link it from a related page. Include a `title` and a short, page-specific `description` in the frontmatter.
+Starlight uses them for search results and social previews.
+The loader excludes `README.md`, `inventory.md`, `docs/contributing.md`,
 and files or directories beginning with `_`. Starlight also omits pages with `draft: true` from production.
 
 The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections. Guides are grouped explicitly by
@@ -59,5 +61,6 @@ determine slugs. The plugin supplies the same slugs to Starlight Links Validator
 
 Mount the **contents** of `website/docs/dist/` at `/docs/`. Both `/docs/` and `/docs/getting-started/` redirect
 to the [Introduction](../../docs/getting-started/introduction.md). Include `_astro/`, `pagefind/`, the favicon,
-and `404.html`. Astro's `base` sets the public prefix without adding another `docs/` directory. Set Astro's
-`site` when the production origin is known. Until then, the sitemap integration warns and skips generation.
+and `404.html`. Astro's `base` sets the public prefix without adding another `docs/` directory.
+The [production URL](../shared/metadata.ts) supplies the origin for canonical links and the sitemap
+at `/docs/sitemap-index.xml`.

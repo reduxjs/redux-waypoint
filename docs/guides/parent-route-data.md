@@ -1,5 +1,8 @@
 ---
 title: Accessing Parent Route Data
+description: >-
+  Reuse data loaded by a parent layout in child routes. Read the displayed data with useRouteData or
+  derive a new view in a selector.
 ---
 
 When a layout already loaded a record, a child page can use it without another request. Use

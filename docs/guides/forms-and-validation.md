@@ -1,5 +1,8 @@
 ---
 title: Forms and Validation
+description: >-
+  Submit a Redux Waypoint form to a route action, display field errors, and preserve edits when
+  validation fails, even before JavaScript loads.
 ---
 
 Use `Form` with a route action to submit text fields, show validation messages, and keep edits

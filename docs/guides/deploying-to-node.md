@@ -1,5 +1,8 @@
 ---
 title: Deploying to Node.js
+description: >-
+  Serve a production Redux Waypoint build with the standalone Node.js server or connect its request
+  handler to an existing HTTP server.
 ---
 
 Use `@reduxjs/waypoint-server` to serve a production build and its assets from one Node.js process.

@@ -1,5 +1,8 @@
 ---
 title: Production Builds
+description: >-
+  Build your Redux Waypoint app for production with Vite. See which files belong on the server and
+  which assets to serve to browsers.
 ---
 
 A production Waypoint application needs a server to handle requests and a place to serve browser

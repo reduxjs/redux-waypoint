@@ -1,5 +1,8 @@
 ---
 title: '3. Loading Data'
+description: >-
+  Write a server loader for the product catalog so the same React component gets its data on a
+  direct visit or a link click.
 sidebar:
   order: 3
 ---

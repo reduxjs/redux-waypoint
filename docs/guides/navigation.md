@@ -1,5 +1,8 @@
 ---
 title: Navigation and Links
+description: >-
+  Link to routes in Redux Waypoint, navigate from an event handler, and show progress while the next
+  page loads.
 ---
 
 Use `Link` when someone can follow a link to another page. It renders an anchor with a concrete

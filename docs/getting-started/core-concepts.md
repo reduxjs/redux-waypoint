@@ -1,5 +1,8 @@
 ---
 title: Core Concepts
+description: >-
+  Learn how routes, layouts, loaders, selectors, and actions work together to render a React page
+  and keep its data up to date.
 sidebar:
   order: 4
 ---

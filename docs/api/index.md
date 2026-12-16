@@ -1,5 +1,8 @@
 ---
 title: API reference
+description: >-
+  Find the Redux Waypoint components, hooks, types, and server utilities for common tasks, with
+  links to each package’s public exports.
 sidebar:
   label: API Reference
 ---

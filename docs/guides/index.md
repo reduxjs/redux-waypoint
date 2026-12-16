@@ -1,5 +1,8 @@
 ---
 title: Guides
+description: >-
+  Find practical guides to routing, loading data, handling forms, rendering React components, and
+  deploying a Redux Waypoint app.
 ---
 
 Use these guides to add a feature to an existing Waypoint app. If you're starting from an empty

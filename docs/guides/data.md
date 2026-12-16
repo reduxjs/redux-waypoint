@@ -1,5 +1,8 @@
 ---
 title: Loaders and Selectors
+description: >-
+  Load data on the server for routes and managed components, then use selectors to choose what your
+  React views receive.
 ---
 
 A loader reads data on the server for a route or [managed component](./components.md). Return a

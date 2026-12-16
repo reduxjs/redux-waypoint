@@ -1,5 +1,8 @@
 ---
 title: Reading and writing cookies
+description: >-
+  Use createCookie to read request cookies, set preferences, and clear cookies in Redux Waypoint
+  responses.
 sidebar:
   label: Cookies
 ---

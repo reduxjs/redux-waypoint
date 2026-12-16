@@ -1,5 +1,8 @@
 ---
 title: Document Rendering
+description: >-
+  Choose between streamed and complete HTML in Redux Waypoint. Set document attributes and a nonce
+  for scripts in the response.
 ---
 
 Waypoint streams HTML by default. Ready content can appear early, and scripts put later content in

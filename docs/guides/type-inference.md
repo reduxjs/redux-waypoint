@@ -1,5 +1,8 @@
 ---
 title: Type Inference
+description: >-
+  Infer component props from route and managed component exports so TypeScript checks how your views
+  use loader data and actions.
 ---
 
 Waypoint infers the props a component receives from its module's exports. Use the type of the module

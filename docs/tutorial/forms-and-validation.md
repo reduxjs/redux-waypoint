@@ -1,5 +1,8 @@
 ---
 title: '11. Forms and Validation'
+description: >-
+  Build a checkout form that keeps a shopper’s shipping details and shows validation errors beside
+  the fields that need attention.
 sidebar:
   order: 11
 ---

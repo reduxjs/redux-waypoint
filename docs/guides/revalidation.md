@@ -1,5 +1,8 @@
 ---
 title: Revalidation
+description: >-
+  Refresh data for the current page with useRevalidate, show progress, and keep the URL and browser
+  history in place.
 ---
 
 Revalidation asks the server for fresh data for the current page. It keeps the URL and browser

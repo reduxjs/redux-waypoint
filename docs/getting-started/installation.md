@@ -1,5 +1,8 @@
 ---
 title: Installation
+description: >-
+  Create a Redux Waypoint project with React, TypeScript, and Vite. Install the packages, configure
+  the plugin, and serve your first route.
 sidebar:
   order: 2
 ---

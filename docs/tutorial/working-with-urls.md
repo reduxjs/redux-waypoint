@@ -1,5 +1,8 @@
 ---
 title: '5. Working with URLs'
+description: >-
+  Filter and sort the product catalog with search parameters so shoppers can bookmark the results
+  and share a link.
 sidebar:
   order: 5
 ---

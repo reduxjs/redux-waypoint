@@ -1,5 +1,8 @@
 ---
 title: Runnable examples
+description: >-
+  Explore runnable Redux Waypoint apps for routing, forms, streaming, RTK Query, and more. Read the
+  source or run the examples locally.
 sidebar:
   label: Examples
 ---

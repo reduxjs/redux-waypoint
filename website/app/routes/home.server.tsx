@@ -2,6 +2,7 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 
 import { documentAttributes } from '@reduxjs/waypoint'
 
+import { site, siteName, socialMeta } from '../../shared/metadata'
 import Code from '../components/Code.server'
 import MapIllustration from '../components/MapIllustration.server'
 import { Footer, Header } from '../components/Navigation.server'
@@ -11,7 +12,7 @@ import '../site.css'
 
 type Module = typeof import('./home.server')
 
-const title = 'Redux Waypoint | Full-stack React, powered by Redux.'
+const title = `${siteName} | Full-stack React, powered by Redux.`
 const description = 'Build React apps with routing, server-side data loading, and a Redux store that’s ready to use.'
 
 export function loader({ context }: LoaderArgs) {
@@ -24,10 +25,18 @@ export default function Home({ data }: RouteProps<Module>) {
       <title>{title}</title>
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <meta name="description" content={description} />
+      <meta name="robots" content={import.meta.env.WAYPOINT_PREVIEW ? 'noindex' : 'max-image-preview:large'} />
+      <link rel="canonical" href={site} />
       <meta property="og:type" content="website" />
+      <meta property="og:site_name" content={siteName} />
+      <meta property="og:url" content={site} />
+      <meta property="og:locale" content="en_US" />
       <meta property="og:title" content={title} />
       <meta property="og:description" content={description} />
-      <meta name="twitter:card" content="summary" />
+      <meta name="twitter:card" content="summary_large_image" />
+      {socialMeta(title, description).map((attrs) => (
+        <meta key={attrs.name ?? attrs.property} {...attrs} />
+      ))}
       <link rel="icon" href="/redux-waypoint-compass.svg" />
 
       <Header theme={data.theme} />

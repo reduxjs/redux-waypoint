@@ -1,5 +1,8 @@
 ---
 title: '14. Going to Production'
+description: >-
+  Build Waypoint Outfitters with Vite, run the standalone server, and test the shopping experience
+  before opening the store to customers.
 sidebar:
   order: 14
 ---

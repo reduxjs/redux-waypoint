@@ -1,5 +1,8 @@
 ---
 title: '12. Completing an Order'
+description: >-
+  Save the order, empty the cart, and display a receipt at a URL only the customer who placed the
+  order can open.
 sidebar:
   order: 12
 ---

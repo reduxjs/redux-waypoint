@@ -1,5 +1,8 @@
 ---
 title: Route Parameters and Search Parameters
+description: >-
+  Read route and search parameters, build links with dynamic values, and use GET forms to make
+  filters and searches bookmarkable.
 ---
 
 Read `params` for values captured by the route pattern and `search` for the query string. For a

@@ -1,5 +1,8 @@
 ---
 title: Actions
+description: >-
+  Define a server action in a Redux Waypoint route, call it from React, and show submission progress
+  and results while the page refreshes.
 ---
 
 Use an action to make a change on the server in response to a user interaction. Declare it in a

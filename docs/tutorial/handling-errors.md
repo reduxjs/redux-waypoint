@@ -1,5 +1,8 @@
 ---
 title: '7. Handling Errors'
+description: >-
+  Handle a rejected cart quantity and recover from unexpected server errors while keeping the rest
+  of the storefront usable.
 sidebar:
   order: 7
 ---

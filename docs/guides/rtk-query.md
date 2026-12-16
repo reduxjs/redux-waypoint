@@ -1,5 +1,8 @@
 ---
 title: RTK Query
+description: >-
+  Load RTK Query data on the server, reuse the cache in the browser, and invalidate cached results
+  after a Redux Waypoint action.
 ---
 
 RTK Query is Redux Toolkit's data fetching and caching library. Start a query in a loader when you

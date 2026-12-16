@@ -1,5 +1,8 @@
 ---
 title: File-Based Routing
+description: >-
+  Define routes with files and directories in Redux Waypoint. Map filenames to URL segments, dynamic
+  parameters, nested layouts, and catch-all pages.
 ---
 
 Use file-based routing when you want the directory structure to determine your URLs. The same route

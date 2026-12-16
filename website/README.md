@@ -34,6 +34,14 @@ site or checking types. Restart the dev server after changing a framework packag
 The standalone server serves only the Waypoint build. Use the two development servers
 to browse between sites locally.
 
+## Search and social previews
+
+Both sites use the [production URL and social metadata](shared/metadata.ts). The
+[1200 × 630 preview](shared/public/redux-waypoint.png) uses the homepage illustration and tagline.
+Each docs page supplies its own title and description in the Markdown frontmatter.
+The [robots.txt file](shared/public/robots.txt) points to Starlight's sitemap. Pull request builds
+keep the production canonical URLs and set `noindex` on the homepage and docs.
+
 ## Editing the homepage
 
 [`routes.ts`](app/routes.ts) registers the [home route](app/routes/home.server.tsx).

@@ -1,5 +1,8 @@
 ---
 title: Testing
+description: >-
+  Test application logic, request a built Redux Waypoint page, inspect redirects, and decide which
+  interactions need a browser test.
 ---
 
 Test application logic with ordinary unit tests. To check how middleware, loaders, and React work

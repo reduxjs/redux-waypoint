@@ -1,5 +1,8 @@
 ---
 title: '4. Dynamic Routes'
+description: >-
+  Give each product its own URL. Match a dynamic route, read its parameter, and load the right
+  product for the detail page.
 sidebar:
   order: 4
 ---

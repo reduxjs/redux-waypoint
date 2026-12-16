@@ -1,5 +1,8 @@
 ---
 title: TypeScript Configuration
+description: >-
+  Configure separate TypeScript projects for React and Node.js so views can use server types while
+  Node globals stay in server code.
 ---
 
 Waypoint provides two TypeScript presets. Use the application preset for React views and the Node

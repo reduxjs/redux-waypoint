@@ -1,5 +1,8 @@
 ---
 title: Streaming and Suspense
+description: >-
+  Stream a Redux Waypoint page while slower data loads. Choose what to await in a selector and what
+  to reveal later with React Suspense.
 ---
 
 Streaming lets part of a page appear while slower data is on the way. Choose where to wait by

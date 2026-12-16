@@ -1,5 +1,8 @@
 ---
 title: Introduction
+description: >-
+  See how Redux Waypoint matches a URL to a React component, loads its data on the server, and keeps
+  a reading list up to date.
 sidebar:
   order: 1
 ---

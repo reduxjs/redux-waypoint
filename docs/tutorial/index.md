@@ -1,5 +1,8 @@
 ---
 title: 'Tutorial: Storefront App'
+description: >-
+  Build Waypoint Outfitters, a full-stack React store, in 14 chapters. Start with a product catalog
+  and work through checkout and a production build.
 sidebar:
   label: Overview
   order: 0

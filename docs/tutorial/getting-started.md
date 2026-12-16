@@ -1,5 +1,8 @@
 ---
 title: '1. Getting Started'
+description: >-
+  Download the Waypoint Outfitters starter project, run it locally, and make your first change to a
+  Redux Waypoint page.
 sidebar:
   order: 1
 ---

@@ -1,5 +1,8 @@
 ---
 title: Routing
+description: >-
+  Configure Redux Waypoint routes in TypeScript. Match URLs to React components, nest pages under
+  layouts, and define index routes.
 ---
 
 Routes tell Waypoint which React components to render for a URL. Define them together in

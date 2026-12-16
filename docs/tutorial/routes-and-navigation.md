@@ -1,5 +1,8 @@
 ---
 title: '2. Routes and Navigation'
+description: >-
+  Add a catalog page to Waypoint Outfitters, link to it from the homepage, and share a layout across
+  both routes.
 sidebar:
   order: 2
 ---

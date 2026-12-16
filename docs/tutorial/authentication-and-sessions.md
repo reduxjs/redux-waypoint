@@ -1,5 +1,8 @@
 ---
 title: '10. Authentication and Sessions'
+description: >-
+  Follow a shopping cart cookie, sign in as a sample customer, and protect the account page with
+  Redux Waypoint middleware.
 sidebar:
   order: 10
 ---

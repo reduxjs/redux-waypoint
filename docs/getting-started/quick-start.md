@@ -1,5 +1,8 @@
 ---
 title: Quick Start
+description: >-
+  Build a two-page todo app with Redux Waypoint. Load tasks on the server, navigate between pages,
+  and update a task from a React component.
 sidebar:
   order: 3
 ---

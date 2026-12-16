@@ -1,5 +1,8 @@
 ---
 title: Adding Redux to an Application
+description: >-
+  Add a Redux Toolkit slice to the store Redux Waypoint creates and share application state across
+  pages with React Redux.
 ---
 
 If several pages need the same piece of state, you can keep it in Redux. For example, someone who
