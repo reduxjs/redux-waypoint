@@ -916,6 +916,9 @@ importers:
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
+      '@reduxjs/waypoint-cloudflare':
+        specifier: workspace:*
+        version: link:../../packages/waypoint-cloudflare
       '@reduxjs/waypoint-node':
         specifier: workspace:*
         version: link:../../packages/waypoint-node
