@@ -62,21 +62,26 @@ unchanged from Vite’s public directory.
 
 ## Deploy waypoint.reduxjs.org
 
-Run `pnpm website:worker` from the repository root. It builds the framework packages and Starlight, runs
-Vite in Cloudflare mode, and checks the homepage against the generated docs. The
-[Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the server and client outputs
-according to [vite.config.ts](app/vite.config.ts). The ordinary `pnpm website:build` still works without
-building Starlight.
+In Cloudflare Workers Builds, set the production branch to `main` and run both commands from the
+repository root (`/`).
 
-From the repository root, inspect the build with the Cloudflare CLI before publishing:
+| Setting        | Command              |
+| -------------- | -------------------- |
+| Build command  | `pnpm worker:build`  |
+| Deploy command | `pnpm worker:deploy` |
 
-```sh
-cd website/app/dist
-cf deploy --prebuilt --dry-run
-```
+The build compiles the framework packages and Starlight, then runs Vite in Cloudflare mode.
+The [Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the homepage and docs
+together in `website/app/dist/.cloudflare/output/v1/` according to [vite.config.ts](app/vite.config.ts).
+[CI](../.github/workflows/ci.yml) runs `pnpm website:test` separately.
 
-To publish, authenticate with the Cloudflare account that owns `reduxjs.org`. From the same directory,
-run `cf deploy --prebuilt`. This updates the production Worker. Production deployment stays manual.
+To check the build locally, run `pnpm worker:build` followed by `pnpm worker:deploy --dry-run`.
+To publish that build, authenticate with the Cloudflare account that owns `reduxjs.org` and run
+`pnpm worker:deploy`. It uploads the existing output without rebuilding.
+
+If Cloudflare blocks a deploy because the last update came through the script API, review the live
+Worker first. To replace it with the repository build, use `pnpm worker:deploy --force` for that
+deploy only. This also replaces any active traffic split.
 
 Check [the homepage](https://waypoint.reduxjs.org/), [Getting Started](https://waypoint.reduxjs.org/docs/getting-started/introduction/)
 and [the tutorial](https://waypoint.reduxjs.org/docs/tutorial/). Confirm the theme survives a reload
@@ -90,6 +95,6 @@ when you open, update or reopen a pull request from this repository. Follow the 
 Each push updates the same public Preview, named `pr-<number>`. Closing or merging the PR deletes it.
 Forks and Dependabot PRs skip the workflow because they cannot use the deployment token.
 
-To reproduce the build, run `WAYPOINT_PREVIEW=true pnpm website:worker`. The workflow transfers only the
+To reproduce the build, run `WAYPOINT_PREVIEW=true pnpm worker:build`. The workflow transfers only the
 Cloudflare build output to a fresh GitHub-hosted runner, which runs `cf previews deploy --prebuilt` with
 the PR's Preview name. The build on the self-hosted runner receives no Cloudflare credentials.
