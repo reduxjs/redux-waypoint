@@ -131,15 +131,9 @@ Create `routes/checkout.tsx`. Start by loading the address, if we have one. The 
 here we'll get `null`. When we follow **Edit shipping** from the review page, we'll get the last
 address we saved.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/checkout.tsx" checkpoint="forms-and-validation"
-import {
-  action,
-  Form,
-  type LoaderArgs,
-  redirect,
-  response,
-  type RouteProps,
-} from '@reduxjs/waypoint'
+import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
 import { shopper } from '../session.server'

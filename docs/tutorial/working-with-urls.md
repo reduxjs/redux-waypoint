@@ -26,6 +26,7 @@ values in `search`. We haven't done anything with them yet.
 Add `type LoaderArgs` to the Waypoint import and replace the loader. Keep the `Module` type and the
 price formatter.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/products.tsx" checkpoint="working-with-urls"
 export async function loader({ search }: LoaderArgs) {
   const all = await listProducts()
@@ -35,13 +36,9 @@ export async function loader({ search }: LoaderArgs) {
   const sort = search.sort === 'price' ? 'price' : 'name'
 
   const products = all.filter(
-    (product) =>
-      (!category || product.category === category) &&
-      product.name.toLowerCase().includes(q.toLowerCase()),
+    (product) => (!category || product.category === category) && product.name.toLowerCase().includes(q.toLowerCase()),
   )
-  products.sort((a, b) =>
-    sort === 'price' ? a.priceCents - b.priceCents : a.name.localeCompare(b.name, 'en'),
-  )
+  products.sort((a, b) => (sort === 'price' ? a.priceCents - b.priceCents : a.name.localeCompare(b.name, 'en')))
 
   return { products, categories, q, category, sort }
 }
