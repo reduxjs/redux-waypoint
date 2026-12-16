@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer, resolveConfig } from 'vite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import { defineRoutes, index } from '../../waypoint/src'
 import { waypoint } from '../src'
 import { sourceAliases } from './source-aliases'
 
@@ -21,7 +22,10 @@ afterEach(async () => {
 })
 
 function configure(options: WaypointOptions = {}) {
-  return resolveConfig({ root, configFile: false, plugins: [waypoint(options)] }, 'build')
+  return resolveConfig(
+    { root, configFile: false, resolve: { alias: sourceAliases }, plugins: [waypoint(options)] },
+    'build',
+  )
 }
 
 test.each([
@@ -42,6 +46,42 @@ test.each([
   await rm(join(root, override), { recursive: true })
   await writeFile(join(root, override), '')
   await expect(configure({ [option]: override })).resolves.toBeDefined()
+})
+
+test('explicit routing options skip route configuration discovery and remain mutually exclusive', async () => {
+  await writeFile(join(root, 'routes.ts'), 'throw new Error("unexpected import")')
+  await writeFile(join(root, 'routes.js'), '')
+  await expect(configure()).rejects.toThrow(/Ambiguous Waypoint routes.*routes\.ts.*routes\.js/)
+
+  await writeFile(join(root, 'page.tsx'), '')
+  const routes = defineRoutes([index('./page.tsx')])
+  await expect(configure({ routes })).resolves.toBeDefined()
+
+  await mkdir(join(root, 'pages'))
+  await writeFile(join(root, 'pages/index.tsx'), '')
+  await expect(configure({ routesDir: 'pages' })).resolves.toBeDefined()
+  await writeFile(join(root, 'pages/index.jsx'), '')
+  await expect(configure({ routesDir: 'pages' })).rejects.toThrow(/Duplicate index/)
+
+  // @ts-expect-error JavaScript callers can supply both options.
+  await expect(configure({ routes, routesDir: 'pages' })).rejects.toThrow(/either routes or routesDir/)
+})
+
+test.each([
+  ['export default []', /routes\.ts.*named "routes" export/],
+  ['export const routes = {}', /routes\.ts.*defineRoutes/],
+  ['export const routes = [{ kind: "index", file: "./routes/index.tsx" }]', /routes\.ts.*defineRoutes/],
+  ['throw new Error("failed to compose routes")', /routes\.ts.*failed to compose routes/],
+  [
+    `import { defineRoutes, index } from '@reduxjs/waypoint'
+    export const routes = defineRoutes([index('./missing.tsx')])`,
+    /routes\.ts.*missing\.tsx/,
+  ],
+] as const)('rejects an invalid route configuration instead of scanning routes/ for %s', async (source, message) => {
+  await mkdir(join(root, 'routes'))
+  await writeFile(join(root, 'routes/index.tsx'), '')
+  await writeFile(join(root, 'routes.ts'), source)
+  await expect(configure()).rejects.toThrow(message)
 })
 
 test('JS modules supply the same defaults as their TypeScript equivalents', async () => {
@@ -153,6 +193,82 @@ test('a running server picks up and removes conventional files and recovers from
       "export const middleware = [async (_, next) => { (await next()).headers.set('X-App','updated') }]",
     )
     await page().toEqual(['Override', 'updated'])
+  } finally {
+    await server.close()
+    await rm(app, { recursive: true, force: true, maxRetries: 3 })
+  }
+}, 60_000)
+
+test('development follows the route configuration and its imports as routing switches modes', async () => {
+  const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
+  await mkdir(artifacts, { recursive: true })
+  const app = await mkdtemp(join(artifacts, 'route-config-'))
+  const root = join(app, 'site')
+  await mkdir(join(root, 'routes'), { recursive: true })
+  await writeFile(join(root, 'routes/index.tsx'), 'export default function Home() { return <h1>Home</h1> }')
+  await writeFile(join(root, 'routes/book.tsx'), 'export default function Book() { return <h1>Book</h1> }')
+
+  const dependency = join(app, 'pages.ts')
+  await writeFile(dependency, "export const pages: string[] = ['book']")
+  const config = join(root, 'routes.ts')
+  const source = `
+    import { defineRoutes, index } from '@reduxjs/waypoint'
+    import { pages } from '../pages'
+
+    export const routes = defineRoutes(pages.map(name => index('./routes/' + name + '.tsx')))
+  `
+
+  const server = await createServer({
+    root,
+    cacheDir: join(root, 'node_modules/.vite'),
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: sourceAliases },
+    plugins: [waypoint()],
+    server: { host: '127.0.0.1', port: 0 },
+  })
+
+  try {
+    await server.listen()
+    const page = (path = '/') =>
+      expect.poll(
+        async () => {
+          const response = await fetch(new URL(path, server.resolvedUrls!.local[0]!), {
+            signal: AbortSignal.timeout(3000),
+          })
+          return [response.status, (await response.text()).match(/<h1>([^<]+)<\/h1>/)?.[1]]
+        },
+        { timeout: 10_000 },
+      )
+
+    await page().toEqual([200, 'Home'])
+    await page('/book').toEqual([200, 'Book'])
+
+    await writeFile(config, source)
+    await page().toEqual([200, 'Book'])
+    await page('/book').toEqual([404, 'Not Found'])
+
+    await writeFile(dependency, "export const pages: string[] = ['index']")
+    await page().toEqual([200, 'Home'])
+    await page('/book').toEqual([404, 'Not Found'])
+
+    const book = `
+      import { defineRoutes, index } from '@reduxjs/waypoint'
+      export const routes = defineRoutes([index('./routes/book.tsx')])
+    `
+    await writeFile(config, book)
+    await page().toEqual([200, 'Book'])
+
+    await writeFile(config, 'export default []')
+    await page().toEqual([500, undefined])
+    await writeFile(config, book)
+    await page().toEqual([200, 'Book'])
+
+    await rm(config)
+    await page('/book').toEqual([200, 'Book'])
+
+    await writeFile(join(root, 'routes.js'), book)
+    await page().toEqual([200, 'Book'])
   } finally {
     await server.close()
     await rm(app, { recursive: true, force: true, maxRetries: 3 })

@@ -17,14 +17,13 @@ import { withExpectedServerErrors } from '../../../../test/fixture-server-errors
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
 import { deferred } from '../../../waypoint/test/helpers/async.ts'
-import { routes } from '../fixtures/workspace/routes.ts'
 
 /** The workspace app's source. Its pages read the project service that the tests run and control. */
 export const workspaceRoot = fileURLToPath(new URL('../fixtures/workspace/', import.meta.url))
 
 /** The workspace app's Waypoint plugins, the same in a build and on the development server. */
 export function workspacePlugins() {
-  return waypoint({ routes })
+  return waypoint()
 }
 
 /** A running workspace app, the project service it reads and a browser to open its pages in. */

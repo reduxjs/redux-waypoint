@@ -13,7 +13,7 @@ Keep guide pages directly in `guides/` alongside `index.md`. The headings below 
 
 ### Routing
 
-- `config-based-routing.md` defines a route tree and passes it to the Vite plugin.
+- `config-based-routing.md` defines a route tree in the automatically discovered `routes.ts` file.
 - `nested-routes.md` groups child routes, shared layouts, `children`, and index routes.
 - `dynamic-routes.md` covers named segments, terminal splats, and checking decoded parameters.
 - `navigation-and-search.md` builds links, navigates from code, tracks pending navigation, and parses
@@ -112,7 +112,7 @@ Leave `internal/*`, generated Vite modules, and private helper types out of the 
 - `typescript.md` covers `@reduxjs/waypoint/tsconfig.json`, `@reduxjs/waypoint/tsconfig.node.json`, and
   `jsxImportSource`. TypeScript selects the `jsx-runtime` and `jsx-dev-runtime` entry points.
 - `vite.md` covers [`@reduxjs/waypoint-vite`](../packages/waypoint-vite/src/index.ts), `waypoint`,
-  `WaypointOptions`, the choice of `routes` or `routesDir`, `componentsDir`, `store`, and `middleware`.
+  `WaypointOptions`, route discovery, `routes`, `routesDir`, `componentsDir`, `store`, and `middleware`.
 - `standalone-server.md` covers [`@reduxjs/waypoint-server`](../packages/waypoint-server/src/index.ts),
   `createWaypointServer`, the `waypoint-server` CLI, `HOST`, `PORT`, `WAYPOINT_OUT_DIR`, `server.mjs`, and `client/`.
 - `node-adapter.md` covers [`@reduxjs/waypoint-node`](../packages/waypoint-node/src/index.ts) and

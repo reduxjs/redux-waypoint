@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
-import { routes } from './fixtures/server-queries/routes'
 import { sourceAliases } from './source-aliases'
 
 type Handler = (request: Request) => Promise<Response>
@@ -29,7 +28,7 @@ beforeAll(async () => {
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
-    plugins: [waypoint({ routes, store: './store.ts', middleware: './middleware.server.ts' })],
+    plugins: [waypoint()],
     build: { outDir: directory },
   })
 

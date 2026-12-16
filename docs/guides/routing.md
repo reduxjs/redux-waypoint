@@ -5,9 +5,29 @@ sidebar:
   order: 1
 ---
 
-The [todo app](../../examples/basic/routes.ts) defines routes in one place and passes them to
-[the Vite plugin](../../examples/basic/vite.config.ts). This is the config-based approach used throughout
-the docs.
+## Configure routes
+
+The [todo app's Vite configuration](../../examples/basic/vite.config.ts) calls `waypoint()`.
+Waypoint looks for [`routes.ts`](../../examples/basic/routes.ts) at the Vite project root
+and reads its `routes` export.
+
+```ts title="routes.ts"
+import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([
+  layout('./routes/root.tsx', [index('./routes/todos.tsx'), route('todos/:id', './routes/todo.tsx')]),
+])
+```
+
+The [todo list](../../examples/basic/routes/todos.tsx) appears at `/` and the detail page at
+`/todos/1` for todo 1. Both pages share the layout in `routes/root.tsx`. You can keep other
+files in `routes/` without giving them URLs. Only the entries in `routes.ts` define routes.
+
+You can import other modules to build the list. During development, Waypoint watches the
+configuration and its local imports. You can also use the type of `routes` to
+[check links in TypeScript](./typescript.md).
+
+## Work with URLs
 
 - **Nest pages under a shared layout.** In the [project workspace](../../examples/ancestor-data/routes.ts),
   the overview is the index at `/projects/:projectId`. The tasks page adds `/tasks` to that URL.
@@ -77,9 +97,13 @@ Each search adds a history entry by default. Set `replace` to update the current
 
 ## File-based routing
 
-The [book catalog's Vite config](../../examples/file-routing/vite.config.ts) calls `waypoint()` without a
-route list. Waypoint then discovers routes in `routes/`. Compare the
+The [book catalog](../../examples/file-routing/vite.config.ts) also calls `waypoint()`. It has no
+`routes.ts` or `routes.js`, so Waypoint discovers routes in `routes/`. Compare the
 [book detail route](../../examples/file-routing/routes/books/[bookId]/index.tsx) with the
 [catch-all route](../../examples/file-routing/routes/[...]/index.tsx) for unmatched paths.
+
+To use file-based routing even when `routes.ts` exists, set `waypoint({ routesDir: 'routes' })`.
+See [how the Vite plugin chooses routes](../api/index.md#how-the-vite-plugin-chooses-routes)
+for the full set of options.
 
 [All guides](./index.md)

@@ -29,28 +29,22 @@ pages at `/todos/1` and `/todos/2` will look alike, we'd like to use the same co
 for both. A **route parameter** lets us write `todos/:id` once and use `id` to look up
 whichever todo you asked for.
 
-Replace `vite.config.ts`. We've added `route` to the import and one entry to the list of routes.
+Replace `routes.ts`. We've added `route` to the import and one entry for the detail page.
 
-```ts title="vite.config.ts" group="browse"
+```ts title="routes.ts" group="browse"
 import { defineRoutes, index, route } from '@reduxjs/waypoint'
-import { waypoint } from '@reduxjs/waypoint-vite'
-import { defineConfig } from 'vite'
 
-const routes = defineRoutes([
+export const routes = defineRoutes([
   index('./routes/home.tsx'), // /
   route('todos/:id', './routes/todo.tsx'), // /todos/1, /todos/2, ...
 ])
-
-export default defineConfig({
-  plugins: [waypoint({ routes })],
-})
 ```
 
 ## Storing todos on the server
 
 Both pages need to agree on which todos we have and whether they're done. Let's give
 them one place to look. Create `todos.server.ts` in the project root, right beside
-`vite.config.ts`.
+`routes.ts`.
 
 ```ts title="todos.server.ts" group="browse"
 export const todos = [

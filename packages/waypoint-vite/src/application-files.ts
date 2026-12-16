@@ -13,8 +13,7 @@ import { containsPath, physicalPath } from './route-paths'
 export function resolveApplicationFiles(config: ResolvedConfig, options: WaypointOptions) {
   const candidates = new Set<string>()
 
-  function select(option: 'store' | 'middleware', basename: string) {
-    const override = options[option]
+  function select(option: 'store' | 'middleware' | 'routes', basename: string, override?: string) {
     if (override !== undefined && (typeof override !== 'string' || !override.trim() || /[?#\0]/.test(override))) {
       throw new Error(`Expected a ${option} module filename in the Waypoint configuration.`)
     }
@@ -26,10 +25,11 @@ export function resolveApplicationFiles(config: ResolvedConfig, options: Waypoin
     // lstat counts a dangling link as a candidate, so it gets a diagnostic instead of silently selecting the fallback.
     const found = override === undefined ? paths.filter((path) => lstatSync(path, { throwIfNoEntry: false })) : paths
     if (found.length > 1) {
-      throw new Error(
-        `Ambiguous Waypoint ${option}: found "${found.join('" and "')}". Set the ${option} option to choose one.`,
-      )
+      const hint =
+        option === 'routes' ? 'Keep only one route configuration.' : `Set the ${option} option to choose one.`
+      throw new Error(`Ambiguous Waypoint ${option}: found "${found.join('" and "')}". ${hint}`)
     }
+
     const [file] = found
     if (!file) return undefined
 
@@ -62,7 +62,10 @@ export function resolveApplicationFiles(config: ResolvedConfig, options: Waypoin
     return config.resolve.preserveSymlinks ? file : target
   }
 
-  const store = select('store', 'store')
-  const middleware = select('middleware', 'middleware.server')
-  return { store, middleware, candidates }
+  const store = select('store', 'store', options.store)
+  const middleware = select('middleware', 'middleware.server', options.middleware)
+  const routeConfigFile =
+    options.routes === undefined && options.routesDir === undefined ? select('routes', 'routes') : undefined
+
+  return { store, middleware, routeConfigFile, candidates }
 }

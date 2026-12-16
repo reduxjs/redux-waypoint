@@ -24,7 +24,7 @@ as the component that displays it. Let's start with the list.
 
 ## A page and its data
 
-We'll give the list the URL `/books`. In our route configuration, the entry
+We'll give the list the URL `/books`. In `routes.ts`, the entry
 `route('books', './routes/books.tsx')` tells Waypoint which file handles that path.
 We call that file a **route module**.
 

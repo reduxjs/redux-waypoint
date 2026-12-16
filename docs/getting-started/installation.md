@@ -53,18 +53,24 @@ Create `vite.config.ts` in the project root. The Waypoint plugin configures `@vi
 and builds the server and browser code for your routes.
 
 ```ts title="vite.config.ts" group="first-page"
-import { defineRoutes, index } from '@reduxjs/waypoint'
 import { waypoint } from '@reduxjs/waypoint-vite'
 import { defineConfig } from 'vite'
 
-const routes = defineRoutes([index('./routes/home.tsx')])
-
 export default defineConfig({
-  plugins: [waypoint({ routes })],
+  plugins: [waypoint()],
 })
 ```
 
 ## Create a home page
+
+Create `routes.ts` next to `vite.config.ts`. Waypoint automatically reads the `routes` export
+from this file.
+
+```ts title="routes.ts" group="first-page"
+import { defineRoutes, index } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([index('./routes/home.tsx')])
+```
 
 Create `routes/home.tsx`. The `index` route maps `/` to this file's default export.
 
@@ -93,7 +99,7 @@ Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoi
   "compilerOptions": {
     "outDir": "./node_modules/.cache/node-types"
   },
-  "include": ["vite.config.ts", "*.server.ts"]
+  "include": ["vite.config.ts", "routes.ts", "*.server.ts"]
 }
 ```
 

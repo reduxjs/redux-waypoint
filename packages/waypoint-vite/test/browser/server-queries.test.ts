@@ -13,7 +13,6 @@ import { createBuilder } from 'vite'
 
 import { withExpectedServerErrors } from '../../../../test/fixture-server-errors.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
-import { routes } from '../fixtures/server-queries/routes.ts'
 
 /** Build the library, whose book lookups only the server can run, and serve it. */
 async function withLibraryApp(run: (origin: string, browser: Browser) => Promise<void>) {
@@ -24,7 +23,7 @@ async function withLibraryApp(run: (origin: string, browser: Browser) => Promise
       root: fileURLToPath(new URL('../fixtures/server-queries/', import.meta.url)),
       configFile: false,
       logLevel: 'error',
-      plugins: [waypoint({ routes, store: './store.ts', middleware: './middleware.server.ts' })],
+      plugins: [waypoint()],
       build: { outDir: join(deployment, 'dist') },
     })
 

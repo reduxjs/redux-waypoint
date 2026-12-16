@@ -38,12 +38,23 @@ function watchBuild(server: ViteDevServer, options: WaypointOptions, current: Bu
   }
 
   let problem: Error | undefined
+  let routeConfig = current.routeConfig
+  let revision = 0
 
-  function refresh() {
+  async function refresh() {
+    // A later edit can finish evaluating its imports before an earlier one does.
+    const scan = ++revision
+
     try {
-      const next = discoverBuildState(config, options)
-      if (!problem && sameBuildBindings(next, current)) return
+      const next = await discoverBuildState(config, options, routeConfig)
+      if (scan !== revision || server.config !== config) return
+      if (!problem && sameBuildBindings(next, current)) {
+        routeConfig = next.routeConfig
+        return
+      }
     } catch (error) {
+      if (scan !== revision || server.config !== config) return
+
       problem = error instanceof Error ? error : new Error(String(error))
       const { message } = problem
       server.config.logger.error(message)
@@ -55,10 +66,14 @@ function watchBuild(server: ViteDevServer, options: WaypointOptions, current: Bu
   }
 
   server.watcher.on('all', (event, path) => {
+    const file = normalizePath(path)
+    // Rescanning components or the store should not execute the route configuration again.
+    if (routeConfig?.inputs.has(file)) routeConfig = undefined
+
     // The file that repairs a failed scan need not be in the last successful snapshot.
     if (
       problem ||
-      current.application.candidates.has(normalizePath(path)) ||
+      current.application.candidates.has(file) ||
       affectsDirectory(event, path, current.componentsDir, isComponentSource) ||
       (current.routesDir &&
         affectsDirectory(
@@ -68,13 +83,13 @@ function watchBuild(server: ViteDevServer, options: WaypointOptions, current: Bu
           (name) => event !== 'change' && routeModuleName(name) !== undefined,
         ))
     ) {
-      refresh()
+      void refresh()
     }
   })
 
   // Include files created between config resolution and the watcher's initial scan.
   server.watcher.once('ready', refresh)
-  refresh()
+  void refresh()
 
   // A failed rescan can invalidate both module boundaries and the application's middleware chain.
   server.middlewares.use((_request, _response, next) => next(problem))
@@ -152,8 +167,8 @@ export function applicationEntries(options: WaypointOptions) {
     },
 
     /** Once Vite knows the app root, discover its modules and generate all three entries. */
-    configResolved(resolved) {
-      const next = discoverBuildState(resolved, options)
+    async configResolved(resolved) {
+      const next = await discoverBuildState(resolved, options)
       const modules = next.application
 
       if (modules.store) {
