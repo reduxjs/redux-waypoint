@@ -45,9 +45,26 @@ If TypeScript asks the parent for `data` or `loaderData`, set
 `"jsxImportSource": "@reduxjs/waypoint"` in your application's `compilerOptions`. The
 [TypeScript configuration](./typescript.md) shows where that setting goes.
 
+## While a component loads
+
+Add this optional `Pending` export to `components/LocalTime.tsx` alongside the loader and the
+default component. Like the view, it receives `zone` directly.
+
+```tsx
+import type { PendingProps } from '@reduxjs/waypoint'
+
+export function Pending({ zone }: PendingProps<{ zone: string }>) {
+  return <p role="status">Checking the time in {zone}…</p>
+}
+```
+
+With `Pending`, Waypoint gives each instance its own Suspense boundary. Only the clock that's
+waiting shows the fallback. If you omit `Pending`, loading can suspend an enclosing boundary and
+replace more of the page with its fallback.
+
 ## Load data without navigating
 
-Use ordinary React state to decide when to render a component.
+With `Pending` in place, use ordinary React state to show a second clock on demand.
 
 ```tsx title="TimePicker.tsx" group="clock"
 import { useState } from 'react'
@@ -59,7 +76,9 @@ export default function TimePicker() {
   return (
     <>
       <LocalTime zone="Europe/Paris" />
-      <button onClick={() => setShowTokyo(true)}>Show Tokyo</button>
+      <button onClick={() => setShowTokyo(!showTokyo)}>
+        {showTokyo ? 'Hide Tokyo' : 'Show Tokyo'}
+      </button>
       {showTokyo && <LocalTime zone="Asia/Tokyo" />}
     </>
   )
@@ -70,29 +89,15 @@ On a direct visit, Waypoint renders the Paris time on the server. Its loader run
 route loaders return and shares their request context and store. Waypoint includes the result in the
 page so React can hydrate that instance without asking for it again.
 
-Click **Show Tokyo** and React renders a second `LocalTime`. Waypoint needs a result for Tokyo, so
-the browser requests it from the current page URL. Application and matched route middleware run
-again. This request gets a fresh store and runs only the component loader. It can update
-[RTK Query](./rtk-query.md) entries in the browser, but changes to ordinary Redux slices in that
-request stay on the server. The Paris time stays on screen and the page stays interactive.
+Click **Show Tokyo** and React renders a second `LocalTime`. Waypoint calls its loader on the server
+without navigating or changing the URL. While Tokyo loads, its `Pending` view can show “Checking the
+time in Asia/Tokyo…”. The Paris clock and the button sit outside Tokyo's boundary, so Paris stays
+visible and you can click **Hide Tokyo** even before the result arrives. Try throttling the network
+in your browser's developer tools to see the fallback.
 
-### While a component loads
-
-To show feedback in the new component's place, add `Pending` to `LocalTime.tsx`. Reuse the same
-`Inputs` type in the loader, the view, and both fallback views.
-
-```tsx
-import type { PendingProps } from '@reduxjs/waypoint'
-
-type Inputs = { zone: string }
-
-export function Pending({ zone }: PendingProps<Inputs>) {
-  return <p role="status">Checking the time in {zone}…</p>
-}
-```
-
-A quick response might arrive before you see the message. Try throttling the network in your
-browser's developer tools. You'll see a request for the data without a new history entry.
+An independent load runs application and matched route middleware again. It uses a fresh store and
+runs only the component loader. It can update [RTK Query](./rtk-query.md) entries in the browser,
+but changes to ordinary Redux slices in that request stay on the server.
 
 ## How does Waypoint find the loader?
 
@@ -163,8 +168,8 @@ you only render the component on a protected page.
 
 Inputs travel as JSON. Use strings, booleans, finite numbers, `null`, plain objects, and arrays of
 those values. An optional object field can be omitted. Each array entry needs a value. Functions,
-dates, cyclic objects, and JSX don't belong in the input record. Keep inputs small because
-independent loads send them in a request header.
+dates, cyclic objects, and JSX don't belong in the input record. Prefer small inputs like a record
+ID.
 
 Declare `children` separately as a `ReactNode`. Here's a version of `LocalTime` that accepts a
 caption.
@@ -201,24 +206,26 @@ Changing just the caption doesn't change the data being requested.
 
 ## When does the loader run again?
 
-Waypoint compares the component module and the **values of its inputs**. Object property order
-doesn't matter, `undefined` object fields are omitted, and array order matters.
+**Does rerendering the parent cause another request?** No. A mounted component keeps its result when
+its inputs have the same values, even if the parent creates a new object on each render.
 
-- **Rerendering with equivalent inputs** keeps the current result, even if you created a fresh
-  object. Two instances in the same server render share one loader run. Each still has its own React
-  state and can render different children.
-- **Changing inputs** from Paris to Tokyo resets the inner view's local state and looks up Tokyo's
-  result. If it's unavailable, Waypoint loads it. Use React keys to keep track of items in a list. A
-  key isn't part of the loader inputs.
-- **Mounting another instance in the browser** can require a request even for Paris. Initial HTML
-  results match by position as well as module and inputs. For independent browser loads, equivalent
-  inputs share one request, even while it's pending. Hiding the component doesn't cancel that
-  request. Showing it again can reuse the result.
-- **Navigating or [revalidating](./revalidation.md)** supplies a new set of results. Waypoint
-  matches these by module and inputs, so a layout can stay mounted and receive fresh data. The
-  previous page's independent requests and cache don't carry over. A refresh also asks for
-  components visible because of browser state, like Tokyo. If they don't all fit in the refresh
-  request header, the remaining components can load independently after the refresh.
+**What happens when I change a prop?** Changing `zone` from Paris to Tokyo resets the view's local
+React state. Waypoint looks for a result for the new inputs and runs the loader if it can't reuse
+one. Changing only `children` doesn't affect the loader.
+
+**What if two clocks have the same props?** Two instances of the same component with equivalent
+inputs share a loader run during the same server render. Each has its own React state. Adding
+another Paris clock in the browser can still require a request, even if the initial page already
+showed Paris. If you add two Tokyo clocks in the browser, they share one independent request.
+
+**What if I hide Tokyo and show it again?** Hiding it doesn't cancel its independent load. Until you
+navigate or refresh the page data, showing it again with the same props reuses the pending request
+or its result. Unmounting still discards the clock's local React state.
+
+**What happens on navigation or [revalidation](./revalidation.md)?** Waypoint loads fresh data for
+the new or refreshed page. A clock in a shared layout can stay mounted and receive a new time.
+Revalidation also refreshes clocks you revealed in the browser that are still visible. Independent
+loads from before the navigation or refresh don't carry over.
 
 ## Select what the view needs
 
@@ -260,9 +267,7 @@ the URL inputs. Neither needs the loader result.
 ```tsx
 import type { ErrorBoundaryProps } from '@reduxjs/waypoint'
 
-type Inputs = { zone: string }
-
-export function ErrorBoundary({ zone, error, retry }: ErrorBoundaryProps<Inputs>) {
+export function ErrorBoundary({ zone, error, retry }: ErrorBoundaryProps<{ zone: string }>) {
   return (
     <p role="alert">
       {zone}: {error.message}

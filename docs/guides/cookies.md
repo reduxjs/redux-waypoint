@@ -31,7 +31,8 @@ structured data yourself, handle parsing errors and validate the result.
 ## Write and clear cookies
 
 Pass mutable response headers to `set` or `clear`. Each call appends a separate `Set-Cookie` field.
-A route loader can pass those headers to `response` alongside its data.
+Add this loader to your settings route to pass those headers to `response` alongside the layout
+preference.
 
 ```tsx title="settings.tsx" group="cookies"
 import { createCookie, response, type LoaderArgs } from '@reduxjs/waypoint'
@@ -105,9 +106,9 @@ session on the server. Your app owns session verification, storage, and expirati
 
 Waypoint's `redirect()` returns a `Response` with writable headers. Set or clear cookies on those
 headers before returning or throwing the response. Native `Response.redirect()` has immutable
-headers.
+headers. Add these actions to a route with a client view.
 
-```ts title="actions.ts" group="cookies"
+```ts group="cookies"
 import { action, redirect } from '@reduxjs/waypoint'
 
 import { preferences } from './preferences.server'

@@ -144,6 +144,18 @@ export default function TaskCount({ data }: RouteProps<Module>) {
 cache entry, so you don't need a second copy in `loaderData`. Calling `read` waits for that entry.
 The endpoint selector reads the cache without starting a request.
 
+## How long does the result stay in the cache?
+
+`TaskCount` doesn't need a query hook to keep the tasks available. The selector reads the cache
+without subscribing. While the page is displayed, Waypoint keeps one subscription per cache entry
+with server-loaded data. Even if another component using `useListQuery` unmounts, the count can
+still read the tasks.
+
+When you navigate, Waypoint keeps its subscriptions for results the next page receives again and
+releases the rest. A mounted query hook can still keep an entry in use. Once the last subscriber
+leaves, RTK Query waits for `keepUnusedDataFor` (60 seconds by default) before removing the entry. A
+new subscription during that time keeps the entry available.
+
 ## Invalidate after a route action
 
 A Waypoint action runs on the server in a separate store. To update a subscribed list in the

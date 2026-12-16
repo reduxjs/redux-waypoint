@@ -85,13 +85,20 @@ Being signed in doesn't grant access to every report. Check the requested ID and
 required for the operation. Here `canRead` asks your authorization service before the lookup.
 
 ```tsx title="report.tsx" group="session"
-import { createContextKey, type LoaderArgs, type RequestMiddleware } from '@reduxjs/waypoint'
+import {
+  createContextKey,
+  type LoaderArgs,
+  type RequestMiddleware,
+  type RouteProps,
+} from '@reduxjs/waypoint'
 import { canRead, readReport } from './identity.server'
 import { viewer } from './session.server'
 
+type Module = typeof import('./report')
+
 const reportId = createContextKey<string>('authorized report')
 
-export const middleware: RequestMiddleware<typeof import('./report')>[] = [
+export const middleware: RequestMiddleware<Module>[] = [
   async ({ params, context }) => {
     const user = context.get(viewer)
     if (!user || !params.id || !(await canRead(user.id, params.id))) {
@@ -105,6 +112,10 @@ export const middleware: RequestMiddleware<typeof import('./report')>[] = [
 export async function loader({ context }: LoaderArgs) {
   return { report: await readReport(context.get(reportId)) }
 }
+
+export default function ReportPage({ data }: RouteProps<Module>) {
+  return <h1>{data.report.title}</h1>
+}
 ```
 
 The guard also runs on action POSTs. Check write permission for the specific target in the
@@ -116,17 +127,24 @@ browser. Check access to the component's own inputs in its loader. For example, 
 application's `viewer` key and verify the supplied report ID there too.
 
 ```tsx title="components/Report.tsx" group="session"
-import type { ComponentLoaderArgs } from '@reduxjs/waypoint'
+import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
 import { canRead, readReport } from '../identity.server'
 import { viewer } from '../session.server'
 
-export async function loader({ props, context }: ComponentLoaderArgs<{ id: string }>) {
+type Inputs = { id: string }
+type Module = typeof import('./Report')
+
+export async function loader({ props, context }: ComponentLoaderArgs<Inputs>) {
   const user = context.get(viewer)
   if (!user || typeof props.id !== 'string' || !(await canRead(user.id, props.id))) {
     throw new Error('Report unavailable')
   }
 
   return { report: await readReport(props.id) }
+}
+
+export default function Report({ data }: ComponentProps<Module, Inputs>) {
+  return <h2>{data.report.title}</h2>
 }
 ```
 

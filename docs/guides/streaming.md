@@ -8,8 +8,8 @@ a Suspense boundary.
 
 ## Start the page before a request finishes
 
-These two loaders call the same application function. The first waits for the activity list before
-it returns.
+These are two ways to add a loader to an existing route. Both call the same application function.
+The first waits for the activity list before it returns.
 
 <!-- typecheck
 ```ts title="activity.server.ts" group="activity"

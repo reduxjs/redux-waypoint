@@ -29,7 +29,7 @@ On a streaming page the body may still be arriving, so this measures time to pre
 
 Export `middleware` from a route module to run it only when the route matches. A layout's middleware
 also applies to its children. Pass the module type to `RequestMiddleware` to get decoded `params`
-and `search`.
+and `search`. For example, add this check to the route module for `reports/:year`.
 
 ```tsx title="report.tsx"
 import type { RequestMiddleware } from '@reduxjs/waypoint'
@@ -93,7 +93,8 @@ export const middleware: RequestMiddleware[] = [
 ]
 ```
 
-A loader or action can read the value with `context.get`.
+A loader or action can read the value with `context.get`. Add this loader to the home route to
+supply a greeting in `data.greeting`.
 
 ```tsx title="home.tsx" group="locale"
 import type { LoaderArgs } from '@reduxjs/waypoint'

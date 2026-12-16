@@ -8,7 +8,8 @@ finished HTML.
 
 ## Request complete HTML
 
-Set `documentRendering` in route middleware to change one page or branch.
+Add this `middleware` export to an existing route module to request complete HTML for that page and
+its children.
 
 ```tsx title="print.tsx"
 import { documentRendering, type RequestMiddleware } from '@reduxjs/waypoint'

@@ -71,6 +71,8 @@ export function releaseName() {
 }
 ```
 
+Add a loader to the route that displays the release name.
+
 ```tsx title="about.tsx" group="version"
 import { releaseName } from './version.server'
 

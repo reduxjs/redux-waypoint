@@ -24,7 +24,8 @@ and private helper types out of the reference.
   routes with client views can declare `actions`.
 - `managed-components.md` covers discovery, the default view, `ComponentProps`, JSON inputs,
   children, and optional `loader`, `select`, `Pending`, and `ErrorBoundary` exports. Keep middleware
-  and actions on routes.
+  and actions on routes. Document how hydration matches instances by position, how equivalent inputs
+  share loader work, and how encoded input size limits affect independent loads and refreshes.
 - `loaders-and-selectors.md` covers `LoaderArgs`, `ComponentLoaderArgs`, `SelectArgs`, `loaderData`,
   `data`, and the selector's `read`. A managed component loader returns a record and cannot set the
   page response.
