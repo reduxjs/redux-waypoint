@@ -35,6 +35,7 @@ page loaded fine. It's the change we're asking for that the server can't accept.
 In `routes/product.tsx`, find the combined check after `const current` in `actions.add`. Replace
 that check with two guards, leaving `cart.set` below them.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/product.tsx" checkpoint="handling-errors"
 if (!Number.isInteger(quantity) || quantity < 1) {
   const issues = [{ message: 'Choose a positive whole number.' }]
@@ -42,13 +43,7 @@ if (!Number.isInteger(quantity) || quantity < 1) {
 }
 if (current + quantity > product.inventory) {
   return response(
-    {
-      issues: [
-        {
-          message: 'Only ' + product.inventory + ' available. Already in your cart: ' + current,
-        },
-      ],
-    },
+    { issues: [{ message: 'Only ' + product.inventory + ' available. Already in your cart: ' + current }] },
     { status: 'unprocessable_content' },
   )
 }
@@ -61,15 +56,10 @@ The handler returns before changing the cart, and Waypoint doesn't need to refre
 In `routes/cart.tsx`, keep the checks in `actions.update` and replace the validation `return` inside
 the `if` with this one.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/cart.tsx" checkpoint="handling-errors"
 return response(
-  {
-    issues: [
-      {
-        message: 'Use a whole number within available stock. Try decreasing the quantity.',
-      },
-    ],
-  },
+  { issues: [{ message: 'Use a whole number within available stock. Try decreasing the quantity.' }] },
   { status: 'unprocessable_content' },
 )
 ```

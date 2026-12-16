@@ -76,16 +76,13 @@ actions from the route. Let's start with one operation, `add`.
 In `routes/product.tsx`, add `action` and `useAction` to the Waypoint import and import `shopper`
 from `../session.server`. Insert this export between the loader and price formatter.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/product.tsx" checkpoint="updating-data"
 export const actions = {
   add: action({
     async handler(quantity: number, { params, context }) {
       const product = params.productId && (await findProduct(params.productId))
-      if (!product)
-        return response(
-          { issues: [{ message: 'Unknown product.' }] },
-          { status: 'unprocessable_content' },
-        )
+      if (!product) return response({ issues: [{ message: 'Unknown product.' }] }, { status: 'unprocessable_content' })
 
       const { cart } = context.get(shopper)
       const current = cart.get(product.id) ?? 0
@@ -158,15 +155,9 @@ route('cart', './routes/cart.tsx'),
 
 Create `routes/cart.tsx`. Start with the imports, a type for the page's props, and the loader.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
-import {
-  action,
-  Link,
-  type LoaderArgs,
-  response,
-  type RouteProps,
-  useAction,
-} from '@reduxjs/waypoint'
+import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
 
 import { readCart } from '../cart.server'
 import { findProduct } from '../catalog.server'
@@ -230,6 +221,7 @@ other rows can still work independently.
 
 Add the formatter, the row's props and `CartRow` below the action.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
@@ -261,11 +253,7 @@ function CartRow({ item, update }: RowProps) {
           −
         </button>
         {pending ? 'Updating…' : quantity}
-        <button
-          aria-label={'Increase ' + product.name}
-          disabled={pending}
-          onClick={() => setQuantity(quantity + 1)}
-        >
+        <button aria-label={'Increase ' + product.name} disabled={pending} onClick={() => setQuantity(quantity + 1)}>
           +
         </button>
         <button disabled={pending} onClick={() => setQuantity(0)}>

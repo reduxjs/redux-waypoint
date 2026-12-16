@@ -49,6 +49,7 @@ In `routes/review.tsx`, add `action`, `Form` and `response` to the Waypoint impo
 `saveOrder` from `../orders.server` and add `signedIn` to the import from `../session.server`.
 Insert this action after the loader.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
 export const actions = {
   place: action({
@@ -58,8 +59,7 @@ export const actions = {
       const summary = await readCart(session.cart)
 
       // Check and consume this checkout together, with no further await.
-      if (session.customer !== customer || !session.shipping || !session.cart.size)
-        return redirect('/account')
+      if (session.customer !== customer || !session.shipping || !session.cart.size) return redirect('/account')
       if (
         summary.items.length !== session.cart.size ||
         summary.items.some(({ product, quantity }) => quantity < 1 || quantity > product.inventory)

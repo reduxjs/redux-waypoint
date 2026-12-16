@@ -32,7 +32,57 @@ export default defineConfig({
       sidebar: [
         { label: 'Getting Started', items: [section('getting-started')] },
         { label: 'Tutorial: Storefront App', items: [section('tutorial')] },
-        { label: 'Guides', items: [section('guides')] },
+        {
+          label: 'Guides',
+          items: [
+            { label: 'Overview', slug: 'guides' },
+            {
+              label: 'Routing',
+              collapsed: true,
+              items: ['guides/routing', 'guides/file-based-routing', 'guides/navigation', 'guides/parameters'],
+            },
+            {
+              label: 'Loading and Updating Data',
+              collapsed: true,
+              items: [
+                'guides/data',
+                'guides/actions',
+                'guides/forms-and-validation',
+                'guides/revalidation',
+                'guides/parent-route-data',
+                'guides/streaming',
+              ],
+            },
+            {
+              label: 'Components and Rendering',
+              collapsed: true,
+              items: ['guides/components', 'guides/react-server-components', 'guides/pending-and-errors'],
+            },
+            {
+              label: 'Server',
+              collapsed: true,
+              items: [
+                'guides/server',
+                'guides/authentication',
+                'guides/responses-and-redirects',
+                'guides/cookies',
+                'guides/document-rendering',
+              ],
+            },
+            { label: 'Redux', collapsed: true, items: ['guides/redux', 'guides/rtk-query'] },
+            { label: 'TypeScript', collapsed: true, items: ['guides/typescript', 'guides/type-inference'] },
+            {
+              label: 'Development and Deployment',
+              collapsed: true,
+              items: [
+                'guides/testing',
+                'guides/deployment',
+                'guides/deploying-to-node',
+                'guides/deploying-to-cloudflare-workers',
+              ],
+            },
+          ],
+        },
         section('api'),
         section('examples'),
         { label: 'Contributing', slug: 'contributing' },

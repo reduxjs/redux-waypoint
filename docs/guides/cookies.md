@@ -2,11 +2,10 @@
 title: Reading and writing cookies
 sidebar:
   label: Cookies
-  order: 4.5
 ---
 
-Use `createCookie` from `@reduxjs/waypoint` to remember a reader's layout preference across
-requests. Declare the cookie once, read it from the request and write it to the response headers.
+Cookies let you carry small values, such as a layout preference, from one request to the next. Use
+`createCookie` to declare how to read and write a named cookie.
 
 ## Read a request cookie
 
@@ -32,7 +31,8 @@ structured data yourself, handle parsing errors and validate the result.
 ## Write and clear cookies
 
 Pass mutable response headers to `set` or `clear`. Each call appends a separate `Set-Cookie` field.
-A route loader can pass those headers to `response` alongside its data.
+Add this loader to your settings route to pass those headers to `response` alongside the layout
+preference.
 
 ```tsx title="settings.tsx" group="cookies"
 import { createCookie, response, type LoaderArgs } from '@reduxjs/waypoint'
@@ -98,17 +98,17 @@ const chooseLayout: RequestMiddleware = async ({ request, context }, next) => {
 export const middleware: RequestMiddleware[] = [chooseLayout]
 ```
 
-The [private notebook](../../examples/middleware/README.md) uses a random cookie value to look up a
-user in an application-owned `Map`. Its middleware puts the user in request context. Anyone can
-choose a demo user. Authentication, storage and expiration of server data belong to the application.
+Set request context before calling `next()`. Updating the response cookie won't change that value
+for loaders that already ran. For [authentication](./authentication.md), use the cookie to look up a
+session on the server. Your app owns session verification, storage, and expiration.
 
 ## Set cookies in actions and redirects
 
 Waypoint's `redirect()` returns a `Response` with writable headers. Set or clear cookies on those
 headers before returning or throwing the response. Native `Response.redirect()` has immutable
-headers.
+headers. Add these actions to a route with a client view.
 
-```ts title="actions.ts" group="cookies"
+```ts group="cookies"
 import { action, redirect } from '@reduxjs/waypoint'
 
 import { preferences } from './preferences.server'
@@ -136,7 +136,7 @@ still add cookies to the outgoing response headers after `await next()`.
 
 A successful native `Response`, such as a `204`, can deliver cookies to the browser, but it cannot
 supply a typed success result. After hydration, Waypoint still schedules revalidation and rejects
-the action call. [`Form` and `useAction`](./data.md#calling-an-action) report the submission as
+the action call. [`Form` and `useAction`](./actions.md#calling-an-action) report the submission as
 `unanswered` even if the browser applied the cookie change.
 
 In an action, `response()` is reserved for validation issues with status 422 and takes no headers.

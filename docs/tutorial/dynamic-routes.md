@@ -123,7 +123,8 @@ encoded the value.
 
 Try changing the key in `params` from `productId` to `id`. TypeScript can tell from the template
 that `productId` is required. Change it back. If you also want TypeScript to check templates against
-your route list, you can [register the routes](../guides/typescript.md).
+your route list, you can
+[register the routes](../guides/type-inference.md#check-links-against-your-routes).
 
 Open two products in separate tabs, then follow **Back to catalog**. If your links or the
 missing-product page behave differently, run `node checkpoints/create.ts dynamic-routes check-four`

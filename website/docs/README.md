@@ -43,9 +43,10 @@ Follow the [authoring guide](../../docs/contributing.md). Add a Markdown file wi
 and link it from a related page. The loader excludes `README.md`, `inventory.md`, and files or directories
 beginning with `_`. Starlight also omits pages with `draft: true` from production.
 
-The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections. Starlight discovers the pages in
-each section automatically. Keep pages directly in their section directory. Use `sidebar.label` for the navigation
-label and `sidebar.order` for the reading sequence. Start pages at 1 and reserve 0 for an optional section overview.
+The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections. Guides are grouped explicitly by
+slug, so add each new guide to its group and the [overview](../../docs/guides/index.md). Starlight discovers
+the other sections automatically. Keep pages directly in their section directory. Use `sidebar.label` for the navigation
+label and `sidebar.order` for automatically ordered pages. Start pages at 1 and reserve 0 for an optional section overview.
 
 Link to the actual file, for example `[Routing](../guides/routing.md#file-based-routing)`. The
 [remark plugin](./src/links.ts) resolves relative links from the source page, checks local targets, and converts

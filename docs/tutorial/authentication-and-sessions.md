@@ -37,6 +37,7 @@ cart.
 Here's where those pieces come together. Remember adding `openSession` to the middleware in Chapter
 6? Find it near the bottom of the same file.
 
+<!-- oxfmt-ignore -->
 ```ts title="session.server.ts" checkpoint="authentication-and-sessions"
 export const openSession: RequestMiddleware = async ({ request, context }, next) => {
   const cookie = sessionId.get(request)
@@ -54,9 +55,7 @@ export const openSession: RequestMiddleware = async ({ request, context }, next)
 
     const id = randomUUID()
     sessions.set(id, session)
-    sessionId.set(result.headers, id, {
-      secure: new URL(request.url).protocol === 'https:',
-    })
+    sessionId.set(result.headers, id, { secure: new URL(request.url).protocol === 'https:' })
   }
   return result
 }
@@ -88,6 +87,7 @@ see the same name, but they get different customer IDs.
 
 Stop the dev server while we add the new routes. Create `routes/sign-in.tsx`.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/sign-in.tsx" checkpoint="authentication-and-sessions"
 import { action, Form, redirect, type RouteProps } from '@reduxjs/waypoint'
 
@@ -110,8 +110,8 @@ export default function SignIn({ actions }: RouteProps<Module>) {
       <title>Sign in | Waypoint Outfitters</title>
       <h1>Try a demo account</h1>
       <p>
-        Each browser gets its own Robin. No password or personal details needed. Signing out clears
-        your cart and ends the demo.
+        Each browser gets its own Robin. No password or personal details needed. Signing out clears your cart and ends
+        the demo.
       </p>
       <Form action={actions.enter}>
         <button>Continue as Robin</button>
@@ -238,16 +238,13 @@ export function loader({ context }: LoaderArgs) {
 
 Replace the `nav` in that file, keeping the wordmark above it.
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/layout.tsx" checkpoint="authentication-and-sessions"
 <nav aria-label="Main">
   <Link to="/">Home</Link>
   <Link to="/products">Catalog</Link>
   <Link to="/cart">Cart ({data.count})</Link>
-  {data.name ? (
-    <Link to="/account">{data.name}’s account</Link>
-  ) : (
-    <Link to="/sign-in">Sign in</Link>
-  )}
+  {data.name ? <Link to="/account">{data.name}’s account</Link> : <Link to="/sign-in">Sign in</Link>}
 </nav>
 ```
 

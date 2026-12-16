@@ -1,24 +1,80 @@
 ---
-title: Testing and deployment
-sidebar:
-  label: Development and Deployment
-  order: 7
+title: Production Builds
 ---
 
-Follow the [todo app's scripts](../../examples/basic/package.json) from `vite build` to
-`waypoint-server`. The build produces a Fetch handler in `dist/server.mjs` and browser assets in
-`dist/client/`.
+A production Waypoint application needs a server to handle requests and a place to serve browser
+assets. The Waypoint Vite plugin builds both from the same route configuration.
 
-- **Check the production build.** The repository's
-  [example smoke tests](../../test/examples.smoke.ts) request a page from each built app and check
-  the rendered HTML for sample data.
-- **Serve the build on Node.js.** The [standalone server](../../packages/waypoint-server/README.md)
-  serves both the application and its assets.
-- **Use an existing Node.js server.** The [Node adapter](../../packages/waypoint-node/README.md)
-  turns a Fetch handler into an HTTP request listener. Your server handles the assets.
-- **Deploy to Cloudflare Workers.** Add the
-  [Cloudflare adapter](../../packages/waypoint-cloudflare/README.md) after `waypoint()` in your Vite
-  plugins. Run `vite build`, then `cf deploy --prebuilt` from `dist/`. Cloudflare serves matching
-  static assets first and sends remaining requests to the Waypoint Fetch handler.
+## Build the application
 
-[All guides](./index.md)
+With `waypoint()` in [your Vite configuration](./routing.md#configure-routes), run these commands
+from the app directory.
+
+```sh
+pnpm exec tsc -b
+pnpm exec vite build
+```
+
+TypeScript checks the application and its server project. Vite builds the client, React Server
+Components, and HTML renderer. The default output looks like this.
+
+```text
+dist/
+  package.json
+  server.mjs
+  rsc/
+  ssr/
+  client/
+```
+
+- `server.mjs` default-exports a Fetch handler. Pass it a `Request` and await the `Response`.
+- `rsc/` and `ssr/` contain the server code the handler imports. Keep the generated files and
+  `package.json` together so the relative imports and module format still work.
+- `client/` contains the public assets, including the JavaScript that hydrates the page. Serve its
+  contents at the site root. Keep the rest of the build private.
+
+A static file host alone can't execute loaders, actions, or server rendering.
+
+## Try the production output locally
+
+```sh
+pnpm add @reduxjs/waypoint-server
+pnpm exec waypoint-server
+```
+
+Open `http://127.0.0.1:3000/`. Reload a nested URL directly, then follow a link and try an
+interactive control. If HTML appears but clicks don't work, check that the browser can load the
+generated JavaScript and that the assets came from the same build as the server.
+
+To inspect a response without relying on hydration, run these in another terminal. Substitute one of
+your routes for `/`.
+
+```sh
+curl -i http://127.0.0.1:3000/
+curl -I http://127.0.0.1:3000/
+```
+
+The first request includes the HTML. The second runs the route loaders and returns headers without a
+body. See [Testing](./testing.md) for automated checks.
+
+## Change the output directory
+
+```ts title="vite.config.ts"
+import { waypoint } from '@reduxjs/waypoint-vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [waypoint()],
+  build: { outDir: 'build' },
+})
+```
+
+The standalone server looks in `dist/` by default. For this configuration, run
+`WAYPOINT_OUT_DIR=build pnpm exec waypoint-server` from the app root.
+
+## Choose a host
+
+- [Node.js](./deploying-to-node.md) can serve the whole build with the standalone CLI or attach the
+  Fetch handler to an existing HTTP server.
+- [Cloudflare Workers](./deploying-to-cloudflare-workers.md) uses an additional Vite plugin to
+  package the build and public assets for the Cloudflare CLI.

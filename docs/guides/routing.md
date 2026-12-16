@@ -1,118 +1,138 @@
 ---
-title: Routing and navigation
-sidebar:
-  label: Routing
-  order: 1
+title: Routing
 ---
+
+Routes tell Waypoint which React components to render for a URL. Define them together in
+`routes.ts`. The path you give a route and the location of its component file are independent.
 
 ## Configure routes
 
-The [todo app's Vite configuration](../../examples/basic/vite.config.ts) calls `waypoint()`.
-Waypoint looks for [`routes.ts`](../../examples/basic/routes.ts) at the Vite project root and reads
-its `routes` export.
+```ts title="routes.ts"
+import { defineRoutes, index, route } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([
+  index('./routes/home.tsx'),
+  route('about', './routes/about.tsx'),
+  route('books/:id', './routes/book.tsx'),
+])
+```
+
+The index renders at `/`. The second route matches `/about`, and the third matches paths like
+`/books/42`. Each file is a **route module**. Its default export is the component to render.
+
+```tsx title="routes/book.tsx"
+import type { RouteProps } from '@reduxjs/waypoint'
+
+export default function Book({ params }: RouteProps<typeof import('./book')>) {
+  return <h1>Book {params.id}</h1>
+}
+```
+
+You can add a [loader](./data.md), [actions](./actions.md), or [middleware](./server.md) to the same
+module. Only files in the route configuration get URLs, so other components can live alongside the
+routes that use them.
+
+The Vite plugin reads the named `routes` export automatically.
+
+```ts title="vite.config.ts"
+import { waypoint } from '@reduxjs/waypoint-vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ plugins: [waypoint()] })
+```
+
+Put `routes.ts` at the Vite project root. Relative module filenames resolve from that root, even
+when you import part of the configuration from a subdirectory. Waypoint also recognizes `routes.js`.
+Having both files or an invalid configuration is an error. You can import other modules to build the
+route list. During development the plugin watches the configuration and its local imports.
+
+## Nest pages under a layout
+
+Use relative paths without a leading slash in `route`. Give it a third argument to add child routes.
+Each child path extends its parent's path. Use `layout` for a shared parent that adds no path
+segment.
 
 ```ts title="routes.ts"
 import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 
 export const routes = defineRoutes([
-  layout('./routes/root.tsx', [
-    index('./routes/todos.tsx'),
-    route('todos/:id', './routes/todo.tsx'),
+  layout('./shell.tsx', [
+    index('./home.tsx'),
+    route('projects/:id', './project.tsx', [
+      index('./overview.tsx'),
+      route('tasks', './tasks.tsx'),
+    ]),
   ]),
 ])
 ```
 
-The [todo list](../../examples/basic/routes/todos.tsx) appears at `/` and the detail page at
-`/todos/1` for todo 1. Both pages share the layout in `routes/root.tsx`. You can keep other files in
-`routes/` without giving them URLs. Only the entries in `routes.ts` define routes.
+| URL                  | Components, from the outside in |
+| -------------------- | ------------------------------- |
+| `/`                  | Shell, Home                     |
+| `/projects/42`       | Shell, Project, Overview        |
+| `/projects/42/tasks` | Shell, Project, Tasks           |
 
-You can import other modules to build the list. During development, Waypoint watches the
-configuration and its local imports. You can also use the type of `routes` to
-[check links in TypeScript](./typescript.md).
+Render `children` in **each** parent where the next matched component should appear. For example,
+`shell.tsx` can wrap `children` in a `main` element. The project can add navigation.
 
-## Work with URLs
+```tsx title="project.tsx"
+import { Link, type RouteProps } from '@reduxjs/waypoint'
 
-- **Nest pages under a shared layout.** In the
-  [project workspace](../../examples/ancestor-data/routes.ts), the overview is the index at
-  `/projects/:projectId`. The tasks page adds `/tasks` to that URL.
-- **Keep filters in the URL.** The
-  [book catalog](../../examples/file-routing/routes/books/layout.tsx) links to a genre using
-  `search`. The [list loader](../../examples/file-routing/routes/books/index.tsx) checks the values
-  and chooses a sort order.
-
-## Search a product catalog
-
-Use a GET `Form` when the visitor fills in part of the URL. For example, a search for `wool` should
-open `/products?q=wool` so the visitor can bookmark the results or share them with a friend.
-
-In an app with a `/products` route, put the search in the route's loader. Waypoint passes the
-decoded query to the loader as `search`. A field sent once is a string, a repeated field is an array
-in submission order, and an omitted field is `undefined`. This catalog uses a single search term.
-
-```tsx title="routes/products.tsx"
-import { Form, Link, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
-
-type Module = typeof import('./products')
-
-export function loader({ search }: LoaderArgs) {
-  const q = typeof search.q === 'string' ? search.q : ''
-  const products = ['Cotton shirt', 'Wool hat', 'Wool socks']
-
-  return {
-    q,
-    matches: products.filter((name) => name.toLowerCase().includes(q.toLowerCase())),
-  }
-}
-
-export default function Products({ data }: RouteProps<Module>) {
+export default function Project({ children }: RouteProps<typeof import('./project')>) {
   return (
     <>
-      <Form method="get" action="/products">
-        <label>
-          Find a product
-          <input key={data.q} type="search" name="q" defaultValue={data.q} />
-        </label>
-        <button>Search</button>
-      </Form>
-      <Link to="/products">Show all products</Link>
-      <ul>
-        {data.matches.map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
+      <nav>
+        <Link to=".">Overview</Link>
+        <Link to="tasks">Tasks</Link>
+      </nav>
+      {children}
     </>
   )
 }
 ```
 
-Search for `wool`, then `shirt`. Press Back to see the hat and socks again. The input's `key`
-applies the new default value when the URL's search term changes.
+The project navigation can stay mounted as you switch between the two children. An `index` is a leaf
+that fills the parent's slot at its own URL. Without the overview index, `/projects/42` renders the
+project itself. A pathless `layout` alone never creates a destination.
 
-- **Use a GET `Form`** for searches and filters. Write `<Form method="get">` to submit to the
-  current URL. An explicit `action` resolves like a `Link`, including route-relative paths and
-  templates with `params`.
-- **Use a `Link`** when you already know the destination, like “Show all products”.
-- **Use a [mutation `Form`](./data.md#calling-an-action)** such as `<Form action={actions.save}>` to
-  change data and show the action's result. Leave off `method` for these forms.
+## Match dynamic segments and splats
 
-A GET submission replaces the entire query and keeps the destination's fragment. Use a hidden input
-to carry a filter forward. The browser includes the clicked button's name and value, skips disabled
-fields and unchecked checkboxes, and sends empty text as an empty string.
+```ts title="routes.ts"
+import { defineRoutes, route } from '@reduxjs/waypoint'
 
-Before hydration or without JavaScript, the browser loads the results page. After hydration,
-Waypoint handles eligible same-window searches like other navigations. Use `useNavigation` for
-pending feedback. Each search adds a history entry by default. Set `replace` to update the current
-entry instead. The `scroll` option works like it does on `Link`.
+export const routes = defineRoutes([
+  route('files/new', './new-file.tsx'),
+  route('files/:id', './file.tsx'),
+  route('files/*', './folder.tsx'),
+  route('*', './not-found.tsx'),
+])
+```
+
+A `:name` captures one segment. A final `*` captures the remaining path, including slashes, in
+`params['*']`. It can match an empty remainder. Both markers occupy a whole segment.
+
+Waypoint compares matches from left to right. Static segments beat dynamic ones, which beat splats.
+An exact ending beats an empty splat. Here `/files/new` opens the new file page, `/files/42` opens a
+file, and `/files/photos/lake.jpg` gives the folder `'photos/lake.jpg'`. You can't resolve a tie
+like `files/:id` and `files/:name` by reordering them. `defineRoutes` rejects ambiguous
+destinations.
+
+A catch-all is a regular route. [Set a 404 status](./responses-and-redirects.md) in its loader if it
+represents a missing page.
+
+## Work with URLs
+
+Use [`Link` or `useNavigate`](./navigation.md) to fill a path template. Your application
+[checks decoded parameters](./parameters.md) before using them.
+
+### Search a product catalog
+
+Query strings don't require additional routes. A [GET form](./parameters.md#submit-a-search) can
+send `/products?q=wool` to the same route that handles `/products`.
 
 ## File-based routing
 
-The [book catalog](../../examples/file-routing/vite.config.ts) also calls `waypoint()`. It has no
-`routes.ts` or `routes.js`, so Waypoint discovers routes in `routes/`. Compare the
-[book detail route](../../examples/file-routing/routes/books/[bookId]/index.tsx) with the
-[catch-all route](../../examples/file-routing/routes/[...]/index.tsx) for unmatched paths.
-
-To use file-based routing even when `routes.ts` exists, set `waypoint({ routesDir: 'routes' })`. See
-[how the Vite plugin chooses routes](../api/index.md#how-the-vite-plugin-chooses-routes) for the
-full set of options.
-
-[All guides](./index.md)
+If neither configuration file exists, the plugin discovers routes under `routes/`.
+[File-Based Routing](./file-based-routing.md) explains the filename conventions. To supply a
+manifest from another location or choose a different directory, see
+[how the plugin chooses routes](../api/index.md#how-the-vite-plugin-chooses-routes).

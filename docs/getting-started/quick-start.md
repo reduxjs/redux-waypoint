@@ -288,4 +288,4 @@ screen.
 
 If you'd like to keep working with todos, the
 [runnable todo example](../../examples/basic/README.md) adds a preference for hiding completed items
-and a [form for adding new ones](../guides/data.md).
+and a [form for adding new ones](../guides/forms-and-validation.md).

@@ -5,6 +5,7 @@
   "devDependencies": {
     "@reduxjs/toolkit": "catalog:",
     "@reduxjs/waypoint": "workspace:*",
+    "@reduxjs/waypoint-cloudflare": "workspace:*",
     "@reduxjs/waypoint-node": "workspace:*",
     "@reduxjs/waypoint-server": "workspace:*",
     "@reduxjs/waypoint-vite": "workspace:*",

@@ -188,8 +188,8 @@ Apply the search once more, then refresh the browser. Take a moment to look at w
 This is a useful way to decide where a new piece of state belongs. Who needs it, and how long should
 it last? A component can often keep a temporary interaction to itself. For history shared by two
 routes during a visit, a small slice works well. If you need to cache server queries across views,
-Redux Toolkit also includes [RTK Query](../guides/redux.md#reuse-a-query-result). Our catalog loader
-already has the products we need here.
+Redux Toolkit also includes [RTK Query](../guides/rtk-query.md). Our catalog loader already has the
+products we need here.
 
 Compare the store and the two route modules with
 `node checkpoints/create.ts adding-redux check-thirteen`. We've finished the features we set out to

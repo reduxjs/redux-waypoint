@@ -105,8 +105,8 @@ depend on that change.
 You'll need a server that can run your application code when a request comes in. That's where
 Waypoint runs your loaders and actions and where React renders the initial HTML. Vite takes care of
 this during development. For production, you can use Waypoint's
-[standalone Node.js server](../guides/deployment.md). A host that only serves static files can't run
-those functions.
+[standalone Node.js server](../guides/deploying-to-node.md). A host that only serves static files
+can't run those functions.
 
 ## What you need to know
 
@@ -124,6 +124,5 @@ Later, when we want to remember which products a shopper has viewed across sever
 
 In [Installation](./installation.md) we'll get one page running, then turn it into a todo app in the
 [Quick Start](./quick-start.md). We'll write our routes in a configuration file so you can see which
-URL goes with each page. You can also look up
-[file-based routing](../guides/routing.md#file-based-routing) and
-[React Server Components](./core-concepts.md#react-server-components) as you need them.
+URL goes with each page. You can also look up [file-based routing](../guides/file-based-routing.md)
+and [React Server Components](../guides/react-server-components.md) as you need them.
