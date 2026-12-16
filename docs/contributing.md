@@ -99,10 +99,18 @@ The checker also runs as part of `pnpm check`. Include imports and enough contex
 to compile. Reserve `no-check` for intentionally incomplete excerpts and explain what the excerpt
 leaves out. See the
 [example authoring instructions](../tools/docs-typecheck/README.md#writing-examples) for file names,
-groups, hidden setup, and intentional errors. For storefront chapters, check focused
-[excerpts against a checkpoint](../tools/docs-typecheck/README.md#storefront-excerpts). When the
-narrower Markdown print width would reflow a checkpoint excerpt, use `<!-- oxfmt-ignore -->`
-immediately before that fence to keep it identical to the source.
+groups, hidden setup, and intentional errors.
+
+For Storefront chapters, the type checker matches
+[focused excerpts against a checkpoint](../tools/docs-typecheck/README.md#storefront-excerpts). The
+example smoke tests also compare complete route listings byte for byte with their checkpoint files.
+If the narrower Markdown print width would reflow a listing or excerpt, put `<!-- oxfmt-ignore -->`
+immediately before that fence. After formatting, check both kinds of snippets without rebuilding the
+app.
+
+```sh
+node --test --test-name-pattern="route listings" test/storefront.smoke.ts
+```
 
 Prefer inferred types. For instance, let TypeScript infer a loader's return type and use
 `RouteProps` to connect it to the view. Keep imports together in short examples. You can use inline

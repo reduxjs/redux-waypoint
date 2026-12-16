@@ -122,6 +122,7 @@ export declare function listProducts(): Promise<Product[]>
 ```
 -->
 
+<!-- oxfmt-ignore -->
 ```tsx title="routes/products.tsx" group="catalog"
 import type { RouteProps } from '@reduxjs/waypoint'
 
@@ -154,11 +155,7 @@ export default function Products({ data }: RouteProps<Module>) {
               <h2>{product.name}</h2>
               <div className="product-details">
                 <strong>{price.format(product.priceCents / 100)}</strong>
-                {product.inventory > 0 ? (
-                  'In stock'
-                ) : (
-                  <span className="sold-out">Out of stock</span>
-                )}
+                {product.inventory > 0 ? 'In stock' : <span className="sold-out">Out of stock</span>}
               </div>
             </li>
           ))}
