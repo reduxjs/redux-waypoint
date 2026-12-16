@@ -1,7 +1,5 @@
 ---
 title: Routing
-sidebar:
-  order: 10
 ---
 
 Routes tell Waypoint which React components to render for a URL. Define them together in

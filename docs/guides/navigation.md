@@ -1,7 +1,5 @@
 ---
 title: Navigation and Links
-sidebar:
-  order: 12
 ---
 
 Use `Link` when someone can follow a link to another page. It renders an anchor with a concrete

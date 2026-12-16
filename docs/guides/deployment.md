@@ -1,7 +1,5 @@
 ---
 title: Production Builds
-sidebar:
-  order: 71
 ---
 
 A production Waypoint application needs a server to handle requests and a place to serve browser

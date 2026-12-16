@@ -1,7 +1,5 @@
 ---
 title: Forms and Validation
-sidebar:
-  order: 22
 ---
 
 Use `Form` with a route action to submit text fields, show validation messages, and keep edits

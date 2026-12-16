@@ -1,7 +1,5 @@
 ---
 title: Testing
-sidebar:
-  order: 70
 ---
 
 Test application logic with ordinary unit tests. To check how middleware, loaders, and React work

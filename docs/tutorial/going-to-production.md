@@ -133,5 +133,5 @@ you'll need.
 
 The [runnable examples](../examples/index.md) are a good way to explore one feature at a time. For
 your own application, the guides to [routing](../guides/routing.md),
-[server requests](../guides/server.md) and [deployment](../guides/deployment.md) go into more
-detail. Keep the [API reference](../api/index.md) handy as you build.
+[middleware](../guides/server.md) and [deployment](../guides/deployment.md) go into more detail.
+Keep the [API reference](../api/index.md) handy as you build.

@@ -126,4 +126,4 @@ pnpm start
 ```
 
 Open `http://127.0.0.1:3000/`. For deployment, keep the entire `dist/` directory together. See
-[Testing and deployment](../guides/deployment.md) for hosting options.
+[Production Builds](../guides/deployment.md) for hosting options.

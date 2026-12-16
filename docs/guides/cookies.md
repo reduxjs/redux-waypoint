@@ -2,7 +2,6 @@
 title: Reading and writing cookies
 sidebar:
   label: Cookies
-  order: 43
 ---
 
 Cookies let you carry small values, such as a layout preference, from one request to the next. Use

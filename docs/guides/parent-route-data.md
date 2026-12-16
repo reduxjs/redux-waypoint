@@ -1,7 +1,5 @@
 ---
 title: Accessing Parent Route Data
-sidebar:
-  order: 24
 ---
 
 When a layout already loaded a record, a child page can use it without another request. Use

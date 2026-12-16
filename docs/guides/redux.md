@@ -1,7 +1,5 @@
 ---
 title: Adding Redux to an Application
-sidebar:
-  order: 50
 ---
 
 If several pages need the same piece of state, you can keep it in Redux. For example, someone who

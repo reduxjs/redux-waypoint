@@ -1,7 +1,5 @@
 ---
 title: Authentication and Authorization
-sidebar:
-  order: 41
 ---
 
 Use application middleware to find out who's making a request. Use route middleware to decide

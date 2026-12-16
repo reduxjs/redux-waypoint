@@ -1,7 +1,5 @@
 ---
 title: Actions
-sidebar:
-  order: 21
 ---
 
 Use an action to make a change on the server in response to a user interaction. Declare it in a

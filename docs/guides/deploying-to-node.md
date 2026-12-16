@@ -1,7 +1,5 @@
 ---
 title: Deploying to Node.js
-sidebar:
-  order: 72
 ---
 
 Use `@reduxjs/waypoint-server` to serve a production build and its assets from one Node.js process.

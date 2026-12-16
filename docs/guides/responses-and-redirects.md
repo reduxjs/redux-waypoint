@@ -1,7 +1,5 @@
 ---
 title: Responses and Redirects
-sidebar:
-  order: 42
 ---
 
 A route loader can render a page with a particular HTTP status, send the browser elsewhere, or

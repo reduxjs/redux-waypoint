@@ -1,7 +1,5 @@
 ---
 title: Route Parameters and Search Parameters
-sidebar:
-  order: 13
 ---
 
 Read `params` for values captured by the route pattern and `search` for the query string. For a

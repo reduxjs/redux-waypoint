@@ -1,7 +1,5 @@
 ---
 title: Pending States and Error Boundaries
-sidebar:
-  order: 32
 ---
 
 Export `Pending` or `ErrorBoundary` from a route or managed component to give it a loading or

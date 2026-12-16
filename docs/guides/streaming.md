@@ -1,7 +1,5 @@
 ---
 title: Streaming and Suspense
-sidebar:
-  order: 25
 ---
 
 Streaming lets part of a page appear while slower data is on the way. Choose where to wait by

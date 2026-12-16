@@ -1,7 +1,5 @@
 ---
 title: Type Inference
-sidebar:
-  order: 61
 ---
 
 Waypoint infers the props a component receives from its module's exports. Use the type of the module

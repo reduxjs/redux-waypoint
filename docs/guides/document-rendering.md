@@ -1,7 +1,5 @@
 ---
 title: Document Rendering
-sidebar:
-  order: 44
 ---
 
 Waypoint streams HTML by default. Ready content can appear early, and scripts put later content in

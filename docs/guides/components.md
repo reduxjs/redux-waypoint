@@ -1,7 +1,5 @@
 ---
 title: Managed Components
-sidebar:
-  order: 30
 ---
 
 A managed component is a React component that can load its own data. Render it anywhere in the
@@ -72,6 +70,8 @@ Click **Show Tokyo** and React renders a second `LocalTime`. Waypoint needs a re
 the browser requests it from the current page URL. Application and matched route middleware run
 again. This request gets a fresh store and runs only the component loader. The Paris time stays on
 screen and the page stays interactive.
+
+### While a component loads
 
 To show feedback in the new component's place, add this export to `LocalTime.tsx`.
 

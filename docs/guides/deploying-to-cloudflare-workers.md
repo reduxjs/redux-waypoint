@@ -1,7 +1,5 @@
 ---
 title: Deploying to Cloudflare Workers
-sidebar:
-  order: 73
 ---
 
 The Waypoint Cloudflare adapter packages the production server as a Worker and the client build as

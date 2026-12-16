@@ -1,7 +1,5 @@
 ---
 title: Middleware
-sidebar:
-  order: 40
 ---
 
 Middleware runs on the server before Waypoint calls your loaders or actions. Use it to check a

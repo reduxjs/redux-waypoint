@@ -1,7 +1,5 @@
 ---
 title: TypeScript Configuration
-sidebar:
-  order: 60
 ---
 
 Waypoint provides two TypeScript presets. Use the application preset for React views and the Node

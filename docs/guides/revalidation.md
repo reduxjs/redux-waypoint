@@ -1,7 +1,5 @@
 ---
 title: Revalidation
-sidebar:
-  order: 23
 ---
 
 Revalidation asks the server for fresh data for the current page. It keeps the URL and browser

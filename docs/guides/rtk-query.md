@@ -1,7 +1,5 @@
 ---
 title: RTK Query
-sidebar:
-  order: 51
 ---
 
 RTK Query is Redux Toolkit's data fetching and caching library. Start a query in a loader when you

@@ -1,7 +1,5 @@
 ---
 title: React Server Components
-sidebar:
-  order: 31
 ---
 
 Use a Server Component when you want to render some JSX entirely on the server. For example, you can

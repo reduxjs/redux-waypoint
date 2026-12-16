@@ -1,7 +1,5 @@
 ---
 title: Loaders and Selectors
-sidebar:
-  order: 20
 ---
 
 A loader reads data on the server for a route or [managed component](./components.md). Return a
@@ -98,7 +96,13 @@ resolve promises inside arrays or nested objects. A selector can call `read(load
 wait for the number, or omit it to let the rest of the view appear sooner. See
 [Streaming and Suspense](./streaming.md).
 
-## Calling an action
+## Where does the next value come from?
+
+A state change can update the selection using the current loader result. To read new server data
+without navigating, call [`useRevalidate`](./revalidation.md#add-a-refresh-button). To write data,
+use an action and let Waypoint refresh the page.
+
+### Calling an action
 
 To change data, [declare a route action](./actions.md) and call it from an event handler or
 [submit a form](./forms-and-validation.md). A successful change normally

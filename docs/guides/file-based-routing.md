@@ -1,7 +1,5 @@
 ---
 title: File-Based Routing
-sidebar:
-  order: 11
 ---
 
 Use file-based routing when you want the directory structure to determine your URLs. The same route

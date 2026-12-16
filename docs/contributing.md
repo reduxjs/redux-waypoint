@@ -16,6 +16,8 @@ the inventory and link from reader-facing pages only when the destination exists
 - **Getting started** helps a new reader build their first page. State what they'll build, list
   prerequisites, and show the expected result. Keep the Quick Start to one exercise readers can
   finish in 5 to 10 minutes.
+- **Core Concepts** defines terms and summarizes behavior. Link to guides for implementation
+  details.
 - **Tutorial chapters** teach by building Waypoint Outfitters in sequence. Start from the previous
   chapter's working store, introduce one change, show where the code goes, and end with something
   the reader can try.
@@ -37,6 +39,22 @@ a preference across pages. Explain each new term when it first matters.
 Use config-based routing by default. Export `routes` from `routes.ts` using `defineRoutes` and call
 `waypoint()` in `vite.config.ts`. Teach file-based routing separately in an app without a route
 configuration file.
+
+## Write a guide for someone arriving from search
+
+Start with what the feature does and when to reach for it. Get to a small working example quickly.
+Use questions or tasks as headings. Explain what Waypoint does with the code, including defaults,
+what runs on the server or in the browser, and what changes on the next request or render.
+
+Keep the feature at the center of the page. Use short examples readers can adapt independently.
+Avoid building one sample app throughout a guide. Use concrete values and name the application
+functions a reader supplies. Leave unrelated setup, sample databases, and styling out. A guide
+should work without the tutorial or a checkout of an example. Link to runnable apps for further
+exploration.
+
+Check behavior against public exports, source, tests, and examples. Keep guide snippets in the type
+checker. Use grouped files and hidden declarations for supporting code. Avoid `no-check` in guides.
+Read the finished guide on its own and check that someone can use it without following its links.
 
 ## Make the Markdown stand on its own
 
@@ -82,7 +100,9 @@ to compile. Reserve `no-check` for intentionally incomplete excerpts and explain
 leaves out. See the
 [example authoring instructions](../tools/docs-typecheck/README.md#writing-examples) for file names,
 groups, hidden setup, and intentional errors. For storefront chapters, check focused
-[excerpts against a checkpoint](../tools/docs-typecheck/README.md#storefront-excerpts).
+[excerpts against a checkpoint](../tools/docs-typecheck/README.md#storefront-excerpts). When the
+narrower Markdown print width would reflow a checkpoint excerpt, use `<!-- oxfmt-ignore -->`
+immediately before that fence to keep it identical to the source.
 
 Prefer inferred types. For instance, let TypeScript infer a loader's return type and use
 `RouteProps` to connect it to the view. Keep imports together in short examples. You can use inline
@@ -98,8 +118,10 @@ the same change. Check the package exports and actual behavior, including errors
 internal entry points out of application examples.
 
 When a page is ready, link it from the relevant section or the [docs README](./README.md) and remove
-its proposed filename from the inventory. Use `sidebar.order` to set the reading sequence so moving
-a chapter preserves its URL.
+its proposed filename from the inventory. Use `sidebar.order` for automatically ordered sections.
+Keep guides directly under `guides/`, link them from the [overview](./guides/index.md), and add
+their slugs to the appropriate group in [the sidebar](../website/docs/astro.config.ts). This keeps
+URLs stable when groups change.
 
 Follow the links in a clone and check the Markdown on GitHub. Run `pnpm docs:build` to check links
 and headings. See the [site README](../website/docs/README.md) for navigation and search. Run
