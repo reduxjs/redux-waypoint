@@ -76,10 +76,20 @@ cf deploy --prebuilt --dry-run
 ```
 
 To publish, authenticate with the Cloudflare account that owns `reduxjs.org`. From the same directory,
-run `cf deploy --prebuilt`. This updates the production Worker. Deployment is manual and requires no
-Cloudflare credentials in the repository or CI.
+run `cf deploy --prebuilt`. This updates the production Worker. Production deployment stays manual.
 
 Check [the homepage](https://waypoint.reduxjs.org/), [Getting Started](https://waypoint.reduxjs.org/docs/getting-started/introduction/)
 and [the tutorial](https://waypoint.reduxjs.org/docs/tutorial/). Confirm the theme survives a reload
 and the tutorial starter ZIP downloads. To roll back, select the previous version in the Worker's
 Deployments tab.
+
+## Pull request previews
+
+The [preview workflow](../.github/workflows/website-preview.yml) builds the homepage and Starlight together
+when you open, update or reopen a pull request from this repository. Follow the links in the bot's comment.
+Each push updates the same public Preview, named `pr-<number>`. Closing or merging the PR deletes it.
+Forks and Dependabot PRs skip the workflow because they cannot use the deployment token.
+
+To reproduce the build, run `WAYPOINT_PREVIEW=true pnpm website:worker`. The workflow transfers only the
+Cloudflare build output to a fresh GitHub-hosted runner, which runs `cf previews deploy --prebuilt` with
+the PR's Preview name. The build on the self-hosted runner receives no Cloudflare credentials.

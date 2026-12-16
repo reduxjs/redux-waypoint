@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => ({
       cloudflare({
         name: 'redux-waypoint',
         domains: ['waypoint.reduxjs.org'],
+        preview: process.env.WAYPOINT_PREVIEW === 'true',
+        previewUrls: true,
         staticAssets: { docs: '../docs/dist' },
       }),
   ],
