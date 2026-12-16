@@ -6,7 +6,7 @@ export const collections = {
   docs: defineCollection({
     loader: glob({
       base: '../../docs',
-      pattern: ['**/*.md', '!**/README.md', '!**/inventory.md', '!**/_*', '!**/_*/**'],
+      pattern: ['**/*.md', '!**/README.md', '!**/inventory.md', '!contributing.md', '!**/_*', '!**/_*/**'],
     }),
     schema: docsSchema(),
   }),

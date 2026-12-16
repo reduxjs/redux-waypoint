@@ -57,8 +57,9 @@ export const remarkLinks: RemarkPlugin = () => {
         return
       }
 
-      // README and inventory files are for repository readers and have no route in Starlight.
-      if (path.startsWith('docs/') && !path.endsWith('/README.md') && !path.endsWith('/inventory.md')) {
+      const repositoryOnly =
+        path.endsWith('/README.md') || path.endsWith('/inventory.md') || path === 'docs/contributing.md'
+      if (path.startsWith('docs/') && !repositoryOnly) {
         if (path.endsWith('.md')) node.url = `/${pagePath(path)}${suffix}`
         return
       }

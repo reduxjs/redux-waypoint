@@ -40,8 +40,8 @@ example smoke tests.
 ## Add a page
 
 Follow the [authoring guide](../../docs/contributing.md). Add a Markdown file with a title in an existing section
-and link it from a related page. The loader excludes `README.md`, `inventory.md`, and files or directories
-beginning with `_`. Starlight also omits pages with `draft: true` from production.
+and link it from a related page. The loader excludes `README.md`, `inventory.md`, `docs/contributing.md`,
+and files or directories beginning with `_`. Starlight also omits pages with `draft: true` from production.
 
 The sidebar in [astro.config.ts](./astro.config.ts) sets the order of sections. Guides are grouped explicitly by
 slug, so add each new guide to its group and the [overview](../../docs/guides/index.md). Starlight discovers
@@ -50,9 +50,9 @@ label and `sidebar.order` for automatically ordered pages. Start pages at 1 and 
 
 Link to the actual file, for example `[Routing](../guides/routing.md#file-based-routing)`. The
 [remark plugin](./src/links.ts) resolves relative links from the source page, checks local targets, and converts
-Markdown links to directory URLs under `/docs/`. Links to the README, inventory, and files outside `docs/` open
-on GitHub's `main` branch. Astro processes relative images. Keep page paths lowercase and let filenames determine
-slugs. The plugin supplies the same slugs to Starlight Links Validator because its default assumes
+Markdown links to directory URLs under `/docs/`. Links to the README, inventory, authoring guide, and files outside
+`docs/` open on GitHub's `main` branch. Astro processes relative images. Keep page paths lowercase and let filenames
+determine slugs. The plugin supplies the same slugs to Starlight Links Validator because its default assumes
 `src/content/docs/`. Validation makes no requests to external sites.
 
 ## Static output

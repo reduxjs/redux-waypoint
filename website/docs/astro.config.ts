@@ -24,8 +24,6 @@ export default defineConfig({
       logo: { src: './public/favicon.svg', alt: '🧭' },
       routeMiddleware: './src/route-middleware.ts',
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
-      // Starlight appends the source path relative to website/docs/.
-      editLink: { baseUrl: `${repository}/edit/main/website/docs/` },
       markdown: { processedDirs: ['../../docs'] },
       customCss: ['./src/theme.css'],
       plugins: [starlightLinksValidator()],
@@ -85,7 +83,6 @@ export default defineConfig({
         },
         section('api'),
         section('examples'),
-        { label: 'Contributing', slug: 'contributing' },
       ],
     }),
   ],

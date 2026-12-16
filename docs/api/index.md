@@ -4,6 +4,10 @@ sidebar:
   label: API Reference
 ---
 
+:::caution[Work in progress]
+This API reference is incomplete. See the [guides](../guides/index.md) for usage examples.
+:::
+
 Use the package name in your imports. Each package link opens its public entry point in the
 repository.
 
