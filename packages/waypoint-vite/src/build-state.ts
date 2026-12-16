@@ -2,6 +2,7 @@ import type { ResolvedConfig } from 'vite'
 
 import type { ComponentFile } from './component-files'
 import type { WaypointOptions } from './index'
+import type { RouteConfig } from './route-config'
 
 import { isAbsolute, resolve } from 'node:path'
 import { normalizePath } from 'vite'
@@ -10,6 +11,7 @@ import { generateEntries } from './application-entries'
 import { resolveApplicationFiles } from './application-files'
 import { discoverComponents } from './component-files'
 import { discoverRoutes } from './discovery'
+import { loadRouteConfig } from './route-config'
 import { resolveRouteFiles } from './route-modules'
 import { isBeneath, physicalPath } from './route-paths'
 
@@ -31,6 +33,7 @@ export type ReadBuildModules = (config: ResolvedConfig) => BuildModules
 /** Entries and the module classifications they import come from the same completed scan. */
 export interface BuildState extends BuildModules {
   readonly application: ReturnType<typeof resolveApplicationFiles>
+  readonly routeConfig: RouteConfig | undefined
   readonly entrySources: ReadonlyMap<string, string>
 }
 
@@ -52,31 +55,61 @@ function moduleDirectory(
   return { path, physical: normalizePath(physicalPath(path)) }
 }
 
-function resolveRoutes(config: ResolvedConfig, options: WaypointOptions) {
-  if (options.routes !== undefined) {
-    if (options.routesDir !== undefined) {
-      throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
-    }
-
-    return { routes: options.routes, routesDir: undefined }
+async function resolveRoutes(
+  config: ResolvedConfig,
+  options: WaypointOptions,
+  file: string | undefined,
+  cached?: RouteConfig,
+) {
+  if (options.routes !== undefined && options.routesDir !== undefined) {
+    throw new Error('Choose either routes or routesDir in the Waypoint configuration.')
   }
 
-  const routesDir = moduleDirectory(config, 'routesDir', options.routesDir)
-  return { routes: discoverRoutes(config.root, routesDir.path, config.publicDir), routesDir }
+  let routeConfig: RouteConfig | undefined
+  let routesDir: ModuleDirectory | undefined
+  let routes = options.routes
+
+  try {
+    if (file) {
+      routeConfig = cached?.file === file ? cached : await loadRouteConfig(config, file)
+      routes = routeConfig.routes
+    } else if (routes === undefined) {
+      routesDir = moduleDirectory(config, 'routesDir', options.routesDir)
+      routes = discoverRoutes(config.root, routesDir.path, config.publicDir)
+    }
+
+    return { routes, routesDir, routeConfig, routeFiles: resolveRouteFiles(config, routes) }
+  } catch (cause) {
+    if (!file) throw cause
+
+    const message = cause instanceof Error ? cause.message : String(cause)
+    throw new Error(`Invalid Waypoint route configuration "${file}": ${message}`, { cause })
+  }
 }
 
 /** Build a candidate without changing any data used by a running plugin or server. */
-export function discoverBuildState(config: ResolvedConfig, options: WaypointOptions): BuildState {
+export async function discoverBuildState(
+  config: ResolvedConfig,
+  options: WaypointOptions,
+  cached?: RouteConfig,
+): Promise<BuildState> {
   const application = resolveApplicationFiles(config, options)
-  const { routes, routesDir } = resolveRoutes(config, options)
-  const routeFiles = resolveRouteFiles(config, routes)
+  const { routes, routesDir, routeConfig, routeFiles } = await resolveRoutes(
+    config,
+    options,
+    application.routeConfigFile,
+    cached,
+  )
+  if (routeConfig) {
+    for (const file of routeConfig.inputs) application.candidates.add(file)
+  }
 
   const componentsDir = moduleDirectory(config, 'componentsDir', options.componentsDir)
   const components = discoverComponents(config, new Set(routeFiles.byFilename.values()), componentsDir.path)
   const splitModules = new Set([...routeFiles.clientIds, ...components.keys()])
   const entrySources = generateEntries(application, routes, routeFiles, components)
 
-  return { application, componentsDir, routesDir, components, splitModules, entrySources }
+  return { application, componentsDir, routesDir, routeConfig, components, splitModules, entrySources }
 }
 
 /** Keep the running graphs for ordinary HMR edits. Restart when bindings or discovery paths change. */
