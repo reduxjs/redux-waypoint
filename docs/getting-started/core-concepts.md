@@ -20,25 +20,25 @@ sidebar:
 
 ## Routes and matches
 
-A **route** pairs a path pattern with a [route module](#route-modules). Waypoint compares
-the path in the URL with the patterns in your route configuration. A **match** identifies
-the route and gives you the values captured from the path in `params`.
+A **route** pairs a path pattern with a [route module](#route-modules). Waypoint compares the path
+in the URL with the patterns in your route configuration. A **match** identifies the route and gives
+you the values captured from the path in `params`.
 
 Each part of a path between slashes is a **segment**.
 
 - A **static segment** matches a literal value. In `/books/:id`, the first segment must be `books`.
-- A **dynamic segment** starts with `:` and captures one segment as a string. Matching
-  `/books/42` against `/books/:id` gives you `params.id` with the value `'42'`.
+- A **dynamic segment** starts with `:` and captures one segment as a string. Matching `/books/42`
+  against `/books/:id` gives you `params.id` with the value `'42'`.
 - A **splat** (`*`) captures the rest of the path. It must come last. Matching
   `/files/photos/lake.jpg` against `/files/*` gives you `'photos/lake.jpg'` in `params['*']`.
 
-When several patterns match, Waypoint compares them from left to right. A static segment
-takes priority over a dynamic segment, and a dynamic segment takes priority over a splat.
-For the path `/books/new`, the pattern `/books/new` wins over `/books/:id`.
+When several patterns match, Waypoint compares them from left to right. A static segment takes
+priority over a dynamic segment, and a dynamic segment takes priority over a splat. For the path
+`/books/new`, the pattern `/books/new` wins over `/books/:id`.
 
-**Search parameters** are the `key=value` pairs in a URL's query string. The query
-string starts with `?` and uses `&` to separate pairs. Waypoint decodes the keys and
-values into the `search` object.
+**Search parameters** are the `key=value` pairs in a URL's query string. The query string starts
+with `?` and uses `&` to separate pairs. Waypoint decodes the keys and values into the `search`
+object.
 
 For the URL `/items?page=2&tag=red&tag=blue&q=`, Waypoint gives you these values.
 
@@ -47,13 +47,14 @@ For the URL `/items?page=2&tag=red&tag=blue&q=`, Waypoint gives you these values
 - `search.q` is `''` because the key is present with an empty value.
 - `search.sort` is `undefined` because the key is missing.
 
-Your app [validates search parameters and supplies defaults](../guides/routing.md#search-a-product-catalog).
+Your app
+[validates search parameters and supplies defaults](../guides/routing.md#search-a-product-catalog).
 
 ### Nested routes and layouts
 
-A **nested route** is a child of another route. Its path is relative to its parent's path.
-When the child matches, Waypoint renders both components and passes the child to the parent
-as the `children` prop.
+A **nested route** is a child of another route. Its path is relative to its parent's path. When the
+child matches, Waypoint renders both components and passes the child to the parent as the `children`
+prop.
 
 ```ts title="routes.ts"
 import { defineRoutes, index, route } from '@reduxjs/waypoint'
@@ -66,40 +67,41 @@ export const routes = defineRoutes([
 ])
 ```
 
-- `route` adds a path to the parent's URL. Here `'tasks'` extends `/projects/:projectId`
-  to `/projects/:projectId/tasks`.
-- `index` defines the **index route**, the child that renders at the parent's own URL.
-  At `/projects/42`, `children` is the overview.
-- A **layout** is a parent component that renders shared UI around `{children}`.
-  The project route acts as a layout for both children. Use the `layout` helper to
-  add a parent without adding a path segment.
+- `route` adds a path to the parent's URL. Here `'tasks'` extends `/projects/:projectId` to
+  `/projects/:projectId/tasks`.
+- `index` defines the **index route**, the child that renders at the parent's own URL. At
+  `/projects/42`, `children` is the overview.
+- A **layout** is a parent component that renders shared UI around `{children}`. The project route
+  acts as a layout for both children. Use the `layout` helper to add a parent without adding a path
+  segment.
 
-With **config-based routing**, you define the route tree with `defineRoutes`. By default,
-the `waypoint()` Vite plugin reads the named `routes` export from `routes.ts` or `routes.js`
-at the project root. If neither file exists, Waypoint uses
+With **config-based routing**, you define the route tree with `defineRoutes`. By default, the
+`waypoint()` Vite plugin reads the named `routes` export from `routes.ts` or `routes.js` at the
+project root. If neither file exists, Waypoint uses
 [file-based routing](../guides/routing.md#file-based-routing) to discover routes in `routes/`.
 
 ### Route modules
 
-A **route module** is the file that defines a page or layout. Its default export is the
-React component Waypoint renders. The named exports are optional.
+A **route module** is the file that defines a page or layout. Its default export is the React
+component Waypoint renders. The named exports are optional.
 
-- [`middleware`](#middleware-and-request-context) runs on the server before the route's loaders or actions.
+- [`middleware`](#middleware-and-request-context) runs on the server before the route's loaders or
+  actions.
 - [`loader`](#loaders-and-selectors) reads data on the server.
 - [`select`](#loaders-and-selectors) derives the component's `data` prop.
 - [`actions`](#actions-and-forms) defines the server operations the component can call.
-- [`Pending` and `ErrorBoundary`](#pending-states-and-errors) provide fallback views for loading and errors.
+- [`Pending` and `ErrorBoundary`](#pending-states-and-errors) provide fallback views for loading and
+  errors.
 
-Waypoint's Vite plugin keeps loaders and action handlers on the server, even when you
-define them in the same file as an interactive component. A client component receives
-the loader's data, including any fields it leaves out of the JSX. Only return fields
-you're willing to send to the browser.
+Waypoint's Vite plugin keeps loaders and action handlers on the server, even when you define them in
+the same file as an interactive component. A client component receives the loader's data, including
+any fields it leaves out of the JSX. Only return fields you're willing to send to the browser.
 
 ## Navigation
 
-**Navigation** changes which URL the browser displays. A `Link` renders an HTML anchor.
-Its `to` prop specifies the destination. For a path pattern, `params` supplies the
-dynamic segments and `search` sets the query string.
+**Navigation** changes which URL the browser displays. A `Link` renders an HTML anchor. Its `to`
+prop specifies the destination. For a path pattern, `params` supplies the dynamic segments and
+`search` sets the query string.
 
 ```tsx
 import { Link } from '@reduxjs/waypoint'
@@ -112,29 +114,27 @@ const reviews = (
 )
 ```
 
-The resulting `href` is `/books/42?tab=reviews`. How the browser loads that URL depends
-on how you follow the link.
+The resulting `href` is `/books/42?tab=reviews`. How the browser loads that URL depends on how you
+follow the link.
 
-- **Document navigation** requests a new HTML document from the server. This happens
-  when you open a link in a new tab or follow it before React starts.
-- **Client-side navigation** updates the existing document. After [hydration](#react-server-components),
-  Waypoint can handle a same-tab click, request the destination from the server, and
-  update the matched components. Shared layouts can stay mounted.
+- **Document navigation** requests a new HTML document from the server. This happens when you open a
+  link in a new tab or follow it before React starts.
+- **Client-side navigation** updates the existing document. After
+  [hydration](#react-server-components), Waypoint can handle a same-tab click, request the
+  destination from the server, and update the matched components. Shared layouts can stay mounted.
 
 Waypoint provides two hooks for navigation.
 
-- `useNavigate()` returns a function that starts a navigation. It adds a browser history
-  entry by default. Pass `replace: true` to replace the current entry.
-- `useNavigation()` reports the state of a navigation or [revalidation](#revalidation).
-  Its `state` is `'idle'` or `'loading'`. While loading, `destination` identifies the URL
-  being requested.
+- `useNavigate()` returns a function that starts a navigation. It adds a browser history entry by
+  default. Pass `replace: true` to replace the current entry.
+- `useNavigation()` reports the state of a navigation or [revalidation](#revalidation). Its `state`
+  is `'idle'` or `'loading'`. While loading, `destination` identifies the URL being requested.
 
 ## Loaders and selectors
 
-A **loader** reads data on the server and returns an object with named fields.
-Waypoint starts the loaders for all matched routes in parallel. Each route loader can
-read `params`, `search`, the incoming request, [request context](#middleware-and-request-context),
-and the Redux store.
+A **loader** reads data on the server and returns an object with named fields. Waypoint starts the
+loaders for all matched routes in parallel. Each route loader can read `params`, `search`, the
+incoming request, [request context](#middleware-and-request-context), and the Redux store.
 
 <!-- typecheck
 ```ts group="issues" title="issues.server.ts"
@@ -150,9 +150,9 @@ export async function loader() {
 }
 ```
 
-A **selector** is an optional, synchronous function that determines which data the
-component displays. Waypoint passes `select` the current [Redux state](#redux-and-rtk-query)
-and an object containing `loaderData`, `params`, and `search`.
+A **selector** is an optional, synchronous function that determines which data the component
+displays. Waypoint passes `select` the current [Redux state](#redux-and-rtk-query) and an object
+containing `loaderData`, `params`, and `search`.
 
 ```ts group="issues"
 import type { SelectArgs } from '@reduxjs/waypoint'
@@ -170,39 +170,39 @@ export function select(state: State, { loaderData }: Inputs) {
 
 The component receives two data props.
 
-- `loaderData` contains the original loader result. In this example, `loaderData.issues`
-  always contains the full list returned by `listIssues()`.
-- `data` comes from the selector. When `state.onlyMine` is `true`, `data.issues` contains
-  only entries where `assignedToMe` is `true`. Otherwise it contains the full list.
+- `loaderData` contains the original loader result. In this example, `loaderData.issues` always
+  contains the full list returned by `listIssues()`.
+- `data` comes from the selector. When `state.onlyMine` is `true`, `data.issues` contains only
+  entries where `assignedToMe` is `true`. Otherwise it contains the full list.
 
-Changing `onlyMine` in the store runs the selector again without another request.
-If you omit `select`, Waypoint uses the loader result for `data`. In either case,
-Waypoint resolves promises in the top-level fields of `data` before rendering the
-component. The original promises remain available in `loaderData`. See [Streaming](#streaming).
+Changing `onlyMine` in the store runs the selector again without another request. If you omit
+`select`, Waypoint uses the loader result for `data`. In either case, Waypoint resolves promises in
+the top-level fields of `data` before rendering the component. The original promises remain
+available in `loaderData`. See [Streaming](#streaming).
 
 ### Ancestor data
 
-An **ancestor** is a route above the current route in the [matched route tree](#nested-routes-and-layouts).
-Use the ancestor's data to avoid loading the same information again in a child route.
+An **ancestor** is a route above the current route in the
+[matched route tree](#nested-routes-and-layouts). Use the ancestor's data to avoid loading the same
+information again in a child route.
 
-- [`useRouteData`](../../examples/ancestor-data/routes/overview.tsx) is a React hook.
-  It returns an enclosing client route's `params`, `search`, `loaderData`, and the
-  `data` its component is displaying.
-- [`routeData`](../../examples/ancestor-data/routes/tasks.tsx) is a function available
-  inside a route's `select`. It returns the ancestor's `params`, `search`, and `loaderData`.
-  The child selector can derive its own `data` from those values.
+- [`useRouteData`](../../examples/ancestor-data/routes/overview.tsx) is a React hook. It returns an
+  enclosing client route's `params`, `search`, `loaderData`, and the `data` its component is
+  displaying.
+- [`routeData`](../../examples/ancestor-data/routes/tasks.tsx) is a function available inside a
+  route's `select`. It returns the ancestor's `params`, `search`, and `loaderData`. The child
+  selector can derive its own `data` from those values.
 
-Both lookups take the ancestor's module type and full path pattern. For a parent defined
-in `project.tsx`, you can use `type Project = typeof import('./project')` and call
+Both lookups take the ancestor's module type and full path pattern. For a parent defined in
+`project.tsx`, you can use `type Project = typeof import('./project')` and call
 `useRouteData<Project>('/projects/:projectId')` or `routeData<Project>('/projects/:projectId')`.
 
 ## Actions and forms
 
-An **action** is a server operation that a route component can call to change data.
-Declare each action with `action()` in the route module's `actions` export. The handler
-receives the submitted input as its first argument and the request details, including
-`params` and `context`, as its second. Check permissions and validate the input in the
-handler before making changes.
+An **action** is a server operation that a route component can call to change data. Declare each
+action with `action()` in the route module's `actions` export. The handler receives the submitted
+input as its first argument and the request details, including `params` and `context`, as its
+second. Check permissions and validate the input in the handler before making changes.
 
 <!-- typecheck
 ```ts group="rename" title="projects.server.ts"
@@ -221,36 +221,33 @@ export const actions = {
 }
 ```
 
-A route that declares actions needs a component that can run in the browser. Its
-`actions` prop contains a function for each named action. You can
+A route that declares actions needs a component that can run in the browser. Its `actions` prop
+contains a function for each named action. You can
 [call an action](../guides/data.md#calling-an-action) directly, through a hook, or from a form.
 
-- `await actions.rename({ name: 'New name' })` calls the handler on the server.
-  A successful call gives you an object with `status: 'success'` and the handler's
-  return value in `data`. Handle rejected calls in your code.
-- `useAction(actions.rename)` tracks a submission for you. Call `submit` with the same
-  arguments you'd pass to the action. The hook exposes `pending` and the latest `result`.
-- `<Form action={actions.rename}>` submits named text fields. An input with `name="name"`
-  supplies `input.name` to the handler. The form works before React starts and with
-  JavaScript disabled.
+- `await actions.rename({ name: 'New name' })` calls the handler on the server. A successful call
+  gives you an object with `status: 'success'` and the handler's return value in `data`. Handle
+  rejected calls in your code.
+- `useAction(actions.rename)` tracks a submission for you. Call `submit` with the same arguments
+  you'd pass to the action. The hook exposes `pending` and the latest `result`.
+- `<Form action={actions.rename}>` submits named text fields. An input with `name="name"` supplies
+  `input.name` to the handler. The form works before React starts and with JavaScript disabled.
 
-For invalid input, return `response({ issues }, { status: 'unprocessable_content' })`
-from the handler. This reports a validation failure with HTTP status 422. The `preserve`
-option names the fields whose submitted values the form can
+For invalid input, return `response({ issues }, { status: 'unprocessable_content' })` from the
+handler. This reports a validation failure with HTTP status 422. The `preserve` option names the
+fields whose submitted values the form can
 [display alongside validation errors](../guides/data.md#keep-edits-visible-after-validation).
 
-A [GET form](../guides/routing.md#search-a-product-catalog) uses `method="get"` to
-start a [navigation](#navigation). Its fields become search parameters in the destination URL.
+A [GET form](../guides/routing.md#search-a-product-catalog) uses `method="get"` to start a
+[navigation](#navigation). Its fields become search parameters in the destination URL.
 
 ### Revalidation
 
-**Revalidation** refreshes the data for the current page without changing its URL.
-By default, a successful action triggers revalidation. Waypoint runs the current page's
-loaders again, including loaders on parent layouts, and passes the updated data to
-the components.
+**Revalidation** refreshes the data for the current page without changing its URL. By default, a
+successful action triggers revalidation. Waypoint runs the current page's loaders again, including
+loaders on parent layouts, and passes the updated data to the components.
 
-`useRevalidate()` returns a function you can call from an event handler to request
-a refresh.
+`useRevalidate()` returns a function you can call from an event handler to request a refresh.
 
 ```tsx
 import { useRevalidate } from '@reduxjs/waypoint'
@@ -261,47 +258,45 @@ function RefreshButton() {
 }
 ```
 
-Set `revalidate: false` on an action to skip the usual refresh when your app updates
-the affected data another way, such as by
+Set `revalidate: false` on an action to skip the usual refresh when your app updates the affected
+data another way, such as by
 [invalidating RTK Query cache entries](../../examples/activity-feed/routes/activity.tsx).
 
 ## Components and rendering
 
-A **route component** is the default export of a [route module](#route-modules).
-Waypoint renders it when the route matches. The component can pass its data down to
-other React components through props.
+A **route component** is the default export of a [route module](#route-modules). Waypoint renders it
+when the route matches. The component can pass its data down to other React components through
+props.
 
 ### Managed components
 
-A **managed component** can load data independently of the route that renders it.
-Its loader receives the caller's props as inputs. For `<ProductCard productId="kettle" />`,
-the [component loader](../../examples/managed-components/components/ProductCard.tsx)
-receives `'kettle'` in `props.productId`.
+A **managed component** can load data independently of the route that renders it. Its loader
+receives the caller's props as inputs. For `<ProductCard productId="kettle" />`, the
+[component loader](../../examples/managed-components/components/ProductCard.tsx) receives `'kettle'`
+in `props.productId`.
 
-By default, the Vite plugin looks for managed components in `components/`. It recognizes
-a module by its default component export and at least one of `loader`, `select`, `Pending`,
-or `ErrorBoundary`. Declare actions and middleware on the route. See the
-[components guide](../guides/components.md).
+By default, the Vite plugin looks for managed components in `components/`. It recognizes a module by
+its default component export and at least one of `loader`, `select`, `Pending`, or `ErrorBoundary`.
+Declare actions and middleware on the route. See the [components guide](../guides/components.md).
 
 ### React Server Components
 
-- **Server rendering** produces the HTML for an initial page request. React can render
-  interactive components on the server as part of that HTML.
-- **Hydration** happens in the browser. React attaches event handlers to the existing
-  HTML so the page can respond to user input.
-- A **Server Component** runs only on the server. Define it in a `.server.tsx` file.
-  The browser receives its rendered output and the code for any interactive client
-  components it includes.
+- **Server rendering** produces the HTML for an initial page request. React can render interactive
+  components on the server as part of that HTML.
+- **Hydration** happens in the browser. React attaches event handlers to the existing HTML so the
+  page can respond to user input.
+- A **Server Component** runs only on the server. Define it in a `.server.tsx` file. The browser
+  receives its rendered output and the code for any interactive client components it includes.
 
-See how the [article page](../../examples/rsc/routes/articles/[slug]/index.server.tsx)
-composes server and client components.
+See how the [article page](../../examples/rsc/routes/articles/[slug]/index.server.tsx) composes
+server and client components.
 
 ### Streaming
 
-**Streaming** lets the server send parts of a page as their data becomes available.
-Waypoint waits for each matched route's loader to return before starting the response.
-If you `await` a promise inside a loader, the response waits for it. If you return the
-promise in a field, Waypoint can stream its value later.
+**Streaming** lets the server send parts of a page as their data becomes available. Waypoint waits
+for each matched route's loader to return before starting the response. If you `await` a promise
+inside a loader, the response waits for it. If you return the promise in a field, Waypoint can
+stream its value later.
 
 <!-- typecheck
 ```ts group="streaming" title="reports.server.ts"
@@ -325,9 +320,9 @@ export function select(_state: unknown, { loaderData, read }: Inputs) {
 }
 ```
 
-The selector's `read(loaderData.summary)` waits for the summary. Once it resolves,
-`data.summary` contains the value. Leaving `activity` out of the selector's result lets
-the route render while `loaderData.activity` is still pending.
+The selector's `read(loaderData.summary)` waits for the summary. Once it resolves, `data.summary`
+contains the value. Leaving `activity` out of the selector's result lets the route render while
+`loaderData.activity` is still pending.
 
 ```tsx group="streaming"
 import type { RouteProps } from '@reduxjs/waypoint'
@@ -352,17 +347,17 @@ function LatestActivity({ activity }: { activity: Promise<string[]> }) {
 }
 ```
 
-React's `use(activity)` reads the promise in `LatestActivity`. While it waits, the
-nearest `Suspense` boundary shows its fallback. The heading stays visible because
-it's outside that boundary. See the [streaming example](../../examples/streaming/routes/project.tsx).
+React's `use(activity)` reads the promise in `LatestActivity`. While it waits, the nearest
+`Suspense` boundary shows its fallback. The heading stays visible because it's outside that
+boundary. See the [streaming example](../../examples/streaming/routes/project.tsx).
 
 ### Pending states and errors
 
 Routes and managed components can export fallback views for loading and errors.
 
 - `Pending` renders in place of the component while it waits for data.
-- `ErrorBoundary` renders if the loader or selector fails. Waypoint supplies a message
-  in `error.message` and keeps the original server error on the server.
+- `ErrorBoundary` renders if the loader or selector fails. Waypoint supplies a message in
+  `error.message` and keeps the original server error on the server.
 
 ```tsx
 import type { ErrorBoundaryProps } from '@reduxjs/waypoint'
@@ -377,24 +372,24 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 ```
 
-`retry` is optional. Waypoint supplies it when it can identify the loader that produced
-the failed data. Check that it's available before rendering a retry control. See
+`retry` is optional. Waypoint supplies it when it can identify the loader that produced the failed
+data. Check that it's available before rendering a retry control. See
 [pending and error views](../guides/components.md#while-a-component-loads).
 
 ## Middleware and request context
 
-**Middleware** runs on the server before loaders and actions. Use it to check access
-before any of the matched routes start loading data.
+**Middleware** runs on the server before loaders and actions. Use it to check access before any of
+the matched routes start loading data.
 
 - **Application middleware** runs before Waypoint matches the URL.
-- **Route middleware** runs for the matched routes in order from parent to child.
-  It can read the route's `params` and `search`.
+- **Route middleware** runs for the matched routes in order from parent to child. It can read the
+  route's `params` and `search`.
 
-Middleware can return a `Response` to end the request early. Calling `await next()`
-runs the rest of the chain and gives you the response so you can modify its headers.
+Middleware can return a `Response` to end the request early. Calling `await next()` runs the rest of
+the chain and gives you the response so you can modify its headers.
 
-**Request context** shares server-only values during a single request. Create a typed
-key with `createContextKey` and set its value in middleware.
+**Request context** shares server-only values during a single request. Create a typed key with
+`createContextKey` and set its value in middleware.
 
 <!-- typecheck
 ```ts group="session" title="session.server.ts"
@@ -416,30 +411,28 @@ export const middleware: RequestMiddleware[] = [
 ]
 ```
 
-A loader or action can import the same key and call `context.get(userId)`. The result
-is a string or `null`. Reading a key that no middleware set throws an error.
+A loader or action can import the same key and call `context.get(userId)`. The result is a string or
+`null`. Reading a key that no middleware set throws an error.
 
-Each request starts with a fresh context. See the [server guide](../guides/server.md)
-for middleware examples and [cookies](../guides/cookies.md) for passing values between
-requests.
+Each request starts with a fresh context. See the [server guide](../guides/server.md) for middleware
+examples and [cookies](../guides/cookies.md) for passing values between requests.
 
 ### Responses and redirects
 
 A route loader can control the HTTP response as well as the data it returns.
 
-- `response(data, options)` sets the page's status or headers while letting the route
-  render. With `response({ product: null }, { status: 'not_found' })`, a direct visit
-  returns HTTP 404 and the component receives `null` in `data.product`.
+- `response(data, options)` sets the page's status or headers while letting the route render. With
+  `response({ product: null }, { status: 'not_found' })`, a direct visit returns HTTP 404 and the
+  component receives `null` in `data.product`.
 - `redirect('/sign-in')` returns a redirect to another path in the app.
-- A native Fetch `Response` supplies the response body, status, and headers directly
-  in place of a rendered page.
+- A native Fetch `Response` supplies the response body, status, and headers directly in place of a
+  rendered page.
 
 ## Redux and RTK Query
 
-A **Redux store** holds state that different parts of an app can read and update.
-Waypoint creates a fresh store for each server request. In the browser, the same store
-stays available across [client-side navigations](#navigation). Use `defineStore` to
-add your own state.
+A **Redux store** holds state that different parts of an app can read and update. Waypoint creates a
+fresh store for each server request. In the browser, the same store stays available across
+[client-side navigations](#navigation). Use `defineStore` to add your own state.
 
 | Where to keep state   | When to use it                                             |
 | --------------------- | ---------------------------------------------------------- |
@@ -449,26 +442,26 @@ add your own state.
 | Server database       | The value should persist across visits and devices.        |
 
 **RTK Query** is the data fetching and caching library in [Redux Toolkit](../guides/redux.md).
-Register an API with `defineStore({ apis: [weatherApi] })` to let Waypoint transfer
-its query results to the RTK Query cache in the browser. A component that requests
-the same endpoint with the same arguments can [reuse the cached result](../guides/redux.md#reuse-a-query-result).
+Register an API with `defineStore({ apis: [weatherApi] })` to let Waypoint transfer its query
+results to the RTK Query cache in the browser. A component that requests the same endpoint with the
+same arguments can [reuse the cached result](../guides/redux.md#reuse-a-query-result).
 
 ## TypeScript
 
-Waypoint infers component props from module exports. For example, changing a loader's
-return type changes the type of `data` in a route without a selector.
+Waypoint infers component props from module exports. For example, changing a loader's return type
+changes the type of `data` in a route without a selector.
 
-- `RouteProps<typeof import('./project')>` uses the exports of `project.tsx` to infer
-  the component's `data` and the arguments it can pass to each action.
-- `ComponentProps` infers a managed component's data and lets you specify the props
-  its caller supplies in JSX.
-- `LoaderArgs` describes the arguments to a route loader. `ComponentLoaderArgs`
-  includes the caller's props for a managed component loader. See
+- `RouteProps<typeof import('./project')>` uses the exports of `project.tsx` to infer the
+  component's `data` and the arguments it can pass to each action.
+- `ComponentProps` infers a managed component's data and lets you specify the props its caller
+  supplies in JSX.
+- `LoaderArgs` describes the arguments to a route loader. `ComponentLoaderArgs` includes the
+  caller's props for a managed component loader. See
   [typing loader arguments](../guides/typescript.md#type-loader-arguments).
 
 A link template like `/books/:id` requires an `id` in `params`. With optional
-[route registration](../guides/typescript.md), `Register.routes` also lets TypeScript
-check that the template appears in your route configuration. Your loader still needs
-to validate the value of `params.id` at runtime.
+[route registration](../guides/typescript.md), `Register.routes` also lets TypeScript check that the
+template appears in your route configuration. Your loader still needs to validate the value of
+`params.id` at runtime.
 
 See the [API reference](../api/index.md) for the public types and where to import them.

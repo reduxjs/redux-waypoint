@@ -5,8 +5,8 @@ sidebar:
   order: 4.5
 ---
 
-Use `createCookie` from `@reduxjs/waypoint` to remember a reader's layout preference across requests.
-Declare the cookie once, read it from the request and write it to the response headers.
+Use `createCookie` from `@reduxjs/waypoint` to remember a reader's layout preference across
+requests. Declare the cookie once, read it from the request and write it to the response headers.
 
 ## Read a request cookie
 
@@ -22,12 +22,12 @@ export function readLayout(request: Request) {
 
 `preferences.get(request.headers)` works too. The result is a string or `undefined` when the cookie
 is missing. Names are case-sensitive. A pair without `=` is skipped. For duplicate names the first
-pair wins, even if its value is the empty string. Waypoint decodes percent escapes once, leaves
-`+` alone and keeps the original value if decoding fails.
+pair wins, even if its value is the empty string. Waypoint decodes percent escapes once, leaves `+`
+alone and keeps the original value if decoding fails.
 
-**Treat every cookie as untrusted input.** Here the application accepts just one value for the compact
-layout. Waypoint never interprets a value as JSON, signs it or verifies it. If you serialize structured
-data yourself, handle parsing errors and validate the result.
+**Treat every cookie as untrusted input.** Here the application accepts just one value for the
+compact layout. Waypoint never interprets a value as JSON, signs it or verifies it. If you serialize
+structured data yourself, handle parsing errors and validate the result.
 
 ## Write and clear cookies
 
@@ -99,13 +99,14 @@ export const middleware: RequestMiddleware[] = [chooseLayout]
 ```
 
 The [private notebook](../../examples/middleware/README.md) uses a random cookie value to look up a
-user in an application-owned `Map`. Its middleware puts the user in request context. Anyone can choose
-a demo user. Authentication, storage and expiration of server data belong to the application.
+user in an application-owned `Map`. Its middleware puts the user in request context. Anyone can
+choose a demo user. Authentication, storage and expiration of server data belong to the application.
 
 ## Set cookies in actions and redirects
 
 Waypoint's `redirect()` returns a `Response` with writable headers. Set or clear cookies on those
-headers before returning or throwing the response. Native `Response.redirect()` has immutable headers.
+headers before returning or throwing the response. Native `Response.redirect()` has immutable
+headers.
 
 ```ts title="actions.ts" group="cookies"
 import { action, redirect } from '@reduxjs/waypoint'
@@ -142,8 +143,8 @@ In an action, `response()` is reserved for validation issues with status 422 and
 
 ## Options and defaults
 
-`createCookie(name, options?)` returns a `Cookie`. The name must be a nonempty HTTP token.
-The optional `CookieOptions` object accepts these attributes.
+`createCookie(name, options?)` returns a `Cookie`. The name must be a nonempty HTTP token. The
+optional `CookieOptions` object accepts these attributes.
 
 | Option     | Default | Meaning                                                                                            |
 | ---------- | ------- | -------------------------------------------------------------------------------------------------- |

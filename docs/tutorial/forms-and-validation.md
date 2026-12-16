@@ -4,24 +4,23 @@ sidebar:
   order: 11
 ---
 
-You get to the end of a checkout form, click **Review order** and discover
-you've missed a field. Having to fill out the whole form again at this point
-would be frustrating. If Robin leaves the city blank, we'd like to point out
-the problem right beside that field and keep the rest of the address.
+You get to the end of a checkout form, click **Review order** and discover you've missed a field.
+Having to fill out the whole form again at this point would be frustrating. If Robin leaves the city
+blank, we'd like to point out the problem right beside that field and keep the rest of the address.
 
-We'll use the same `Form` we used to sign in, this time with a set of named inputs.
-We'll validate them on the server and use the result to help the shopper correct
-any mistakes. You can try the whole form with JavaScript turned off, too.
+We'll use the same `Form` we used to sign in, this time with a set of named inputs. We'll validate
+them on the server and use the result to help the shopper correct any mistakes. You can try the
+whole form with JavaScript turned off, too.
 
 Start with your account pages from Chapter 10 or run
-`node checkpoints/create.ts authentication-and-sessions shipping` and open `.work/shipping`.
-Stop the dev server while we add two routes. Please use fictional details throughout.
+`node checkpoints/create.ts authentication-and-sessions shipping` and open `.work/shipping`. Stop
+the dev server while we add two routes. Please use fictional details throughout.
 
 ## Return to checkout after sign-in
 
-We let anyone shop. By the time we ask for a shipping address, we want to know
-which customer the order will belong to. In `routes.ts`, replace the customer layout
-entry with this one. Keep the cart and sign-in page outside it.
+We let anyone shop. By the time we ask for a shipping address, we want to know which customer the
+order will belong to. In `routes.ts`, replace the customer layout entry with this one. Keep the cart
+and sign-in page outside it.
 
 ```ts title="routes.ts" checkpoint="forms-and-validation"
 layout('./routes/customer.tsx', [
@@ -31,13 +30,12 @@ layout('./routes/customer.tsx', [
 ]),
 ```
 
-Both pages and their actions now inherit `requireCustomer`. Follow that middleware
-through in your head for a moment. If I click **Checkout** while I'm signed out,
-it'll send me to sign in, and then I'll end up looking at my account. I'd much
-rather continue checking out.
+Both pages and their actions now inherit `requireCustomer`. Follow that middleware through in your
+head for a moment. If I click **Checkout** while I'm signed out, it'll send me to sign in, and then
+I'll end up looking at my account. I'd much rather continue checking out.
 
-We can carry that choice through the sign-in page in the URL. In `routes/customer.tsx`,
-replace `requireCustomer`, leaving the exports below it alone.
+We can carry that choice through the sign-in page in the URL. In `routes/customer.tsx`, replace
+`requireCustomer`, leaving the exports below it alone.
 
 ```tsx title="routes/customer.tsx" checkpoint="forms-and-validation"
 const requireCustomer: RequestMiddleware = ({ context, request }) => {
@@ -53,9 +51,9 @@ const requireCustomer: RequestMiddleware = ({ context, request }) => {
 }
 ```
 
-Now a signed-out visit to `/checkout` takes us to `/sign-in?next=checkout`. The sign-in
-form submits to the current URL, so its action has access to the same search parameters
-as a loader. Replace the `actions` export in `routes/sign-in.tsx`.
+Now a signed-out visit to `/checkout` takes us to `/sign-in?next=checkout`. The sign-in form submits
+to the current URL, so its action has access to the same search parameters as a loader. Replace the
+`actions` export in `routes/sign-in.tsx`.
 
 ```tsx title="routes/sign-in.tsx" checkpoint="forms-and-validation"
 export const actions = {
@@ -68,16 +66,15 @@ export const actions = {
 }
 ```
 
-Try reading that last line as if you were the one editing the URL. Even if you put
-another site's address in `next`, the only places this action can send you are
-`/checkout` and `/account`. A repeated `next` arrives as an array and falls back
-to the account page too.
+Try reading that last line as if you were the one editing the URL. Even if you put another site's
+address in `next`, the only places this action can send you are `/checkout` and `/account`. A
+repeated `next` arrives as an array and falls back to the account page too.
 
 ## Give the shopper a chance to review the address
 
-Before we write the form, let's give it somewhere to go when it succeeds.
-Create `routes/review.tsx`. The starter's session already has room for a shipping
-address, so we can show it here and let the shopper go back to correct it.
+Before we write the form, let's give it somewhere to go when it succeeds. Create
+`routes/review.tsx`. The starter's session already has room for a shipping address, so we can show
+it here and let the shopper go back to correct it.
 
 ```tsx title="routes/review.tsx" checkpoint="forms-and-validation"
 import { Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
@@ -112,12 +109,10 @@ export default function Review({ data }: RouteProps<Module>) {
 }
 ```
 
-A shopper can type `/review` at any time. Once the middleware has checked that
-they're signed in, the loader sends them to the first step they still need to
-complete.
+A shopper can type `/review` at any time. Once the middleware has checked that they're signed in,
+the loader sends them to the first step they still need to complete.
 
-In `routes/cart.tsx`, replace the **Continue shopping** link below the subtotal
-with this group.
+In `routes/cart.tsx`, replace the **Continue shopping** link below the subtotal with this group.
 
 ```tsx title="routes/cart.tsx" checkpoint="forms-and-validation"
 <div className="actions">
@@ -132,12 +127,19 @@ with this group.
 
 ## Save a shipping address
 
-Create `routes/checkout.tsx`. Start by loading the address, if we have one. The
-first time we land here we'll get `null`. When we follow **Edit shipping** from
-the review page, we'll get the last address we saved.
+Create `routes/checkout.tsx`. Start by loading the address, if we have one. The first time we land
+here we'll get `null`. When we follow **Edit shipping** from the review page, we'll get the last
+address we saved.
 
 ```tsx title="routes/checkout.tsx" checkpoint="forms-and-validation"
-import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
+import {
+  action,
+  Form,
+  type LoaderArgs,
+  redirect,
+  response,
+  type RouteProps,
+} from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
 import { shopper } from '../session.server'
@@ -154,9 +156,9 @@ export function loader({ context }: LoaderArgs) {
 
 Have a look at [`shipping.ts`](../../examples/storefront/shipping.ts) in the starter.
 `shippingFields` lists the six names and labels we'll use in the form. The supplied
-`validateShipping` function trims text, checks for missing or repeated fields and
-does a basic email check. It builds an address from the expected fields and returns
-any problems as a list of `ActionIssue` objects.
+`validateShipping` function trims text, checks for missing or repeated fields and does a basic email
+check. It builds an address from the expected fields and returns any problems as a list of
+`ActionIssue` objects.
 
 Add this action below the loader.
 
@@ -178,45 +180,42 @@ export const actions = {
 }
 ```
 
-The `name` on each input becomes a key on the object the handler receives. For
-example, an input named `city` gives us `input.city`. The `Shipping` type helps
-us write the handler, but it can't guarantee what arrived over the network.
-We validate the address and check the cart again in case the shopper emptied
-it in another tab.
+The `name` on each input becomes a key on the object the handler receives. For example, an input
+named `city` gives us `input.city`. The `Shipping` type helps us write the handler, but it can't
+guarantee what arrived over the network. We validate the address and check the cart again in case
+the shopper emptied it in another tab.
 
-Recall the `unprocessable_content` response we used for an invalid quantity.
-Here the same HTTP 422 response can describe several problems at once. And since
-we want to show the shopper what they typed, we tell Waypoint exactly which submitted
-values it can `preserve` for an invalid result. We get those names from our list of
-shipping fields. Be deliberate about that list. You wouldn't want a password or
-another secret coming back in the response.
+Recall the `unprocessable_content` response we used for an invalid quantity. Here the same HTTP 422
+response can describe several problems at once. And since we want to show the shopper what they
+typed, we tell Waypoint exactly which submitted values it can `preserve` for an invalid result. We
+get those names from our list of shipping fields. Be deliberate about that list. You wouldn't want a
+password or another secret coming back in the response.
 
 ## What should the City field display?
 
-Imagine we've saved an address in Boulder. We go back to edit it, erase “Boulder”
-and submit without entering a new city. What should the input say now?
+Imagine we've saved an address in Boulder. We go back to edit it, erase “Boulder” and submit without
+entering a new city. What should the input say now?
 
-The loader still has “Boulder”. The shopper just told us to clear it. To show both
-what they typed and what went wrong, we can give `Form` a function as its child.
-Waypoint calls it with the latest form result. Before the first submission, there's
-no result yet.
+The loader still has “Boulder”. The shopper just told us to clear it. To show both what they typed
+and what went wrong, we can give `Form` a function as its child. Waypoint calls it with the latest
+form result. Before the first submission, there's no result yet.
 
 Inside that function, we can ask the form result about a single field with
 `const city = result?.field('city')`.
 
-- `city?.error` is the first validation message for that field. In this case the
-  validator included `path: ['city']` and the message “City is required.”
-- `city?.value` is the preserved text. Here it's the empty string. If we haven't
-  submitted a value, it's `undefined`.
+- `city?.error` is the first validation message for that field. In this case the validator included
+  `path: ['city']` and the message “City is required.”
+- `city?.value` is the preserved text. Here it's the empty string. If we haven't submitted a value,
+  it's `undefined`.
 
-So our default value is `city?.value ?? data.shipping?.city ?? ''`. Using `||`
-would put Boulder back every time we tried to clear the field!
+So our default value is `city?.value ?? data.shipping?.city ?? ''`. Using `||` would put Boulder
+back every time we tried to clear the field!
 
 ## Finish the form
 
-Every input needs the same treatment. Append the following to `routes/checkout.tsx`.
-We'll use the field name as the input's ID and give the message its own ID so
-assistive technology can read it with the input.
+Every input needs the same treatment. Append the following to `routes/checkout.tsx`. We'll use the
+field name as the input's ID and give the message its own ID so assistive technology can read it
+with the input.
 
 ```tsx title="routes/checkout.tsx" checkpoint="forms-and-validation"
 function ContinueButton() {
@@ -265,37 +264,34 @@ export default function Checkout({ data, actions }: RouteProps<Module>) {
 }
 ```
 
-The alert tells us the submission needs attention, and each `aria-describedby`
-points to the message for that particular input. We kept `required` to identify
-the required fields and used `noValidate` on the form so we can see our server's
-messages without the browser interrupting the submission first.
+The alert tells us the submission needs attention, and each `aria-describedby` points to the message
+for that particular input. We kept `required` to identify the required fields and used `noValidate`
+on the form so we can see our server's messages without the browser interrupting the submission
+first.
 
-Why put the button in its own component? React's `useFormStatus` reads the status of
-a parent form. Rendering `ContinueButton` inside `Form` lets it show “Saving…” while
-the submission is in progress. If saving works, the action takes us to the review
-page. We don't have to watch for success in an effect.
+Why put the button in its own component? React's `useFormStatus` reads the status of a parent form.
+Rendering `ContinueButton` inside `Form` lets it show “Saving…” while the submission is in progress.
+If saving works, the action takes us to the review page. We don't have to watch for success in an
+effect.
 
 ## Try correcting a mistake
 
-Run `pnpm typecheck` and `pnpm dev`. Start signed out, add a tent, open the cart and
-click **Checkout**. Once you continue as Robin, you should be looking at the shipping
-form.
+Run `pnpm typecheck` and `pnpm dev`. Start signed out, add a tent, open the cart and click
+**Checkout**. Once you continue as Robin, you should be looking at the shipping form.
 
-1. Enter a made-up name, `robin` for the email and a street. Submit. Check the email
-   message and make sure the street is still there.
-2. Try `robin@example.com`, complete the address with Boulder as the city and click
-   **Review order**. Follow **Edit shipping**, clear the city and submit again.
-   Does the empty input stay empty?
-3. While you're on `/checkout`, disable JavaScript in the browser and reload. Try
-   an invalid submission and then a valid one. Re-enable JavaScript and reload
-   when you're done.
+1. Enter a made-up name, `robin` for the email and a street. Submit. Check the email message and
+   make sure the street is still there.
+2. Try `robin@example.com`, complete the address with Boulder as the city and click **Review
+   order**. Follow **Edit shipping**, clear the city and submit again. Does the empty input stay
+   empty?
+3. While you're on `/checkout`, disable JavaScript in the browser and reload. Try an invalid
+   submission and then a valid one. Re-enable JavaScript and reload when you're done.
 
-With JavaScript off, the browser sends a regular form POST and loads the response
-as a document. The action still validates the address, the page can show preserved
-values, and the successful response still redirects. After hydration, Waypoint
-handles the submission in the current page and we get the pending feedback too.
+With JavaScript off, the browser sends a regular form POST and loads the response as a document. The
+action still validates the address, the page can show preserved values, and the successful response
+still redirects. After hydration, Waypoint handles the submission in the current page and we get the
+pending feedback too.
 
-Compare your files with `node checkpoints/create.ts forms-and-validation check-eleven`.
-The review page shows where we're shipping the gear. In
-[12. Completing an Order](./completing-an-order.md) we'll show what's in the box,
-calculate the total and give Robin a receipt.
+Compare your files with `node checkpoints/create.ts forms-and-validation check-eleven`. The review
+page shows where we're shipping the gear. In [12. Completing an Order](./completing-an-order.md)
+we'll show what's in the box, calculate the total and give Robin a receipt.

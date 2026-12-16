@@ -1,8 +1,8 @@
 # Documentation inventory
 
 This is the contributor backlog. The [docs README](./README.md) links to the pages readers can use
-today. The filenames below are proposals, relative to the directory named in each section. Follow the
-[authoring conventions](./contributing.md) when turning a proposal into a page.
+today. The filenames below are proposals, relative to the directory named in each section. Follow
+the [authoring conventions](./contributing.md) when turning a proposal into a page.
 
 All 14 [storefront chapters](./tutorial/index.md) are published. Follow the
 [checkpoint instructions](../examples/storefront/checkpoints/README.md) when changing the store.
@@ -16,110 +16,127 @@ Keep guide pages directly in `guides/` alongside `index.md`. The headings below 
 - `config-based-routing.md` defines a route tree in the automatically discovered `routes.ts` file.
 - `nested-routes.md` groups child routes, shared layouts, `children`, and index routes.
 - `dynamic-routes.md` covers named segments, terminal splats, and checking decoded parameters.
-- `navigation-and-search.md` builds links, navigates from code, tracks pending navigation, and parses
-  repeated search parameters. Apps choose validation and defaults for `params` and `search`.
-- `file-based-routing.md` teaches discovery separately, mapping the same tree to `layout.tsx`, `index.tsx`,
-  `[id]`, and `[...]`.
+- `navigation-and-search.md` builds links, navigates from code, tracks pending navigation, and
+  parses repeated search parameters. Apps choose validation and defaults for `params` and `search`.
+- `file-based-routing.md` teaches discovery separately, mapping the same tree to `layout.tsx`,
+  `index.tsx`, `[id]`, and `[...]`.
 
 ### Data
 
-- `loaders.md` returns records from server loaders and follows `loaderData` and `data` into the view.
-- `actions.md` changes data from a route, handles the result, and distinguishes failure from a lost reply.
-- `forms-and-validation.md` submits a route action with and without JavaScript, displays validation issues,
-  and preserves selected text fields.
+- `loaders.md` returns records from server loaders and follows `loaderData` and `data` into the
+  view.
+- `actions.md` changes data from a route, handles the result, and distinguishes failure from a lost
+  reply.
+- `forms-and-validation.md` submits a route action with and without JavaScript, displays validation
+  issues, and preserves selected text fields.
 - `revalidation.md` compares automatic refresh after an action, opting out, and manual refresh.
-- `progressive-rendering.md` streams promise fields and chooses where to wait with `read` or React Suspense.
-- `ancestor-data.md` reads a parent route's loader data in a selector and its displayed data in a component.
+- `progressive-rendering.md` streams promise fields and chooses where to wait with `read` or React
+  Suspense.
+- `ancestor-data.md` reads a parent route's loader data in a selector and its displayed data in a
+  component.
 
 ### Components
 
-- `route-and-managed-components.md` chooses between a page and an independently loaded component, including
-  caller inputs and children.
+- `route-and-managed-components.md` chooses between a page and an independently loaded component,
+  including caller inputs and children.
 - `react-server-components.md` composes `.server.tsx` views with interactive components.
-- `pending-and-error-states.md` places `Pending` and `ErrorBoundary` views and offers retry when available.
+- `pending-and-error-states.md` places `Pending` and `ErrorBoundary` views and offers retry when
+  available.
 
 ### Server
 
-- `middleware.md` orders application and route middleware, shares request context, and reports failures.
-- `authentication-and-authorization.md` connects the app's identity provider to middleware and checks access
-  before loading private data.
-- `responses-and-redirects.md` sets page status and headers, sends redirects, and returns native responses.
-- `document-rendering.md` chooses streaming or complete HTML and sets document attributes and a script nonce.
+- `middleware.md` orders application and route middleware, shares request context, and reports
+  failures.
+- `authentication-and-authorization.md` connects the app's identity provider to middleware and
+  checks access before loading private data.
+- `responses-and-redirects.md` sets page status and headers, sends redirects, and returns native
+  responses.
+- `document-rendering.md` chooses streaming or complete HTML and sets document attributes and a
+  script nonce.
 
 ### Redux
 
-- `adding-redux.md` introduces shared browser state with Redux Toolkit, registers reducers with `defineStore`,
-  and combines state with loader results in `select`.
-- `rtk-query.md` registers APIs, loads queries on the server, reuses the browser cache, and invalidates entries.
+- `adding-redux.md` introduces shared browser state with Redux Toolkit, registers reducers with
+  `defineStore`, and combines state with loader results in `select`.
+- `rtk-query.md` registers APIs, loads queries on the server, reuses the browser cache, and
+  invalidates entries.
 
 ### TypeScript
 
 - `configuration.md` sets up the Waypoint presets and JSX support for managed components.
-- `type-inference.md` derives props, loader results, and action types from modules and optionally registers
-  route patterns with `Register.routes`.
+- `type-inference.md` derives props, loader results, and action types from modules and optionally
+  registers route patterns with `Register.routes`.
 - `server-and-browser-types.md` separates environments with TypeScript project references.
 
 ### Deployment
 
 - `testing.md` checks application behavior with a test runner and Fetch requests to a built app.
 - `production-builds.md` builds and checks the server handler and browser assets.
-- `deploying-on-node.md` serves the build with the standalone server or an existing Node.js HTTP server.
+- `deploying-on-node.md` serves the build with the standalone server or an existing Node.js HTTP
+  server.
 
 ## API reference
 
 Group closely related symbols on a page under `api/`. Verify names against the
-[package exports](../packages/waypoint/package.json) and [public entry point](../packages/waypoint/src/index.ts).
-Leave `internal/*`, generated Vite modules, and private helper types out of the reference.
+[package exports](../packages/waypoint/package.json) and
+[public entry point](../packages/waypoint/src/index.ts). Leave `internal/*`, generated Vite modules,
+and private helper types out of the reference.
 
 ### Routes, navigation, and modules
 
-- `routes.md` covers `defineRoutes`, `route`, `layout`, `index`, `RouteManifest`, `Params`, and optional
-  augmentation of `Register` with `routes`.
+- `routes.md` covers `defineRoutes`, `route`, `layout`, `index`, `RouteManifest`, `Params`, and
+  optional augmentation of `Register` with `routes`.
 - `navigation.md` covers `Link`, `LinkProps`, `useNavigate`, `useNavigation`, and `useRevalidate`.
-- `route-modules.md` covers the default view, `RouteProps`, `children`, `params`, `search`, and the named
-  exports `loader`, `select`, `middleware`, `actions`, `Pending`, and `ErrorBoundary`. Only routes with
-  client views can declare `actions`.
-- `managed-components.md` covers discovery, the default view, `ComponentProps`, JSON inputs, children, and
-  optional `loader`, `select`, `Pending`, and `ErrorBoundary` exports. Keep middleware and actions on routes.
-- `loaders-and-selectors.md` covers `LoaderArgs`, `ComponentLoaderArgs`, `SelectArgs`, `loaderData`, `data`, and
-  the selector's `read`.
-  A managed component loader returns a record and cannot set the page response.
-- `route-data.md` covers `useRouteData`, `RouteData`, and `routeData` in route selectors. Both lookups
-  need the ancestor module type. `routeData` and `read` come from selector arguments.
+- `route-modules.md` covers the default view, `RouteProps`, `children`, `params`, `search`, and the
+  named exports `loader`, `select`, `middleware`, `actions`, `Pending`, and `ErrorBoundary`. Only
+  routes with client views can declare `actions`.
+- `managed-components.md` covers discovery, the default view, `ComponentProps`, JSON inputs,
+  children, and optional `loader`, `select`, `Pending`, and `ErrorBoundary` exports. Keep middleware
+  and actions on routes.
+- `loaders-and-selectors.md` covers `LoaderArgs`, `ComponentLoaderArgs`, `SelectArgs`, `loaderData`,
+  `data`, and the selector's `read`. A managed component loader returns a record and cannot set the
+  page response.
+- `route-data.md` covers `useRouteData`, `RouteData`, and `routeData` in route selectors. Both
+  lookups need the ancestor module type. `routeData` and `read` come from selector arguments.
 - `fallbacks.md` covers `PendingProps`, `ErrorBoundaryProps`, error messages, and optional `retry`.
 
 ### Actions, forms, and the store
 
-- `actions.md` covers `action`, `Action`, `ActionArgs`, `ActionCall`, `ActionOptions`, `ActionResult`, and
-  `ActionIssue`, including input validation, `preserve`, and `revalidate`.
-- `form.md` covers `Form`, `FormProps`, `FormFields`, `FormResult`, `RouteActionCall`, and native submissions.
-- `store.md` covers the default export of `store.ts`, `defineStore`, its `reducer`, `middleware`, and `apis`
-  options, and `RouteState`.
+- `actions.md` covers `action`, `Action`, `ActionArgs`, `ActionCall`, `ActionOptions`,
+  `ActionResult`, and `ActionIssue`, including input validation, `preserve`, and `revalidate`.
+- `form.md` covers `Form`, `FormProps`, `FormFields`, `FormResult`, `RouteActionCall`, and native
+  submissions.
+- `store.md` covers the default export of `store.ts`, `defineStore`, its `reducer`, `middleware`,
+  and `apis` options, and `RouteState`.
 
 ### Requests and responses
 
-- `middleware.md` covers `middleware.server.ts`, application and route `middleware`, `RequestMiddleware`,
-  `RequestMiddlewareArgs`, and the application's `reportError` export with `RequestErrorReporter`.
-- `request-context.md` covers `createContextKey`, `ContextKey`, `MiddlewareContext`, `RequestContext`, and
-  `requestContext` for RTK Query.
-- `document.md` covers the `documentRendering`, `documentAttributes`, and `documentNonce` context keys
-  and `DocumentAttributes`.
-- `responses.md` covers `response`, `ResponseRecord`, status and header precedence, `redirect` for internal
-  paths, and native Fetch `Response` handling.
+- `middleware.md` covers `middleware.server.ts`, application and route `middleware`,
+  `RequestMiddleware`, `RequestMiddlewareArgs`, and the application's `reportError` export with
+  `RequestErrorReporter`.
+- `request-context.md` covers `createContextKey`, `ContextKey`, `MiddlewareContext`,
+  `RequestContext`, and `requestContext` for RTK Query.
+- `document.md` covers the `documentRendering`, `documentAttributes`, and `documentNonce` context
+  keys and `DocumentAttributes`.
+- `responses.md` covers `response`, `ResponseRecord`, status and header precedence, `redirect` for
+  internal paths, and native Fetch `Response` handling.
 
 ### Configuration and serving
 
-- `typescript.md` covers `@reduxjs/waypoint/tsconfig.json`, `@reduxjs/waypoint/tsconfig.node.json`, and
-  `jsxImportSource`. TypeScript selects the `jsx-runtime` and `jsx-dev-runtime` entry points.
+- `typescript.md` covers `@reduxjs/waypoint/tsconfig.json`, `@reduxjs/waypoint/tsconfig.node.json`,
+  and `jsxImportSource`. TypeScript selects the `jsx-runtime` and `jsx-dev-runtime` entry points.
 - `vite.md` covers [`@reduxjs/waypoint-vite`](../packages/waypoint-vite/src/index.ts), `waypoint`,
-  `WaypointOptions`, route discovery, `routes`, `routesDir`, `componentsDir`, `store`, and `middleware`.
-- `standalone-server.md` covers [`@reduxjs/waypoint-server`](../packages/waypoint-server/src/index.ts),
-  `createWaypointServer`, the `waypoint-server` CLI, `HOST`, `PORT`, `WAYPOINT_OUT_DIR`, `server.mjs`, and `client/`.
+  `WaypointOptions`, route discovery, `routes`, `routesDir`, `componentsDir`, `store`, and
+  `middleware`.
+- `standalone-server.md` covers
+  [`@reduxjs/waypoint-server`](../packages/waypoint-server/src/index.ts), `createWaypointServer`,
+  the `waypoint-server` CLI, `HOST`, `PORT`, `WAYPOINT_OUT_DIR`, `server.mjs`, and `client/`.
 - `node-adapter.md` covers [`@reduxjs/waypoint-node`](../packages/waypoint-node/src/index.ts) and
   `createNodeHandler` for adapting a Fetch handler to Node.js.
 
 ## Examples
 
-The [examples index](./examples/index.md) is the inventory of runnable apps. Add new apps there alongside
-their [repository entries](../examples/README.md). When an app needs a longer walkthrough, use its directory
-name for the page under `docs/examples/` and link to the source files that demonstrate each step.
+The [examples index](./examples/index.md) is the inventory of runnable apps. Add new apps there
+alongside their [repository entries](../examples/README.md). When an app needs a longer walkthrough,
+use its directory name for the page under `docs/examples/` and link to the source files that
+demonstrate each step.

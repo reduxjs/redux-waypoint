@@ -49,8 +49,8 @@ pnpm add -D @types/react@19 @types/react-dom@19
 
 ## Configure Vite
 
-Create `vite.config.ts` in the project root. The Waypoint plugin configures `@vitejs/plugin-rsc`
-and builds the server and browser code for your routes.
+Create `vite.config.ts` in the project root. The Waypoint plugin configures `@vitejs/plugin-rsc` and
+builds the server and browser code for your routes.
 
 ```ts title="vite.config.ts" group="first-page"
 import { waypoint } from '@reduxjs/waypoint-vite'
@@ -63,8 +63,8 @@ export default defineConfig({
 
 ## Create a home page
 
-Create `routes.ts` next to `vite.config.ts`. Waypoint automatically reads the `routes` export
-from this file.
+Create `routes.ts` next to `vite.config.ts`. Waypoint automatically reads the `routes` export from
+this file.
 
 ```ts title="routes.ts" group="first-page"
 import { defineRoutes, index } from '@reduxjs/waypoint'
@@ -125,5 +125,5 @@ pnpm build
 pnpm start
 ```
 
-Open `http://127.0.0.1:3000/`. For deployment, keep the entire `dist/` directory together.
-See [Testing and deployment](../guides/deployment.md) for hosting options.
+Open `http://127.0.0.1:3000/`. For deployment, keep the entire `dist/` directory together. See
+[Testing and deployment](../guides/deployment.md) for hosting options.
