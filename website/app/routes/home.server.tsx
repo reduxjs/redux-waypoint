@@ -116,9 +116,7 @@ export default function Home({ data }: RouteProps<Module>) {
                 Give a component its own loader. Waypoint runs it on the server while the rest of your page stays
                 interactive.
               </p>
-              <p>
-                This example runs on Waypoint. Change the server delay and try saving the book while the reviews load.
-              </p>
+              <p>This example loads reviews live from our server, which runs Redux Waypoint.</p>
             </div>
             <RenderingDemo book={data.books[1]!} />
             <div>

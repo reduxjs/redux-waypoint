@@ -118,7 +118,6 @@ export default function ReviewExperiment({ book, source, children }: Props) {
     >
       <figcaption>
         <div className="live-status">
-          <strong>Live on Waypoint</strong>
           <span role="status">
             <RequestStatus load={load} />
           </span>

@@ -10,26 +10,6 @@
   .live-status {
     margin-right: auto;
     font-variant-numeric: tabular-nums;
-    color: var(--muted);
-
-    strong {
-      display: flex;
-      align-items: center;
-      gap: 0.55rem;
-      color: var(--ink);
-      font-size: 1.0625rem;
-
-      &::before {
-        content: '';
-        flex-shrink: 0;
-        width: 0.5rem;
-        height: 0.5rem;
-        border-radius: 50%;
-        background: var(--marker);
-        outline: 1px solid var(--marker);
-        outline-offset: 3px;
-      }
-    }
   }
 
   fieldset {
@@ -616,10 +596,6 @@
       gap: 0.6rem;
     }
 
-    .live-status strong {
-      font-size: 1rem;
-    }
-
     .reload-reviews {
       font-size: 0.875rem;
       padding-inline: 0.8rem;
@@ -639,9 +615,8 @@
 }
 
 /* Reserve the status line before the timer switches to a longer response summary. */
-@container (width < 24rem) {
-  .rendering-demo [role='status'] {
-    display: block;
+@container (width < 28rem) {
+  .rendering-demo .live-status {
     min-height: 2lh;
   }
 }

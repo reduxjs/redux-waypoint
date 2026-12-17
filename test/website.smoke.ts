@@ -102,7 +102,7 @@ function checkExamples(html: string) {
   assert.match(rendering, /<h3>Chasm City<\/h3>/)
   assert.match(rendering, /Alastair Reynolds/)
   assert.match(rendering, /Save to list/)
-  assert.match(rendering, /Live on Waypoint/)
+  assert.match(rendering, /role="status">Ready to load reviews/)
   assert.match(rendering, /Server delay/)
   assert.match(rendering, /Reload reviews/)
   const choices = rendering.match(/<input [^>]*type="radio"[^>]*>/g) ?? []

@@ -50,7 +50,8 @@
   }
 }
 
-.step-caption {
+.step-caption,
+.live-status {
   color: var(--ink);
   display: flex;
   align-items: center;
