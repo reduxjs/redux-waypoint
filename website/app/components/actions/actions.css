@@ -27,8 +27,42 @@
   }
 
   .unread-slot {
+    position: relative;
     margin-block: 1.25rem;
     align-self: start;
+  }
+
+  .action-hint {
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    right: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.7rem;
+    border-radius: 0.35rem;
+    background: var(--tint);
+    color: var(--accent-hover);
+    font: 600 0.875rem/1.25 var(--font-body);
+    box-shadow: 0 3px 8px #14082518;
+    pointer-events: none;
+
+    &[aria-hidden='true'] {
+      visibility: hidden;
+    }
+
+    svg {
+      flex-shrink: 0;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 100%;
+      right: 2.75rem;
+      border: 0.4rem solid transparent;
+      border-top-color: var(--tint);
+    }
   }
 
   .reading-list {
@@ -263,6 +297,16 @@
   .action-demo .route-source .line {
     padding-inline: 0.5rem 0.125rem;
     letter-spacing: -0.04em;
+  }
+}
+
+/* Keep room for a wrapping hint even after the visitor dismisses it. */
+@container (width < 22rem) {
+  .action-demo .action-hint {
+    position: relative;
+    inset: auto;
+    width: fit-content;
+    margin: 0 0 0.5rem auto;
   }
 }
 

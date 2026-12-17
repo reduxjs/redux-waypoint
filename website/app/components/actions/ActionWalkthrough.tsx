@@ -31,6 +31,22 @@ export default function ActionWalkthrough({ books, children }: Props) {
     >
       {children}
       <div className="unread-slot">
+        <span className="action-hint" aria-hidden={!ready || Boolean(choice)}>
+          <svg
+            aria-hidden="true"
+            width="17"
+            height="17"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m7 7 11 4-5 2-2 5ZM3 3l1.5 1.5M8 1v2M1 8h2M12.5 3 11 4.5M3 12.5 4.5 11" />
+          </svg>
+          Try clicking “Mark as read”
+        </span>
         <div className="reading-list">
           <h3>
             Unread books
