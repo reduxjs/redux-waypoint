@@ -50,17 +50,19 @@ cookie and sets the document's language and color preference before first paint.
 Choosing Auto in the [theme switcher](app/components/ThemeSwitcher.tsx) clears the override
 and lets CSS follow the device.
 
-The homepage loader supplies the books for all three walkthroughs. The [loader animation](app/components/loader/animation.ts)
+The homepage loader supplies the books for all three examples. The [loader animation](app/components/loader/animation.ts)
 traces each book into the reading list. The [action animation](app/components/actions/animation.ts) shows
 a form submission followed by automatic revalidation. Both reuse the server-rendered data and
 [playback controls](app/components/walkthrough/Walkthrough.tsx). Choosing a book or replaying a
 walkthrough in either example makes no requests.
 
-The [rendering walkthrough](app/components/rendering/RenderingWalkthrough.tsx) mounts
-[Reviews](app/components/rendering/Reviews.tsx) on demand. Its loader deliberately waits three
-seconds on the server. The managed view stays mounted during local replays. Only **Run live again**
-changes the `run` input to request a fresh result. Each explicit run adds a cache entry for this
-page. Retrying a failed request uses Waypoint’s `retry` with the same inputs.
+The [live experiment](app/components/rendering/ReviewExperiment.tsx) mounts
+[Reviews](app/components/rendering/Reviews.tsx) when it first enters the viewport. The
+[server](app/components/rendering/reviews.server.ts) accepts delays of 0, 1, 3 or 5 seconds.
+Changing the selection configures the next request. **Reload reviews** increments the `run`
+input because Waypoint reuses results for equivalent inputs. Each explicit reload adds a cache
+entry for this page. Retry uses the failed request’s inputs. The timer measures from mounting
+the component to receiving its resolved view, including the selected delay.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)

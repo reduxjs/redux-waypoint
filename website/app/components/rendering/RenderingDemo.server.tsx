@@ -1,13 +1,20 @@
-import type { Book as BookRecord } from '../../snippets/books'
+import type { Book } from '../../snippets/books'
 
 import { RenderingCode } from '../Code.server'
-import Book from './Book.server'
-import RenderingWalkthrough from './RenderingWalkthrough'
+import BookCover from '../walkthrough/BookCover.server'
+import ReviewExperiment from './ReviewExperiment'
 
-export default function RenderingDemo({ book }: { book: BookRecord }) {
+export default function RenderingDemo({ book }: { book: Book }) {
   return (
-    <RenderingWalkthrough bookId={book.id} source={<RenderingCode />}>
-      <Book book={book} />
-    </RenderingWalkthrough>
+    <ReviewExperiment book={book} source={<RenderingCode />}>
+      <div className="book-details">
+        <BookCover id={book.id} />
+        <div>
+          <h3>{book.title}</h3>
+          <div className="book-author">Alastair Reynolds</div>
+          <p>A bounty hunter enters a city where a plague has twisted both buildings and memories.</p>
+        </div>
+      </div>
+    </ReviewExperiment>
   )
 }

@@ -5,7 +5,8 @@ import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 import books from '../snippets/books.tsx?raw'
 import unread from '../snippets/unread.tsx?raw'
-import book from './rendering/Book.server.tsx?raw'
+import experiment from './rendering/ReviewExperiment.tsx?raw'
+import server from './rendering/reviews.server.ts?raw'
 
 declare const __REVIEWS_EXCERPT__: string
 
@@ -98,35 +99,58 @@ export function BooksCode({ file, books }: { file: keyof typeof routes; books: B
   )
 }
 
-// The walkthrough decides when to mount Reviews. Show the page composition without that timing wrapper.
-const parent = highlight(excerpt(book).replace(': { book: BookRecord }', '').replace('ReviewsSlot', 'Reviews'), 'tsx', {
-  book: 'Book(',
-  details: 'BookDetails',
-  save: 'SaveButton',
-  usage: 'Reviews bookId={book.id}',
-})
+// Separate the server loader from the views that render in the browser for this independent request.
+const [loader, views] = __REVIEWS_EXCERPT__.split(/(?=export function Pending)/)
+if (!loader || !views) throw new Error('Expected the Reviews loader and views')
 
-const managed = highlight(
-  __REVIEWS_EXCERPT__.replace(': ComponentLoaderArgs<Inputs>', '').replace(': Props', ''),
-  'tsx',
-  {
-    loader: 'loader(',
-    lookup: 'getReviews',
-    id: 'props.bookId',
-    pending: 'Pending()',
-    skeleton: 'ReviewsSkeleton',
-    prop: 'data',
-    list: 'ReviewsList',
-    reviews: 'data.reviews',
-  },
-)
+const lookup = highlight(excerpt(server).replace('export ', '').replaceAll(': number', ''), 'tsx', {
+  sleep: 'await sleep(delay)',
+  result: 'reviews.get(bookId)',
+})
+const load = highlight(loader.trim().replace(': ComponentLoaderArgs<Inputs>', ''), 'tsx', {
+  loader: 'loader(',
+  lookup: 'getReviews(bookId, delay)',
+})
+const usage = highlight(excerpt(experiment).replace('return ', '').replace(' run={run} key={run}', ''), 'tsx', {
+  usage: 'Reviews bookId={book.id} delay={delay}',
+})
+const view = highlight(views.replace(': Props', ''), 'tsx', {
+  fallback: 'Pending()',
+  pending: 'ReviewsSkeleton',
+  reviews: 'data.reviews',
+})
 
 export function RenderingCode() {
   return (
     <div className="route-source">
-      <div dangerouslySetInnerHTML={{ __html: parent }} />
-      <div className="route-file">components/Reviews.tsx</div>
-      <div dangerouslySetInnerHTML={{ __html: managed }} />
+      <div className="code-heading">
+        <h3>
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <rect x="2" y="2.5" width="16" height="6" rx="1.5" />
+            <rect x="2" y="11.5" width="16" height="6" rx="1.5" />
+            <path d="M5 5.5h1m-1 9h1" />
+          </svg>
+          Server
+        </h3>
+        <span>reviews.server.ts</span>
+      </div>
+      <div dangerouslySetInnerHTML={{ __html: lookup }} />
+      <div className="code-file">components/Reviews.tsx</div>
+      <div dangerouslySetInnerHTML={{ __html: load }} />
+
+      <div className="code-heading">
+        <h3>
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <rect x="2" y="3" width="16" height="14" rx="2" />
+            <path d="M2 7h16M5 5h.5" />
+          </svg>
+          Browser
+        </h3>
+        <span>Book page</span>
+      </div>
+      <div dangerouslySetInnerHTML={{ __html: usage }} />
+      <div className="code-file">components/Reviews.tsx</div>
+      <div dangerouslySetInnerHTML={{ __html: view }} />
     </div>
   )
 }

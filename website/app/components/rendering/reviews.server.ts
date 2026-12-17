@@ -1,11 +1,24 @@
-/** Keep the intentional wait in the independent request, outside the homepage loader. */
-export async function getReviews(bookId: number) {
-  if (bookId !== 2) throw new Error('Unknown book')
+import { delays } from './delays'
 
-  await new Promise<void>((resolve) => setTimeout(resolve, 3000))
+const reviews = new Map([
+  [
+    2,
+    [
+      { author: 'Mira Chen', rating: 5, text: 'I could almost smell the rain on those towers.' },
+      { author: 'Sam Ortiz', rating: 4, text: 'I came for the chase and stayed for the city.' },
+    ],
+  ],
+])
 
-  return [
-    { author: 'Mira Chen', rating: 5, text: 'I could almost smell the rain on those towers.' },
-    { author: 'Sam Ortiz', rating: 4, text: 'I came for the chase and stayed for the city.' },
-  ]
+function sleep(delay: number) {
+  // A browser can request the component directly, without using our delay control.
+  if (!delays.includes(delay)) throw new Error('Unsupported review delay')
+
+  return new Promise<void>((resolve) => setTimeout(resolve, delay))
+}
+
+// Excerpt
+export async function getReviews(bookId: number, delay: number) {
+  await sleep(delay)
+  return reviews.get(bookId) ?? []
 }

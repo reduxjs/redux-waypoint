@@ -1,16 +1,13 @@
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 
 import type { Timeline } from './timeline'
 
-import { useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
+import FlowPaths from './FlowPaths'
 import { createWalkthrough } from './timeline'
 
-export type Playback = ReturnType<typeof createWalkthrough>
-
 type Props = {
-  playback?: Ref<Playback>
-  failure?: string | undefined
   className: string
   file: string
   label: string
@@ -20,18 +17,7 @@ type Props = {
   children: ReactNode
 }
 
-export default function Walkthrough({
-  className,
-  file,
-  label,
-  caption: initial,
-  routes,
-  animate,
-  children,
-  playback,
-  failure,
-}: Props) {
-  const marker = useId()
+export default function Walkthrough({ className, file, label, caption: initial, routes, animate, children }: Props) {
   const scene = useRef<HTMLDivElement>(null)
   const player = useRef<ReturnType<typeof createWalkthrough> | null>(null)
   const [playing, setPlaying] = useState<boolean | null>(null)
@@ -49,8 +35,6 @@ export default function Walkthrough({
     }
   }, [animate])
 
-  useImperativeHandle(playback, () => player.current!, [animate])
-
   return (
     <figure className={`walkthrough ${className}`} aria-label={label}>
       <figcaption>
@@ -61,9 +45,9 @@ export default function Walkthrough({
           {file}
         </span>
         <span className="step-caption" aria-live={playing ? 'off' : 'polite'}>
-          {failure ?? caption}
+          {caption}
         </span>
-        <div className="playback" inert={playing === null || Boolean(failure)}>
+        <div className="playback" inert={playing === null}>
           <Control label="Replay" onClick={() => player.current?.replay()}>
             <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" />
           </Control>
@@ -81,19 +65,7 @@ export default function Walkthrough({
 
       <div className="walkthrough-scene listing" ref={scene}>
         {children}
-        <svg className="routes" aria-hidden="true">
-          <defs>
-            <marker id={marker} viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="5" refY="5">
-              <circle cx="5" cy="5" r="4" />
-            </marker>
-          </defs>
-          {routes.map((route) => (
-            <path key={route} data-route={route} markerStart={`url(#${marker})`} markerEnd={`url(#${marker})`} />
-          ))}
-        </svg>
-        {routes.map((route) => (
-          <span className="pulse" aria-hidden="true" key={route} data-route={route} />
-        ))}
+        <FlowPaths routes={routes} />
       </div>
     </figure>
   )

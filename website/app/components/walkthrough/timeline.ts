@@ -1,16 +1,11 @@
 import { routeElements } from './paths'
 
-export type Frame = { step: number; visible: boolean; playing: boolean; reduced: boolean; manual: boolean }
-
 export type Timeline = {
   tracks: Animation[]
   duration: number
   steps: { at: number; caption: string; still?: number }[]
   reducedStep: number
   startStep?: number
-  /** A live example may need to hold a still frame until its managed view commits. */
-  limit?: () => number | undefined
-  onFrame?: (frame: Frame) => void
   disconnect: () => void
 }
 
@@ -69,17 +64,16 @@ export function timeline(scene: HTMLElement, duration: number) {
   return { tracks, animate, show, active, clear, expression, highlightLine, travel, trace }
 }
 
-/** Read the shared animation clock at step boundaries, including after a seek or a visibility change. */
+/** The animations share the document clock. Only the caption needs a callback at step boundaries. */
 export function createWalkthrough(
   scene: HTMLElement,
-  { tracks, duration, steps, disconnect, reducedStep, startStep, limit, onFrame }: Timeline,
+  { tracks, duration, steps, disconnect, reducedStep, startStep }: Timeline,
   setCaption: (caption: string) => void,
   setPlaying: (playing: boolean) => void,
 ) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   let visible = false
   let playing = !motion.matches
-  let manual = false
   let timer: number
 
   function time() {
@@ -92,29 +86,23 @@ export function createWalkthrough(
     return (next === -1 ? steps.length : next) - 1
   }
 
+  function updateCaption() {
+    const index = currentStep()
+    setCaption(steps[index]!.caption)
+    if (playing && visible && !document.hidden) {
+      const next = steps[index + 1]?.at ?? duration
+      timer = window.setTimeout(updateCaption, Math.max(16, next - time()))
+    }
+  }
+
   function sync() {
     window.clearTimeout(timer)
-    const inView = visible && !document.hidden
-    const last = limit?.()
-    const index = currentStep()
-    const waiting = last !== undefined && index > last
-    const step = waiting ? last : index
-    const running = playing && inView && !waiting
-
     for (const track of tracks) {
-      if (waiting) track.currentTime = stillFrame(step)
-      if (running && track.playState !== 'running') track.play()
-      if (!running && track.playState !== 'paused') track.pause()
+      if (playing && visible && !document.hidden) track.play()
+      else track.pause()
     }
-
     setPlaying(playing)
-    setCaption(steps[step]!.caption)
-    onFrame?.({ step, visible: inView, playing, reduced: motion.matches, manual })
-
-    if (running) {
-      const next = steps[step + 1]?.at ?? duration
-      timer = window.setTimeout(sync, Math.max(16, next - time()))
-    }
+    updateCaption()
   }
 
   function seek(to: number) {
@@ -130,7 +118,6 @@ export function createWalkthrough(
 
   function reset() {
     playing = !motion.matches
-    manual = false
     seek(playing ? 0 : stillFrame(reducedStep))
   }
 
@@ -144,24 +131,16 @@ export function createWalkthrough(
   seek(playing ? steps[startStep ?? 0]!.at : stillFrame(startStep ?? reducedStep))
 
   return {
-    goTo(index: number, autoplay: boolean) {
-      manual = false
-      playing = autoplay
-      seek(playing ? steps[index]!.at : stillFrame(index))
-    },
     toggle() {
       playing = !playing
-      manual = !playing && motion.matches
       sync()
     },
     replay() {
-      manual = motion.matches
       playing = !motion.matches
       seek(playing ? 0 : stillFrame(0))
     },
     step(direction: number) {
       playing = false
-      manual = true
       const index = (currentStep() + direction + steps.length) % steps.length
       seek(stillFrame(index))
     },

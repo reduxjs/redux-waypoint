@@ -4,12 +4,13 @@ import { getReviews } from './reviews.server'
 import { ReviewsFailure, ReviewsList, ReviewsSkeleton } from './ReviewViews'
 
 type Module = typeof import('./Reviews')
-type Inputs = { bookId: number; run?: number }
+type Inputs = { bookId: number; delay: number; run?: number }
 type Props = ComponentProps<Module, Inputs>
 
 // Excerpt
 export function loader({ props }: ComponentLoaderArgs<Inputs>) {
-  return { reviews: getReviews(props.bookId) }
+  const { bookId, delay } = props
+  return { reviews: getReviews(bookId, delay) }
 }
 
 export function Pending() {

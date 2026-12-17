@@ -113,17 +113,18 @@ export default function Home({ data }: RouteProps<Module>) {
             <div>
               <h2>Render your page as data loads</h2>
               <p>
-                React Server Components let you render the book details on the server alongside an interactive Save
-                button. Try saving the book while Waypoint loads reviews from our server. We’ve added a three-second
-                delay so you can see it happen.
+                Give a component its own loader. Waypoint runs it on the server while the rest of your page stays
+                interactive.
+              </p>
+              <p>
+                This example runs on Waypoint. Change the server delay and try saving the book while the reviews load.
               </p>
             </div>
             <RenderingDemo book={data.books[1]!} />
             <div>
               <p>
-                A <a href={topics.components}>managed component</a> like <code>Reviews</code> has its own loader.
-                Rendering it loads the data without navigating. Export <code>Pending</code> to show a placeholder just
-                for the reviews.
+                Rendering a <a href={topics.components}>managed component</a> like <code>Reviews</code> loads its data
+                without navigating. Export <code>Pending</code> to show a placeholder just for the reviews.
               </p>
               <a href={topics.rendering}>Learn about progressive rendering →</a>
             </div>

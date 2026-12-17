@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from './fixture-server-errors.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
 const app = new URL('../website/app/', import.meta.url)
@@ -41,7 +42,7 @@ function checkMetadata(html: string, url: string) {
 }
 
 /** Check the examples before React hydrates them or independently loads any reviews. */
-function checkWalkthroughs(html: string) {
+function checkExamples(html: string) {
   const books = [
     { id: 1, title: 'Eversion' },
     { id: 2, title: 'Chasm City' },
@@ -90,8 +91,11 @@ function checkWalkthroughs(html: string) {
   const rendering = html.split('<section id="rendering">')[1]?.split('</section>')[0]
   assert.ok(rendering)
   const text = rendering.replace(/<[^>]+>/g, '')
-  assert.match(text, /Reviews bookId=\{book.id\}/)
-  assert.match(text, /return \{ reviews: getReviews\(props.bookId\) \}/)
+  assert.match(text, /Reviews bookId=\{book\.id\} delay=\{delay\}/)
+  assert.match(text, /async function getReviews\(bookId, delay\)/)
+  assert.match(text, /await sleep\(delay\)/)
+  assert.match(text, /return reviews\.get\(bookId\)/)
+  assert.match(text, /return \{ reviews: getReviews\(bookId, delay\) \}/)
   assert.match(text, /export function Pending\(\)/)
   assert.match(text, /reviews=\{data.reviews\}/)
   assert.doesNotMatch(text, /ComponentLoaderArgs|ReviewsSlot|: Props/)
@@ -99,26 +103,53 @@ function checkWalkthroughs(html: string) {
   assert.match(rendering, /Alastair Reynolds/)
   assert.match(rendering, /Save to list/)
   assert.match(rendering, /Live on Waypoint/)
-  assert.doesNotMatch(rendering, /class="review-list"/)
+  assert.match(rendering, /Server delay/)
+  assert.match(rendering, /Reload reviews/)
+  const choices = rendering.match(/<input [^>]*type="radio"[^>]*>/g) ?? []
+  assert.deepEqual(
+    choices.map((input) => input.match(/value="(\d+)"/)?.[1]),
+    ['0', '1000', '3000', '5000'],
+  )
+  assert.deepEqual(
+    choices.filter((input) => input.includes('checked=')),
+    [choices[2]],
+  )
+  assert.doesNotMatch(rendering, /class="review-list"|class="playback"/)
 }
 
-test('reviews arrive in an independent component response', async () => {
-  await withBuiltExample(app, async (origin) => {
-    const response = await fetch(origin, {
-      headers: {
-        Accept: 'text/x-component',
-        'X-Waypoint-Component': encodeURIComponent('components/rendering/Reviews.tsx'),
-        'X-Waypoint-Component-Props': encodeURIComponent(JSON.stringify({ bookId: 2, run: 0 })),
-      },
-    })
-    assert.equal(response.status, 200)
-    assert.match(response.headers.get('content-type') ?? '', /text\/x-component/)
+test('the reviews loader accepts only the offered delays, even on direct requests', async () => {
+  const file = 'components/rendering/Reviews.tsx'
+  const environment = withExpectedServerErrors({}, [[`Component "${file}" failed.`, 'Unsupported review delay']])
 
-    const content = await response.text()
-    assert.match(content, /Mira Chen/)
-    assert.match(content, /Sam Ortiz/)
-    assert.doesNotMatch(content, /Full-stack React|<html/)
-  })
+  await withBuiltExample(
+    app,
+    async (origin) => {
+      async function requestReviews(delay: number | string) {
+        const response = await fetch(origin, {
+          headers: {
+            Accept: 'text/x-component',
+            'X-Waypoint-Component': encodeURIComponent(file),
+            'X-Waypoint-Component-Props': encodeURIComponent(JSON.stringify({ bookId: 2, delay, run: 0 })),
+          },
+        })
+        assert.equal(response.status, 200)
+        assert.match(response.headers.get('content-type') ?? '', /text\/x-component/)
+        return response.text()
+      }
+
+      const content = await requestReviews(0)
+      assert.match(content, /Mira Chen/)
+      assert.match(content, /Sam Ortiz/)
+      assert.doesNotMatch(content, /Full-stack React|<html/)
+
+      // A rejected promise is handled by the local error boundary in the component stream.
+      for (const delay of [37, '1000']) {
+        const failure = await requestReviews(delay)
+        assert.doesNotMatch(failure, /Mira Chen|Sam Ortiz/)
+      }
+    },
+    environment,
+  )
 })
 
 test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
@@ -151,12 +182,12 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     checkMetadata(html, `${site}/`)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
-    assert.equal(html.match(/<pre\b/g)?.length, 6)
+    assert.equal(html.match(/<pre\b/g)?.length, 8)
     assert.match(html, /--shiki-light/)
     assert.match(html, /--shiki-dark/)
     assert.doesNotMatch(html, /localhost:4321|declare function/)
 
-    checkWalkthroughs(html)
+    checkExamples(html)
 
     const logo = await fetch(new URL('/redux-waypoint-compass.svg', origin))
     assert.equal(await logo.text(), await readFile(new URL('../shared/public/redux-waypoint-compass.svg', app), 'utf8'))

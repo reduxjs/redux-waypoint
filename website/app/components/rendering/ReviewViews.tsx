@@ -1,49 +1,12 @@
 import type { getReviews } from './reviews.server'
 
-import { createContext, useContext, useLayoutEffect, useState } from 'react'
-
-type Reviews = Awaited<ReturnType<typeof getReviews>>
+import { createContext, useContext, useLayoutEffect } from 'react'
 
 export const ReviewContext = createContext<{
-  run: number | undefined
-  saved: boolean
-  loaded: (reviews: Reviews) => void
+  loaded: (count: number) => void
   failed: () => void
-  retry: (retry?: () => void) => void
+  retry: (retry: () => void) => void
 } | null>(null)
-
-export function SaveButton({ bookId }: { bookId: number }) {
-  const { saved } = useContext(ReviewContext)!
-
-  // A visitor’s choice takes precedence over simulated saves, even on replay.
-  const [choice, setChoice] = useState<boolean>()
-  const pressed = choice ?? saved
-
-  return (
-    <button
-      type="button"
-      className="save-book"
-      value={bookId}
-      aria-pressed={pressed}
-      data-demo-save={choice === undefined && saved}
-      onClick={() => setChoice(!pressed)}
-    >
-      <svg
-        viewBox="0 0 20 20"
-        width="17"
-        height="17"
-        aria-hidden="true"
-        fill={pressed ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      >
-        <path d="M4 2h12v16l-6-4-6 4Z" />
-      </svg>
-      {pressed ? 'Saved' : 'Save to list'}
-    </button>
-  )
-}
 
 export function ReviewsSkeleton() {
   return (
@@ -54,29 +17,26 @@ export function ReviewsSkeleton() {
   )
 }
 
-/** Report the actual commit, including time spent resolving the loader’s promise field. */
-export function ReviewsList({ reviews }: { reviews: Reviews }) {
+/** Stop the clock when Waypoint commits the view with its resolved data. */
+export function ReviewsList({ reviews }: { reviews: Awaited<ReturnType<typeof getReviews>> }) {
   const { loaded } = useContext(ReviewContext)!
-  useLayoutEffect(() => loaded(reviews), [loaded, reviews])
+  useLayoutEffect(() => loaded(reviews.length), [loaded, reviews.length])
 
   return (
-    <>
-      <ReviewsSkeleton />
-      <ul className="review-list">
-        {reviews.map(({ author, rating, text }) => (
-          <li key={author}>
-            <div>
-              <strong>{author}</strong>
-              <span role="img" aria-label={`${rating} out of 5 stars`}>
-                {'★'.repeat(rating)}
-                {'☆'.repeat(5 - rating)}
-              </span>
-            </div>
-            <p>{text}</p>
-          </li>
-        ))}
-      </ul>
-    </>
+    <ul className="review-list">
+      {reviews.map(({ author, rating, text }) => (
+        <li key={author}>
+          <div>
+            <strong>{author}</strong>
+            <span role="img" aria-label={`${rating} out of 5 stars`}>
+              {'★'.repeat(rating)}
+              {'☆'.repeat(5 - rating)}
+            </span>
+          </div>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -87,9 +47,11 @@ export function ReviewsFailure({ retry }: { retry: (() => void) | undefined }) {
   return (
     <div className="reviews-error" role="alert">
       <p>We couldn’t load the reviews.</p>
-      <button type="button" onClick={() => restart(retry)}>
-        Retry
-      </button>
+      {retry && (
+        <button type="button" onClick={() => restart(retry)}>
+          Retry
+        </button>
+      )}
     </div>
   )
 }
