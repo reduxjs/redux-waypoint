@@ -14,12 +14,18 @@ concurrency:
 
 jobs:
   check:
-    name: Linux / Node ${{ matrix.node || '24' }}
-    runs-on: [self-hosted, Linux, X64, home-server]
+    name: ${{ matrix.os }} / Node ${{ matrix.node || '24' }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        node: ['', '26']
+        include:
+          - os: ubuntu-latest
+            node: ''
+          - os: ubuntu-latest
+            node: '26'
+          - os: windows-latest
+            node: ''
     steps:
       # Check out the commit under test.
       - uses: actions/checkout@v7
@@ -43,11 +49,11 @@ jobs:
 
       # Generate the static documentation and validate its links once on the default Node version.
       - run: pnpm docs:build
-        if: matrix.node == ''
+        if: matrix.os == 'ubuntu-latest' && matrix.node == ''
 
       # Check the homepage against the same Starlight output, including links to headings.
       - run: pnpm --filter waypoint-website build && pnpm website:test
-        if: matrix.node == ''
+        if: matrix.os == 'ubuntu-latest' && matrix.node == ''
 
       # Build and validate the tarballs, then serve a fixture with the packed runner.
       - run: pnpm pack:check
@@ -58,7 +64,7 @@ jobs:
 
   browser:
     name: Browser
-    runs-on: [self-hosted, Linux, X64, home-server]
+    runs-on: ubuntu-latest
     steps:
       # Check out the commit under test.
       - uses: actions/checkout@v7
