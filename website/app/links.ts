@@ -35,6 +35,7 @@ export const footer = {
 export const topics = {
   loaders: concepts + '#loaders-and-selectors',
   actions: concepts + '#actions-and-forms',
+  components: docs + 'guides/components/',
   rendering: docs + 'tutorial/progressive-rendering/',
   redux: docs + 'guides/redux/',
 }

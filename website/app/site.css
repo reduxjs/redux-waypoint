@@ -1,5 +1,8 @@
 @import '../shared/tokens.css';
 @import '../shared/plex.css';
+@import './components/walkthrough/walkthrough.css';
+@import './components/actions/actions.css';
+@import './components/rendering/rendering.css';
 
 body {
   margin: 0;

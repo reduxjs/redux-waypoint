@@ -3,9 +3,11 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 import { documentAttributes } from '@reduxjs/waypoint'
 
 import { site, siteName, socialMeta } from '../../shared/metadata'
-import Code from '../components/Code.server'
+import ActionDemo from '../components/actions/ActionDemo.server'
+import LoaderDemo from '../components/loader/LoaderDemo.server'
 import MapIllustration from '../components/MapIllustration.server'
 import { Footer, Header } from '../components/Navigation.server'
+import RenderingDemo from '../components/rendering/RenderingDemo.server'
 import StoreDiagram from '../components/StoreDiagram.server'
 import { features, learn, topics } from '../links'
 import '../site.css'
@@ -16,7 +18,14 @@ const title = `${siteName} | Full-stack React, powered by Redux.`
 const description = 'Build React apps with routing, server-side data loading, and a Redux store that’s ready to use.'
 
 export function loader({ context }: LoaderArgs) {
-  return { theme: String(context.get(documentAttributes).html?.['data-theme'] ?? 'system') }
+  const theme = String(context.get(documentAttributes).html?.['data-theme'] ?? 'system')
+  const books = [
+    { id: 1, title: 'Eversion' },
+    { id: 2, title: 'Chasm City' },
+    { id: 3, title: 'Revelation Space' },
+  ]
+
+  return { theme, books }
 }
 
 export default function Home({ data }: RouteProps<Module>) {
@@ -69,14 +78,14 @@ export default function Home({ data }: RouteProps<Module>) {
               <h2>Data loading built into your routes</h2>
               <p>
                 Define a <code>loader</code> alongside your route component. Waypoint runs it on the server and passes
-                the result to the component as a prop.
+                the result to the component as the <code>data</code> prop.
               </p>
             </div>
-            <Code file="routes/books.tsx" />
+            <LoaderDemo books={data.books} />
             <div>
               <p>
-                Waypoint automatically sends the book list to the browser. When you navigate away and come back,
-                Waypoint runs the loader again and updates the list without reloading the page.
+                When you navigate away and come back, Waypoint runs the loader again and updates the list without
+                reloading the page.
               </p>
               <a href={topics.loaders}>Learn about loaders →</a>
             </div>
@@ -86,19 +95,15 @@ export default function Home({ data }: RouteProps<Module>) {
             <div>
               <h2>Keep your UI in sync with your data</h2>
               <p>
-                Each book on your unread list has a “Mark as read” button. Clicking it sends the book’s ID to the{' '}
-                <code>markRead</code> server action.
-              </p>
-              <p>
-                Pass the action to Waypoint’s <code>&lt;Form&gt;</code> and include the ID as a hidden field. The form
-                works even before JavaScript loads.
+                Define a server action alongside your route’s <code>loader</code> and pass it to Waypoint's{' '}
+                <code>&lt;Form&gt;</code>. When the form is submitted, Waypoint calls the action with the form data.
               </p>
             </div>
-            <Code file="routes/unread.tsx" />
+            <ActionDemo books={data.books} />
             <div>
               <p>
-                By default, once the action saves the change, Waypoint reruns the route’s loader. The book disappears
-                from the unread list without you having to update component state.
+                By default, Waypoint reruns the loader when the action succeeds. The list and unread count update
+                together without extra component state or a manual refresh.
               </p>
               <a href={topics.actions}>Learn about actions →</a>
             </div>
@@ -108,20 +113,15 @@ export default function Home({ data }: RouteProps<Module>) {
             <div>
               <h2>Render your page as data loads</h2>
               <p>
-                A reader can start browsing a book’s description while the reviews are still loading. With React Server
-                Components (RSC), you can render the book details on the server and use a client component for an
-                interactive “Save to list” button.
-              </p>
-              <p>
-                With Waypoint, it’s simple to deal with data loading. Give the managed component <code>Reviews</code>{' '}
-                its own loader and export a <code>Pending</code> component to show while the reviews load. That’s it.
+                Give a component its own loader. Waypoint runs it on the server while the rest of your page stays
+                interactive.
               </p>
             </div>
-            <Code file="components/Reviews.tsx" />
+            <RenderingDemo book={data.books[1]!} />
             <div>
               <p>
-                Waypoint shows “Loading reviews…” while <code>getReviews()</code> resolves. Once the reviews are loaded,
-                Waypoint automatically updates your component with the new data.
+                Rendering a <a href={topics.components}>managed component</a> like <code>Reviews</code> loads its data
+                without navigating. Export <code>Pending</code> to show a placeholder just for the reviews.
               </p>
               <a href={topics.rendering}>Learn about progressive rendering →</a>
             </div>

@@ -1,38 +1,39 @@
 import type { RouteProps } from '@reduxjs/waypoint'
 
-import { action } from '@reduxjs/waypoint'
+import type { Book } from './books'
+
+import { action, Form } from '@reduxjs/waypoint'
 
 type Module = typeof import('./unread')
+type Props = RouteProps<Module>
 
-declare function saveReadStatus(id: string): Promise<void>
+declare function getUnreadBooks(): Promise<Book[]>
+
+// The server helper checks the ID and the reader's permissions.
+declare function markBookAsRead(id: string): Promise<void>
+
+// Excerpt
+export async function loader() {
+  return { books: await getUnreadBooks() }
+}
 
 export const actions = {
   markRead: action({
     handler(input: { id: string }) {
-      return saveReadStatus(input.id)
+      return markBookAsRead(input.id)
     },
   }),
 }
 
-// Excerpt
-import { Form } from '@reduxjs/waypoint'
-
-function MarkAsRead({
-  bookId,
-  markRead,
-}: {
-  bookId: string
-  markRead: RouteProps<Module>['actions']['markRead']
-}) {
-  return (
-    <Form action={markRead}>
-      <input type="hidden" name="id" value={bookId} />
-      <button type="submit">Mark as read</button>
+function Unread({ data, actions }: Props) {
+  return data.books.map(({ id, title }) => (
+    <Form key={id} action={actions.markRead}>
+      {title}
+      <input type="hidden" name="id" value={id} />
+      <button>Mark as read</button>
     </Form>
-  )
+  ))
 }
 // End
 
-export default function Unread({ actions }: RouteProps<Module>) {
-  return <MarkAsRead bookId="42" markRead={actions.markRead} />
-}
+export default Unread

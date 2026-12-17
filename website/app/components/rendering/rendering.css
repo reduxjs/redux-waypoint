@@ -1,0 +1,696 @@
+#rendering p a {
+  display: inline;
+}
+
+.rendering-demo {
+  figcaption {
+    padding: 0.9rem 1.5rem;
+  }
+
+  .live-status {
+    margin-right: auto;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+
+    strong {
+      font-size: 1rem;
+      line-height: 1.35;
+      text-wrap: balance;
+    }
+  }
+
+  fieldset {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  legend {
+    float: left;
+    padding: 0;
+    margin-right: 0.75rem;
+  }
+
+  label {
+    position: relative;
+
+    input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    span {
+      display: grid;
+      place-items: center;
+      height: 2.625rem;
+      width: 3rem;
+      border: 1px solid var(--grid);
+      border-left: 0;
+    }
+
+    &:first-of-type span {
+      border-left: 1px solid var(--grid);
+      border-radius: 0.35rem 0 0 0.35rem;
+    }
+
+    &:last-of-type span {
+      border-radius: 0 0.35rem 0.35rem 0;
+    }
+
+    &:hover span {
+      background: var(--paper);
+    }
+
+    input:checked + span {
+      color: var(--accent-hover);
+      background: var(--tint);
+      box-shadow: 0 0 0 1px var(--accent);
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    input:focus-visible + span {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  .reload-reviews {
+    flex-shrink: 0;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0.7rem 1rem;
+    background: var(--accent);
+    color: var(--on-accent);
+    border: 0;
+    border-radius: 0.35rem;
+    font: 600 0.9375rem/1.3 var(--font-body);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--accent-hover);
+    }
+
+    &:disabled {
+      background: var(--grid);
+      color: var(--muted);
+      cursor: default;
+    }
+  }
+
+  .walkthrough-scene {
+    grid-template-columns: 44% 1fr 42%;
+    font-size: clamp(0.8125rem, 1.21cqw, 0.92rem);
+    line-height: 1.55;
+  }
+
+  .route-source {
+    padding-block: 0;
+    align-content: start;
+    min-width: 0;
+  }
+
+  .code-heading,
+  .code-file {
+    overflow-wrap: anywhere;
+    min-width: 0;
+    padding-inline: 1.8cqw;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .code-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border-bottom: 1px solid var(--grid);
+    background: var(--paper);
+    padding-block: 0.65rem;
+
+    &:not(:first-child) {
+      border-top: 1px solid var(--grid);
+    }
+
+    h3 {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      font-size: 1rem;
+      color: var(--accent-hover);
+      flex-shrink: 0;
+    }
+
+    svg {
+      width: 1.125rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+    }
+
+    span {
+      color: var(--muted);
+    }
+  }
+
+  .code-file {
+    border-top: 1px dashed var(--grid);
+    padding-top: 0.75rem;
+  }
+
+  .route-source pre {
+    margin-block: 0.85rem;
+  }
+
+  .delay-value {
+    position: absolute;
+    translate: -100% -50%;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.9em;
+
+    &:not([style]) {
+      visibility: hidden;
+    }
+  }
+
+  .traveling-title {
+    z-index: 1;
+  }
+
+  .routes [data-route='pending'],
+  .routes [data-route='input'] {
+    opacity: 0;
+  }
+
+  &[data-state='pending'] {
+    .line:has(
+      [data-expression='loader'],
+      [data-expression='lookup'],
+      [data-expression='sleep'],
+      [data-expression='fallback'],
+      [data-expression='pending']
+    ),
+    [data-expression='sleep'],
+    [data-expression='lookup'],
+    [data-expression='pending'] {
+      --line-focus: 100%;
+    }
+
+    .delay-value {
+      color: var(--accent-hover);
+    }
+
+    .routes :is([data-route='work'], [data-route='pending']) {
+      opacity: 1;
+    }
+
+    .routes [data-route='reviews'] {
+      opacity: 0;
+    }
+  }
+}
+
+@keyframes reviews-received {
+  0%,
+  55% {
+    --line-focus: 100%;
+  }
+}
+
+@keyframes reviews-path {
+  0%,
+  60% {
+    opacity: 1;
+  }
+}
+
+@keyframes review-pulse {
+  from {
+    offset-distance: 0%;
+  }
+  10%,
+  90% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes reviews-wait {
+  from {
+    opacity: 0.58;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rendering-demo[data-state='pending'] {
+    .reviews-skeleton {
+      animation: reviews-wait 1.1s ease-in-out infinite alternate;
+    }
+
+    [data-expression='usage'] {
+      animation: reviews-received 0.65s ease-out;
+    }
+
+    .routes [data-route='input'] {
+      animation: reviews-path 0.65s ease-out;
+    }
+
+    .traveling-title,
+    .pulse[data-route='input'] {
+      animation: review-pulse 0.85s ease-in-out;
+    }
+
+    .pulse[data-route='work'] {
+      animation: review-pulse 1.25s 0.85s ease-in-out infinite;
+    }
+
+    .pulse[data-route='pending'] {
+      animation: review-pulse 0.7s ease-in-out;
+    }
+  }
+
+  .rendering-demo[data-state='loaded'] {
+    .line:has([data-expression='result'], [data-expression='reviews']),
+    [data-expression='result'],
+    [data-expression='reviews'] {
+      animation: reviews-received 1.5s ease-out;
+    }
+
+    .routes [data-route='reviews'] {
+      animation: reviews-path 1.5s ease-out;
+    }
+
+    .pulse[data-route='reviews'] {
+      animation: review-pulse 0.65s ease-in-out;
+    }
+  }
+}
+
+.book-preview {
+  grid-column: 3;
+  align-self: center;
+  margin: 1.5rem 2cqw 1.5rem 0;
+  font: 1rem/1.45 var(--font-body);
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 0.5rem;
+  border: 1px solid var(--grid);
+  box-shadow: 0 0.7rem 1.5rem -0.6rem light-dark(#261b3d29, #100a19b3);
+  padding: var(--inset);
+  --inset: clamp(0.8rem, 2cqw, 1.5rem);
+  --cover: clamp(4.25rem, 8.8cqw, 6.5rem);
+  --book-gap: clamp(0.65rem, 1.7cqw, 1.25rem);
+
+  .book-details p,
+  .book-reviews p {
+    margin: 0;
+  }
+
+  button {
+    cursor: pointer;
+    font: 600 0.9375rem/1.2 var(--font-body);
+    border: none;
+    background: none;
+    color: var(--accent);
+    padding: 0;
+
+    &:hover {
+      color: var(--accent-hover);
+    }
+  }
+
+  .save-book {
+    display: flex;
+    gap: 0.45rem;
+    align-items: center;
+    justify-content: center;
+    margin: 0.9rem 0 0 calc(var(--cover) + var(--book-gap));
+    width: 8.5rem;
+    padding: 0.625rem 0.5rem;
+    border: 1px solid var(--accent);
+    border-radius: 0.35rem;
+
+    &[aria-pressed='true'] {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    &:hover {
+      box-shadow: 0 0 0 3px var(--tint);
+    }
+  }
+}
+
+.book-details {
+  display: grid;
+  grid-template-columns: var(--cover) 1fr;
+  gap: var(--book-gap);
+
+  .book-cover {
+    width: 100%;
+    border-radius: 0.25rem;
+    box-shadow: 0 4px 8px #14082525;
+  }
+
+  h3 {
+    font-size: clamp(1.4rem, 2.35cqw, 1.75rem);
+    letter-spacing: -0.03em;
+  }
+
+  .book-author {
+    color: var(--muted);
+    margin-block: 0.18rem 0.75rem;
+  }
+
+  p {
+    font-size: 0.9375rem;
+  }
+}
+
+.book-reviews {
+  margin-top: 1.4rem;
+  border-top: 1px solid var(--grid);
+
+  h4 {
+    margin: 1rem 0 0.25rem;
+    font: 600 1.12rem var(--font-heading);
+    color: var(--ink);
+  }
+}
+
+.reviews-slot {
+  --row: 6.125rem;
+  min-height: calc(2 * var(--row));
+  display: grid;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.review-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+
+  strong {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  div {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+  }
+
+  [role='img'] {
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    line-height: 1;
+  }
+}
+
+.review-list li,
+.reviews-skeleton > div {
+  padding-block: 0.85rem;
+  min-height: var(--row);
+  border-bottom: 1px solid var(--grid);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.reviews-skeleton > div {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  padding-top: 1.15rem;
+
+  &::before,
+  &::after {
+    content: '';
+    border-radius: 0.2rem;
+    height: 0.8rem;
+    background: var(--grid);
+    width: 46%;
+  }
+
+  &::after {
+    width: 93%;
+    box-shadow: 0 1.35rem var(--grid);
+  }
+}
+
+.reviews-error {
+  align-self: center;
+  text-align: center;
+
+  button {
+    padding: 0.65rem;
+  }
+}
+
+/* On narrow layouts the pulse takes the place of the floating arguments. */
+@container (width >= 62rem) {
+  .rendering-demo .pulse[data-route='input'] {
+    display: none;
+  }
+}
+
+@container (width < 62rem) {
+  .rendering-demo {
+    .walkthrough-scene {
+      grid-template-columns: 50% 1fr 44%;
+      font-size: clamp(0.78rem, 1.42cqw, 0.9rem);
+    }
+
+    .route-source .line {
+      padding-inline: 0.6rem 0.25rem;
+      letter-spacing: -0.02em;
+      text-indent: 2ch hanging;
+    }
+
+    .traveling-title {
+      display: none;
+    }
+
+    label span {
+      width: 2.55rem;
+    }
+  }
+
+  .book-preview {
+    margin-right: 0.75rem;
+  }
+}
+
+@container (width < 47rem) {
+  .rendering-demo {
+    figcaption {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.8rem;
+      padding: 0.85rem 1rem;
+    }
+
+    fieldset {
+      grid-column: 1/-1;
+      grid-row: 2;
+      justify-content: space-between;
+    }
+
+    legend {
+      margin-right: auto;
+    }
+
+    .walkthrough-scene {
+      grid-template-columns: minmax(0, 1fr);
+      padding-right: 32px;
+      row-gap: 0;
+      font-size: clamp(0.78rem, 3.2cqw, 0.91rem);
+      line-height: 1.4;
+    }
+
+    .route-source {
+      grid-row: 2;
+      border-top: 1px solid var(--grid);
+      border-bottom: 0;
+    }
+
+    .route-source .line {
+      letter-spacing: -0.034em;
+    }
+
+    .code-heading {
+      padding-block: 0.5rem;
+    }
+
+    .code-file {
+      padding-top: 0.5rem;
+    }
+
+    .route-source pre {
+      margin-block: 0.5rem;
+    }
+  }
+
+  .book-preview {
+    grid-area: 1 / 1;
+    --inset: 0.8rem;
+    --cover: 4.25rem;
+    --book-gap: 0.65rem;
+    margin: 0.55rem 0 0.55rem 0.55rem;
+
+    .book-details p {
+      font-size: 0.875rem;
+      line-height: 1.35;
+    }
+
+    .book-author {
+      margin-bottom: 0.2rem;
+    }
+
+    .save-book {
+      margin-top: 0.65rem;
+      padding: 0.5rem;
+    }
+
+    .book-reviews {
+      margin-top: 0.85rem;
+    }
+
+    h4 {
+      margin: 0.6rem 0 0;
+      font-size: 1rem;
+    }
+
+    .reviews-slot {
+      --row: 5.5rem;
+      font-size: 0.875rem;
+    }
+
+    .review-list li,
+    .reviews-skeleton > div {
+      padding-block: 0.5rem;
+    }
+  }
+}
+
+@container (width < 26rem) {
+  .rendering-demo {
+    figcaption {
+      padding-inline: 0.75rem;
+      font-size: 0.875rem;
+      gap: 0.6rem;
+    }
+
+    .reload-reviews {
+      font-size: 0.875rem;
+      padding-inline: 0.8rem;
+    }
+  }
+}
+
+@container (width < 23rem) {
+  .rendering-demo .reload-reviews svg {
+    display: none;
+  }
+
+  .rendering-demo .code-heading,
+  .rendering-demo .code-file {
+    font-size: 0.8rem;
+  }
+}
+
+/* Reserve the status line before the timer switches to a longer response summary. */
+@container (width < 24rem) {
+  .rendering-demo [role='status'] {
+    display: block;
+    min-height: 2lh;
+  }
+}
+
+@container (width < 19rem) {
+  .rendering-demo {
+    figcaption {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    legend {
+      float: none;
+      margin-bottom: 0.4rem;
+    }
+
+    label {
+      flex: 1;
+    }
+
+    label span {
+      width: auto;
+    }
+
+    .code-heading {
+      flex-wrap: wrap;
+    }
+
+    .delay-value {
+      display: none;
+    }
+  }
+
+  .book-preview {
+    overflow-wrap: anywhere;
+    --cover: 3.4rem;
+
+    .save-book {
+      margin-left: 0;
+      max-width: 100%;
+    }
+
+    .reviews-slot {
+      --row: 6.6rem;
+    }
+  }
+}
+
+@container (width < 14rem) {
+  .book-preview {
+    .book-details {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .book-cover {
+      max-width: var(--cover);
+    }
+
+    .reviews-slot {
+      --row: 9rem;
+    }
+
+    .review-list div {
+      flex-wrap: wrap;
+      gap: 0.2rem;
+    }
+  }
+}

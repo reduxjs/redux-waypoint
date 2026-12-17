@@ -47,13 +47,28 @@ keep the production canonical URLs and set `noindex` on the homepage and docs.
 [`routes.ts`](app/routes.ts) registers the [home route](app/routes/home.server.tsx).
 It renders on the server. [Request middleware](app/middleware.server.ts) reads the theme
 cookie and sets the document's language and color preference before first paint.
-The [theme switcher](app/components/ThemeSwitcher.tsx) is the only interactive component.
-Choosing Auto clears the override and lets CSS follow the device.
+Choosing Auto in the [theme switcher](app/components/ThemeSwitcher.tsx) clears the override
+and lets CSS follow the device.
+
+The homepage loader supplies the books for all three examples. The [loader animation](app/components/loader/animation.ts)
+traces each book into the reading list. The [action animation](app/components/actions/animation.ts) shows
+a form submission followed by automatic revalidation. Both reuse the server-rendered data and
+[playback controls](app/components/walkthrough/Walkthrough.tsx). Choosing a book or replaying a
+walkthrough in either example makes no requests.
+
+The [live experiment](app/components/rendering/ReviewExperiment.tsx) mounts
+[Reviews](app/components/rendering/Reviews.tsx) when it first enters the viewport. The
+[server](app/components/rendering/reviews.server.ts) accepts delays of 0, 1, 3 or 5 seconds.
+Changing the selection configures the next request. **Reload reviews** increments the `run`
+input because Waypoint reuses results for equivalent inputs. Each explicit reload adds a cache
+entry for this page. Retry uses the failed request’s inputs. The timer measures from mounting
+the component to receiving its resolved view, including the selected delay.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)
 imports the files as text and highlights the visible portions once when the server module
-loads. The narrower formatter setting keeps the examples readable beside the text.
+loads. Managed modules cannot be imported as raw assets, so [Vite](app/vite.config.ts) provides
+the marked `Reviews` excerpt only to the RSC build. The narrower formatter setting keeps the examples readable beside the text.
 
 ## Comparing typography
 

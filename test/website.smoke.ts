@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
+import { withExpectedServerErrors } from './fixture-server-errors.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
 const app = new URL('../website/app/', import.meta.url)
@@ -40,6 +41,118 @@ function checkMetadata(html: string, url: string) {
   return description
 }
 
+/** Check the examples before React hydrates them or independently loads any reviews. */
+function checkExamples(html: string) {
+  const books = [
+    { id: 1, title: 'Eversion' },
+    { id: 2, title: 'Chasm City' },
+    { id: 3, title: 'Revelation Space' },
+  ]
+
+  function walkthrough(id: string) {
+    const section = html.split(`<section id="${id}">`)[1]?.split('</section>')[0]
+    assert.ok(section, id)
+    const [source, result] = [...section.matchAll(/<pre\b[^>]*>[\s\S]*?<\/pre>/g)].map(([pre]) =>
+      pre.replace(/<[^>]+>/g, ''),
+    )
+    assert.ok(source && result, id)
+    assert.match(source, /data\.books\.map/)
+    assert.doesNotMatch(source, /RouteProps|: Props/)
+    assert.deepEqual(JSON.parse(result), { books })
+
+    const titles = [...section.matchAll(/<span class="book">([\s\S]*?)<\/span>/g)].map(([row]) =>
+      row.replace(/<[^>]+>/g, ''),
+    )
+    assert.deepEqual(
+      titles,
+      books.map((book) => book.title),
+    )
+    const marker = section.match(/<marker id="([^"]+)"/)?.[1]
+    assert.ok(marker && section.includes(`url(#${marker})`), id)
+    return { source, section, marker }
+  }
+
+  const loader = walkthrough('loaders')
+  assert.match(loader.source, /return \{ books: await getBooks\(\) \}/)
+  assert.match(loader.source, /\{book\.title\}/)
+
+  const actions = walkthrough('actions')
+  assert.notEqual(actions.marker, loader.marker)
+  assert.match(actions.source, /return \{ books: await getUnreadBooks\(\) \}/)
+  assert.match(actions.source, /return markBookAsRead\(input\.id\)/)
+  assert.match(actions.source, /action=\{actions\.markRead\}/)
+  assert.match(actions.source, /type="hidden" name="id" value=\{id\}/)
+  assert.doesNotMatch(actions.section, /<form\b/)
+  for (const { id, title } of books) {
+    assert.ok(actions.section.includes(`data-book="${id}"`))
+    assert.ok(actions.section.includes(`aria-label="Mark ${title} as read"`))
+  }
+
+  const rendering = html.split('<section id="rendering">')[1]?.split('</section>')[0]
+  assert.ok(rendering)
+  const text = rendering.replace(/<[^>]+>/g, '')
+  assert.match(text, /Reviews bookId=\{book\.id\} delay=\{delay\}/)
+  assert.match(text, /async function getReviews\(bookId, delay\)/)
+  assert.match(text, /await sleep\(delay\)/)
+  assert.match(text, /return reviews\.get\(bookId\)/)
+  assert.match(text, /return \{ reviews: getReviews\(bookId, delay\) \}/)
+  assert.match(text, /export function Pending\(\)/)
+  assert.match(text, /reviews=\{data.reviews\}/)
+  assert.doesNotMatch(text, /ComponentLoaderArgs|ReviewsSlot|: Props/)
+  assert.match(rendering, /<h3>Chasm City<\/h3>/)
+  assert.match(rendering, /Alastair Reynolds/)
+  assert.match(rendering, /Save to list/)
+  assert.match(rendering, /<figcaption>.*Live demo on a Waypoint server.*<\/figcaption>/s)
+  assert.match(rendering, /role="status">Ready to load reviews/)
+  assert.match(rendering, /Server delay/)
+  assert.match(rendering, /Reload reviews/)
+  const choices = rendering.match(/<input [^>]*type="radio"[^>]*>/g) ?? []
+  assert.deepEqual(
+    choices.map((input) => input.match(/value="(\d+)"/)?.[1]),
+    ['0', '1000', '3000', '5000'],
+  )
+  assert.deepEqual(
+    choices.filter((input) => input.includes('checked=')),
+    [choices[2]],
+  )
+  assert.doesNotMatch(rendering, /class="review-list"|class="playback"/)
+}
+
+test('the reviews loader accepts only the offered delays, even on direct requests', async () => {
+  const file = 'components/rendering/Reviews.tsx'
+  const environment = withExpectedServerErrors({}, [[`Component "${file}" failed.`, 'Unsupported review delay']])
+
+  await withBuiltExample(
+    app,
+    async (origin) => {
+      async function requestReviews(delay: number | string) {
+        const response = await fetch(origin, {
+          headers: {
+            Accept: 'text/x-component',
+            'X-Waypoint-Component': encodeURIComponent(file),
+            'X-Waypoint-Component-Props': encodeURIComponent(JSON.stringify({ bookId: 2, delay, run: 0 })),
+          },
+        })
+        assert.equal(response.status, 200)
+        assert.match(response.headers.get('content-type') ?? '', /text\/x-component/)
+        return response.text()
+      }
+
+      const content = await requestReviews(0)
+      assert.match(content, /Mira Chen/)
+      assert.match(content, /Sam Ortiz/)
+      assert.doesNotMatch(content, /Full-stack React|<html/)
+
+      // A rejected promise is handled by the local error boundary in the component stream.
+      for (const delay of [37, '1000']) {
+        const failure = await requestReviews(delay)
+        assert.doesNotMatch(failure, /Mira Chen|Sam Ortiz/)
+      }
+    },
+    environment,
+  )
+})
+
 test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
   const index = await readFile(new URL('sitemap-index.xml', docs), 'utf8')
   assert.ok(index.includes(`<loc>${site}/docs/sitemap-0.xml</loc>`))
@@ -64,14 +177,18 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     assert.match(response.headers.get('vary') ?? '', /cookie/i)
 
     // Inline Flight data can contain the same text even when the HTML is missing.
-    const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    const document = await response.text()
+    assert.doesNotMatch(document, /Mira Chen|Sam Ortiz/)
+    const html = document.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     checkMetadata(html, `${site}/`)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
-    assert.equal(html.match(/<pre\b/g)?.length, 3)
+    assert.equal(html.match(/<pre\b/g)?.length, 8)
     assert.match(html, /--shiki-light/)
     assert.match(html, /--shiki-dark/)
     assert.doesNotMatch(html, /localhost:4321|declare function/)
+
+    checkExamples(html)
 
     const logo = await fetch(new URL('/redux-waypoint-compass.svg', origin))
     assert.equal(await logo.text(), await readFile(new URL('../shared/public/redux-waypoint-compass.svg', app), 'utf8'))
