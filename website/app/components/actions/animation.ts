@@ -100,8 +100,11 @@ export function animateAction(scene: HTMLElement, selected: Book, clicked: boole
   remove(result, object, receive + 400)
   if (!row.nextElementSibling) change(expression('separator'), receive + 400, visible, hidden)
   remove(list, row, update)
-  change(count.firstElementChild!, update, visible, { ...hidden, translate: '0 -40%' })
-  change(count.lastElementChild!, update + 100, { ...hidden, translate: '0 40%' }, visible)
+
+  // Swap the centered digits halfway through the row fade. Only the badge pulses.
+  const swap = update + 160
+  change(count.firstElementChild!, swap, visible, hidden, 0)
+  change(count.lastElementChild!, swap, hidden, visible, 0)
   show(count, update, complete + 600, { scale: '1.2' }, { scale: '1' })
   show(list.querySelector('h3')!, update, complete + 700, active, clear)
 
