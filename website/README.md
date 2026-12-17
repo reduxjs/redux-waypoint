@@ -39,7 +39,7 @@ to browse between sites locally.
 Both sites use the [production URL and social metadata](shared/metadata.ts). The
 [1200 × 630 preview](shared/public/redux-waypoint.png) uses the homepage illustration and tagline.
 Each docs page supplies its own title and description in the Markdown frontmatter.
-The [robots.txt file](shared/public/robots.txt) points to Starlight's sitemap. Pull request builds
+The [robots.txt file](shared/public/robots.txt) points to Starlight's sitemap. Preview builds
 keep the production canonical URLs and set `noindex` on the homepage and docs.
 
 ## Editing the homepage
@@ -96,13 +96,18 @@ and [the tutorial](https://waypoint.reduxjs.org/docs/tutorial/). Confirm the the
 and the tutorial starter ZIP downloads. To roll back, select the previous version in the Worker's
 Deployments tab.
 
-## Pull request previews
+## Branch previews
 
-The [preview workflow](../.github/workflows/website-preview.yml) builds the homepage and Starlight together
-when you open, update or reopen a pull request from this repository. Follow the links in the bot's comment.
-Each push updates the same public Preview, named `pr-<number>`. Closing or merging the PR deletes it.
-Forks and Dependabot PRs skip the workflow because they cannot use the deployment token.
+Enable [preview builds](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)
+under **Settings > Build > Branch control**. Use the repository root (`/`) for previews and set
+these commands separately from production.
 
-To reproduce the build, run `WAYPOINT_PREVIEW=true pnpm worker:build`. The workflow transfers only the
-Cloudflare build output to a fresh GitHub-hosted runner, which runs `cf previews deploy --prebuilt` with
-the PR's Preview name. The build on the self-hosted runner receives no Cloudflare credentials.
+| Setting         | Command                                   |
+| --------------- | ----------------------------------------- |
+| Build command   | `WAYPOINT_PREVIEW=true pnpm worker:build` |
+| Preview command | `pnpm worker:preview`                     |
+
+Set `WAYPOINT_PREVIEW` during the build so the adapter marks the output as a preview and omits the
+production domain. The preview command runs `cf previews deploy --prebuilt` in `website/app/dist`.
+The CLI gets the branch name from Workers Builds. Each push to a branch other than `main` updates
+that branch's preview. For an open pull request, Cloudflare posts the URL in a comment on GitHub.
