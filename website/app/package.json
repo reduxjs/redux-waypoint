@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "build:worker": "vite build --mode cloudflare",
-    "dev": "vite",
+    "build": "vite build --configLoader runner",
+    "build:worker": "vite build --configLoader runner --mode cloudflare",
+    "dev": "vite --configLoader runner",
     "start": "waypoint-server",
+    "test:browser": "node --test test/blog.browser.ts",
     "typecheck": "tsc -b"
   },
   "dependencies": {
@@ -25,7 +26,12 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-rsc": "catalog:",
+    "markdown-it": "catalog:",
+    "playwright-core": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
   }
 }

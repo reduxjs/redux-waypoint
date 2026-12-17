@@ -1,7 +1,7 @@
 # Redux Waypoint website
 
-The [homepage](app/) is a Waypoint app at `/`. [Starlight](docs/README.md) builds the
-[documentation Markdown](../docs/) separately under `/docs/`.
+The [Waypoint app](app/) serves the homepage at `/` and the [blog](../blog/README.md) at `/blog`.
+[Starlight](docs/README.md) builds the [documentation Markdown](../docs/) separately under `/docs/`.
 
 ## Run both sites
 
@@ -23,13 +23,13 @@ site or checking types. Restart the dev server after changing a framework packag
 
 ## Production build
 
-| Command                  | Purpose                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| `pnpm website:typecheck` | Check the browser and Node projects, including the three homepage excerpts.                 |
-| `pnpm website:build`     | Build the Waypoint server and client in `website/app/dist/`.                                |
-| `pnpm website:start`     | Serve the built homepage at <http://127.0.0.1:3000/> with `waypoint-server`.                |
-| `pnpm docs:build`        | Build the docs in `website/docs/dist/`.                                                     |
-| `pnpm website:test`      | After both builds, check the served HTML, theme, logo and links against the generated docs. |
+| Command                  | Purpose                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `pnpm website:typecheck` | Check the browser and Node projects, including the three homepage excerpts.   |
+| `pnpm website:build`     | Build the Waypoint server and client in `website/app/dist/`.                  |
+| `pnpm website:start`     | Serve the Waypoint site at <http://127.0.0.1:3000/> with `waypoint-server`.   |
+| `pnpm docs:build`        | Build the docs in `website/docs/dist/`.                                       |
+| `pnpm website:test`      | After both builds, check the homepage, blog, and links to the generated docs. |
 
 The standalone server serves only the Waypoint build. Use the two development servers
 to browse between sites locally.
@@ -40,15 +40,25 @@ Both sites use the [production URL and social metadata](shared/metadata.ts). The
 [1200 × 630 preview](shared/public/redux-waypoint.png) uses the homepage illustration and tagline.
 Each docs page supplies its own title and description in the Markdown frontmatter.
 The [robots.txt file](shared/public/robots.txt) points to Starlight's sitemap. Preview builds
-keep the production canonical URLs and set `noindex` on the homepage and docs.
+keep the production canonical URLs and set `noindex` on the homepage, blog, and docs.
 
-## Editing the homepage
+## Editing the Waypoint app
 
-[`routes.ts`](app/routes.ts) registers the [home route](app/routes/home.server.tsx).
-It renders on the server. [Request middleware](app/middleware.server.ts) reads the theme
+[`routes.ts`](app/routes.ts) registers the [homepage](app/routes/home.server.tsx), [blog index](app/routes/blog.server.tsx),
+and [article route](app/routes/post.server.tsx) under a [shared layout](app/routes/layout.server.tsx).
+All four render on the server. [Request middleware](app/middleware.server.ts) reads the theme
 cookie and sets the document's language and color preference before first paint.
 Choosing Auto in the [theme switcher](app/components/ThemeSwitcher.tsx) clears the override
 and lets CSS follow the device.
+
+### Blog
+
+See the [authoring guide](../blog/README.md) to write, preview, and schedule a post.
+The [Vite plugin](app/vite.config.ts) uses the [Markdown compiler](app/blog/compile.ts) to build each post into the server bundle.
+The site scripts use Vite’s module runner so the config can resolve extensionless TypeScript imports.
+Both route loaders [check the publication time](app/blog/posts.server.ts) on each request.
+
+### Homepage
 
 The homepage loader supplies the books for all three examples. The [loader animation](app/components/loader/animation.ts)
 traces each book into the reading list. The [action animation](app/components/actions/animation.ts) shows
@@ -94,7 +104,7 @@ repository root (`/`).
 | Deploy command | `pnpm worker:deploy` |
 
 The build compiles the framework packages and Starlight, then runs Vite in Cloudflare mode.
-The [Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the homepage and docs
+The [Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the Waypoint app and docs
 together in `website/app/dist/.cloudflare/output/v1/` according to [vite.config.ts](app/vite.config.ts).
 [CI](../.github/workflows/ci.yml) runs `pnpm website:test` separately.
 

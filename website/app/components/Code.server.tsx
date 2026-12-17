@@ -3,6 +3,7 @@ import type { Book } from '../snippets/books'
 import { createHighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
+import { codeStyle } from '../highlight'
 import books from '../snippets/books.tsx?raw'
 import unread from '../snippets/unread.tsx?raw'
 import experiment from './rendering/ReviewExperiment.tsx?raw'
@@ -41,15 +42,8 @@ function highlight(code: string, lang: 'tsx' | 'json', expressions: Record<strin
   return highlighter.codeToHtml(code, {
     lang,
     decorations,
-    themes: { light: 'github-light-default', dark: 'github-dark-default' },
-    defaultColor: false,
+    ...codeStyle,
     tabindex: false,
-    colorReplacements: {
-      '#cf222e': '#613192',
-      '#8250df': '#5440b0',
-      '#953800': '#943830',
-      '#ff7b72': '#d5baff',
-    },
   })
 }
 
