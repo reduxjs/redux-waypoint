@@ -95,8 +95,8 @@ export default function Home({ data }: RouteProps<Module>) {
             <div>
               <h2>Keep your UI in sync with your data</h2>
               <p>
-                Try marking a book as read. <code>&lt;Form&gt;</code> sends its ID to the <code>markRead</code> server
-                action.
+                Define a server action alongside your route’s <code>loader</code> and pass it to Waypoint's{' '}
+                <code>&lt;Form&gt;</code>. When the form is submitted, Waypoint calls the action with the form data.
               </p>
             </div>
             <ActionDemo books={data.books} />
