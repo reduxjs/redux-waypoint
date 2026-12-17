@@ -5,7 +5,7 @@
   inherits: false;
 }
 
-:is(#loaders, #actions) {
+:is(#loaders, #actions, #rendering) {
   display: block;
   max-width: none;
 
@@ -505,7 +505,7 @@
 }
 
 @media (width <= 46rem) {
-  :is(#loaders, #actions) figure {
+  :is(#loaders, #actions, #rendering) figure {
     margin-inline: calc(-1 * var(--gutter));
     border-inline: none;
     border-radius: 0;

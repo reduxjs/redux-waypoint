@@ -40,7 +40,7 @@ function checkMetadata(html: string, url: string) {
   return description
 }
 
-/** Both examples should expose their source, data and book list before hydration. */
+/** Check the examples before React hydrates them or independently loads any reviews. */
 function checkWalkthroughs(html: string) {
   const books = [
     { id: 1, title: 'Eversion' },
@@ -86,7 +86,40 @@ function checkWalkthroughs(html: string) {
     assert.ok(actions.section.includes(`data-book="${id}"`))
     assert.ok(actions.section.includes(`aria-label="Mark ${title} as read"`))
   }
+
+  const rendering = html.split('<section id="rendering">')[1]?.split('</section>')[0]
+  assert.ok(rendering)
+  const text = rendering.replace(/<[^>]+>/g, '')
+  assert.match(text, /Reviews bookId=\{book.id\}/)
+  assert.match(text, /return \{ reviews: getReviews\(props.bookId\) \}/)
+  assert.match(text, /export function Pending\(\)/)
+  assert.match(text, /reviews=\{data.reviews\}/)
+  assert.doesNotMatch(text, /ComponentLoaderArgs|ReviewsSlot|: Props/)
+  assert.match(rendering, /<h3>Chasm City<\/h3>/)
+  assert.match(rendering, /Alastair Reynolds/)
+  assert.match(rendering, /Save to list/)
+  assert.match(rendering, /Live on Waypoint/)
+  assert.doesNotMatch(rendering, /class="review-list"/)
 }
+
+test('reviews arrive in an independent component response', async () => {
+  await withBuiltExample(app, async (origin) => {
+    const response = await fetch(origin, {
+      headers: {
+        Accept: 'text/x-component',
+        'X-Waypoint-Component': encodeURIComponent('components/rendering/Reviews.tsx'),
+        'X-Waypoint-Component-Props': encodeURIComponent(JSON.stringify({ bookId: 2, run: 0 })),
+      },
+    })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') ?? '', /text\/x-component/)
+
+    const content = await response.text()
+    assert.match(content, /Mira Chen/)
+    assert.match(content, /Sam Ortiz/)
+    assert.doesNotMatch(content, /Full-stack React|<html/)
+  })
+})
 
 test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
   const index = await readFile(new URL('sitemap-index.xml', docs), 'utf8')
@@ -112,11 +145,13 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     assert.match(response.headers.get('vary') ?? '', /cookie/i)
 
     // Inline Flight data can contain the same text even when the HTML is missing.
-    const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    const document = await response.text()
+    assert.doesNotMatch(document, /Mira Chen|Sam Ortiz/)
+    const html = document.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     checkMetadata(html, `${site}/`)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
-    assert.equal(html.match(/<pre\b/g)?.length, 5)
+    assert.equal(html.match(/<pre\b/g)?.length, 6)
     assert.match(html, /--shiki-light/)
     assert.match(html, /--shiki-dark/)
     assert.doesNotMatch(html, /localhost:4321|declare function/)

@@ -50,16 +50,23 @@ cookie and sets the document's language and color preference before first paint.
 Choosing Auto in the [theme switcher](app/components/ThemeSwitcher.tsx) clears the override
 and lets CSS follow the device.
 
-The homepage loader supplies the books for both walkthroughs. The [loader animation](app/components/loader/animation.ts)
+The homepage loader supplies the books for all three walkthroughs. The [loader animation](app/components/loader/animation.ts)
 traces each book into the reading list. The [action animation](app/components/actions/animation.ts) shows
 a form submission followed by automatic revalidation. Both reuse the server-rendered data and
 [playback controls](app/components/walkthrough/Walkthrough.tsx). Choosing a book or replaying a
-walkthrough makes no requests.
+walkthrough in either example makes no requests.
+
+The [rendering walkthrough](app/components/rendering/RenderingWalkthrough.tsx) mounts
+[Reviews](app/components/rendering/Reviews.tsx) on demand. Its loader deliberately waits three
+seconds on the server. The managed view stays mounted during local replays. Only **Run live again**
+changes the `run` input to request a fresh result. Each explicit run adds a cache entry for this
+page. Retrying a failed request uses Waypoint’s `retry` with the same inputs.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)
 imports the files as text and highlights the visible portions once when the server module
-loads. The narrower formatter setting keeps the examples readable beside the text.
+loads. Managed modules cannot be imported as raw assets, so [Vite](app/vite.config.ts) provides
+the marked `Reviews` excerpt only to the RSC build. The narrower formatter setting keeps the examples readable beside the text.
 
 ## Comparing typography
 

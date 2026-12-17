@@ -4,8 +4,10 @@ import { createHighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 import books from '../snippets/books.tsx?raw'
-import reviews from '../snippets/Reviews.tsx?raw'
 import unread from '../snippets/unread.tsx?raw'
+import book from './rendering/Book.server.tsx?raw'
+
+declare const __REVIEWS_EXCERPT__: string
 
 const highlighter = await createHighlighterCore({
   engine: createJavaScriptRegexEngine(),
@@ -96,15 +98,35 @@ export function BooksCode({ file, books }: { file: keyof typeof routes; books: B
   )
 }
 
-const examples = {
-  'components/Reviews.tsx': highlight(excerpt(reviews), 'tsx'),
-}
+// The walkthrough decides when to mount Reviews. Show the page composition without that timing wrapper.
+const parent = highlight(excerpt(book).replace(': { book: BookRecord }', '').replace('ReviewsSlot', 'Reviews'), 'tsx', {
+  book: 'Book(',
+  details: 'BookDetails',
+  save: 'SaveButton',
+  usage: 'Reviews bookId={book.id}',
+})
 
-export default function Code({ file }: { file: keyof typeof examples }) {
+const managed = highlight(
+  __REVIEWS_EXCERPT__.replace(': ComponentLoaderArgs<Inputs>', '').replace(': Props', ''),
+  'tsx',
+  {
+    loader: 'loader(',
+    lookup: 'getReviews',
+    id: 'props.bookId',
+    pending: 'Pending()',
+    skeleton: 'ReviewsSkeleton',
+    prop: 'data',
+    list: 'ReviewsList',
+    reviews: 'data.reviews',
+  },
+)
+
+export function RenderingCode() {
   return (
-    <figure className="listing">
-      <figcaption>{file}</figcaption>
-      <div dangerouslySetInnerHTML={{ __html: examples[file] }} />
-    </figure>
+    <div className="route-source">
+      <div dangerouslySetInnerHTML={{ __html: parent }} />
+      <div className="route-file">components/Reviews.tsx</div>
+      <div dangerouslySetInnerHTML={{ __html: managed }} />
+    </div>
   )
 }

@@ -1,12 +1,16 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 import type { Timeline } from './timeline'
 
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 
 import { createWalkthrough } from './timeline'
 
+export type Playback = ReturnType<typeof createWalkthrough>
+
 type Props = {
+  playback?: Ref<Playback>
+  failure?: string | undefined
   className: string
   file: string
   label: string
@@ -16,7 +20,17 @@ type Props = {
   children: ReactNode
 }
 
-export default function Walkthrough({ className, file, label, caption: initial, routes, animate, children }: Props) {
+export default function Walkthrough({
+  className,
+  file,
+  label,
+  caption: initial,
+  routes,
+  animate,
+  children,
+  playback,
+  failure,
+}: Props) {
   const marker = useId()
   const scene = useRef<HTMLDivElement>(null)
   const player = useRef<ReturnType<typeof createWalkthrough> | null>(null)
@@ -35,6 +49,8 @@ export default function Walkthrough({ className, file, label, caption: initial, 
     }
   }, [animate])
 
+  useImperativeHandle(playback, () => player.current!, [animate])
+
   return (
     <figure className={`walkthrough ${className}`} aria-label={label}>
       <figcaption>
@@ -45,9 +61,9 @@ export default function Walkthrough({ className, file, label, caption: initial, 
           {file}
         </span>
         <span className="step-caption" aria-live={playing ? 'off' : 'polite'}>
-          {caption}
+          {failure ?? caption}
         </span>
-        <div className="playback" inert={playing === null}>
+        <div className="playback" inert={playing === null || Boolean(failure)}>
           <Control label="Replay" onClick={() => player.current?.replay()}>
             <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" />
           </Control>

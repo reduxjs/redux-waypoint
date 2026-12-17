@@ -4,10 +4,10 @@ import { documentAttributes } from '@reduxjs/waypoint'
 
 import { site, siteName, socialMeta } from '../../shared/metadata'
 import ActionDemo from '../components/actions/ActionDemo.server'
-import Code from '../components/Code.server'
 import LoaderDemo from '../components/loader/LoaderDemo.server'
 import MapIllustration from '../components/MapIllustration.server'
 import { Footer, Header } from '../components/Navigation.server'
+import RenderingDemo from '../components/rendering/RenderingDemo.server'
 import StoreDiagram from '../components/StoreDiagram.server'
 import { features, learn, topics } from '../links'
 import '../site.css'
@@ -113,20 +113,17 @@ export default function Home({ data }: RouteProps<Module>) {
             <div>
               <h2>Render your page as data loads</h2>
               <p>
-                A reader can start browsing a book’s description while the reviews are still loading. With React Server
-                Components (RSC), you can render the book details on the server and use a client component for an
-                interactive “Save to list” button.
-              </p>
-              <p>
-                With Waypoint, it’s simple to deal with data loading. Give the managed component <code>Reviews</code>{' '}
-                its own loader and export a <code>Pending</code> component to show while the reviews load. That’s it.
+                React Server Components let you render the book details on the server alongside an interactive Save
+                button. Try saving the book while Waypoint loads reviews from our server. We’ve added a three-second
+                delay so you can see it happen.
               </p>
             </div>
-            <Code file="components/Reviews.tsx" />
+            <RenderingDemo book={data.books[1]!} />
             <div>
               <p>
-                Waypoint shows “Loading reviews…” while <code>getReviews()</code> resolves. Once the reviews are loaded,
-                Waypoint automatically updates your component with the new data.
+                A <a href={topics.components}>managed component</a> like <code>Reviews</code> has its own loader.
+                Rendering it loads the data without navigating. Export <code>Pending</code> to show a placeholder just
+                for the reviews.
               </p>
               <a href={topics.rendering}>Learn about progressive rendering →</a>
             </div>
