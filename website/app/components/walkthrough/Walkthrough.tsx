@@ -1,37 +1,48 @@
 import type { ReactNode } from 'react'
 
-import { useEffect, useRef, useState } from 'react'
+import type { Timeline } from './timeline'
 
-import { createWalkthrough } from './animation'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 
-export default function Walkthrough({ titles, children }: { titles: string[]; children: ReactNode }) {
+import { createWalkthrough } from './timeline'
+
+type Props = {
+  className: string
+  file: string
+  label: string
+  caption: string
+  routes: string[]
+  animate: (scene: HTMLElement) => Timeline
+  children: ReactNode
+}
+
+export default function Walkthrough({ className, file, label, caption: initial, routes, animate, children }: Props) {
+  const marker = useId()
   const scene = useRef<HTMLDivElement>(null)
   const player = useRef<ReturnType<typeof createWalkthrough> | null>(null)
   const [playing, setPlaying] = useState<boolean | null>(null)
-  const [caption, setCaption] = useState('The component renders the book list.')
+  const [caption, setCaption] = useState(initial)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scene.current) return
 
-    const walkthrough = createWalkthrough(scene.current, titles, setCaption, setPlaying)
+    const walkthrough = createWalkthrough(scene.current, animate(scene.current), setCaption, setPlaying)
     player.current = walkthrough
 
     return () => {
       player.current = null
       walkthrough.dispose()
     }
-  }, [titles])
-
-  const routes = ['return', 'data', ...titles]
+  }, [animate])
 
   return (
-    <figure className="loader-demo" aria-label="How a loader supplies data to a route">
+    <figure className={`walkthrough ${className}`} aria-label={label}>
       <figcaption>
         <span className="route-file">
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="m5 6-4 4 4 4m10-8 4 4-4 4M12 2 8 18" />
           </svg>
-          routes/books.tsx
+          {file}
         </span>
         <span className="step-caption" aria-live={playing ? 'off' : 'polite'}>
           {caption}
@@ -52,25 +63,20 @@ export default function Walkthrough({ titles, children }: { titles: string[]; ch
         </div>
       </figcaption>
 
-      <div className="loader-scene listing" ref={scene}>
+      <div className="walkthrough-scene listing" ref={scene}>
         {children}
         <svg className="routes" aria-hidden="true">
           <defs>
-            <marker id="loader-stop" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="5" refY="5">
+            <marker id={marker} viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="5" refY="5">
               <circle cx="5" cy="5" r="4" />
             </marker>
           </defs>
           {routes.map((route) => (
-            <path key={route} />
+            <path key={route} data-route={route} markerStart={`url(#${marker})`} markerEnd={`url(#${marker})`} />
           ))}
         </svg>
         {routes.map((route) => (
-          <span className="pulse" aria-hidden="true" key={route} />
-        ))}
-        {titles.map((title) => (
-          <span className="traveling-title" aria-hidden="true" key={title}>
-            {title}
-          </span>
+          <span className="pulse" aria-hidden="true" key={route} data-route={route} />
         ))}
       </div>
     </figure>

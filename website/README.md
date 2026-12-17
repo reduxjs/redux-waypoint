@@ -50,9 +50,11 @@ cookie and sets the document's language and color preference before first paint.
 Choosing Auto in the [theme switcher](app/components/ThemeSwitcher.tsx) clears the override
 and lets CSS follow the device.
 
-The homepage loader supplies the books for the [loader walkthrough](app/components/loader/LoaderDemo.server.tsx).
-The JSON and reading list render on the server. The [animation](app/components/loader/animation.ts)
-traces one book at a time through the example using that same markup. Replay makes no requests.
+The homepage loader supplies the books for both walkthroughs. The [loader animation](app/components/loader/animation.ts)
+traces each book into the reading list. The [action animation](app/components/actions/animation.ts) shows
+a form submission followed by automatic revalidation. Both reuse the server-rendered data and
+[playback controls](app/components/walkthrough/Walkthrough.tsx). Choosing a book or replaying a
+walkthrough makes no requests.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)

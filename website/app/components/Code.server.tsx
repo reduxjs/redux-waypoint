@@ -1,3 +1,5 @@
+import type { Book } from '../snippets/books'
+
 import { createHighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
@@ -27,6 +29,12 @@ function highlight(code: string, lang: 'tsx' | 'json', expressions: Record<strin
     return { start, end: start + expression.length, properties: { 'data-expression': name } }
   })
 
+  if (lang === 'json') {
+    // Removing the last book also removes the comma after the preceding object.
+    const comma = code.lastIndexOf(',\n')
+    if (comma >= 0) decorations.push({ start: comma, end: comma + 1, properties: { 'data-expression': 'separator' } })
+  }
+
   return highlighter.codeToHtml(code, {
     lang,
     decorations,
@@ -43,19 +51,38 @@ function highlight(code: string, lang: 'tsx' | 'json', expressions: Record<strin
 }
 
 // Keep the route type in the checked module and show just the prop in the walkthrough.
-const route = highlight(excerpt(books).replace(': RouteProps<Module>', ''), 'tsx', {
-  loader: 'loader()',
-  wait: 'await getBooks()',
-  result: 'return',
-  prop: 'data',
-  map: 'data.books.map',
-  title: 'book.title',
-})
+const routes = {
+  books: highlight(excerpt(books).replace(': RouteProps<Module>', ''), 'tsx', {
+    loader: 'loader()',
+    wait: 'await getBooks()',
+    result: 'return',
+    prop: 'data',
+    map: 'data.books.map',
+    title: 'book.title',
+  }),
+  unread: highlight(excerpt(unread).replace(': Props', ''), 'tsx', {
+    loader: 'loader()',
+    wait: 'getUnreadBooks()',
+    action: 'markRead: action',
+    handler: 'handler',
+    save: 'markBookAsRead',
+    input: 'input.id',
+    prop: 'data',
+    map: 'data.books.map',
+    form: 'actions.markRead',
+    field: 'value={id} />',
+  }),
+}
 
-export function BooksCode({ result }: { result: string }) {
+export function BooksCode({ file, books }: { file: keyof typeof routes; books: Book[] }) {
+  // Keep one object per line so each input can be traced to its list item.
+  const rows = books.map(({ id, title }) => `    { "id": ${id}, "title": ${JSON.stringify(title)} }`)
+  const result = `{\n  "books": [\n${rows.join(',\n')}\n  ]\n}`
+  const ids = Object.fromEntries(books.map(({ id }) => [`id-${id}`, `"id": ${id}`]))
+
   return (
     <>
-      <div className="route-source" dangerouslySetInnerHTML={{ __html: route }} />
+      <div className="route-source" dangerouslySetInnerHTML={{ __html: routes[file] }} />
       <div className="loader-result">
         <h3>
           Loader result
@@ -63,14 +90,13 @@ export function BooksCode({ result }: { result: string }) {
             …
           </span>
         </h3>
-        <div dangerouslySetInnerHTML={{ __html: highlight(result, 'json') }} />
+        <div dangerouslySetInnerHTML={{ __html: highlight(result, 'json', file === 'unread' ? ids : {}) }} />
       </div>
     </>
   )
 }
 
 const examples = {
-  'routes/unread.tsx': highlight(excerpt(unread), 'tsx'),
   'components/Reviews.tsx': highlight(excerpt(reviews), 'tsx'),
 }
 

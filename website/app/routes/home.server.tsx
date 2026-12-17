@@ -3,6 +3,7 @@ import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
 import { documentAttributes } from '@reduxjs/waypoint'
 
 import { site, siteName, socialMeta } from '../../shared/metadata'
+import ActionDemo from '../components/actions/ActionDemo.server'
 import Code from '../components/Code.server'
 import LoaderDemo from '../components/loader/LoaderDemo.server'
 import MapIllustration from '../components/MapIllustration.server'
@@ -94,19 +95,15 @@ export default function Home({ data }: RouteProps<Module>) {
             <div>
               <h2>Keep your UI in sync with your data</h2>
               <p>
-                Each book on your unread list has a “Mark as read” button. Clicking it sends the book’s ID to the{' '}
-                <code>markRead</code> server action.
-              </p>
-              <p>
-                Pass the action to Waypoint’s <code>&lt;Form&gt;</code> and include the ID as a hidden field. The form
-                works even before JavaScript loads.
+                Try marking a book as read. <code>&lt;Form&gt;</code> sends its ID to the <code>markRead</code> server
+                action.
               </p>
             </div>
-            <Code file="routes/unread.tsx" />
+            <ActionDemo books={data.books} />
             <div>
               <p>
-                By default, once the action saves the change, Waypoint reruns the route’s loader. The book disappears
-                from the unread list without you having to update component state.
+                By default, Waypoint reruns the loader when the action succeeds. The list and unread count update
+                together without extra component state or a manual refresh.
               </p>
               <a href={topics.actions}>Learn about actions →</a>
             </div>

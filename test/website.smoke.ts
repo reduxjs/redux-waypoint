@@ -40,6 +40,54 @@ function checkMetadata(html: string, url: string) {
   return description
 }
 
+/** Both examples should expose their source, data and book list before hydration. */
+function checkWalkthroughs(html: string) {
+  const books = [
+    { id: 1, title: 'Eversion' },
+    { id: 2, title: 'Chasm City' },
+    { id: 3, title: 'Revelation Space' },
+  ]
+
+  function walkthrough(id: string) {
+    const section = html.split(`<section id="${id}">`)[1]?.split('</section>')[0]
+    assert.ok(section, id)
+    const [source, result] = [...section.matchAll(/<pre\b[^>]*>[\s\S]*?<\/pre>/g)].map(([pre]) =>
+      pre.replace(/<[^>]+>/g, ''),
+    )
+    assert.ok(source && result, id)
+    assert.match(source, /data\.books\.map/)
+    assert.doesNotMatch(source, /RouteProps|: Props/)
+    assert.deepEqual(JSON.parse(result), { books })
+
+    const titles = [...section.matchAll(/<span class="book">([\s\S]*?)<\/span>/g)].map(([row]) =>
+      row.replace(/<[^>]+>/g, ''),
+    )
+    assert.deepEqual(
+      titles,
+      books.map((book) => book.title),
+    )
+    const marker = section.match(/<marker id="([^"]+)"/)?.[1]
+    assert.ok(marker && section.includes(`url(#${marker})`), id)
+    return { source, section, marker }
+  }
+
+  const loader = walkthrough('loaders')
+  assert.match(loader.source, /return \{ books: await getBooks\(\) \}/)
+  assert.match(loader.source, /\{book\.title\}/)
+
+  const actions = walkthrough('actions')
+  assert.notEqual(actions.marker, loader.marker)
+  assert.match(actions.source, /return \{ books: await getUnreadBooks\(\) \}/)
+  assert.match(actions.source, /return markBookAsRead\(input\.id\)/)
+  assert.match(actions.source, /action=\{actions\.markRead\}/)
+  assert.match(actions.source, /type="hidden" name="id" value=\{id\}/)
+  assert.doesNotMatch(actions.section, /<form\b/)
+  for (const { id, title } of books) {
+    assert.ok(actions.section.includes(`data-book="${id}"`))
+    assert.ok(actions.section.includes(`aria-label="Mark ${title} as read"`))
+  }
+}
+
 test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
   const index = await readFile(new URL('sitemap-index.xml', docs), 'utf8')
   assert.ok(index.includes(`<loc>${site}/docs/sitemap-0.xml</loc>`))
@@ -68,34 +116,12 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     checkMetadata(html, `${site}/`)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
-    assert.equal(html.match(/<pre\b/g)?.length, 4)
+    assert.equal(html.match(/<pre\b/g)?.length, 5)
     assert.match(html, /--shiki-light/)
     assert.match(html, /--shiki-dark/)
     assert.doesNotMatch(html, /localhost:4321|declare function/)
 
-    // The whole example should be readable without running the animation or hydrating React.
-    const demo = html.match(/<section id="loaders">([\s\S]*?)<\/section>/)?.[1]
-    assert.ok(demo)
-    const [source, result] = [...demo.matchAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/g)].map(([pre]) =>
-      pre.replace(/<[^>]+>/g, ''),
-    )
-    assert.ok(source && result)
-    assert.match(source, /return \{ books: await getBooks\(\) \}/)
-    assert.match(source, /data\.books\.map/)
-    assert.match(source, /\{book\.title\}/)
-    assert.doesNotMatch(source, /RouteProps/)
-
-    const books = [
-      { id: 1, title: 'Eversion' },
-      { id: 2, title: 'Chasm City' },
-      { id: 3, title: 'Revelation Space' },
-    ]
-    assert.deepEqual(JSON.parse(result), { books })
-    const titles = [...demo.matchAll(/<li>(.*?)<\/li>/gs)].map(([row]) => row.replace(/<[^>]+>/g, ''))
-    assert.deepEqual(
-      titles,
-      books.map((book) => book.title),
-    )
+    checkWalkthroughs(html)
 
     const logo = await fetch(new URL('/redux-waypoint-compass.svg', origin))
     assert.equal(await logo.text(), await readFile(new URL('../shared/public/redux-waypoint-compass.svg', app), 'utf8'))
