@@ -10,9 +10,17 @@
   .live-status {
     margin-right: auto;
     font-variant-numeric: tabular-nums;
+    color: var(--muted);
+
+    strong {
+      font-size: 1rem;
+      line-height: 1.35;
+      text-wrap: balance;
+    }
   }
 
   fieldset {
+    flex-shrink: 0;
     margin: 0;
     padding: 0;
     border: none;
@@ -79,6 +87,7 @@
   }
 
   .reload-reviews {
+    flex-shrink: 0;
     display: flex;
     gap: 0.5rem;
     align-items: center;
@@ -615,8 +624,9 @@
 }
 
 /* Reserve the status line before the timer switches to a longer response summary. */
-@container (width < 28rem) {
-  .rendering-demo .live-status {
+@container (width < 24rem) {
+  .rendering-demo [role='status'] {
+    display: block;
     min-height: 2lh;
   }
 }

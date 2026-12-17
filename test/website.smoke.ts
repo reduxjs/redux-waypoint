@@ -102,6 +102,7 @@ function checkExamples(html: string) {
   assert.match(rendering, /<h3>Chasm City<\/h3>/)
   assert.match(rendering, /Alastair Reynolds/)
   assert.match(rendering, /Save to list/)
+  assert.match(rendering, /<figcaption>.*Live demo on a Waypoint server.*<\/figcaption>/s)
   assert.match(rendering, /role="status">Ready to load reviews/)
   assert.match(rendering, /Server delay/)
   assert.match(rendering, /Reload reviews/)

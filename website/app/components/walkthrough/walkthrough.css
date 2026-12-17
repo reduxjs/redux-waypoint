@@ -51,7 +51,7 @@
 }
 
 .step-caption,
-.live-status {
+.live-status strong {
   color: var(--ink);
   display: flex;
   align-items: center;
