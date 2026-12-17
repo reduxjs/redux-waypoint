@@ -1,5 +1,6 @@
 @import '../shared/tokens.css';
 @import '../shared/plex.css';
+@import './components/loader/loader.css';
 
 body {
   margin: 0;

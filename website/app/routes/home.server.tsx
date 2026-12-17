@@ -4,6 +4,7 @@ import { documentAttributes } from '@reduxjs/waypoint'
 
 import { site, siteName, socialMeta } from '../../shared/metadata'
 import Code from '../components/Code.server'
+import LoaderDemo from '../components/loader/LoaderDemo.server'
 import MapIllustration from '../components/MapIllustration.server'
 import { Footer, Header } from '../components/Navigation.server'
 import StoreDiagram from '../components/StoreDiagram.server'
@@ -16,7 +17,14 @@ const title = `${siteName} | Full-stack React, powered by Redux.`
 const description = 'Build React apps with routing, server-side data loading, and a Redux store that’s ready to use.'
 
 export function loader({ context }: LoaderArgs) {
-  return { theme: String(context.get(documentAttributes).html?.['data-theme'] ?? 'system') }
+  const theme = String(context.get(documentAttributes).html?.['data-theme'] ?? 'system')
+  const books = [
+    { id: 1, title: 'Eversion' },
+    { id: 2, title: 'Chasm City' },
+    { id: 3, title: 'Revelation Space' },
+  ]
+
+  return { theme, books }
 }
 
 export default function Home({ data }: RouteProps<Module>) {
@@ -69,14 +77,14 @@ export default function Home({ data }: RouteProps<Module>) {
               <h2>Data loading built into your routes</h2>
               <p>
                 Define a <code>loader</code> alongside your route component. Waypoint runs it on the server and passes
-                the result to the component as a prop.
+                the result to the component as the <code>data</code> prop.
               </p>
             </div>
-            <Code file="routes/books.tsx" />
+            <LoaderDemo books={data.books} />
             <div>
               <p>
-                Waypoint automatically sends the book list to the browser. When you navigate away and come back,
-                Waypoint runs the loader again and updates the list without reloading the page.
+                When you navigate away and come back, Waypoint runs the loader again and updates the list without
+                reloading the page.
               </p>
               <a href={topics.loaders}>Learn about loaders →</a>
             </div>

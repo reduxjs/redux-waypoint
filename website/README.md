@@ -47,8 +47,12 @@ keep the production canonical URLs and set `noindex` on the homepage and docs.
 [`routes.ts`](app/routes.ts) registers the [home route](app/routes/home.server.tsx).
 It renders on the server. [Request middleware](app/middleware.server.ts) reads the theme
 cookie and sets the document's language and color preference before first paint.
-The [theme switcher](app/components/ThemeSwitcher.tsx) is the only interactive component.
-Choosing Auto clears the override and lets CSS follow the device.
+Choosing Auto in the [theme switcher](app/components/ThemeSwitcher.tsx) clears the override
+and lets CSS follow the device.
+
+The homepage loader supplies the books for the [loader walkthrough](app/components/loader/LoaderDemo.server.tsx).
+The JSON and reading list render on the server. The [animation](app/components/loader/animation.ts)
+traces one book at a time through the example using that same markup. Replay makes no requests.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)

@@ -7,17 +7,29 @@ import unread from '../snippets/unread.tsx?raw'
 
 const highlighter = await createHighlighterCore({
   engine: createJavaScriptRegexEngine(),
-  langs: [import('shiki/langs/tsx.mjs')],
+  langs: [import('shiki/langs/tsx.mjs'), import('shiki/langs/json.mjs')],
   themes: [import('shiki/themes/github-light-default.mjs'), import('shiki/themes/github-dark-default.mjs')],
 })
 
-/** Highlight once per server module. The surrounding declarations only exist for the TypeScript check. */
-function highlight(source: string) {
-  const excerpt = source.split('// Excerpt')[1]?.split('// End')[0]?.trim()
-  if (!excerpt) throw new Error('Missing homepage code excerpt')
+function excerpt(source: string) {
+  const code = source.split('// Excerpt')[1]?.split('// End')[0]?.trim()
+  if (!code) throw new Error('Missing homepage code excerpt')
 
-  return highlighter.codeToHtml(excerpt, {
-    lang: 'tsx',
+  return code
+}
+
+/** Give the walkthrough stable targets even when an expression spans several Shiki tokens. */
+function highlight(code: string, lang: 'tsx' | 'json', expressions: Record<string, string> = {}) {
+  const decorations = Object.entries(expressions).map(([name, expression]) => {
+    const start = code.indexOf(expression)
+    if (start < 0) throw new Error(`Missing expression in homepage example: ${expression}`)
+
+    return { start, end: start + expression.length, properties: { 'data-expression': name } }
+  })
+
+  return highlighter.codeToHtml(code, {
+    lang,
+    decorations,
     themes: { light: 'github-light-default', dark: 'github-dark-default' },
     defaultColor: false,
     tabindex: false,
@@ -30,10 +42,36 @@ function highlight(source: string) {
   })
 }
 
+// Keep the route type in the checked module and show just the prop in the walkthrough.
+const route = highlight(excerpt(books).replace(': RouteProps<Module>', ''), 'tsx', {
+  loader: 'loader()',
+  wait: 'await getBooks()',
+  result: 'return',
+  prop: 'data',
+  map: 'data.books.map',
+  title: 'book.title',
+})
+
+export function BooksCode({ result }: { result: string }) {
+  return (
+    <>
+      <div className="route-source" dangerouslySetInnerHTML={{ __html: route }} />
+      <div className="loader-result">
+        <h3>
+          Loader result
+          <span className="waiting" aria-hidden="true">
+            …
+          </span>
+        </h3>
+        <div dangerouslySetInnerHTML={{ __html: highlight(result, 'json') }} />
+      </div>
+    </>
+  )
+}
+
 const examples = {
-  'routes/books.tsx': highlight(books),
-  'routes/unread.tsx': highlight(unread),
-  'components/Reviews.tsx': highlight(reviews),
+  'routes/unread.tsx': highlight(excerpt(unread), 'tsx'),
+  'components/Reviews.tsx': highlight(excerpt(reviews), 'tsx'),
 }
 
 export default function Code({ file }: { file: keyof typeof examples }) {

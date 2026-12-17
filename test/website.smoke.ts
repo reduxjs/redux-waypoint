@@ -68,10 +68,34 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     checkMetadata(html, `${site}/`)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
-    assert.equal(html.match(/<pre\b/g)?.length, 3)
+    assert.equal(html.match(/<pre\b/g)?.length, 4)
     assert.match(html, /--shiki-light/)
     assert.match(html, /--shiki-dark/)
     assert.doesNotMatch(html, /localhost:4321|declare function/)
+
+    // The whole example should be readable without running the animation or hydrating React.
+    const demo = html.match(/<section id="loaders">([\s\S]*?)<\/section>/)?.[1]
+    assert.ok(demo)
+    const [source, result] = [...demo.matchAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/g)].map(([pre]) =>
+      pre.replace(/<[^>]+>/g, ''),
+    )
+    assert.ok(source && result)
+    assert.match(source, /return \{ books: await getBooks\(\) \}/)
+    assert.match(source, /data\.books\.map/)
+    assert.match(source, /\{book\.title\}/)
+    assert.doesNotMatch(source, /RouteProps/)
+
+    const books = [
+      { id: 1, title: 'Eversion' },
+      { id: 2, title: 'Chasm City' },
+      { id: 3, title: 'Revelation Space' },
+    ]
+    assert.deepEqual(JSON.parse(result), { books })
+    const titles = [...demo.matchAll(/<li>(.*?)<\/li>/gs)].map(([row]) => row.replace(/<[^>]+>/g, ''))
+    assert.deepEqual(
+      titles,
+      books.map((book) => book.title),
+    )
 
     const logo = await fetch(new URL('/redux-waypoint-compass.svg', origin))
     assert.equal(await logo.text(), await readFile(new URL('../shared/public/redux-waypoint-compass.svg', app), 'utf8'))

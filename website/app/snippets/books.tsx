@@ -1,14 +1,10 @@
 import type { RouteProps } from '@reduxjs/waypoint'
-import type { ReactNode } from 'react'
 
 type Module = typeof import('./books')
-type BookRecord = { id: string }
 
-declare function getBooks(): Promise<BookRecord[]>
-declare function BookList(props: {
-  children: ReactNode
-}): ReactNode
-declare function Book(props: { book: BookRecord }): ReactNode
+export type Book = { id: number; title: string }
+
+declare function getBooks(): Promise<Book[]>
 
 // Excerpt
 export async function loader() {
@@ -17,10 +13,10 @@ export async function loader() {
 
 export default function Books({ data }: RouteProps<Module>) {
   return (
-    <BookList>
+    <ul>
       {data.books.map((book) => (
-        <Book key={book.id} book={book} />
+        <li key={book.id}>{book.title}</li>
       ))}
-    </BookList>
+    </ul>
   )
 }
