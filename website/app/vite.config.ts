@@ -1,7 +1,10 @@
 import { cloudflare } from '@reduxjs/waypoint-cloudflare'
 import { waypoint } from '@reduxjs/waypoint-vite'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
+
+import { compilePost } from './blog/compile'
 
 // Managed modules cannot be imported as raw assets. Only the RSC highlighter needs this excerpt.
 const reviews = readFileSync(new URL('./components/rendering/Reviews.tsx', import.meta.url), 'utf8')
@@ -9,16 +12,32 @@ const reviews = readFileSync(new URL('./components/rendering/Reviews.tsx', impor
   ?.split('// End')[0]
   ?.trim()
 
+const blog = fileURLToPath(new URL('../../blog', import.meta.url))
 const preview = process.env.WAYPOINT_PREVIEW === 'true'
 
 export default defineConfig(({ mode }) => ({
   environments: { rsc: { define: { __REVIEWS_EXCERPT__: JSON.stringify(reviews) } } },
+  resolve: { alias: { '@blog': blog } },
   publicDir: '../shared/public',
   define: { 'import.meta.env.WAYPOINT_PREVIEW': preview },
   // Workspace checks replace built packages while the site may be running.
   server: { watch: { ignored: ['**/packages/*/dist/**'] } },
   plugins: [
     waypoint(),
+    {
+      name: 'blog-posts',
+      applyToEnvironment: (environment) => environment.name === 'rsc',
+      configureServer(server) {
+        // The blog lives outside the app root. Watch the directory so new files invalidate the glob too.
+        server.watcher.add(blog)
+      },
+      async transform(source, id) {
+        if (!id.endsWith('.md?post')) return
+
+        const post = await compilePost(id.slice(0, -'?post'.length), source)
+        return `export default ${JSON.stringify(post)}`
+      },
+    },
     mode === 'cloudflare' &&
       cloudflare({
         name: 'redux-waypoint',

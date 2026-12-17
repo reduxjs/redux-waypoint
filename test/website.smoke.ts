@@ -181,6 +181,7 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     assert.doesNotMatch(document, /Mira Chen|Sam Ortiz/)
     const html = document.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     checkMetadata(html, `${site}/`)
+    assert.match(html, /<a href="\/blog">Blog<\/a>/)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
     assert.equal(html.match(/<pre\b/g)?.length, 8)
@@ -223,5 +224,24 @@ test('the homepage serves its content and theme, and the docs link back to it', 
 
     const invalid = await fetch(origin, { headers: { cookie: 'waypoint-theme=unknown' } })
     assert.match(await invalid.text(), /<html [^>]*data-theme="system"/)
+  })
+})
+
+test('the blog serves its metadata, shared navigation and a 404 for missing posts', async () => {
+  await withBuiltExample(app, async (origin) => {
+    const response = await fetch(origin + '/blog', { headers: { cookie: 'waypoint-theme=light' } })
+    assert.equal(response.status, 200)
+
+    const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    checkMetadata(html, `${site}/blog`)
+    assert.match(html, /<html [^>]*data-theme="light"/)
+    assert.match(html, /<h1[^>]*>Blog<\/h1>/)
+    assert.match(html, /<a class="wordmark" href="\/"/)
+    assert.match(html, /<a href="\/docs\/getting-started\/introduction\/">Docs<\/a>/)
+
+    // README.md is an authoring guide and can never be a post.
+    const missing = await fetch(origin + '/blog/README')
+    assert.equal(missing.status, 404)
+    assert.match(await missing.text(), /<h1>Post not found<\/h1>/)
   })
 })

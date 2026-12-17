@@ -3,14 +3,22 @@
 @import './components/walkthrough/walkthrough.css';
 @import './components/actions/actions.css';
 @import './components/rendering/rendering.css';
+@import './blog/blog.css';
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
   margin: 0;
   color: var(--text);
   background: var(--paper);
   font-family: var(--font-body);
   font-size: 1.125rem;
   line-height: 1.55;
+}
+
+main {
+  flex: 1;
 }
 
 :focus-visible {
@@ -335,7 +343,8 @@ code,
   font-family: var(--font-code);
 }
 
-p code {
+p code,
+.prose :not(pre) > code {
   font-size: 0.88em;
   color: var(--ink);
   background: var(--tint);
