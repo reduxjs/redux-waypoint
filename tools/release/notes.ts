@@ -72,15 +72,25 @@ export function releaseSummary(changelog: string, version: string): string {
 }
 
 /** Render from the release commit alone, without re-querying GitHub for history or labels. */
-export function renderReleaseBody(repo: string, version: string, changelog: string, notes?: string): string {
+export function renderReleaseBody(
+  repo: string,
+  version: string,
+  changelog: string,
+  notes?: string,
+  expectedPrevious?: string,
+): string {
   const section = releaseSection(changelog, version)
   const comparison = section.match(/^\[Compare changes\]\(.*\/compare\/v([\d.]+)\.\.\.v([\d.]+)\)$/m)
   const previous = comparison?.[1]
-  if (
-    version !== '0.9.0' &&
-    (!isStableVersion(previous) || !semver.lt(previous, version) || comparison?.[2] !== version)
-  ) {
+  if (version === '0.9.0') {
+    if (comparison) throw new Error('The first public release has no previous tag.')
+  } else if (!isStableVersion(previous) || !semver.lt(previous, version) || comparison?.[2] !== version) {
     throw new Error(`Missing or incorrect comparison for ${version} in CHANGELOG.md.`)
+  }
+
+  // An edited comparison must not turn a minor or major release into a patch that can omit editorial notes.
+  if (expectedPrevious !== undefined && (previous ?? '0.0.0') !== expectedPrevious) {
+    throw new Error(`Expected the changelog for ${version} to follow ${expectedPrevious}.`)
   }
 
   if (notes !== undefined) checkNotes(notes, version)
