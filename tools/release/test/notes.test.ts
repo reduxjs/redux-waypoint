@@ -54,9 +54,9 @@ test('requires finished notes for the initial release, minors and majors', () =>
   expect(requiresNotes('0.10.0', '0.9.1')).toBe(true)
   expect(requiresNotes('1.0.0', '0.9.1')).toBe(true)
 
-  expect(() => renderReleaseBody(repo, '0.9.0', initial)).toThrow('.releases/0.9.0.md')
+  expect(() => renderReleaseBody(repo, '0.9.0', initial)).toThrow('.github/releases/0.9.0.md')
   const next = addRelease(patch, repo, '0.10.0', '0.9.1', date, [])
-  expect(() => renderReleaseBody(repo, '0.10.0', next)).toThrow('.releases/0.10.0.md')
+  expect(() => renderReleaseBody(repo, '0.10.0', next)).toThrow('.github/releases/0.10.0.md')
 })
 
 test('rejects unfinished drafts even for an opt-in patch announcement', () => {
@@ -71,7 +71,7 @@ test('rejects unfinished drafts even for an opt-in patch announcement', () => {
     'Intro.\n\n## Highlights',
     '## Empty\n\n## Next\n\nDetails.',
   ]) {
-    expect(() => renderReleaseBody(repo, '0.9.1', patch, unfinished)).toThrow('.releases/0.9.1.md')
+    expect(() => renderReleaseBody(repo, '0.9.1', patch, unfinished)).toThrow('.github/releases/0.9.1.md')
   }
 })
 

@@ -28,7 +28,7 @@ checks the files and lockfile, commits, pushes and opens a `Release vX.Y.Z` PR a
 
 ## Changelog and release notes
 
-The first release has a short introduction. After that, the [changelog](../CHANGELOG.md)
+The first release has a short introduction. After that, the [changelog](../../CHANGELOG.md)
 lists merged PRs and direct commits since the previous version tag. PRs keep their
 titles. The first matching category below wins. Use `skip-changelog` to omit a PR.
 Contributors don't need to label PRs or write release entries.
@@ -44,7 +44,7 @@ Contributors don't need to label PRs or write release entries.
 | Other Changes    | Unmatched or missing labels and direct commits   |
 
 Routine patches use a summary of the categories in the changelog. For an editorial
-announcement, edit `.releases/X.Y.Z.md`. Explain the highlights and any migration
+announcement, edit `.github/releases/X.Y.Z.md`. Explain the highlights and any migration
 steps, use whatever headings fit, and remove all authoring comments and unused
 sections. Existing notes are preserved. The renderer adds the links automatically.
 

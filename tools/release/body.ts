@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 
-import { renderReleaseBody } from './notes.ts'
+import { notesPath, renderReleaseBody } from './notes.ts'
 import { repository } from './repository.ts'
 import { isStableVersion, packageVersion, readPackages } from './versions.ts'
 
@@ -12,7 +12,7 @@ export function releaseBody(expected: string) {
 
   const repo = process.env.GITHUB_REPOSITORY ?? repository().base
   const changelog = readFileSync('CHANGELOG.md', 'utf8')
-  const path = `.releases/${version}.md`
+  const path = notesPath(version)
   const notes = existsSync(path) ? readFileSync(path, 'utf8') : undefined
   return renderReleaseBody(repo, version, changelog, notes)
 }

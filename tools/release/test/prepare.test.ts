@@ -84,6 +84,7 @@ test('previews a release without changing files, refs, commits or GitHub', async
   expect(output()).not.toContain('Local work outside main')
   expect(localGit('rev-parse', 'HEAD')).toBe(head)
   expect(output()).toContain('0.9.0 -> 0.10.0')
+  expect(output()).toContain('.github/releases/0.10.0.md')
   expect(output()).toContain('CHANGELOG.md')
   expect(output()).toContain('## [0.10.0]')
   expect(output()).toContain('Update examples')
@@ -112,7 +113,7 @@ test('prepares the initial release locally at a detached main commit and renders
   expect(checkLockfile).toHaveBeenCalledOnce()
   expect(() => releaseBody('release/v0.9.0')).toThrow('authoring comments')
   expect(() => releaseBody('0.9.1')).toThrow('Expected all packages')
-  writeFileSync('.releases/0.9.0.md', 'Welcome to Waypoint!\n')
+  writeFileSync('.github/releases/0.9.0.md', 'Welcome to Waypoint!\n')
   expect(releaseBody('release/v0.9.0')).toContain('Welcome to Waypoint!')
 })
 
@@ -126,7 +127,7 @@ test('the initial release PR links both files without collecting pre-release his
   const body = commands.at(-1)?.at(-1)
   expect(body).toContain('first public release')
   expect(body).toContain('new/project/blob/release/v0.9.0/CHANGELOG.md')
-  expect(body).toContain('new/project/blob/release/v0.9.0/.releases/0.9.0.md')
+  expect(body).toContain('new/project/blob/release/v0.9.0/.github/releases/0.9.0.md')
 })
 
 test('a patch from a fork targets the parent and commits only the changelog and manifests', async () => {
@@ -141,7 +142,7 @@ test('a patch from a fork targets the parent and commits only the changelog and 
   expect(localGit('diff', '--name-only', 'HEAD^')).toBe(
     'CHANGELOG.md\npackages/core/package.json\npackages/server/package.json',
   )
-  expect(existsSync('.releases/0.9.1.md')).toBe(false)
+  expect(existsSync('.github/releases/0.9.1.md')).toBe(false)
   expect(releaseBody('0.9.1')).toContain('includes 1 change')
   expect(gh).toHaveBeenLastCalledWith(
     'pr',
@@ -161,8 +162,8 @@ test('a patch from a fork targets the parent and commits only the changelog and 
 
 test('an editorial patch preserves work written in advance and refuses to restart on an existing branch', async () => {
   const { upstream } = workspace()
-  mkdirSync('.releases')
-  const path = '.releases/0.9.1.md'
+  mkdirSync('.github/releases', { recursive: true })
+  const path = '.github/releases/0.9.1.md'
   const notes = '## A closer look\n\nSome hand-authored text.\n'
   writeFileSync(path, notes)
   localGit('add', path)
@@ -211,7 +212,7 @@ test('checks the push destination when origin fetches upstream and pushes to a f
     'https://github.com/person/project.git',
     'refs/heads/release/v0.9.1',
   )
-  expect(readFileSync('.releases/0.9.1.md', 'utf8')).toContain('## Highlights')
+  expect(readFileSync('.github/releases/0.9.1.md', 'utf8')).toContain('## Highlights')
 })
 
 test('refuses to branch if upstream moves while GitHub changes are collected', async () => {

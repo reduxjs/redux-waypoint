@@ -2,10 +2,11 @@ import type { Change } from './changes.ts'
 import type { Package } from './versions.ts'
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 import { addRelease, releaseSection } from './changelog.ts'
 import { checkLockfile, gh, git } from './commands.ts'
-import { notesDraft, releaseSummary, renderReleaseBody, requiresNotes } from './notes.ts'
+import { notesDraft, notesPath, releaseSummary, renderReleaseBody, requiresNotes } from './notes.ts'
 import { checkAvailable, checkClean, releaseHistory } from './repository.ts'
 import { packageVersion, readPackages, updateVersion } from './versions.ts'
 
@@ -34,7 +35,7 @@ function planFiles(release: Release, withNotes: boolean) {
   const files = packages.map((pkg) => ({ path: pkg.path, contents: updateVersion(pkg, version) }))
   files.push({ path: 'CHANGELOG.md', contents: changelog })
 
-  const path = `.releases/${version}.md`
+  const path = notesPath(version)
   const existing = existsSync(path)
   const editorial = existing || withNotes || requiresNotes(version, previous)
   if (editorial && !existing) files.push({ path, contents: notesDraft(version) })
@@ -62,7 +63,7 @@ function preview(release: Release, plan: ReturnType<typeof planFiles>) {
 function writeFiles(plan: ReturnType<typeof planFiles>, version: string) {
   const paths: string[] = []
   for (const { path, contents } of plan.files) {
-    if (path === plan.notes) mkdirSync('.releases', { recursive: true })
+    if (path === plan.notes) mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, contents, { flag: path === plan.notes ? 'wx' : 'w' })
     paths.push(path)
   }

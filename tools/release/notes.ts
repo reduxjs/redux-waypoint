@@ -4,6 +4,10 @@ import semver from 'semver'
 import { releaseSection } from './changelog.ts'
 import { isStableVersion } from './versions.ts'
 
+export function notesPath(version: string) {
+  return `.github/releases/${version}.md`
+}
+
 export function requiresNotes(version: string, previous: string | undefined): boolean {
   return !previous || semver.diff(previous, version) !== 'patch'
 }
@@ -29,7 +33,7 @@ export function notesDraft(version: string): string {
 
 /** A heading can introduce subsections. Only a sibling, a parent or the end of the document closes it. */
 function checkNotes(notes: string, version: string) {
-  const file = `.releases/${version}.md`
+  const file = notesPath(version)
   if (notes.includes('<!--')) throw new Error(`Remove authoring comments from ${file}.`)
 
   const blocks = new MarkdownIt('commonmark')
@@ -80,7 +84,7 @@ export function renderReleaseBody(repo: string, version: string, changelog: stri
   }
 
   if (notes !== undefined) checkNotes(notes, version)
-  else if (requiresNotes(version, previous)) throw new Error(`Expected release notes in .releases/${version}.md.`)
+  else if (requiresNotes(version, previous)) throw new Error(`Expected release notes in ${notesPath(version)}.`)
 
   const base = `https://github.com/${repo}`
   const links = [`[Full changelog](${base}/blob/v${version}/CHANGELOG.md)`]
