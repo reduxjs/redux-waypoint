@@ -41,6 +41,7 @@ test('an active client graph keeps its bindings during failed config resolution 
     const plugins = waypoint({ routes })
     const config: InlineConfig = {
       root: app,
+      cacheDir: 'node_modules/.vite',
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: sourceAliases },
@@ -105,6 +106,7 @@ test('an existing client graph protects route and component sources when a direc
     await symlink(join(app, 'first'), current, 'junction')
     server = await createServer({
       root: app,
+      cacheDir: 'node_modules/.vite',
       configFile: false,
       logLevel: 'silent',
       plugins: [waypoint({ routesDir: 'current/pages', componentsDir: 'current/cards' })],

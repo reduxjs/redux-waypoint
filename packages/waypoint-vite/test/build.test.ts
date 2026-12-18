@@ -782,6 +782,7 @@ test('development guards new route and component sources before discovery regist
   await Promise.all([mkdir(cards, { recursive: true }), mkdir(pages, { recursive: true })])
   const server = await createServer({
     root: app,
+    cacheDir: 'node_modules/.vite',
     configFile: false,
     logLevel: 'silent',
     plugins: [waypoint({ componentsDir: 'ui/cards', routesDir: 'ui/pages' })],
@@ -821,6 +822,8 @@ test('development rebinds an ordinary component when it gains or loses a loader'
 
   const server = await createServer({
     root: app,
+    // Vite otherwise uses the enclosing package's cache for these temporary apps.
+    cacheDir: 'node_modules/.vite',
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
@@ -846,14 +849,22 @@ test('development rebinds an ordinary component when it gains or loses a loader'
 
     await heading().toBe('Ordinary')
 
-    await writeFile(
-      file,
+    // Binding changes restart Vite. Wait for the replacement listener before making requests against its module graph.
+    async function editComponent(source: string) {
+      const previousListener = server.httpServer
+      await writeFile(file, source)
+      await expect
+        .poll(() => server.httpServer !== previousListener && server.httpServer?.listening, { timeout: 12_000 })
+        .toBe(true)
+    }
+
+    await editComponent(
       "export function loader() { return { title: 'Managed' } }; export default function Title({data}) { return <h1>{data.title}</h1> }",
     )
 
     await heading().toBe('Managed')
 
-    await writeFile(file, ordinary)
+    await editComponent(ordinary)
 
     await heading().toBe('Ordinary')
   } finally {
@@ -891,6 +902,7 @@ test('development lets the browser load a component only while it exports a load
 
   const server = await createServer({
     root: app,
+    cacheDir: 'node_modules/.vite',
     configFile: false,
     logLevel: 'silent',
     resolve: { alias: sourceAliases },
