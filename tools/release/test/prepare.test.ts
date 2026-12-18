@@ -15,7 +15,7 @@ function localGit(...args: string[]) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: 'pipe' }).trimEnd()
 }
 
-/** Exercise real branches, commits and file changes. Only GitHub and the pnpm install are simulated. */
+/** Exercise real branches, commits and file changes without network access or a maintainer's signing key. */
 function workspace(version = '0.9.0') {
   const original = process.cwd()
   const directory = mkdtempSync(join(tmpdir(), 'waypoint-release-'))
@@ -53,11 +53,17 @@ function workspace(version = '0.9.0') {
     branch: '',
     pr: '',
   }
+  const sign = vi.fn()
   vi.mocked(git).mockImplementation((...args) => {
     if (args[0] === 'ls-remote') {
       if (args.includes('--heads')) return upstream.branch
       expect(args[1]).toBe('https://github.com/new/project.git')
       return [`${upstream.main}\trefs/heads/main`, ...upstream.tags].join('\n')
+    }
+    if (args[0] === 'commit') {
+      expect(args).toContain('-S')
+      sign()
+      return localGit(...args.filter((arg) => arg !== '-S'))
     }
     if (args[0] === 'push') return ''
     return localGit(...args)
@@ -71,7 +77,7 @@ function workspace(version = '0.9.0') {
   })
 
   vi.stubEnv('GITHUB_REPOSITORY', 'new/project')
-  return { upstream, previous, target, output: () => log.mock.calls.flat().join('\n') }
+  return { upstream, previous, target, sign, output: () => log.mock.calls.flat().join('\n') }
 }
 
 test('previews a release without changing files, refs, commits or GitHub', async () => {
@@ -239,4 +245,17 @@ test('a failed lockfile check keeps the local branch for recovery without commit
   expect(localGit('rev-parse', 'HEAD')).toBe(target)
   expect(localGit('status', '--porcelain')).toContain('CHANGELOG.md')
   expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
+})
+
+test('a signing failure leaves the release staged without pushing or opening a PR', async () => {
+  const { sign, target } = workspace()
+  sign.mockImplementation(() => {
+    throw new Error('Signing failed')
+  })
+
+  await expect(main(['patch'])).rejects.toThrow('Signing failed')
+  expect(localGit('rev-parse', 'HEAD')).toBe(target)
+  expect(localGit('diff', '--cached', '--name-only')).toContain('CHANGELOG.md')
+  expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
+  expect(vi.mocked(gh).mock.calls.some(([, action]) => action === 'create')).toBe(false)
 })

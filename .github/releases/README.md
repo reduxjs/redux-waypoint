@@ -23,8 +23,9 @@ Add `--local` to create the release branch and prepare the files for editing
 without committing, pushing or opening a PR.
 
 The default command creates `release/vX.Y.Z`, updates all five packages together,
-checks the files and lockfile, commits, pushes and opens a `Release vX.Y.Z` PR against
-`main`. Review and edit the generated files on that branch before merging.
+checks the files and lockfile, signs the commit with `git commit -S`, pushes and
+opens a `Release vX.Y.Z` PR against `main`. Configure a Git signing key before
+running it. Review and edit the generated files on that branch before merging.
 
 ## Changelog and release notes
 
@@ -60,9 +61,12 @@ on the existing branch. For a remote-only branch, use
 `git switch --track origin/release/vX.Y.Z`. Preparation stops if the branch or PR
 already exists.
 
+If signing fails, Git leaves the files staged and the CLI stops before pushing.
+Fix the signing issue and retry with `git commit -S -m "Release vX.Y.Z"`.
+
 Review the diff and finish any missing edits. After a failed check, run
 `pnpm install --lockfile-only --frozen-lockfile --ignore-scripts` and preview the
-release body again. As with `--local`, commit the release files with the subject
+release body again. As with `--local`, sign the release commit with the subject
 `Release vX.Y.Z` and run `git push -u origin release/vX.Y.Z`. If the PR is missing,
 open it against `main` with that title and links to the changelog and any editorial
 notes on the branch.

@@ -112,7 +112,7 @@ export function prepare(release: Release, options: Options) {
 
   const title = `Release v${version}`
   git('add', '--', ...paths)
-  git('commit', '-m', title, '--', ...paths)
+  git('commit', '-S', '-m', title, '--', ...paths)
   git('push', '--set-upstream', 'origin', branch)
   console.log(openPullRequest(release, branch, title, summary, plan.notes))
 }
