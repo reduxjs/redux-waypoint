@@ -49,21 +49,34 @@ export function releaseSection(changelog: string, version: string) {
   return section
 }
 
-export function addRelease(
-  changelog: string,
-  repo: string,
-  version: string,
-  previous: string | undefined,
-  date: string,
-  changes: Change[],
-): string {
+/** Compare with main immediately before the release landed, even for a multi-commit rebase. */
+export function validateReleaseBase(changelog: string, version: string, base: string) {
+  if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('Expected the full commit SHA of main before the release.')
+
+  const section = releaseSection(changelog, version)
+  const markers = section.match(/^<!-- Changes through .*$/gm)
+  if (markers?.length !== 1 || markers[0] !== `<!-- Changes through ${base} -->`) {
+    throw new Error(`Refresh the changelog for ${version}. It must cover changes through ${base}.`)
+  }
+}
+
+export interface ReleaseChanges {
+  base: string
+  target: string
+  version: string
+  previous?: string
+  changes: Change[]
+}
+
+export function addRelease(changelog: string, release: ReleaseChanges, date: string): string {
+  const { version, previous, changes, target } = release
   if (!/^# Changelog\s*$/m.test(changelog)) throw new Error('Expected a # Changelog heading in CHANGELOG.md.')
   if (changelog.split(/^## /m).some((section) => section.startsWith(`[${version}]`))) {
     throw new Error(`CHANGELOG.md already contains an entry for ${version}.`)
   }
 
-  const base = `https://github.com/${repo}`
-  const sections = [`## [${version}] - ${date}`]
+  const base = `https://github.com/${release.base}`
+  const sections = [`## [${version}] - ${date}`, `<!-- Changes through ${target} -->`]
   if (previous) {
     sections.push(...changeSections(changes), `[Compare changes](${base}/compare/v${previous}...v${version})`)
   } else {
@@ -72,7 +85,7 @@ export function addRelease(
 
   // Insert before the first release, leaving the preamble and earlier entries intact.
   const first = changelog.search(/^## \[/m)
-  const release = sections.join('\n\n')
-  if (first === -1) return `${changelog.trimEnd()}\n\n${release}\n`
-  return changelog.slice(0, first) + release + '\n\n' + changelog.slice(first)
+  const section = sections.join('\n\n')
+  if (first === -1) return `${changelog.trimEnd()}\n\n${section}\n`
+  return changelog.slice(0, first) + section + '\n\n' + changelog.slice(first)
 }

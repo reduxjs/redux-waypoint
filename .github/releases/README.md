@@ -53,13 +53,42 @@ On the release branch, run `pnpm --silent release:body X.Y.Z` with the chosen ve
 to check the package versions and preview the final GitHub Release body. It rejects
 unfinished drafts. Commit any edits to the PR.
 
+## If main advances before merging
+
+Each changelog entry records the last commit it covers in a hidden `Changes through`
+comment. On the release branch, check it against the current tip of `main`. In a
+fork, substitute `upstream` for `origin`.
+
+```sh
+git fetch origin main
+pnpm --silent release:body X.Y.Z --base "$(git rev-parse FETCH_HEAD)"
+```
+
+If the changelog is stale, commit your edits to the release branch first. Preview
+the same version from the updated `main` commit, then switch back to the PR.
+
+```sh
+git switch --detach FETCH_HEAD
+pnpm release X.Y.Z --dry-run
+git switch -
+```
+
+Update only that version's section in `CHANGELOG.md` from the preview. Keep any
+manual edits, include the new entries and copy the updated comment. Leave
+`.github/releases/X.Y.Z.md` in place. Repeat the check, then sign and push the
+changelog update to the existing PR. Merging `main` alone won't refresh the list.
+
+When validating a merged release, pass the SHA of `main` immediately **before**
+the release landed to `--base`. For a push containing just the release PR, use
+the push event's `before` SHA. This also works when GitHub rebases multiple commits.
+
 ## Resuming an interrupted release
 
 Check `git status` and look for the release branch and PR before starting again.
 If no branch was created, fix the reported problem and retry. Otherwise, continue
 on the existing branch. For a remote-only branch, use
-`git switch --track origin/release/vX.Y.Z`. Preparation stops if the branch or PR
-already exists.
+`git switch --track origin/release/vX.Y.Z`. Only `--dry-run` can preview a version
+whose branch or PR already exists.
 
 If signing fails, Git leaves the files staged and the CLI stops before pushing.
 Fix the signing issue and retry with `git commit -S -m "Release vX.Y.Z"`.

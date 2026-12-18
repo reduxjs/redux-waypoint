@@ -1,4 +1,4 @@
-import type { Change } from './changes.ts'
+import type { ReleaseChanges } from './changelog.ts'
 import type { Package } from './versions.ts'
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,15 +10,10 @@ import { notesDraft, notesPath, releaseSummary, renderReleaseBody, requiresNotes
 import { checkAvailable, checkClean, releaseHistory } from './repository.ts'
 import { packageVersion, readPackages, updateVersion } from './versions.ts'
 
-interface Release {
-  base: string
+interface Release extends ReleaseChanges {
   origin: string
-  target: string
-  previous?: string
   previousCommit?: string
-  version: string
   packages: Package[]
-  changes: Change[]
 }
 
 interface Options {
@@ -28,10 +23,10 @@ interface Options {
 }
 
 function planFiles(release: Release, withNotes: boolean) {
-  const { base, previous, version, changes, packages } = release
+  const { previous, version, packages } = release
   const date = new Date().toISOString().slice(0, 10)
   const current = readFileSync('CHANGELOG.md', 'utf8')
-  const changelog = addRelease(current, base, version, previous, date, changes)
+  const changelog = addRelease(current, release, date)
   const files = packages.map((pkg) => ({ path: pkg.path, contents: updateVersion(pkg, version) }))
   files.push({ path: 'CHANGELOG.md', contents: changelog })
 
@@ -88,7 +83,8 @@ function openPullRequest(release: Release, branch: string, title: string, summar
 export function prepare(release: Release, options: Options) {
   const { base, target, version } = release
   const branch = `release/v${version}`
-  checkAvailable(base, release.origin, branch, version)
+  // A preview from updated main lets maintainers refresh a pending PR without touching its branch.
+  if (!options.dryRun) checkAvailable(base, release.origin, branch, version)
 
   const plan = planFiles(release, options.notes)
   const summary = releaseSummary(plan.changelog, version)

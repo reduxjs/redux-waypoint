@@ -2,10 +2,12 @@ import type { Change } from '../changes'
 
 import { expect, test } from 'vitest'
 
-import { addRelease } from '../changelog'
+import { addRelease, validateReleaseBase } from '../changelog'
 
 const repo = 'owner/waypoint'
 const date = '2026-12-17'
+const target = 'a'.repeat(40)
+const initial = { base: repo, version: '0.9.0', target, changes: [] }
 const pull: Change = {
   number: 42,
   title: 'Improve form validation',
@@ -16,9 +18,11 @@ const pull: Change = {
 }
 
 test('the first public release omits development history', () => {
-  expect(addRelease('# Changelog\n', repo, '0.9.0', undefined, date, [pull])).toBe(`# Changelog
+  expect(addRelease('# Changelog\n', { ...initial, changes: [pull] }, date)).toBe(`# Changelog
 
 ## [0.9.0] - 2026-12-17
+
+<!-- Changes through ${target} -->
 
 Initial public release of Redux Waypoint.
 
@@ -36,8 +40,11 @@ test('inserts a new release without reformatting previous entries or duplicating
     url: 'https://example.com/commit',
   }
 
-  const changelog = addRelease(intro + old, repo, '0.9.1', '0.9.0', date, [commit, pull])
+  const release = { base: repo, target, version: '0.9.1', previous: '0.9.0', changes: [commit, pull] }
+  const changelog = addRelease(intro + old, release, date)
   expect(changelog).toBe(`${intro}## [0.9.1] - 2026-12-17
+
+<!-- Changes through ${target} -->
 
 ### Features
 
@@ -52,7 +59,23 @@ test('inserts a new release without reformatting previous entries or duplicating
 ${old}`)
 
   const edited = changelog.replace('Improve form validation', 'Clarify error messages')
-  expect(() => addRelease(edited, repo, '0.9.1', '0.9.0', date, [pull])).toThrow(/already contains/)
+  expect(() => addRelease(edited, release, date)).toThrow(/already contains/)
+})
+
+test('checks the exact main commit recorded for the requested version and rejects ambiguous history', () => {
+  const first = addRelease('# Changelog\n', initial, date)
+  const next = { ...initial, previous: '0.9.0', version: '0.9.1', target: 'b'.repeat(40) }
+  const changelog = addRelease(first, next, date)
+  const marker = `<!-- Changes through ${next.target} -->`
+
+  validateReleaseBase(changelog, '0.9.1', next.target)
+  expect(() => validateReleaseBase(changelog, '0.9.1', target)).toThrow('Refresh the changelog')
+  expect(() => validateReleaseBase(changelog, '0.9.1', 'HEAD')).toThrow('full commit SHA')
+
+  for (const replacement of ['', '<!-- Changes through invalid -->', marker + '\n' + marker]) {
+    const edited = changelog.replace(marker, replacement)
+    expect(() => validateReleaseBase(edited, '0.9.1', next.target)).toThrow('Refresh the changelog')
+  }
 })
 
 test('classifies each change once in category order, regardless of label order', () => {
@@ -74,7 +97,11 @@ test('classifies each change once in category order, regardless of label order',
     number: index + 1,
   }))
 
-  const changelog = addRelease('# Changelog\n', repo, '0.10.0', '0.9.0', date, changes)
+  const changelog = addRelease(
+    '# Changelog\n',
+    { base: repo, target, version: '0.10.0', previous: '0.9.0', changes },
+    date,
+  )
   const outline = changelog.match(/^### .+|^- \w+/gm)
   expect(outline).toEqual([
     '### Breaking Changes',

@@ -234,6 +234,47 @@ test('refuses to branch if upstream moves while GitHub changes are collected', a
   expect(localGit('branch', '--show-current')).toBe('main')
 })
 
+test('rejects an incomplete changelog when another commit reached main before the release merged', async () => {
+  const { target } = workspace()
+  await main(['patch'])
+  expect(releaseBody('release/v0.9.1', target)).toContain('includes 1 change')
+
+  localGit('switch', 'main')
+  localGit('commit', '--allow-empty', '-m', 'Land a late fix')
+  const before = localGit('rev-parse', 'HEAD')
+  localGit('merge', '--no-ff', '--no-edit', 'release/v0.9.1')
+
+  expect(() => releaseBody('release/v0.9.1', before)).toThrow('Refresh the changelog')
+})
+
+test('previews the updated changelog from main while the PR is open and preserves editorial notes', async () => {
+  const { upstream, output } = workspace()
+  await main(['patch', '--notes'])
+  const path = '.github/releases/0.9.1.md'
+  const notes = 'A hand-written announcement.\n'
+  writeFileSync(path, notes)
+  localGit('commit', '-am', 'Finish the announcement')
+  upstream.pr = 'https://github.com/new/project/pull/12'
+
+  localGit('switch', 'main')
+  localGit('commit', '--allow-empty', '-m', 'Update the guide')
+  upstream.main = localGit('rev-parse', 'HEAD')
+  await main(['0.9.1', '--dry-run'])
+  expect(output()).toContain('Update the guide')
+  expect(output()).toContain('Update examples')
+  expect(output()).toContain(`<!-- Changes through ${upstream.main} -->`)
+  expect(localGit('status', '--porcelain')).toBe('')
+
+  localGit('switch', 'release/v0.9.1')
+  expect(() => releaseBody('0.9.1', upstream.main)).toThrow('Refresh the changelog')
+
+  const [entry] = output().match(/^## \[0\.9\.1\][\s\S]*?^\[Compare changes\].*$/m) ?? []
+  expect(entry).toBeDefined()
+  writeFileSync('CHANGELOG.md', `# Changelog\n\n${entry}\n`)
+  expect(readFileSync(path, 'utf8')).toBe(notes)
+  expect(releaseBody('0.9.1', upstream.main)).toContain(notes)
+})
+
 test('a failed lockfile check keeps the local branch for recovery without committing or pushing', async () => {
   const { target } = workspace()
   vi.mocked(checkLockfile).mockImplementation(() => {

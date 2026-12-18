@@ -5,20 +5,37 @@ import { notesDraft, releaseSummary, renderReleaseBody, requiresNotes } from '..
 
 const repo = 'owner/waypoint'
 const date = '2026-12-17'
-const initial = addRelease('# Changelog\n', repo, '0.9.0', undefined, date, [])
-const patch = addRelease(initial, repo, '0.9.1', '0.9.0', date, [
-  { title: 'Document the adapter', sha: 'abcdef12345', url: 'https://example.com', labels: ['documentation'] },
-  { title: 'Refresh dependencies', sha: '12345abcdef', url: 'https://example.com', labels: ['dependencies'] },
-])
+const target = 'a'.repeat(40)
+const initial = addRelease('# Changelog\n', { base: repo, target, version: '0.9.0', changes: [] }, date)
+const release = { base: repo, target, version: '0.9.1', previous: '0.9.0' }
+const patch = addRelease(
+  initial,
+  {
+    ...release,
+    changes: [
+      { title: 'Document the adapter', sha: 'abcdef12345', url: 'https://example.com', labels: ['documentation'] },
+      { title: 'Refresh dependencies', sha: '12345abcdef', url: 'https://example.com', labels: ['dependencies'] },
+    ],
+  },
+  date,
+)
 
 test('a routine patch summarizes only its own categories, using the current repository for links', () => {
-  const changelog = addRelease(patch, repo, '0.9.2', '0.9.1', date, [
-    { title: 'Fix routing', sha: 'abcde123456', url: 'https://example.com', labels: ['bug'] },
-  ])
+  const changelog = addRelease(
+    patch,
+    {
+      ...release,
+      version: '0.9.2',
+      previous: '0.9.1',
+      changes: [{ title: 'Fix routing', sha: 'abcde123456', url: 'https://example.com', labels: ['bug'] }],
+    },
+    date,
+  )
   const body = renderReleaseBody('new-owner/new-name', '0.9.1', changelog)
 
   expect(body).toContain('Redux Waypoint 0.9.1 includes documentation and internal changes.')
   expect(body).not.toContain('bug fixes')
+  expect(body).not.toContain('<!--')
   expect(body).toContain('https://github.com/new-owner/new-name/blob/v0.9.1/CHANGELOG.md')
   expect(body).toContain('https://github.com/new-owner/new-name/compare/v0.9.0...v0.9.1')
   expect(body).toContain('https://github.com/new-owner/new-name/graphs/contributors')
@@ -27,9 +44,14 @@ test('a routine patch summarizes only its own categories, using the current repo
 })
 
 test('a patch of unlabeled changes reports the count without implying a bug fix', () => {
-  const changelog = addRelease(initial, repo, '0.9.1', '0.9.0', date, [
-    { title: 'Refresh examples', sha: '12345abcdef', url: 'https://example.com', labels: [] },
-  ])
+  const changelog = addRelease(
+    initial,
+    {
+      ...release,
+      changes: [{ title: 'Refresh examples', sha: '12345abcdef', url: 'https://example.com', labels: [] }],
+    },
+    date,
+  )
   expect(releaseSummary(changelog, '0.9.1')).toBe('Redux Waypoint 0.9.1 includes 1 change.')
 })
 
@@ -55,7 +77,7 @@ test('requires finished notes for the initial release, minors and majors', () =>
   expect(requiresNotes('1.0.0', '0.9.1')).toBe(true)
 
   expect(() => renderReleaseBody(repo, '0.9.0', initial)).toThrow('.github/releases/0.9.0.md')
-  const next = addRelease(patch, repo, '0.10.0', '0.9.1', date, [])
+  const next = addRelease(patch, { ...release, version: '0.10.0', previous: '0.9.1', changes: [] }, date)
   expect(() => renderReleaseBody(repo, '0.10.0', next)).toThrow('.github/releases/0.10.0.md')
 })
 
