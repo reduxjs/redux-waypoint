@@ -1,0 +1,127 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to verify without publishing
+        type: string
+        required: true
+
+permissions: {}
+
+# Serialize different versions too. A retry must see the latest dist-tag left by any earlier run.
+concurrency:
+  group: npm-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository_id == '1469348439'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      packages: ${{ steps.plan.outputs.packages }}
+      missing: ${{ steps.plan.outputs.missing }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'release' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          fetch-depth: 0
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: release
+        run: node tools/release/automation.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # pack:check builds once, packs with pnpm and exercises the resulting tarballs.
+      - run: pnpm pack:check
+      - id: plan
+        run: node tools/release/plan.ts
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_SHA: ${{ steps.release.outputs.commit }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: github.event_name == 'release' && steps.plan.outputs.missing != ''
+        with:
+          name: tarballs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tarballs/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' && needs.build.outputs.version != '0.9.0' && needs.build.outputs.missing != ''
+    environment: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - *node
+      - &tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/tarballs
+      - &npm
+        run: node tools/release/npm-cli.ts
+        env:
+          BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
+      - run: node tools/release/publish.ts publish
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          MISSING_PACKAGES: ${{ needs.build.outputs.missing }}
+
+  bootstrap:
+    needs: build
+    if: github.event_name == 'release' && needs.build.outputs.version == '0.9.0' && needs.build.outputs.missing != ''
+    environment: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *checkout
+      - *node
+      - *tarballs
+      - *npm
+      - run: node tools/release/publish.ts stage
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          MISSING_PACKAGES: ${{ needs.build.outputs.missing }}
+          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+
+  verify:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node tools/release/registry.ts
+        env:
+          RELEASE_PACKAGES: ${{ needs.build.outputs.packages }}
