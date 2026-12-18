@@ -207,6 +207,9 @@ catalogs:
     '@types/react-dom':
       specifier: 19.3.0
       version: 19.3.0
+    '@types/semver':
+      specifier: 7.8.0
+      version: 7.8.0
     '@vitejs/plugin-rsc':
       specifier: 0.5.39
       version: 0.5.39
@@ -255,6 +258,9 @@ catalogs:
     rsc-html-stream:
       specifier: ~0.0.8
       version: 0.0.8
+    semver:
+      specifier: 7.8.6
+      version: 7.8.6
     shiki:
       specifier: 4.6.1
       version: 4.6.1
@@ -299,6 +305,12 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      '@types/semver':
+        specifier: 'catalog:'
+        version: 7.8.0
+      markdown-it:
+        specifier: 'catalog:'
+        version: 15.0.3
       oxfmt:
         specifier: 'catalog:'
         version: 0.79.0
@@ -308,6 +320,9 @@ importers:
       publint:
         specifier: 'catalog:'
         version: 0.3.25
+      semver:
+        specifier: 'catalog:'
+        version: 7.8.6
       tsdown:
         specifier: 'catalog:'
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.0.2)
@@ -2401,6 +2416,9 @@ packages:
 
   '@types/sax@1.2.7':
     resolution: {integrity: sha512-rO73L89PJxeYM3s3pPPjiPgVVcymqU490g0YO5n5By0k2Erzj6tay/4lr1CHAAU4JyOWd1rpQ8bCf6cZfHU96A==}
+
+  '@types/semver@7.8.0':
+    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
@@ -5425,6 +5443,8 @@ snapshots:
   '@types/sax@1.2.7':
     dependencies:
       '@types/node': 24.19.2
+
+  '@types/semver@7.8.0': {}
 
   '@types/unist@2.0.11': {}
 

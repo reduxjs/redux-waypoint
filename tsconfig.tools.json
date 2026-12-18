@@ -18,6 +18,7 @@
     "packages/*/test/**/*.ts",
     "test/*.ts",
     "tools/docs-typecheck/*.ts",
+    "tools/release/**/*.ts",
     "test/type-boundaries/*.ts"
   ]
 }
