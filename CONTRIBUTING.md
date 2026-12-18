@@ -35,3 +35,6 @@ The canonical README is `packages/waypoint/README.md`. GitHub displays it
 through the relative symlink at `.github/README.md`. Edit the package copy.
 On Windows, enable Git symlink support and Windows Developer Mode when
 recreating the link. Its Git index mode must be `120000`.
+
+Maintainers can follow the [release guide](.github/releases/README.md) to prepare a
+release PR and review the changelog and GitHub Release notes.
