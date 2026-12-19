@@ -1,0 +1,61 @@
+name: Draft GitHub Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/*/package.json', 'CHANGELOG.md']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    # The repository ID survives the organization transfer and excludes forks.
+    if: github.repository_id == '1469348439'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      body: ${{ steps.release.outputs.body }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: release
+        run: node tools/release/automation.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  draft:
+    needs: validate
+    if: needs.validate.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - run: node tools/release/draft.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_BODY: ${{ needs.validate.outputs.body }}

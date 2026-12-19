@@ -8,8 +8,17 @@
     "redux",
     "routing"
   ],
+  "homepage": "https://waypoint.reduxjs.org/",
+  "bugs": {
+    "url": "https://github.com/reduxjs/redux-waypoint/issues"
+  },
   "license": "MIT",
   "author": "Tim Dorr",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reduxjs/redux-waypoint.git",
+    "directory": "packages/waypoint"
+  },
   "files": [
     "dist",
     "presets",
@@ -65,6 +74,10 @@
     },
     "./tsconfig.json": "./presets/tsconfig.json",
     "./tsconfig.node.json": "./presets/tsconfig.node.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "tsdown",

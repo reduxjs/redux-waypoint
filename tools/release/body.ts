@@ -7,7 +7,7 @@ import { repository } from './repository.ts'
 import { isStableVersion, packageVersion, readPackages } from './versions.ts'
 
 /** At the merged commit, use the release PR's head branch or an explicit expected version. */
-export function releaseBody(expected: string, base?: string) {
+export function releaseBody(expected: string, base?: string, expectedPrevious?: string) {
   const version = expected.replace(/^release\/v/, '')
   if (!isStableVersion(version)) throw new Error('Expected X.Y.Z or release/vX.Y.Z.')
   if (packageVersion(readPackages()) !== version) throw new Error(`Expected all packages at ${version}.`)
@@ -18,7 +18,7 @@ export function releaseBody(expected: string, base?: string) {
   const repo = process.env.GITHUB_REPOSITORY ?? repository().base
   const path = notesPath(version)
   const notes = existsSync(path) ? readFileSync(path, 'utf8') : undefined
-  return renderReleaseBody(repo, version, changelog, notes)
+  return renderReleaseBody(repo, version, changelog, notes, expectedPrevious)
 }
 
 if (import.meta.main) {
