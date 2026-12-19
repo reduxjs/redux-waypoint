@@ -37,8 +37,8 @@ test.each(['0.9.0', 'v0.9', 'v0.9.1-rc.0', 'v0.9.1+build', 'v01.2.3', 'refs/tags
   expect(() => releaseVersion(name)).toThrow('Invalid release tag')
 })
 
-test('rejects a fork, the previous owner, a private repository or the placeholder version', () => {
-  expect(() => authorizeRelease('timdorr/redux-waypoint', tag, sha, event)).toThrow('Only reduxjs')
+test('rejects a fork, a different owner, a private repository or the placeholder version', () => {
+  expect(() => authorizeRelease('other-owner/redux-waypoint', tag, sha, event)).toThrow('Only reduxjs')
   expect(() => authorizeRelease(repo, 'v0.0.0', sha, event)).toThrow('placeholder')
 
   for (const data of [

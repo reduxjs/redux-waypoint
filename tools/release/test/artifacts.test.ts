@@ -73,9 +73,9 @@ test('inspects the five packed packages and hashes their exact bytes in dependen
   }
 })
 
-test('rejects a fork or the pre-transfer repository, a version mismatch and unexpected public packages', () => {
+test('rejects a different repository owner, a version mismatch and unexpected public packages', () => {
   workspace()
-  expect(() => inspectArtifacts('timdorr/redux-waypoint', version)).toThrow(repository)
+  expect(() => inspectArtifacts('other-owner/redux-waypoint', version)).toThrow(repository)
   expect(() => inspectArtifacts(repository, '1.0.0')).toThrow('Expected all packages')
 
   mkdirSync('packages/extra')
