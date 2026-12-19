@@ -5,7 +5,7 @@ import { relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from 'unist-util-visit'
 
-export const repository = 'https://github.com/timdorr/redux-waypoint'
+export const repository = 'https://github.com/reduxjs/redux-waypoint'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 

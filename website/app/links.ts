@@ -1,7 +1,7 @@
 const docs = import.meta.env.DEV ? 'http://localhost:4321/docs/' : '/docs/'
 const concepts = docs + 'getting-started/core-concepts/'
 
-export const repository = 'https://github.com/timdorr/redux-waypoint'
+export const repository = 'https://github.com/reduxjs/redux-waypoint'
 
 export const learn = {
   'Getting Started': docs + 'getting-started/introduction/',
