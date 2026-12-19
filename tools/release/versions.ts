@@ -62,6 +62,9 @@ export function nextVersion(current: string, selection: string): string {
   if (!semver.gt(version, current)) {
     throw new Error(`Release version ${version} must be greater than ${current}.`)
   }
+  if (current === '0.0.0' && version !== '0.9.0') {
+    throw new Error('Use pnpm release 0.9.0 for the initial public release.')
+  }
 
   return version
 }

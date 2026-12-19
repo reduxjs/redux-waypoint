@@ -32,11 +32,11 @@ export async function main(args: string[]) {
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
-    options: { 'dry-run': { type: 'boolean' }, local: { type: 'boolean' }, notes: { type: 'boolean' } },
+    options: { 'dry-run': { type: 'boolean' }, notes: { type: 'boolean' } },
   })
   const [selection] = positionals
   if (positionals.length > 1 || (!selection && !process.stdin.isTTY)) {
-    throw new Error('Usage: pnpm release <patch|minor|major|X.Y.Z> [--dry-run] [--local] [--notes]')
+    throw new Error('Usage: pnpm release <patch|minor|major|X.Y.Z> [--dry-run] [--notes]')
   }
 
   const dryRun = !!values['dry-run']
@@ -51,14 +51,7 @@ export async function main(args: string[]) {
   const changes = history.previousCommit ? collectChanges(base, history.previousCommit, history.target) : []
 
   const version = requested ?? nextVersion(current, await prompt(current, history.previous, changes.length))
-  if (!history.previous && version !== '0.9.0') {
-    throw new Error('Use pnpm release 0.9.0 for the initial public release.')
-  }
-
-  prepare(
-    { base, origin, ...history, packages, changes, version },
-    { dryRun, local: !!values.local, notes: !!values.notes },
-  )
+  prepare({ base, origin, ...history, packages, changes, version }, { dryRun, notes: !!values.notes })
 }
 
 if (import.meta.main) {

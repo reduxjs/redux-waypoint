@@ -92,7 +92,6 @@ export function validateRelease(version: string, before: string, sha: string): s
 
   const previous = previousVersion(before)
   nextVersion(previous, version)
-  if (previous === '0.0.0' && version !== '0.9.0') throw new Error('Expected 0.9.0 for the first public release.')
 
   const body = releaseBody(version, before, previous)
   const title = `# Redux Waypoint ${version}`

@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 import { addRelease, releaseSection } from './changelog.ts'
-import { checkLockfile, gh, git } from './commands.ts'
-import { notesDraft, notesPath, releaseSummary, renderReleaseBody, requiresNotes } from './notes.ts'
+import { checkLockfile, git } from './commands.ts'
+import { notesDraft, notesPath, renderReleaseBody, requiresNotes } from './notes.ts'
 import { checkAvailable, checkClean, releaseHistory } from './repository.ts'
 import { packageVersion, readPackages, updateVersion } from './versions.ts'
 
@@ -18,7 +18,6 @@ interface Release extends ReleaseChanges {
 
 interface Options {
   dryRun: boolean
-  local: boolean
   notes: boolean
 }
 
@@ -55,7 +54,7 @@ function preview(release: Release, plan: ReturnType<typeof planFiles>) {
   }
 }
 
-function writeFiles(plan: ReturnType<typeof planFiles>, version: string) {
+function stageFiles(plan: ReturnType<typeof planFiles>, version: string) {
   const paths: string[] = []
   for (const { path, contents } of plan.files) {
     if (path === plan.notes) mkdirSync(dirname(path), { recursive: true })
@@ -65,19 +64,8 @@ function writeFiles(plan: ReturnType<typeof planFiles>, version: string) {
 
   if (packageVersion(readPackages()) !== version) throw new Error('Package versions do not match the release.')
   checkLockfile()
-  git('diff', '--check', 'HEAD', '--', ...paths)
-  return paths
-}
-
-function openPullRequest(release: Release, branch: string, title: string, summary: string, notes?: string) {
-  const { base, origin } = release
-  const head = base === origin ? branch : `${origin.split('/')[0]}:${branch}`
-  const url = `https://github.com/${origin}/blob/${branch}`
-  const links = [`[Changelog](${url}/CHANGELOG.md)`]
-  if (notes) links.push(`[Editorial release notes](${url}/${notes})`)
-
-  const body = `${summary}\n\n${links.join(' · ')}`
-  return gh('pr', 'create', '--repo', base, '--base', 'main', '--head', head, '--title', title, '--body', body)
+  git('add', '--', ...paths)
+  git('diff', '--cached', '--check', '--', ...paths)
 }
 
 export function prepare(release: Release, options: Options) {
@@ -87,7 +75,6 @@ export function prepare(release: Release, options: Options) {
   if (!options.dryRun) checkAvailable(base, release.origin, branch, version)
 
   const plan = planFiles(release, options.notes)
-  const summary = releaseSummary(plan.changelog, version)
   if (options.dryRun) return preview(release, plan)
 
   // Recheck after the prompt and GitHub requests. Never reset or reuse a partially prepared branch.
@@ -98,17 +85,9 @@ export function prepare(release: Release, options: Options) {
 
   checkClean()
   git('switch', '-c', branch, target)
-  const paths = writeFiles(plan, version)
+  stageFiles(plan, version)
 
-  if (plan.notes) console.log(`Review ${plan.notes} and remove authoring comments and unused sections before merging.`)
-  if (options.local) {
-    console.log(`Prepared ${branch}. Review and commit the changes when ready.`)
-    return
-  }
-
-  const title = `Release v${version}`
-  git('add', '--', ...paths)
-  git('commit', '-S', '-m', title, '--', ...paths)
-  git('push', '--set-upstream', 'origin', branch)
-  console.log(openPullRequest(release, branch, title, summary, plan.notes))
+  console.log(`Staged ${branch} locally. Review CHANGELOG.md.`)
+  if (plan.notes) console.log(`Finish ${plan.notes} and remove authoring comments and unused sections.`)
+  console.log('Run pnpm release:publish when ready to sign, push and open the release PR.')
 }
