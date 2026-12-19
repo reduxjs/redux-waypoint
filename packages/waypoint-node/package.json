@@ -1,6 +1,6 @@
 {
   "name": "@reduxjs/waypoint-node",
-  "version": "0.0.0",
+  "version": "0.9.0",
   "description": "Node HTTP adapter for Fetch request handlers",
   "keywords": [
     "node",
