@@ -37,7 +37,7 @@ test('links to unpublished documentation files on GitHub', async () => {
     { fileURL },
   )
 
-  const docs = 'https://github.com/timdorr/redux-waypoint/blob/main/docs'
+  const docs = 'https://github.com/reduxjs/redux-waypoint/blob/main/docs'
   expect(code).toContain(`href="${docs}/README.md#where-to-start"`)
   expect(code).toContain(`href="${docs}/inventory.md"`)
   expect(code).toContain(`href="${docs}/contributing.md#set-up-the-repository"`)
@@ -51,7 +51,7 @@ test('links to repository files and directories on GitHub, including literal rou
     { fileURL },
   )
 
-  const repository = 'https://github.com/timdorr/redux-waypoint'
+  const repository = 'https://github.com/reduxjs/redux-waypoint'
   expect(code).toContain(`href="${repository}/blob/main/CONTRIBUTING.md#setup"`)
   expect(code).toContain(`href="${repository}/blob/main/examples/file-routing/routes/books/%5BbookId%5D/index.tsx#L2"`)
   expect(code).toContain(`href="${repository}/tree/main/examples"`)
@@ -67,7 +67,7 @@ test('offers the starter ZIP on the site and keeps ordinary example links on Git
   )
 
   expect(code).toContain('href="/docs/downloads/waypoint-outfitters.zip"')
-  expect(code).toContain('href="https://github.com/timdorr/redux-waypoint/blob/main/examples/storefront/README.md"')
+  expect(code).toContain('href="https://github.com/reduxjs/redux-waypoint/blob/main/examples/storefront/README.md"')
 })
 
 test('leaves images, web URLs, email, and local fragments alone', async () => {
