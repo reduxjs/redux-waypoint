@@ -7,6 +7,7 @@ import { expect, onTestFinished, test, vi } from 'vitest'
 import { releaseBody } from '../body'
 import { checkLockfile, gh, git } from '../commands'
 import { main } from '../index'
+import { publishReleasePR } from '../pull-request'
 import { packageVersion, readPackages } from '../versions'
 
 vi.mock('../commands', () => ({ gh: vi.fn(), git: vi.fn(), checkLockfile: vi.fn() }))
@@ -68,16 +69,17 @@ function workspace(version = '0.9.0') {
     if (args[0] === 'push') return ''
     return localGit(...args)
   })
+  const createPR = vi.fn(() => 'https://github.com/new/project/pull/12')
   vi.mocked(gh).mockImplementation((command, action) => {
     if (command === 'repo') return JSON.stringify({ nameWithOwner: 'new/project', parent: null })
     if (command === 'api') return '[[]]'
     if (action === 'list') return upstream.pr
-    if (action === 'create') return 'https://github.com/new/project/pull/12'
+    if (action === 'create') return createPR()
     throw new Error(`Unexpected gh command: ${command} ${action}`)
   })
 
   vi.stubEnv('GITHUB_REPOSITORY', 'new/project')
-  return { upstream, previous, target, sign, output: () => log.mock.calls.flat().join('\n') }
+  return { upstream, previous, target, sign, createPR, output: () => log.mock.calls.flat().join('\n') }
 }
 
 test('previews a release without changing files, refs, commits or GitHub', async () => {
@@ -103,13 +105,19 @@ test('previews a release without changing files, refs, commits or GitHub', async
   expect(vi.mocked(gh).mock.calls.some(([, action]) => action === 'create')).toBe(false)
 })
 
-test('prepares the initial release locally at a detached main commit and renders finished notes offline', async () => {
-  const { target } = workspace('0.0.0')
+test('stages the initial release locally from a detached main commit and leaves the draft for editing', async () => {
+  const { target, output, sign } = workspace('0.0.0')
   localGit('switch', '--detach')
-  await main(['0.9.0', '--local'])
+  await main(['0.9.0'])
 
   expect(localGit('branch', '--show-current')).toBe('release/v0.9.0')
   expect(localGit('rev-parse', 'HEAD')).toBe(target)
+  expect(localGit('diff', '--cached', '--name-only')).toBe(
+    '.github/releases/0.9.0.md\nCHANGELOG.md\npackages/core/package.json\npackages/server/package.json',
+  )
+  expect(output()).toContain('pnpm release:publish')
+  expect(sign).not.toHaveBeenCalled()
+  expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
   expect(packageVersion(readPackages())).toBe('0.9.0')
   expect(readFileSync('CHANGELOG.md', 'utf8')).toContain('Initial public release of Redux Waypoint.')
   expect(vi.mocked(gh).mock.calls.map(([command, action]) => [command, action])).toEqual([
@@ -124,9 +132,19 @@ test('prepares the initial release locally at a detached main commit and renders
 })
 
 test('the initial release PR links both files without collecting pre-release history', async () => {
-  workspace('0.0.0')
+  const { sign } = workspace('0.0.0')
   await expect(main(['patch'])).rejects.toThrow('initial public release')
   await main(['0.9.0'])
+  expect(() => publishReleasePR()).toThrow('authoring comments')
+  expect(sign).not.toHaveBeenCalled()
+  expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
+  expect(vi.mocked(gh).mock.calls.some(([, action]) => action === 'create')).toBe(false)
+
+  const notes = 'Welcome to Redux Waypoint!\n'
+  writeFileSync('.github/releases/0.9.0.md', notes)
+  expect(publishReleasePR()).toBe('https://github.com/new/project/pull/12')
+  expect(sign).toHaveBeenCalledOnce()
+  expect(localGit('show', 'HEAD:.github/releases/0.9.0.md')).toBe(notes.trimEnd())
 
   const commands = vi.mocked(gh).mock.calls
   expect(commands.some(([command]) => command === 'api')).toBe(false)
@@ -136,20 +154,31 @@ test('the initial release PR links both files without collecting pre-release his
   expect(body).toContain('new/project/blob/release/v0.9.0/.github/releases/0.9.0.md')
 })
 
-test('a patch from a fork targets the parent and commits only the changelog and manifests', async () => {
-  workspace()
-  vi.mocked(gh).mockReturnValueOnce(
-    JSON.stringify({ nameWithOwner: 'person/fork', parent: { owner: { login: 'new' }, name: 'project' } }),
-  )
+test('a patch from a fork uses the revised changelog and leaves unrelated staged work out of the PR', async () => {
+  const { target } = workspace()
+  const fork = JSON.stringify({ nameWithOwner: 'person/fork', parent: { owner: { login: 'new' }, name: 'project' } })
+  vi.mocked(gh).mockReturnValueOnce(fork)
   await main(['patch'])
+  expect(localGit('rev-parse', 'HEAD')).toBe(target)
+  expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
+  expect(vi.mocked(gh).mock.calls.some(([, action]) => action === 'create')).toBe(false)
+
+  const edited = readFileSync('CHANGELOG.md', 'utf8').replace('### Other Changes', '### Documentation')
+  writeFileSync('CHANGELOG.md', edited)
+  writeFileSync('unrelated.txt', 'Other work')
+  localGit('add', 'unrelated.txt')
+  vi.mocked(gh).mockReturnValueOnce(fork)
+  publishReleasePR()
 
   expect(git).toHaveBeenCalledWith('push', '--set-upstream', 'origin', 'release/v0.9.1')
   expect(localGit('log', '-1', '--format=%s')).toBe('Release v0.9.1')
-  expect(localGit('diff', '--name-only', 'HEAD^')).toBe(
+  expect(localGit('diff', '--name-only', 'HEAD^', 'HEAD')).toBe(
     'CHANGELOG.md\npackages/core/package.json\npackages/server/package.json',
   )
   expect(existsSync('.github/releases/0.9.1.md')).toBe(false)
-  expect(releaseBody('0.9.1')).toContain('includes 1 change')
+  expect(localGit('diff', '--cached', '--name-only')).toBe('unrelated.txt')
+  expect(localGit('show', 'HEAD:CHANGELOG.md')).toBe(edited.trimEnd())
+  expect(releaseBody('0.9.1')).toContain('includes documentation')
   expect(gh).toHaveBeenLastCalledWith(
     'pr',
     'create',
@@ -162,7 +191,9 @@ test('a patch from a fork targets the parent and commits only the changelog and 
     '--title',
     'Release v0.9.1',
     '--body',
-    expect.stringContaining('person/fork/blob/release/v0.9.1/CHANGELOG.md'),
+    expect.stringContaining(
+      'includes documentation.\n\n[Changelog](https://github.com/person/fork/blob/release/v0.9.1/CHANGELOG.md)',
+    ),
   )
 })
 
@@ -176,7 +207,7 @@ test('an editorial patch preserves work written in advance and refuses to restar
   localGit('commit', '-m', 'Write release notes')
   upstream.main = localGit('rev-parse', 'HEAD')
 
-  await main(['patch', '--notes', '--local'])
+  await main(['patch', '--notes'])
   expect(readFileSync(path, 'utf8')).toBe(notes)
   expect(releaseBody('0.9.1')).toContain(notes)
   await expect(main(['patch'])).rejects.toThrow('Commit or stash')
@@ -210,7 +241,7 @@ test('checks the push destination when origin fetches upstream and pushes to a f
   localGit('remote', 'add', 'upstream', 'https://github.com/old/waypoint')
   vi.mocked(gh).mockReturnValueOnce(JSON.stringify({ nameWithOwner: 'person/project', parent: null }))
 
-  await main(['patch', '--notes', '--local'])
+  await main(['patch', '--notes'])
   expect(gh).toHaveBeenCalledWith('repo', 'view', 'git@github.com:person/project.git', '--json', 'nameWithOwner,parent')
   expect(git).toHaveBeenCalledWith(
     'ls-remote',
@@ -237,6 +268,7 @@ test('refuses to branch if upstream moves while GitHub changes are collected', a
 test('rejects an incomplete changelog when another commit reached main before the release merged', async () => {
   const { target } = workspace()
   await main(['patch'])
+  publishReleasePR()
   expect(releaseBody('release/v0.9.1', target)).toContain('includes 1 change')
 
   localGit('switch', 'main')
@@ -253,7 +285,7 @@ test('previews the updated changelog from main while the PR is open and preserve
   const path = '.github/releases/0.9.1.md'
   const notes = 'A hand-written announcement.\n'
   writeFileSync(path, notes)
-  localGit('commit', '-am', 'Finish the announcement')
+  publishReleasePR()
   upstream.pr = 'https://github.com/new/project/pull/12'
 
   localGit('switch', 'main')
@@ -290,13 +322,73 @@ test('a failed lockfile check keeps the local branch for recovery without commit
 
 test('a signing failure leaves the release staged without pushing or opening a PR', async () => {
   const { sign, target } = workspace()
+  await main(['patch'])
   sign.mockImplementation(() => {
     throw new Error('Signing failed')
   })
 
-  await expect(main(['patch'])).rejects.toThrow('Signing failed')
+  expect(() => publishReleasePR()).toThrow('Signing failed')
   expect(localGit('rev-parse', 'HEAD')).toBe(target)
   expect(localGit('diff', '--cached', '--name-only')).toContain('CHANGELOG.md')
   expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
   expect(vi.mocked(gh).mock.calls.some(([, action]) => action === 'create')).toBe(false)
+})
+
+test('publishing requires a prepared branch and rechecks the package versions and lockfile', async () => {
+  const { sign } = workspace()
+  expect(() => publishReleasePR()).toThrow('Run pnpm release first')
+  await main(['patch'])
+
+  vi.mocked(checkLockfile).mockImplementationOnce(() => {
+    throw new Error('Lockfile out of date')
+  })
+  expect(() => publishReleasePR()).toThrow('Lockfile out of date')
+  writeFileSync('packages/server/package.json', JSON.stringify({ name: 'server', version: '0.9.0' }))
+  expect(() => publishReleasePR()).toThrow('Package versions differ')
+  expect(sign).not.toHaveBeenCalled()
+})
+
+test('publishing refuses stale or conflicting releases without signing or pushing', async () => {
+  const { upstream, sign, previous, target } = workspace()
+  await main(['patch'])
+  upstream.main = previous
+  expect(() => publishReleasePR()).toThrow('Refresh the changelog')
+  upstream.main = target
+
+  upstream.pr = 'https://github.com/new/project/pull/12'
+  expect(() => publishReleasePR()).toThrow(upstream.pr)
+  upstream.pr = ''
+  upstream.branch = `${previous}\trefs/heads/release/v0.9.1`
+  expect(() => publishReleasePR()).toThrow('different commits')
+  upstream.branch = ''
+  upstream.tags.push(`${target}\trefs/tags/v0.9.1`)
+  expect(() => publishReleasePR()).toThrow('must be greater')
+  expect(sign).not.toHaveBeenCalled()
+  expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
+})
+
+test('retrying after PR creation fails reuses the signed commit already on origin', async () => {
+  const { upstream, sign, createPR } = workspace()
+  await main(['patch'])
+  createPR.mockImplementationOnce(() => {
+    throw new Error('PR creation failed')
+  })
+  expect(() => publishReleasePR()).toThrow('PR creation failed')
+  upstream.branch = `${localGit('rev-parse', 'HEAD')}\trefs/heads/release/v0.9.1`
+
+  expect(publishReleasePR()).toBe('https://github.com/new/project/pull/12')
+  expect(sign).toHaveBeenCalledOnce()
+  expect(vi.mocked(git).mock.calls.filter(([command]) => command === 'push')).toHaveLength(1)
+})
+
+test('refuses to push unrelated commits made on a prepared release branch', async () => {
+  const { createPR } = workspace()
+  await main(['patch'])
+  writeFileSync('unrelated.txt', 'Other work')
+  localGit('add', 'unrelated.txt')
+  localGit('commit', '-m', 'Other work', '--', 'unrelated.txt')
+
+  expect(() => publishReleasePR()).toThrow('unrelated.txt')
+  expect(vi.mocked(git).mock.calls.some(([command]) => command === 'push')).toBe(false)
+  expect(createPR).not.toHaveBeenCalled()
 })

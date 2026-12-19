@@ -18,6 +18,7 @@
     "release": "node tools/release/index.ts",
     "release:body": "node tools/release/body.ts",
     "release:check": "pnpm pack:check && node tools/release/plan.ts --dry-run && vitest run tools/release --typecheck.enabled=false",
+    "release:publish": "node tools/release/pull-request.ts",
     "test": "vitest run",
     "test:browser": "pnpm -r run test:browser",
     "test:examples": "node --test test/examples.smoke.ts test/storefront.smoke.ts",

@@ -15,7 +15,7 @@ export function requiresNotes(version: string, previous: string | undefined): bo
 export function notesDraft(version: string): string {
   return `# Redux Waypoint ${version}
 
-<!-- Introduce the release. Remove all comments and any unused sections before merging. -->
+<!-- Introduce the release. Remove all comments and any unused sections before opening the PR. -->
 
 ## Highlights
 
