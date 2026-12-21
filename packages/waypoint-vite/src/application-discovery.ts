@@ -93,6 +93,7 @@ function describeRoutes(routes: RouteManifest, files: ResolvedRouteFiles) {
   for (const node of routes) {
     const file = files.byFilename.get(node.file)!
     const existing = mounts.get(file)
+
     if (existing) existing.push(node)
     else mounts.set(file, [node])
   }
@@ -103,6 +104,7 @@ function describeRoutes(routes: RouteManifest, files: ResolvedRouteFiles) {
     const routeId = readRouteId(file)
     if (routeId !== undefined) {
       const previous = names.get(routeId)
+
       if (previous) {
         throw new Error(
           `Duplicate routeId "${routeId}" in "${previous}" and "${file}". Choose a unique ID for each module.`,
@@ -135,6 +137,7 @@ export async function discoverApplication(
     application.routeConfigFile,
     cached,
   )
+
   if (routeConfig) {
     for (const file of routeConfig.inputs) application.candidates.add(file)
   }
@@ -149,6 +152,7 @@ export async function discoverApplication(
   const componentsDir = moduleDirectory(config, 'componentsDir', options.componentsDir)
   const modules = describeRoutes(routes, routeFiles)
   const components = discoverComponents(config, new Set(routeFiles.byFilename.values()), componentsDir.path)
+
   for (const [file, { hasInputs }] of components) {
     modules.push({ kind: 'component', file, hasInputs })
   }

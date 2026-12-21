@@ -62,11 +62,13 @@ export function readRouteId(file: string) {
   const { parsed, exports, invalid } = inspectSource(file, 'route module')
   const ids = exports.filter((entry) => !entry.isType && entry.exportName.name === 'routeId')
   const [exported, duplicate] = ids
+
   if (!exported) return
   if (duplicate) invalid('Declare routeId only once.', duplicate.start)
 
   for (const statement of parsed.program.body) {
     if (statement.type !== 'ExportNamedDeclaration') continue
+
     const declaration = statement.declaration
     if (declaration?.type !== 'VariableDeclaration' || declaration.kind !== 'const') continue
 
