@@ -1,0 +1,196 @@
+import type { DiscoveryConfig } from '../src/application-discovery'
+
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { normalizePath } from 'vite'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+
+import { defineRoutes, index, route } from '../../waypoint/src'
+import { discoverApplication } from '../src/application-discovery'
+import { discoverBuildState, sameBuildBindings } from '../src/build-state'
+import { sourceAliases } from './source-aliases'
+
+let config: DiscoveryConfig
+
+beforeEach(async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'waypoint-discovery-')))
+  config = {
+    root,
+    mode: 'development',
+    publicDir: join(root, 'public'),
+    resolve: { alias: sourceAliases, preserveSymlinks: false },
+  }
+})
+
+afterEach(async () => {
+  await rm(config.root, { recursive: true, force: true })
+})
+
+async function write(name: string, source: string) {
+  const file = normalizePath(join(config.root, name))
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, source)
+  return file
+}
+
+const view = 'export default function Card() { return <div /> }'
+const managed = view + '\nexport function select() { return {} }'
+const inputs = 'export type Inputs = { productId: string }'
+
+test('routes.ts supplies string references and tracks imported configuration without executing route modules', async () => {
+  const file = await write(
+    'pages/detail.server.tsx',
+    "throw new Error('executed route')\nexport const routeId = 'detail'",
+  )
+  await write('routes/index.tsx', "export const routeId = 'ignored'")
+  const dependency = await write('paths.ts', "export const path = 'products/:id'")
+  await write(
+    'routes.ts',
+    `
+    import { defineRoutes, route } from '@reduxjs/waypoint'
+    import { path } from './paths'
+    export const routes = defineRoutes([route(path, './pages/detail.server.tsx')])
+  `,
+  )
+
+  const first = await discoverApplication(config)
+  expect(first.application.candidates).toContain(dependency)
+  expect(first.application.candidates).toContain(file)
+  expect(first.modules).toStrictEqual([
+    {
+      kind: 'route',
+      file,
+      routeId: 'detail',
+      mounts: defineRoutes([route('products/:id', './pages/detail.server.tsx')]),
+    },
+  ])
+
+  await writeFile(dependency, "export const path = 'items/:itemId'")
+  const next = await discoverApplication(config)
+  expect(next.modules).toMatchObject([{ mounts: [{ pattern: '/items/:itemId' }] }])
+})
+
+test('explicit mounts retain their manifest identities and take precedence over managed components', async () => {
+  await write('routes.ts', "throw new Error('unexpected config')")
+  const file = await write(
+    'components/Card.tsx',
+    `${managed}\nexport const routeId = ('card' as const) satisfies string`,
+  )
+  const routes = defineRoutes([
+    index('./components/Card.tsx'),
+    route('cards/:id', './components/Card.tsx'),
+    route('featured', 'components/Card.tsx'),
+  ])
+
+  const { modules } = await discoverApplication(config, { routes })
+  expect(modules).toStrictEqual([{ kind: 'route', file, routeId: 'card', mounts: routes }])
+})
+
+test('custom directories preserve layout and server mounts and classify components by runtime exports', async () => {
+  await write('routes.ts', "throw new Error('unexpected config')")
+  const layout = await write('ui/pages/layout.jsx', 'export default () => null')
+  const detail = await write('ui/pages/products/[id]/index.server.jsx', "export const routeId = 'product'")
+  const card = await write('ui/cards/Card.tsx', `${inputs}\n${managed}`)
+  const preview = await write('ui/cards/Preview.tsx', `export interface Inputs { productId: string }\n${managed}`)
+  const summary = await write('ui/cards/Summary.jsx', `export const Inputs = {}\n${managed}`)
+  await write('components/Other.tsx', managed)
+  await write('ui/cards/Ordinary.tsx', `${inputs}\nexport type loader = string\nexport interface Pending {}\n${view}`)
+  await write('ui/cards/NoView.tsx', `${inputs}\nexport function loader() {}`)
+  await write('ui/cards/Private.server.tsx', managed)
+
+  const { modules } = await discoverApplication(config, { routesDir: 'ui/pages', componentsDir: 'ui/cards' })
+  expect(modules).toStrictEqual([
+    {
+      kind: 'route',
+      file: layout,
+      routeId: undefined,
+      mounts: [{ id: 0, parentId: null, kind: 'layout', pattern: '/', file: './ui/pages/layout.jsx' }],
+    },
+    {
+      kind: 'route',
+      file: detail,
+      routeId: 'product',
+      mounts: [
+        {
+          id: 1,
+          parentId: 0,
+          kind: 'route',
+          pattern: '/products/:id',
+          file: './ui/pages/products/[id]/index.server.jsx',
+        },
+      ],
+    },
+    { kind: 'component', file: card, hasInputs: true },
+    { kind: 'component', file: preview, hasInputs: true },
+    { kind: 'component', file: summary, hasInputs: false },
+  ])
+})
+
+test.each([
+  "export const routeId = ''",
+  "export const routeId = '   '",
+  "export const routeId = '/todos'",
+  'export const routeId = 42',
+  'export const routeId = getName()',
+  'export const routeId = `todos-${id}`',
+  "export let routeId = 'todos'",
+  "export { routeId } from './other'",
+])('rejects an invalid route ID in the authored module for %s', async (source) => {
+  await write('routes/todos.tsx', source)
+  await expect(discoverApplication(config)).rejects.toThrow(/todos\.tsx.*nonempty string literal.*export const routeId/)
+})
+
+test('duplicate route IDs identify both distinct source files', async () => {
+  const first = await write('routes/active.tsx', "export const routeId = 'todos'")
+  const second = await write('routes/all.server.tsx', "export const routeId = 'todos'")
+  await expect(discoverApplication(config)).rejects.toThrow(`Duplicate routeId "todos" in "${first}" and "${second}"`)
+})
+
+test('adding, renaming and removing a route changes the module snapshot', async () => {
+  const file = await write('routes/first.tsx', 'export type routeId = string')
+  const first = await discoverApplication(config)
+  expect(first.modules).toMatchObject([{ file, routeId: undefined, mounts: [{ pattern: '/first' }] }])
+  expect(first.application.candidates).toContain(file)
+
+  const renamed = join(config.root, 'routes/second.tsx')
+  await rename(file, renamed)
+  expect((await discoverApplication(config)).modules).toMatchObject([
+    { file: normalizePath(renamed), mounts: [{ pattern: '/second' }] },
+  ])
+
+  await rm(renamed)
+  expect((await discoverApplication(config)).modules).toEqual([])
+})
+
+test('export metadata changes independently of Vite bindings and implementation details', async () => {
+  const routeFile = await write('routes/index.tsx', 'export function loader() { return 1 }')
+  const component = await write('components/Card.tsx', view)
+  const ordinary = await discoverBuildState(config, {})
+  expect(ordinary.modules).toHaveLength(1)
+
+  await writeFile(component, managed)
+  const before = await discoverBuildState(config, {})
+  expect(before.modules).toMatchObject([{ routeId: undefined }, { hasInputs: false }])
+  expect(sameBuildBindings(before, ordinary)).toBe(false)
+
+  await writeFile(routeFile, 'export function loader() { return 2 }')
+  await writeFile(component, managed.replace('return {}', 'return { title: "Edited" }'))
+  expect((await discoverApplication(config)).modules).toStrictEqual(before.modules)
+
+  await writeFile(routeFile, "export const routeId = 'home'")
+  const named = await discoverBuildState(config, {})
+  expect(named.modules).toMatchObject([{ routeId: 'home' }, { hasInputs: false }])
+  expect(sameBuildBindings(named, before)).toBe(true)
+
+  await writeFile(component, `${inputs}\n${managed}`)
+  const typed = await discoverBuildState(config, {})
+  expect(typed.modules).toMatchObject([{ routeId: 'home' }, { hasInputs: true }])
+  expect(sameBuildBindings(typed, named)).toBe(true)
+
+  await writeFile(component, managed)
+  expect((await discoverApplication(config)).modules).toStrictEqual(named.modules)
+  await writeFile(routeFile, '')
+  await writeFile(component, view)
+  expect((await discoverApplication(config)).modules).toStrictEqual(ordinary.modules)
+})

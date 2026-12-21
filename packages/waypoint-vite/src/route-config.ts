@@ -1,5 +1,6 @@
 import type { RouteManifest } from '@reduxjs/waypoint'
-import type { ResolvedConfig } from 'vite'
+
+import type { DiscoveryConfig } from './application-discovery'
 
 import { normalizePath, runnerImport } from 'vite'
 
@@ -26,7 +27,7 @@ function isManifest(value: unknown): value is RouteManifest {
 }
 
 /** Use a fresh Vite module graph so edits to imports take effect along with edits to the manifest itself. */
-export async function loadRouteConfig(config: ResolvedConfig, file: string): Promise<RouteConfig> {
+export async function loadRouteConfig(config: DiscoveryConfig, file: string): Promise<RouteConfig> {
   const { module, dependencies } = await runnerImport<{ routes?: unknown }>(file, {
     root: config.root,
     mode: config.mode,
