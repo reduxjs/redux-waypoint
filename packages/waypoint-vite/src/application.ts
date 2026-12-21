@@ -1,4 +1,4 @@
-import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
+import type { InlineConfig, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
 import type { ModuleDirectory } from './application-discovery'
 import type { BuildState } from './build-state'
@@ -13,7 +13,7 @@ import { normalizePath } from 'vite'
 import { discoverBuildState, sameBuildBindings } from './build-state'
 import { isComponentSource, routeModuleName } from './module-filenames'
 import { containsPath, isIgnoredEntry } from './route-paths'
-import { typegenRequest } from './typegen'
+import { generateApplicationTypes, typegenRequest } from './typegen'
 
 function affectsDirectory(
   event: string,
@@ -34,41 +34,77 @@ function affectsDirectory(
   return false
 }
 
+// Vite reuses the inline config when restarting, including for edits to vite.config.ts. The new
+// watcher can start before the old one closes. Hand off any pending write without sharing apps.
+const developmentServers = new WeakMap<InlineConfig, { writing: Promise<void> }>()
+
 /** Rebuild all three graphs together. Leave ordinary source edits to Vite's module HMR. */
-function watchBuild(
+function serveApplication(
   server: ViteDevServer,
   options: WaypointOptions,
   current: BuildState,
   update: (next: BuildState) => void,
 ) {
   const { config } = server
+  let generationFailed = false
+
+  // A declaration error should leave the running application usable with its fallback types.
+  async function generate(previous?: Promise<void>) {
+    if (previous) await previous
+
+    try {
+      await generateApplicationTypes(config, current.modules, 'write')
+      generationFailed = false
+    } catch (error) {
+      generationFailed = true
+      config.logger.error(`Could not generate waypoint.d.ts: ${error instanceof Error ? error.message : error}`)
+    }
+  }
+
+  // configureServer runs once for all environments. Even servers without a watcher get the initial file.
+  const previous = developmentServers.get(config.inlineConfig)
+  const session = { writing: generate(previous?.writing) }
+  developmentServers.set(config.inlineConfig, session)
+  if (config.server.watch === null) return session.writing
+
   for (const file of current.application.candidates) {
     if (!containsPath(config.root, file)) server.watcher.add(file)
   }
 
+  const output = normalizePath(join(config.root, 'waypoint.d.ts'))
   let problem: Error | undefined
   let routeConfig = current.routeConfig
   let revision = 0
+  let restarting = false
 
-  async function refresh() {
+  async function refresh(retryGeneration = false) {
     // A later edit can finish evaluating its imports before an earlier one does.
     const scan = ++revision
+    if (restarting) return
+
+    const stale = () =>
+      scan !== revision || server.config !== config || developmentServers.get(config.inlineConfig) !== session
 
     try {
       const next = await discoverBuildState(config, options, routeConfig)
-      if (scan !== revision || server.config !== config) return
+
+      // Finish publishing the previous snapshot before committing another one or handing off to a restart.
+      await session.writing
+      if (stale()) return
+
       if (!problem && sameBuildBindings(next, current)) {
         // An Inputs edit updates discovery without replacing the running module graphs.
-        if (!isDeepStrictEqual(next.modules, current.modules)) {
+        if (retryGeneration || !isDeepStrictEqual(next.modules, current.modules)) {
           current = next
           update(next)
+          session.writing = generate()
         }
 
         routeConfig = next.routeConfig
         return
       }
     } catch (error) {
-      if (scan !== revision || server.config !== config) return
+      if (stale()) return
 
       problem = error instanceof Error ? error : new Error(String(error))
       const { message } = problem
@@ -77,11 +113,30 @@ function watchBuild(
       return
     }
 
-    void server.restart().catch((error: Error) => server.config.logger.error(error.message))
+    // The replacement server owns the new bindings and their declarations. Vite keeps this watcher
+    // alive until the replacement is ready, or continues using it if the restart fails.
+    restarting = true
+    try {
+      await server.restart()
+    } catch (error) {
+      config.logger.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      restarting = false
+      if (server.config === config && scan !== revision) void refresh()
+    }
   }
 
   server.watcher.on('all', (event, path) => {
     const file = normalizePath(path)
+
+    // Never feed our own writes back into discovery, even while recovering from a failed scan.
+    // Retry if the developer moves aside a conflicting file or deletes the generated declarations.
+    if (file === output) {
+      if (generationFailed || event === 'unlink') void refresh(true)
+      return
+    }
+    if (/^\.waypoint-.*\.tmp$/.test(basename(file))) return
+
     // Rescanning components or the store should not execute the route configuration again.
     if (routeConfig?.inputs.has(file)) routeConfig = undefined
 
@@ -98,7 +153,7 @@ function watchBuild(
           (name) => event !== 'change' && routeModuleName(name) !== undefined,
         ))
     ) {
-      void refresh()
+      void refresh(generationFailed)
     }
   })
 
@@ -108,6 +163,7 @@ function watchBuild(
 
   // A failed rescan can invalidate both module boundaries and the application's middleware chain.
   server.middlewares.use((_request, _response, next) => next(problem))
+  return session.writing
 }
 
 /**
@@ -218,9 +274,7 @@ export function applicationEntries(options: WaypointOptions) {
 
     configureServer(server) {
       const { config } = server
-      if (config.server.watch === null) return
-
-      watchBuild(server, options, stateFor(config), (next) => builds.set(config, next))
+      return serveApplication(server, options, stateFor(config), (next) => builds.set(config, next))
     },
 
     /** Vite may request a virtual entry by its original name or its resolved name with the `\0` prefix. */
