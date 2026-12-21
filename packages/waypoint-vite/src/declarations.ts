@@ -9,11 +9,12 @@ function literal(value: string) {
   return "'" + JSON.stringify(value).slice(1, -1).replaceAll("'", "\\'") + "'"
 }
 
-/** TypeScript resolves a .js specifier back to the source in both Bundler and NodeNext projects. */
+/**
+ * A .js specifier can resolve to a sibling .ts helper before the discovered .tsx view.
+ * These are type-only references, so keep the source extension in every occurrence.
+ */
 function moduleSpecifier(root: string, file: string) {
-  const path = relative(root, file)
-    .replaceAll('\\', '/')
-    .replace(/\.[jt]sx?$/, '.js')
+  const path = relative(root, file).replaceAll('\\', '/')
   if (isAbsolute(path)) throw new Error(`Cannot reference "${file}" relative to "${root}".`)
 
   return path.startsWith('../') ? path : './' + path

@@ -12,9 +12,11 @@ annotated with `Route.Props<typeof loader>` must see the selector's result once 
 module exports `select`. Keep explicit store arguments since the module doesn't supply them.
 
 Use the same relative specifier in the augmentation, its `typeof import(...)` and any
-`NamedRouteModules` entry. The `.js` suffix resolves to these `.tsx` sources under both
-Bundler and NodeNext. Keep these declarations in the application project. TypeScript
-doesn't copy the augmentations into a route's emitted declaration.
+`NamedRouteModules` entry. Keep the discovered extension. For example, `./routes/product.js`
+resolves to the helper `product.ts` before the view `product.tsx`. The same applies to the
+managed component `preview.tsx`. Bundler and NodeNext both accept the exact filenames in
+type-only references without `allowImportingTsExtensions`. Keep these declarations in the
+application project. TypeScript doesn't copy augmentations into a route's emitted declaration.
 
 Each managed component references its own exported `Inputs` type directly. The fixture
 covers a type alias, an interface, a re-export from a shared module and a component

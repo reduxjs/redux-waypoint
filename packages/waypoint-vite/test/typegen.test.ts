@@ -61,7 +61,7 @@ test.each(['routes.ts', 'routes.js'])(
     expect(source).not.toContain('ignored')
     expect(source.match(/namespace Route/g)).toHaveLength(1)
     expect(source.match(/'item-detail':/g)).toHaveLength(1)
-    expect(source).toContain("'item-detail': typeof import('./pages/detail.server.js')")
+    expect(source).toContain("'item-detail': typeof import('./pages/detail.server.tsx')")
 
     await run('check')
     expect(await readFile(record, 'utf8')).toBe('runrun')
@@ -82,13 +82,13 @@ test('uses custom directories or an explicit manifest in preference to the conve
 
   await run('write', { routesDir: 'ui/pages', componentsDir: 'ui/cards' })
   const source = await readFile(output, 'utf8')
-  expect(source).toContain("declare module './ui/pages/index.js'")
-  expect(source).toContain("type Inputs = import('./ui/cards/Card.js').Inputs")
+  expect(source).toContain("declare module './ui/pages/index.tsx'")
+  expect(source).toContain("type Inputs = import('./ui/cards/Card.tsx').Inputs")
   expect(source).not.toContain('NamedRouteModules')
 
   await run('write', { routes: defineRoutes([index('./other.ts')]) })
   const explicit = await readFile(output, 'utf8')
-  expect(explicit).toContain("other: typeof import('./other.js')")
+  expect(explicit).toContain("other: typeof import('./other.ts')")
   expect(explicit).not.toContain('ui/')
 })
 
@@ -110,7 +110,7 @@ test('checks missing, current and stale output without writes and skips unchange
   expect((await stat(output)).mtimeMs).toBe(1000)
 
   await run('write')
-  expect(await readFile(output, 'utf8')).toContain("renamed: typeof import('./routes/index.js')")
+  expect(await readFile(output, 'utf8')).toContain("renamed: typeof import('./routes/index.tsx')")
   await run('check')
 })
 
@@ -124,7 +124,7 @@ test('leaves declarations checked out with Windows line endings unchanged', asyn
   expect(await readFile(output, 'utf8')).toBe(checkout)
 })
 
-test('preserves the last successful file if discovery or generation fails', async () => {
+test('preserves the last successful file if discovery fails', async () => {
   await write('routes/index.tsx', "export const routeId = 'home'")
   await run('write')
   const original = await readFile(output, 'utf8')
@@ -132,11 +132,17 @@ test('preserves the last successful file if discovery or generation fails', asyn
   await write('routes/other.tsx', "export const routeId = 'home'")
   await expect(run('write')).rejects.toThrow(/Duplicate routeId/)
   expect(await readFile(output, 'utf8')).toBe(original)
+})
 
-  await write('routes/index.ts', 'export default () => null')
+test('keeps distinct explicitly mounted sources with the same basename', async () => {
+  await write('routes/index.tsx', "export const routeId = 'home'")
+  await write('routes/index.ts', "export const routeId = 'other'")
   const routes = defineRoutes([index('./routes/index.tsx'), route('other', './routes/index.ts')])
-  await expect(run('write', { routes })).rejects.toThrow(/Multiple Waypoint modules/)
-  expect(await readFile(output, 'utf8')).toBe(original)
+
+  await run('write', { routes })
+  const source = await readFile(output, 'utf8')
+  expect(source).toContain("home: typeof import('./routes/index.tsx')")
+  expect(source).toContain("other: typeof import('./routes/index.ts')")
 })
 
 test('reports invalid generated content and only repairs it on an explicit write', async () => {

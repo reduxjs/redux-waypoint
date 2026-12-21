@@ -35,12 +35,12 @@ test('normalizes relative paths and escapes module specifiers and non-identifier
     { kind: 'component', file: join(root, 'ui', 'Product.jsx'), hasInputs: false },
   ])
 
-  const path = "'./ui/products/it\\'s here.server.js'"
+  const path = "'./ui/products/it\\'s here.server.tsx'"
   expect(source).toContain(`declare module ${path} {`)
   expect(source).toContain(`type Module = typeof import(${path})`)
   expect(source).toContain(`'user\\'s \\"account\\"\\\\settings\\npage': typeof import(${path})`)
-  expect(source).toContain("declare module '../outside.js'")
-  expect(source).toContain("declare module './ui/Product.js'")
+  expect(source).toContain("declare module '../outside.ts'")
+  expect(source).toContain("declare module './ui/Product.jsx'")
   expect(source).not.toContain(root)
 })
 
@@ -52,7 +52,7 @@ test('adding an unrelated module leaves the other declarations intact', () => {
   const before = generateDeclarations(root, [route])
   const after = generateDeclarations(root, [route, card])
   expect(after).not.toContain('NamedRouteModules')
-  expect(after).toContain("type Inputs = import('./card.js').Inputs")
+  expect(after).toContain("type Inputs = import('./card.tsx').Inputs")
   expect(after).toContain(before.slice(before.indexOf('declare module')))
   expect(generateDeclarations(resolve('another'), [{ ...route, file: resolve('another/home.js') }])).toBe(before)
 })

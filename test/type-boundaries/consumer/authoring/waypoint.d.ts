@@ -6,9 +6,9 @@ import type * as W from '@reduxjs/waypoint/authoring'
 type PendingProps<_Inputs extends object = never> = W.PendingProps
 type ErrorBoundaryProps<_Inputs extends object = never> = W.ErrorBoundaryProps
 
-declare module './components/badge.js' {
+declare module './components/badge.tsx' {
   namespace Component {
-    type Module = typeof import('./components/badge.js')
+    type Module = typeof import('./components/badge.tsx')
     type Inputs = {}
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
@@ -22,10 +22,10 @@ declare module './components/badge.js' {
   }
 }
 
-declare module './components/card.js' {
+declare module './components/card.tsx' {
   namespace Component {
-    type Module = typeof import('./components/card.js')
-    type Inputs = import('./components/card.js').Inputs
+    type Module = typeof import('./components/card.tsx')
+    type Inputs = import('./components/card.tsx').Inputs
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -38,10 +38,10 @@ declare module './components/card.js' {
   }
 }
 
-declare module './components/preview.js' {
+declare module './components/preview.tsx' {
   namespace Component {
-    type Module = typeof import('./components/preview.js')
-    type Inputs = import('./components/preview.js').Inputs
+    type Module = typeof import('./components/preview.tsx')
+    type Inputs = import('./components/preview.tsx').Inputs
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -54,10 +54,10 @@ declare module './components/preview.js' {
   }
 }
 
-declare module './components/price.js' {
+declare module './components/price.tsx' {
   namespace Component {
-    type Module = typeof import('./components/price.js')
-    type Inputs = import('./components/price.js').Inputs
+    type Module = typeof import('./components/price.tsx')
+    type Inputs = import('./components/price.tsx').Inputs
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -70,9 +70,9 @@ declare module './components/price.js' {
   }
 }
 
-declare module './routes/report.js' {
+declare module './routes/product.tsx' {
   namespace Route {
-    type Module = typeof import('./routes/report.js')
+    type Module = typeof import('./routes/product.tsx')
     type Actions = W.RouteActions<Module>
 
     export type { LoaderArgs, ActionArgs, Middleware, MiddlewareArgs, PendingProps, ErrorBoundaryProps }
@@ -82,9 +82,21 @@ declare module './routes/report.js' {
   }
 }
 
-declare module './routes/todos.js' {
+declare module './routes/report.tsx' {
   namespace Route {
-    type Module = typeof import('./routes/todos.js')
+    type Module = typeof import('./routes/report.tsx')
+    type Actions = W.RouteActions<Module>
+
+    export type { LoaderArgs, ActionArgs, Middleware, MiddlewareArgs, PendingProps, ErrorBoundaryProps }
+    export type Props<_Source = never> = W.RouteProps<Module>
+    export type SelectArgs<_Source = never> = W.RouteSelectArgs<Module>
+    export type Action<Name extends keyof Actions> = Actions[Name]
+  }
+}
+
+declare module './routes/todos.tsx' {
+  namespace Route {
+    type Module = typeof import('./routes/todos.tsx')
     type Actions = W.RouteActions<Module>
 
     export type { LoaderArgs, ActionArgs, Middleware, MiddlewareArgs, PendingProps, ErrorBoundaryProps }
@@ -96,7 +108,8 @@ declare module './routes/todos.js' {
 
 declare module '@reduxjs/waypoint' {
   interface NamedRouteModules {
-    report: typeof import('./routes/report.js')
-    todos: typeof import('./routes/todos.js')
+    product: typeof import('./routes/product.tsx')
+    report: typeof import('./routes/report.tsx')
+    todos: typeof import('./routes/todos.tsx')
   }
 }
