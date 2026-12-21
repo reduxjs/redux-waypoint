@@ -47,6 +47,65 @@ async function checkServerBuiltins(output: string, fixtureBuiltin: string) {
   assert.equal(unexpected.length, 0, `Unexpected Node built-ins in ${output}\n${unexpected.sort().join('\n')}`)
 }
 
+/** Installations must expose the binary and find the application through Vite's own config loader. */
+async function checkTypegen(pnpm: string, tsc: string) {
+  const fixture = new URL('../../../test/type-boundaries/consumer/', import.meta.url)
+  const project = join(app, 'authoring')
+  const output = join(project, 'waypoint.d.ts')
+  await cp(new URL('assert.d.ts', fixture), join(app, 'assert.d.ts'))
+  await cp(new URL('authoring/', fixture), project, {
+    recursive: true,
+    filter: (file) => basename(file) !== 'waypoint.d.ts',
+  })
+  await writeFile(join(project, 'package.json'), '{"type":"module"}')
+  await writeFile(
+    join(app, 'vite.config.mts'),
+    `import { waypoint } from '@reduxjs/waypoint-vite'
+
+     export default {
+       root: './authoring',
+       plugins: [waypoint(), { name: 'no-server', configureServer() { throw new Error('started a server') } }],
+     }`,
+  )
+
+  const command = ['exec', 'waypoint', 'typegen']
+  const missing = spawnSync(pnpm, [...command, '--check'], { cwd: app, encoding: 'utf8' })
+  assert.equal(missing.status, 1, missing.stderr)
+  assert.match(missing.stderr, /waypoint.d.ts.*missing.*waypoint typegen/)
+  await assert.rejects(readFile(output), { code: 'ENOENT' })
+
+  const options = { cwd: app, stdio: 'inherit' } as const
+  execFileSync(pnpm, command, options)
+  execFileSync(pnpm, [...command, '--check'], options)
+  const expected = await readFile(new URL('authoring/waypoint.d.ts', fixture), 'utf8')
+  assert.equal(await readFile(output, 'utf8'), expected)
+  execFileSync(process.execPath, [tsc, '-p', project], options)
+  execFileSync(
+    process.execPath,
+    [tsc, '-p', project, '--module', 'NodeNext', '--moduleResolution', 'NodeNext'],
+    options,
+  )
+
+  // Change both return types without running the generator. The selector and view must see the new fields.
+  await writeFile(
+    join(project, 'components/preview.tsx'),
+    `export type { Inputs } from './shared'
+     export function loader({ props }: Component.LoaderArgs) {
+       return { length: props.productId.length }
+     }
+     export function select(_state: unknown, { loaderData }: Component.SelectArgs) {
+       return { short: loaderData.length.toFixed() }
+     }
+     export default function Preview({ data }: Component.Props) {
+       // @ts-expect-error The old selector result is gone.
+       void data.label
+       return <span>{data.short.toUpperCase()}</span>
+     }`,
+  )
+  execFileSync(process.execPath, [tsc, '-p', project], options)
+  assert.equal(await readFile(output, 'utf8'), expected)
+}
+
 try {
   await mkdir(app)
   const dependencies: Record<string, string> = {}
@@ -133,6 +192,9 @@ try {
     assert.doesNotMatch(await readFile(join(waypointDist, file), 'utf8'), /@reduxjs\/toolkit\/query/, file)
   }
 
+  const tsc = join(modules, 'typescript/bin/tsc')
+  await checkTypegen(pnpm, tsc)
+
   await cp(new URL('./fixtures/consumer.mts', import.meta.url), join(app, 'vite.config.mts'))
   await cp(new URL('./fixtures/packed-routes/', import.meta.url), join(app, 'ui/routes'), { recursive: true })
   await cp(new URL('./fixtures/packed-store.ts', import.meta.url), join(app, 'packed-store.ts'))
@@ -181,7 +243,6 @@ try {
   `,
   )
 
-  const tsc = join(modules, 'typescript/bin/tsc')
   execFileSync(
     process.execPath,
     [
