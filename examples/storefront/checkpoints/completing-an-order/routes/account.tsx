@@ -1,11 +1,9 @@
-import { action, Form, Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, Link, redirect } from '@reduxjs/waypoint'
 
 import { ordersFor } from '../orders.server'
 import { shopper, signedIn, signOut } from '../session.server'
 
-type Module = typeof import('./account')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const customer = context.get(signedIn)
   const orders = ordersFor(customer.id).map(({ id, subtotal }) => ({ id, subtotal }))
   return { name: customer.name, orders }
@@ -20,7 +18,7 @@ export const actions = {
   }),
 }
 
-export default function Account({ data, actions }: RouteProps<Module>) {
+export default function Account({ data, actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Account | Waypoint Outfitters</title>

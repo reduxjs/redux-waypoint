@@ -1,11 +1,7 @@
-import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { action, Form, Link, redirect } from '@reduxjs/waypoint'
 
 import { signedInUsers } from '../notebook.server'
 import { currentUser, sessionCookie } from '../session'
-
-type Module = typeof import('./root')
 
 const styles = `
   body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
@@ -15,13 +11,13 @@ const styles = `
   article { border-top: 1px solid #ddd; margin-top: 1rem; }
 `
 
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   return { userName: context.get(currentUser)?.name ?? null }
 }
 
 export const actions = {
   signOut: action({
-    handler(_input, { request }: ActionArgs) {
+    handler(_input, { request }: Route.ActionArgs) {
       const id = sessionCookie.get(request)
       if (id) signedInUsers.delete(id)
 
@@ -32,7 +28,7 @@ export const actions = {
   }),
 }
 
-export default function Root({ data, actions, children }: RouteProps<Module>) {
+export default function Root({ data, actions, children }: Route.Props) {
   return (
     <>
       <title>Notebook · Redux Waypoint</title>

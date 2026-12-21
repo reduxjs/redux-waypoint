@@ -57,7 +57,7 @@ function checkExamples(html: string) {
     )
     assert.ok(source && result, id)
     assert.match(source, /data\.books\.map/)
-    assert.doesNotMatch(source, /RouteProps|: Props/)
+    assert.match(source, /: Route\.Props/)
     assert.deepEqual(JSON.parse(result), { books })
 
     const titles = [...section.matchAll(/<span class="book">([\s\S]*?)<\/span>/g)].map(([row]) =>
@@ -98,7 +98,10 @@ function checkExamples(html: string) {
   assert.match(text, /return \{ reviews: getReviews\(bookId, delay\) \}/)
   assert.match(text, /export function Pending\(\)/)
   assert.match(text, /reviews=\{data.reviews\}/)
-  assert.doesNotMatch(text, /ComponentLoaderArgs|ReviewsSlot|: Props/)
+  assert.match(text, /export type Inputs = \{ bookId: number/)
+  assert.match(text, /Component\.LoaderArgs/)
+  assert.match(text, /Component\.Props/)
+  assert.doesNotMatch(text, /ReviewsSlot/)
   assert.match(rendering, /<h3>Chasm City<\/h3>/)
   assert.match(rendering, /Alastair Reynolds/)
   assert.match(rendering, /Save to list/)

@@ -1,11 +1,9 @@
-import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
+import { action, Link, response, useAction } from '@reduxjs/waypoint'
 
 import { findProduct } from '../catalog.server'
 import { shopper } from '../session.server'
 
-type Module = typeof import('./product')
-
-export async function loader({ params }: LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
@@ -34,7 +32,7 @@ export const actions = {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function ProductPage({ data, actions }: RouteProps<Module>) {
+export default function ProductPage({ data, actions }: Route.Props) {
   const { submit, pending, result } = useAction(actions.add)
   const { product } = data
   if (!product) {

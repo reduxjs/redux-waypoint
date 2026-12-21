@@ -1,5 +1,3 @@
-import type { ActionArgs, LoaderArgs, RequestMiddleware, RouteProps, SelectArgs } from '@reduxjs/waypoint'
-
 import type { Activity as ActivityItem } from '../feed.server'
 import type { AppStore } from '../store'
 
@@ -10,12 +8,10 @@ import { useDispatch } from 'react-redux'
 import { authorIdsOf, feedApi, useGetActivityInfiniteQuery, useGetAuthorsQuery } from '../feed-api'
 import { hasProject, postActivity } from '../feed.server'
 
-type Module = typeof import('./activity')
-
 const currentProject = createContextKey<string>('current project')
 
 /** Answer 404 for a project that doesn't exist, before the loader asks the API for its feed. */
-export const middleware: RequestMiddleware<Module>[] = [
+export const middleware: Route.Middleware[] = [
   ({ params, context }) => {
     if (!params.projectId || !hasProject(params.projectId)) return new Response('Unknown project', { status: 404 })
 
@@ -27,7 +23,7 @@ export const middleware: RequestMiddleware<Module>[] = [
  * Load the first page of activity and its authors on the server. Waypoint delivers both cache entries with the page,
  * so the browser's hooks start with them.
  */
-export function loader({ context, store }: LoaderArgs<AppStore>) {
+export function loader({ context, store }: Route.LoaderArgs<AppStore>) {
   const projectId = context.get(currentProject)
   const feedLoaded = store
     .dispatch(feedApi.endpoints.getActivity.initiate(projectId))
@@ -38,7 +34,7 @@ export function loader({ context, store }: LoaderArgs<AppStore>) {
 }
 
 /** Show the page once the first page of activity and its authors are in the cache. */
-export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>) {
+export function select(_state: unknown, { loaderData, read }: Route.SelectArgs) {
   read(loaderData.feedLoaded)
 
   return {}
@@ -49,7 +45,7 @@ export const actions = {
     preserve: ['text'],
     // The feed below loads through RTK Query, so the page invalidates its cache instead of reloading the route.
     revalidate: false,
-    handler(input: { text: string }, { context }: ActionArgs) {
+    handler(input: { text: string }, { context }: Route.ActionArgs) {
       const text = typeof input?.text === 'string' ? input.text.trim() : ''
       if (!text || text.length > 200) {
         const message = text ? 'Use at most 200 characters.' : 'Write an update.'
@@ -79,7 +75,7 @@ function FeedPage({ items }: { items: ActivityItem[] }) {
   ))
 }
 
-export default function Activity({ loaderData, actions }: RouteProps<Module>) {
+export default function Activity({ loaderData, actions }: Route.Props) {
   const dispatch = useDispatch()
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useGetActivityInfiniteQuery(loaderData.projectId)
 

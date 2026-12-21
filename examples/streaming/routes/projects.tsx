@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 
 import { listProjects } from '../projects.server'
@@ -9,7 +7,7 @@ export function loader() {
   return { projects: listProjects() }
 }
 
-export default function Projects({ data }: RouteProps<typeof import('./projects')>) {
+export default function Projects({ data }: Route.Props) {
   return (
     <ul>
       {data.projects.map((project) => (

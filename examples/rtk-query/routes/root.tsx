@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 import { useDispatch, useSelector } from 'react-redux'
 
@@ -11,7 +9,7 @@ const styles = `
   th, td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid #ddd; }
 `
 
-export default function Root({ children }: RouteProps<typeof import('./root')>) {
+export default function Root({ children }: Route.Props) {
   // Any component can read and update the same Redux store with React-Redux.
   const unit = useSelector(selectUnit)
   const dispatch = useDispatch()

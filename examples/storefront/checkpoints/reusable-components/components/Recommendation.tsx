@@ -1,12 +1,9 @@
-import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
-
 import { findProduct } from '../catalog.server'
 import ProductCard from './ProductCard'
 
-type Module = typeof import('./Recommendation')
-type Inputs = { productId: string }
+export type Inputs = { productId: string }
 
-export async function loader({ props }: ComponentLoaderArgs<Inputs>) {
+export async function loader({ props }: Component.LoaderArgs) {
   if (typeof props.productId !== 'string' || !props.productId) throw new Error('Missing product ID')
   const product = await findProduct(props.productId)
   if (!product) throw new Error('Unknown recommendation')
@@ -21,6 +18,6 @@ export function ErrorBoundary() {
   return <li>Recommendation unavailable.</li>
 }
 
-export default function Recommendation({ data }: ComponentProps<Module, Inputs>) {
+export default function Recommendation({ data }: Component.Props) {
   return <ProductCard product={data.product} />
 }

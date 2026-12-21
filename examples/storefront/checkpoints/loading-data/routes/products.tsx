@@ -1,8 +1,4 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { listProducts } from '../catalog.server'
-
-type Module = typeof import('./products')
 
 export async function loader() {
   const products = await listProducts()
@@ -11,7 +7,7 @@ export async function loader() {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function Products({ data }: RouteProps<Module>) {
+export default function Products({ data }: Route.Props) {
   return (
     <main className="catalog">
       <title>Gear catalog | Waypoint Outfitters</title>

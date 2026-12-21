@@ -1,17 +1,15 @@
-import { Link, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+import { Link } from '@reduxjs/waypoint'
 
 import { countItems } from '../cart.server'
 import { shopper } from '../session.server'
 import '../storefront.css'
 
-type Module = typeof import('./layout')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart) }
 }
 
-export default function Layout({ children, data }: RouteProps<Module>) {
+export default function Layout({ children, data }: Route.Props) {
   return (
     <>
       <meta name="viewport" content="width=device-width, initial-scale=1" />

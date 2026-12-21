@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
@@ -97,6 +98,9 @@ export function createCopy(destination: string, chapters: Checkpoint[], overlays
       filter: (path) => !['dist', 'node_modules'].includes(basename(path)) && !path.endsWith('.tsbuildinfo'),
     })
   }
+
+  // Each overlay can add or remove modules. Generate once from the completed copy using the shared installation.
+  execFileSync(process.execPath, ['--run', 'typegen'], { cwd: destination, stdio: 'inherit' })
 }
 
 function main() {

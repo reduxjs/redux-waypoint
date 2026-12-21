@@ -1,10 +1,8 @@
-import { redirect, type RequestMiddleware, type RouteProps } from '@reduxjs/waypoint'
+import { redirect } from '@reduxjs/waypoint'
 
 import { shopper, signedIn } from '../session.server'
 
-type Module = typeof import('./customer')
-
-const requireCustomer: RequestMiddleware = ({ context, request }) => {
+const requireCustomer: Route.Middleware = ({ context, request }) => {
   const customer = context.get(shopper).customer
   if (!customer) {
     if (new URL(request.url).pathname === '/checkout') {
@@ -18,6 +16,6 @@ const requireCustomer: RequestMiddleware = ({ context, request }) => {
 
 export const middleware = [requireCustomer]
 
-export default function CustomerLayout({ children }: RouteProps<Module>) {
+export default function CustomerLayout({ children }: Route.Props) {
   return children
 }

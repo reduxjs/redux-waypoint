@@ -1,5 +1,3 @@
-import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
-
 import type { AppState } from '../store'
 import type { Todo } from '../todos.server'
 
@@ -8,8 +6,6 @@ import { useDispatch } from 'react-redux'
 
 import { toggleHideCompleted } from '../store'
 import { addTodo, listTodos, setDone } from '../todos.server'
-
-type Module = typeof import('./todos')
 
 /** The loader runs on the server whenever this page is requested, and again after each action succeeds. */
 export function loader() {
@@ -46,7 +42,7 @@ export const actions = {
  * The selector combines the loader's data with the browser's Redux state. It runs again whenever either changes, and
  * the component receives its result as `data`.
  */
-export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+export function select(state: AppState, { loaderData }: Route.SelectArgs) {
   const { hideCompleted } = state.preferences
   const { todos } = loaderData
 
@@ -57,8 +53,13 @@ export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
   }
 }
 
+type ToggleTodoProps = {
+  todo: Todo
+  setDone: Route.Action<'setDone'>
+}
+
 /** Each todo can change independently, even while another row is waiting for the page to refresh. */
-function ToggleTodo({ todo, setDone }: { todo: Todo; setDone: RouteProps<Module>['actions']['setDone'] }) {
+function ToggleTodo({ todo, setDone }: ToggleTodoProps) {
   const { submit, pending, result } = useAction(setDone)
 
   return (
@@ -73,7 +74,7 @@ function ToggleTodo({ todo, setDone }: { todo: Todo; setDone: RouteProps<Module>
   )
 }
 
-export default function Todos({ data, actions }: RouteProps<Module>) {
+export default function Todos({ data, actions }: Route.Props) {
   const dispatch = useDispatch()
 
   return (

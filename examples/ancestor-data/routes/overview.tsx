@@ -1,13 +1,11 @@
 import { useRouteData } from '@reduxjs/waypoint'
 
-type Project = typeof import('./project')
-
 /**
  * The overview has no loader or selector of its own. It reads the enclosing project route's decoded `params` and
  * selected `data`, so it shows the star as soon as the project's selector sees it change.
  */
 export default function Overview() {
-  const project = useRouteData<Project>('/projects/:projectId')
+  const project = useRouteData('project')
 
   return (
     <>

@@ -120,6 +120,11 @@ test('resuming from an earlier chapter excludes later changes', (t) => {
 
   assert.equal(existsSync(join(copy, 'routes/home.tsx')), false)
   assert.equal(existsSync(join(copy, 'routes/catalog.tsx')), false)
+
+  const declarations = readFileSync(join(copy, 'waypoint.d.ts'), 'utf8')
+  assert.match(declarations, /welcome\.tsx/)
+  assert.doesNotMatch(declarations, /home\.tsx|catalog\.tsx/)
+
   assert.match(readFileSync(join(copy, 'routes.ts'), 'utf8'), /welcome\.tsx/)
   assert.match(readFileSync(join(copy, 'routes/welcome.tsx'), 'utf8'), /Welcome to the store/)
 })
@@ -273,6 +278,7 @@ async function prepareCheckout(origin: string, review: boolean) {
 
 /** Use each copy's scripts with the ancestor package's binaries, including on Windows. */
 async function verify(copy: string, { name, path, content }: Checkpoint) {
+  execFileSync(process.execPath, ['--run', 'typegen', '--', '--check'], { cwd: copy, encoding: 'utf8' })
   execFileSync(process.execPath, ['--run', 'typecheck'], { cwd: copy, encoding: 'utf8' })
   execFileSync(process.execPath, ['--run', 'build'], {
     cwd: copy,

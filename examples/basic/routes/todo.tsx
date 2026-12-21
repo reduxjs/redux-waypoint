@@ -1,12 +1,8 @@
-import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { action, Link, response } from '@reduxjs/waypoint'
 
 import { findTodo, removeTodo } from '../todos.server'
 
-type Module = typeof import('./todo')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const todo = params.id && findTodo(params.id)
   if (!todo) return response({ todo: null }, { status: 404 })
 
@@ -15,7 +11,7 @@ export function loader({ params }: LoaderArgs) {
 
 export const actions = {
   remove: action({
-    handler(_input, { params, request }: ActionArgs) {
+    handler(_input, { params, request }: Route.ActionArgs) {
       if (params.id) removeTodo(params.id)
 
       // Answering with a redirect sends the browser back to the list, which loads without the removed todo.
@@ -24,7 +20,7 @@ export const actions = {
   }),
 }
 
-export default function Todo({ data, actions }: RouteProps<Module>) {
+export default function Todo({ data, actions }: Route.Props) {
   if (!data.todo) {
     return (
       <>

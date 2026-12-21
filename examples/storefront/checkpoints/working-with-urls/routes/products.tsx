@@ -1,10 +1,8 @@
-import { Form, Link, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+import { Form, Link } from '@reduxjs/waypoint'
 
 import { listProducts } from '../catalog.server'
 
-type Module = typeof import('./products')
-
-export async function loader({ search }: LoaderArgs) {
+export async function loader({ search }: Route.LoaderArgs) {
   const all = await listProducts()
   const categories = [...new Set(all.map((product) => product.category))]
   const q = typeof search.q === 'string' ? search.q.trim() : ''
@@ -21,7 +19,7 @@ export async function loader({ search }: LoaderArgs) {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function Products({ data }: RouteProps<Module>) {
+export default function Products({ data }: Route.Props) {
   const { q, category, sort } = data
   return (
     <main className="catalog">

@@ -1,5 +1,3 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { Link, response } from '@reduxjs/waypoint'
 import { Suspense } from 'react'
 
@@ -9,9 +7,7 @@ import { MoreToRead } from '../../../components/MoreToRead.server'
 import ReadToggle from '../../../components/ReadToggle'
 import Shelf from '../../../components/Shelf'
 
-type Module = typeof import('./index.server')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const article = params.slug && findArticle(params.slug)
   if (!article) return response({ article: null }, { status: 404 })
 
@@ -19,7 +15,7 @@ export function loader({ params }: LoaderArgs) {
 }
 
 /** The article renders on the server. The toggle and shelf hydrate inside it. */
-export default function Article({ data }: RouteProps<Module>) {
+export default function Article({ data }: Route.Props) {
   const { article } = data
 
   if (!article) {

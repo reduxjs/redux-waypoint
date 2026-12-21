@@ -1,12 +1,10 @@
-import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, redirect, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
 import { shopper } from '../session.server'
 import { type Shipping, shippingFields, validateShipping } from '../shipping'
 
-type Module = typeof import('./checkout')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const { cart, shipping } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   return { shipping: shipping ?? null }
@@ -33,7 +31,7 @@ function ContinueButton() {
   return <button disabled={pending}>{pending ? 'Saving…' : 'Review order'}</button>
 }
 
-export default function Checkout({ data, actions }: RouteProps<Module>) {
+export default function Checkout({ data, actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Shipping | Waypoint Outfitters</title>

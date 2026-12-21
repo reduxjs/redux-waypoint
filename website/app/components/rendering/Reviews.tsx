@@ -1,14 +1,10 @@
-import type { ComponentLoaderArgs, ComponentProps, ErrorBoundaryProps } from '@reduxjs/waypoint'
-
 import { getReviews } from './reviews.server'
 import { ReviewsFailure, ReviewsList, ReviewsSkeleton } from './ReviewViews'
 
-type Module = typeof import('./Reviews')
-type Inputs = { bookId: number; delay: number; run?: number }
-type Props = ComponentProps<Module, Inputs>
-
 // Excerpt
-export function loader({ props }: ComponentLoaderArgs<Inputs>) {
+export type Inputs = { bookId: number; delay: number; run?: number }
+
+export function loader({ props }: Component.LoaderArgs) {
   const { bookId, delay } = props
   return { reviews: getReviews(bookId, delay) }
 }
@@ -17,11 +13,11 @@ export function Pending() {
   return <ReviewsSkeleton />
 }
 
-export default function Reviews({ data }: Props) {
+export default function Reviews({ data }: Component.Props) {
   return <ReviewsList reviews={data.reviews} />
 }
 // End
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps<Inputs>) {
+export function ErrorBoundary({ retry }: Component.ErrorBoundaryProps) {
   return <ReviewsFailure retry={retry} />
 }

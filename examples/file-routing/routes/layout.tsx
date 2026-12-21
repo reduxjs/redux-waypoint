@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 
 const styles = `
@@ -10,7 +8,7 @@ const styles = `
 `
 
 /** `routes/layout.tsx` is the root layout. It wraps every page and stays mounted while visitors move between them. */
-export default function Layout({ children }: RouteProps<typeof import('./layout')>) {
+export default function Layout({ children }: Route.Props) {
   return (
     <>
       <title>Books · Redux Waypoint</title>

@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 
 import { listContacts } from '../contacts.server'
@@ -8,7 +6,7 @@ export function loader() {
   return { contacts: listContacts() }
 }
 
-export default function Contacts({ data }: RouteProps<typeof import('./contacts')>) {
+export default function Contacts({ data }: Route.Props) {
   return (
     <ul>
       {data.contacts.map((contact) => (

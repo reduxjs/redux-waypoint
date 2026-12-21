@@ -1,11 +1,7 @@
-import type { ActionArgs, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { action, Form } from '@reduxjs/waypoint'
 
 import { findUser, listUsers, signedInUsers } from '../notebook.server'
 import { currentUser, sessionCookie } from '../session'
-
-type Module = typeof import('./sign-in')
 
 /** Return only to a page on this site, so a crafted sign-in link can't send the visitor somewhere else. */
 function returnAddress(request: Request, next: string | readonly string[] | undefined) {
@@ -19,7 +15,7 @@ function returnAddress(request: Request, next: string | readonly string[] | unde
 }
 
 /** Someone who is already signed in has nothing to do here, so the loader sends them on. */
-export function loader({ request, search, context }: LoaderArgs) {
+export function loader({ request, search, context }: Route.LoaderArgs) {
   const target = returnAddress(request, search.next)
   if (context.get(currentUser)) return Response.redirect(target, 303)
 
@@ -29,7 +25,7 @@ export function loader({ request, search, context }: LoaderArgs) {
 export const actions = {
   signIn: action({
     // The submit button that sends the form names the user.
-    handler(input: { user: string }, { request, search }: ActionArgs) {
+    handler(input: { user: string }, { request, search }: Route.ActionArgs) {
       const user = typeof input?.user === 'string' && findUser(input.user)
       if (!user) throw new Response('There is no such demo user.', { status: 400 })
 
@@ -44,7 +40,7 @@ export const actions = {
   }),
 }
 
-export default function SignIn({ data, actions }: RouteProps<Module>) {
+export default function SignIn({ data, actions }: Route.Props) {
   return (
     <>
       <h2>Sign in</h2>

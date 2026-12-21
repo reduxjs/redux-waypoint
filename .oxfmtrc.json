@@ -9,6 +9,8 @@
     "**/.astro/**",
     "**/.artifacts/**",
     "**/coverage/**",
+    "examples/*/waypoint.d.ts",
+    "website/app/waypoint.d.ts",
     "pnpm-lock.yaml",
     ".github/README.md"
   ],

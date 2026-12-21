@@ -1,17 +1,15 @@
-import { Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { Link, redirect } from '@reduxjs/waypoint'
 
 import { shopper } from '../session.server'
 
-type Module = typeof import('./review')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const { shipping, cart } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')
   return { shipping }
 }
 
-export default function Review({ data }: RouteProps<Module>) {
+export default function Review({ data }: Route.Props) {
   const address = data.shipping
   return (
     <main className="page narrow">

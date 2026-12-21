@@ -1,4 +1,4 @@
-import type { ActionArgs, ActionIssue, LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+import type { ActionIssue } from '@reduxjs/waypoint'
 
 import type { ContactDetails } from '../contacts.server'
 
@@ -8,9 +8,7 @@ import { z } from 'zod'
 
 import { findContact, updateContact } from '../contacts.server'
 
-type Module = typeof import('./contact')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const contact = params.contactId && findContact(params.contactId)
   if (!contact) return response({ contact: null }, { status: 'not_found' })
 
@@ -31,7 +29,7 @@ export const actions = {
   save: action({
     // After an invalid submission, the form shows these fields again so the visitor can correct them.
     preserve: ['name', 'email', 'phone'],
-    handler(input: ContactDetails, { params }: ActionArgs) {
+    handler(input: ContactDetails, { params }: Route.ActionArgs) {
       const parsed = contactDetails.safeParse(input)
       if (!parsed.success) {
         const issues: ActionIssue[] = parsed.error.issues.map(({ message, path }) => ({
@@ -57,7 +55,7 @@ function SaveButton() {
   return <button disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
 }
 
-export default function ContactPage({ data, actions }: RouteProps<Module>) {
+export default function ContactPage({ data, actions }: Route.Props) {
   const { contact } = data
 
   if (!contact) {

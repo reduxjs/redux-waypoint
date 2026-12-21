@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 
 const styles = `
@@ -9,7 +7,7 @@ const styles = `
   [role="alert"] { color: firebrick; }
 `
 
-export default function Root({ children }: RouteProps<typeof import('./root')>) {
+export default function Root({ children }: Route.Props) {
   return (
     <>
       <title>Activity · Redux Waypoint</title>

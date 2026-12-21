@@ -1,17 +1,13 @@
-import type { LoaderArgs, RequestMiddleware, RouteProps } from '@reduxjs/waypoint'
-
 import { Link, redirect } from '@reduxjs/waypoint'
 
 import { listNotes } from '../notebook.server'
 import { currentUser, signedInUser } from '../session'
 
-type Module = typeof import('./notebook')
-
 /**
  * Route middleware runs for this layout and every page inside it, before any of their loaders. A visitor goes to the
  * sign-in page, which returns here afterward.
  */
-const requireUser: RequestMiddleware = ({ request, context }) => {
+const requireUser: Route.Middleware = ({ request, context }) => {
   const user = context.get(currentUser)
 
   if (!user) {
@@ -22,14 +18,14 @@ const requireUser: RequestMiddleware = ({ request, context }) => {
   context.set(signedInUser, user)
 }
 
-export const middleware: RequestMiddleware[] = [requireUser]
+export const middleware = [requireUser]
 
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const user = context.get(signedInUser)
   return { owner: user.name, notes: listNotes(user.id) }
 }
 
-export default function Notebook({ data, children }: RouteProps<Module>) {
+export default function Notebook({ data, children }: Route.Props) {
   return (
     <>
       <h2>{data.owner}'s notes</h2>

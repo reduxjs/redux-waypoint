@@ -1,16 +1,17 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import type { Book } from './books'
 
 import { action, Form } from '@reduxjs/waypoint'
-
-type Module = typeof import('./unread')
-type Props = RouteProps<Module>
 
 declare function getUnreadBooks(): Promise<Book[]>
 
 // The server helper checks the ID and the reader's permissions.
 declare function markBookAsRead(id: string): Promise<void>
+
+// This sample isn't mounted in the website's route configuration.
+type Props = Route.Props<{
+  loader: typeof loader
+  actions: typeof actions
+}>
 
 // Excerpt
 export async function loader() {
