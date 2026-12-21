@@ -16,8 +16,8 @@ type RuntimeSelectArgs<Inputs> = Inputs &
 /** What a selector reads about a route above it. */
 export type RouteRecord = UrlInputs & { readonly loaderData: Record<string, unknown> }
 
-/** Find a route above the selector's own by its pattern. */
-export type ReadRouteData = (pattern: string) => RouteRecord
+/** Find a route above the selector's own by its ID or pattern. */
+export type ReadRouteData = (lookup: string) => RouteRecord
 
 export type ModuleSelector<State, Inputs extends UrlInputs = UrlInputs> = (
   state: State,

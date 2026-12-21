@@ -135,7 +135,6 @@ export function renderRouteChain(
     }
 
     const clientView = views.get(route.file)
-    const { kind, pattern } = route.node
 
     if (!clientView) {
       return (
@@ -145,7 +144,7 @@ export function renderRouteChain(
           snapshot={documentSnapshot()}
           through={through}
           ownsErrors={!!route.module.ErrorBoundary}
-          route={{ kind, pattern, file: route.file }}
+          route={{ ...route.node, file: route.file }}
         >
           {createElement(route.module.default, { ...outcome.fields, ...rawInputs, children })}
         </Presented>
@@ -160,7 +159,7 @@ export function renderRouteChain(
         id={id}
         component={route.module.default}
         select={clientView.select}
-        route={{ kind, pattern }}
+        route={route.node}
         file={route.file}
         ErrorBoundary={route.module.ErrorBoundary}
         data={encodeRecord(outcome.fields.data)}

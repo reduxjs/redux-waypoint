@@ -2,6 +2,7 @@ export type { RouteLocation } from '../navigation/destination'
 export type { FormTarget } from '../navigation/form'
 export type { NavigationAction, NavigationController, NavigationState } from '../navigation/navigation-context'
 export type { RenderedData, RouteEntry, RouteView } from '../navigation/route-data'
+export type { RoutePlace } from '../routing/route-lookup'
 
 export {
   actionHeader,

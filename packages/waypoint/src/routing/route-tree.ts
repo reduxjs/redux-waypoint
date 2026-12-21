@@ -44,6 +44,8 @@ type RoutePosition = {
   readonly id: number
   readonly parentId: number | null
   readonly kind: RouteDeclaration['kind']
+  /** Public name from the route module, attached to each mount during the application build. */
+  readonly routeId?: string | undefined
 }
 
 /** A normalized node whose filename can be supplied by any route declaration. */

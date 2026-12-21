@@ -1,20 +1,37 @@
 import type { RouteNode } from './route-tree'
 
-/** What a lookup needs to know about a matched route. The server and the browser describe routes the same way. */
-export type MatchedRouteIdentity = Pick<RouteNode, 'kind' | 'pattern' | 'file'>
+/** The part of a manifest node that travels with a route's view through Flight. */
+export type RoutePlace = Pick<RouteNode, 'kind' | 'pattern' | 'routeId'>
+
+/** What a lookup needs to know about a matched route on the server or in the browser. */
+export type MatchedRouteIdentity = RoutePlace & Pick<RouteNode, 'file'>
 
 function describe(routes: readonly MatchedRouteIdentity[]) {
   return routes.map(({ pattern, file }) => `"${pattern}" (${file})`).join(', ') || 'none'
 }
 
 /**
- * Find the matched route that `pattern` names among `routes`, ordered from the root. A pattern names the route or
- * layout that declares it. An index shares its parent's pattern but never has routes below it, so it is never a
- * target. A pathless layout also shares its parent's pattern, so when routes of different files share a pattern the
- * lookup is ambiguous and throws instead of choosing one. Occurrences of one file share the same data, so the
- * outermost one is the target.
+ * An ID names the module's outermost enclosing mount, even when pathless layouts share a pattern.
+ * A slash-prefixed pattern is ambiguous if it matches different files. Repeated occurrences of one
+ * file share data, so the outermost one answers. Neither lookup can target an index.
  */
-export function findMatchedRoute<Route extends MatchedRouteIdentity>(routes: readonly Route[], pattern: string): Route {
+export function findMatchedRoute<Route extends MatchedRouteIdentity>(routes: readonly Route[], lookup: string): Route {
+  if (!lookup.startsWith('/')) {
+    const target = routes.find((route) => route.kind !== 'index' && route.routeId === lookup)
+    if (target) return target
+
+    if (routes.some((route) => route.kind === 'index' && route.routeId === lookup)) {
+      throw new Error(`The index route "${lookup}" receives its own data as props and cannot be a lookup target.`)
+    }
+
+    const names = routes.flatMap(({ kind, routeId }) => (kind !== 'index' && routeId ? [`"${routeId}"`] : []))
+    throw new Error(
+      `No enclosing route has routeId "${lookup}". Enclosing route IDs: ${names.join(', ') || 'none'}. ` +
+        'Check the routeId export on the enclosing route module.',
+    )
+  }
+
+  const pattern = lookup
   const candidates = routes.filter((route) => route.kind !== 'index' && route.pattern === pattern)
   const [target] = candidates
 
@@ -50,9 +67,9 @@ export function routesAbove<Route extends MatchedRouteIdentity>(routes: readonly
 }
 
 /** A route that renders only on the server keeps its data there. */
-export function serverOnlyRouteError(pattern: string) {
+export function serverOnlyRouteError(lookup: string) {
   return new Error(
-    `The route "${pattern}" renders only on the server, so code that runs in the browser can’t read its data. Read ` +
+    `The route "${lookup}" renders only on the server, so code that runs in the browser can’t read its data. Read ` +
       'it in the select of a server-only route, or pass what the browser needs down as props.',
   )
 }

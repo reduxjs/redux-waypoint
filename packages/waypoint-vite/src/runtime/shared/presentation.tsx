@@ -1,5 +1,5 @@
 import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
-import type { RouteEntry } from '@reduxjs/waypoint/internal/navigation'
+import type { RouteEntry, RoutePlace } from '@reduxjs/waypoint/internal/navigation'
 import type { ComponentType, ReactNode } from 'react'
 
 import type { DocumentContextValue } from './document-context'
@@ -233,9 +233,6 @@ export function Presented({
   )
 }
 
-/** Where a client route sits in the route tree. Managed components have none. */
-type RoutePlace = Pick<RouteEntry, 'kind' | 'pattern'>
-
 /** Describe a client route to the routes below it, with the inputs and loader record of this delivery. */
 function useRouteEntry(
   place: RoutePlace | undefined,
@@ -244,13 +241,10 @@ function useRouteEntry(
   loaderData: Record<string, unknown>,
 ) {
   const { reader } = useDocument().delivery
-  const kind = place?.kind
-  const pattern = place?.pattern
 
   return useMemo(
-    () =>
-      kind && pattern !== undefined ? createRouteEntry({ kind, pattern }, file, inputs, loaderData, reader) : undefined,
-    [kind, pattern, file, inputs, loaderData, reader],
+    () => place && createRouteEntry(place, file, inputs, loaderData, reader),
+    [place, file, inputs, loaderData, reader],
   )
 }
 

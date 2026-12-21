@@ -150,7 +150,7 @@ test('overlapping config resolutions keep their own development preflight policy
   expect(original.server.cors).toHaveProperty('preflightContinue', true)
 })
 
-test('development refreshes route IDs and Inputs without restarting unchanged graphs', async () => {
+test('development refreshes type-only Inputs without restarting unchanged graphs', async () => {
   const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
   const root = await mkdtemp(join(fixtures, '.metadata-'))
   const page = join(root, 'page.server.tsx')
@@ -175,19 +175,87 @@ test('development refreshes route IDs and Inputs without restarting unchanged gr
       server: { middlewareMode: true, hmr: false, ws: false },
     })
 
-    const { config } = server
+    const { config, watcher } = server
+    // The initial directory scan can still be in progress when createServer returns.
+    await expect.poll(() => Object.values(watcher.getWatched()).flat()).toContain('Card.tsx')
+
     const modules = () => stateFor(config).modules
     expect(modules()).toMatchObject([{ routeId: undefined }, { hasInputs: false }])
 
     // Append so the watcher never sees a truncated file that would drop the component binding.
-    await appendFile(page, "\nexport const routeId = 'dashboard'")
-    await expect.poll(modules, { timeout: 5000 }).toMatchObject([{ routeId: 'dashboard' }, { hasInputs: false }])
-
     await appendFile(card, '\nexport interface Inputs { id: string }')
-    await expect.poll(modules, { timeout: 5000 }).toMatchObject([{ routeId: 'dashboard' }, { hasInputs: true }])
+    await expect.poll(modules, { timeout: 5000 }).toMatchObject([{ routeId: undefined }, { hasInputs: true }])
     expect(server.config).toBe(config)
   } finally {
     await server?.close()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
 })
+
+test('development updates named lookups when a file-based layout gains, renames and drops its ID', async () => {
+  const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
+  const root = await mkdtemp(join(fixtures, '.route-id-'))
+  const layout = join(root, 'routes/layout.server.tsx')
+  const source = `
+    export function loader() { return { label: 'Found' } }
+    export default function Layout({ children }) { return children }
+  `
+  let server: ViteDevServer | undefined
+
+  try {
+    await mkdir(join(root, 'routes'))
+    await writeFile(layout, source)
+    await writeFile(
+      join(root, 'routes/index.server.tsx'),
+      `
+      export function select(state, { routeData }) {
+        function lookup(id) {
+          try {
+            return routeData(id).loaderData.label
+          } catch (error) {
+            if (!error.message.includes('No enclosing route has routeId')) throw error
+            return 'Missing'
+          }
+        }
+
+        return { result: lookup('original') + '/' + lookup('renamed') }
+      }
+
+      export default function Index({ data }) { return <h1>{data.result}</h1> }
+    `,
+    )
+
+    server = await createServer({
+      root,
+      cacheDir: 'node_modules/.vite',
+      configFile: false,
+      logLevel: 'silent',
+      resolve: { alias: sourceAliases },
+      plugins: [waypoint()],
+      server: { host: '127.0.0.1', port: 0 },
+    })
+    await server.listen()
+
+    const { watcher } = server
+    await expect.poll(() => Object.values(watcher.getWatched()).flat()).toContain('layout.server.tsx')
+
+    for (const [id, expected] of [
+      ['original', 'Found/Missing'],
+      ['renamed', 'Missing/Found'],
+      ['', 'Missing/Missing'],
+    ] as const) {
+      const previous = server.httpServer
+      await writeFile(layout, id ? source + `\nexport const routeId = '${id}'` : source)
+      await expect
+        .poll(() => server?.httpServer !== previous && server?.httpServer?.listening, { timeout: 12_000 })
+        .toBe(true)
+
+      const response = await fetch(server.resolvedUrls!.local[0]!)
+      const html = await response.text()
+      expect(html).toContain(`<h1>${expected}</h1>`)
+    }
+  } finally {
+    await server?.close()
+    await rm(root, { recursive: true, force: true, maxRetries: 3 })
+  }
+}, 45_000)

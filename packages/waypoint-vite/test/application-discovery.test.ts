@@ -163,7 +163,7 @@ test('adding, renaming and removing a route changes the module snapshot', async 
   expect((await discoverApplication(config)).modules).toEqual([])
 })
 
-test('export metadata changes independently of Vite bindings and implementation details', async () => {
+test('route IDs change runtime bindings while type-only Inputs and implementation edits do not', async () => {
   const routeFile = await write('routes/index.tsx', 'export function loader() { return 1 }')
   const component = await write('components/Card.tsx', view)
   const ordinary = await discoverBuildState(config, {})
@@ -176,12 +176,14 @@ test('export metadata changes independently of Vite bindings and implementation 
 
   await writeFile(routeFile, 'export function loader() { return 2 }')
   await writeFile(component, managed.replace('return {}', 'return { title: "Edited" }'))
-  expect((await discoverApplication(config)).modules).toStrictEqual(before.modules)
+  const edited = await discoverBuildState(config, {})
+  expect(edited.modules).toStrictEqual(before.modules)
+  expect(sameBuildBindings(edited, before)).toBe(true)
 
   await writeFile(routeFile, "export const routeId = 'home'")
   const named = await discoverBuildState(config, {})
   expect(named.modules).toMatchObject([{ routeId: 'home' }, { hasInputs: false }])
-  expect(sameBuildBindings(named, before)).toBe(true)
+  expect(sameBuildBindings(named, before)).toBe(false)
 
   await writeFile(component, `${inputs}\n${managed}`)
   const typed = await discoverBuildState(config, {})

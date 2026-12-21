@@ -56,7 +56,7 @@ function watchBuild(
       const next = await discoverBuildState(config, options, routeConfig)
       if (scan !== revision || server.config !== config) return
       if (!problem && sameBuildBindings(next, current)) {
-        // A routeId or Inputs edit updates discovery without replacing the running module graphs.
+        // An Inputs edit updates discovery without replacing the running module graphs.
         if (!isDeepStrictEqual(next.modules, current.modules)) {
           current = next
           update(next)
