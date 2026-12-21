@@ -4,25 +4,24 @@ import { useRouteData } from '@reduxjs/waypoint'
 import { Suspense, use } from 'react'
 
 type Module = typeof import('./identity-member')
-type Team = typeof import('./identity-team')
 type Layout = typeof import('./identity-layout')
 
 /** The selector reads its team’s inputs and loader record. */
 export function select(_state: unknown, { params, routeData }: SelectArgs<Module>) {
-  const team = routeData<Team>('/teams/:team')
+  const team = routeData('team')
   const tab = typeof team.search.tab === 'string' ? team.search.tab : 'overview'
 
   return { summary: `${params.member} of ${team.params.team} on ${tab}, ${team.loaderData.name}` }
 }
 
 function Motto() {
-  const team = useRouteData<Team>('/teams/:team')
+  const team = useRouteData('team')
 
   return <p id="member-motto">{use(team.loaderData.motto)}</p>
 }
 
 export default function IdentityMember({ data }: RouteProps<Module>) {
-  const team = useRouteData<Team>('/teams/:team')
+  const team = useRouteData('team')
   const layout = useRouteData<Layout>('/')
 
   return (

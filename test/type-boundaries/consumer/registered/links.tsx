@@ -6,6 +6,10 @@ import type { routes } from '../server/routes'
 import { Form, Link, useNavigate, useRouteData } from '@reduxjs/waypoint'
 
 declare module '@reduxjs/waypoint' {
+  interface NamedRouteModules {
+    project: typeof import('../server/project')
+  }
+
   interface Register {
     routes: typeof routes
   }
@@ -34,13 +38,14 @@ export type PluginPattern = Expect<Equal<PatternFor<'./plugin.tsx'>, `/plugins/$
 
 export function select(_state: unknown, { routeData }: SelectArgs<{}>) {
   const project = routeData<Project>('/projects/:projectId')
+  const named = routeData('project')
 
   // @ts-expect-error A selector names the whole pattern, including its parent.
   routeData<Project>('/:projectId')
   // @ts-expect-error A registered pattern cannot supply the module type.
   routeData('/projects/:projectId')
 
-  return { id: project.params.projectId?.trim() }
+  return { id: project.params.projectId?.trim(), path: named.loaderData.path }
 }
 
 function ButtonLink<const To extends string>(props: LinkProps<To>) {
@@ -48,7 +53,13 @@ function ButtonLink<const To extends string>(props: LinkProps<To>) {
 }
 
 export function ProjectLinks({ projectId, path }: { projectId: string; path: string }) {
-  const project = useRouteData<Project>('/projects/:projectId')
+  useRouteData<Project>('/projects/:projectId')
+  const named = useRouteData('project')
+
+  // @ts-expect-error Registered names do not enable lookup by an unregistered pattern.
+  useRouteData<Project>('/project')
+  // @ts-expect-error A registered pattern is not a route ID.
+  useRouteData('about')
   // @ts-expect-error Static patterns also have to exist for a data lookup.
   useRouteData<Project>('/abuot')
   // @ts-expect-error Data lookups take a pattern, not a concrete URL.
@@ -101,7 +112,7 @@ export function ProjectLinks({ projectId, path }: { projectId: string; path: str
       {/* @ts-expect-error A GET form checks the registered parameter name. */}
       <Form method="get" action="/projects/:id" params={{ id: projectId }} />
       <Link to="/projects/:projectId" params={{ projectId }}>
-        {project.data.heading}
+        {named.data.heading}
       </Link>
       <ButtonLink to="/projects/:projectId/files/*?tab=files#top" params={{ projectId, '*': 'a/b' }} />
       <ButtonLink to={destination} params={{ projectId, '*': 'notes' }} />

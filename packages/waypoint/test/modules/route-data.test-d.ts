@@ -56,7 +56,10 @@ test('a route without a loader has raw params and empty records', () => {
 test('a pattern type-checks only once the route module’s type is named', () => {
   type Unnamed = Parameters<typeof useRouteData<never>>[0]
 
-  expectTypeOf<Unnamed>().toEqualTypeOf<"Pass the route module type, for example <typeof import('./project')>.">()
+  expectTypeOf<string>().not.toExtend<Unnamed>()
+
+  // @ts-expect-error A name needs a corresponding NamedRouteModules registration.
+  assertType(useRouteData('project'))
   expectTypeOf<Parameters<typeof useRouteData<Project>>[0]>().toEqualTypeOf<`/${string}`>()
 
   // @ts-expect-error Without the module type, the pattern doesn’t type-check.

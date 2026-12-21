@@ -1,7 +1,7 @@
 import type { ComponentProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
-import { action, defineStore, Link, useNavigate } from '@reduxjs/waypoint'
+import { action, defineStore, Link, useNavigate, useRouteData } from '@reduxjs/waypoint'
 
 type Module = typeof import('./invalid-modules')
 
@@ -42,6 +42,7 @@ declare const calls: RouteProps<Module>['actions']
 void calls.wrong('example')
 
 export function InvalidDestinations() {
+  useRouteData('unregistered')
   const navigate = useNavigate()
   return (
     <Link to="/users/:user-id" onClick={() => navigate('/files/*/edit')}>

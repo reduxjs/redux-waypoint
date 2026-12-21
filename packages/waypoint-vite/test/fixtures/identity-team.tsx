@@ -2,6 +2,8 @@ import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@re
 
 import type { State } from './presentation-store'
 
+export const routeId = 'team'
+
 type Module = typeof import('./identity-team')
 
 export async function loader({ params }: LoaderArgs) {

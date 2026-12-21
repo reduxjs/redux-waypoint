@@ -35,7 +35,19 @@ export async function discoverBuildState(
   const { routes, routeFiles, ...discovery } = await discoverApplication(config, options, cached)
   const { application, components } = discovery
   const splitModules = new Set([...routeFiles.clientIds, ...components.keys()])
-  const entrySources = generateEntries(application, routes, routeFiles, components)
+
+  // A cached configuration can outlive an edit to routeId. Give the runtime its own manifest
+  // without changing the original mounts used by discovery.
+  const runtimeRoutes = routes.slice()
+  for (const module of discovery.modules) {
+    if (module.kind !== 'route') continue
+
+    for (const mount of module.mounts) {
+      runtimeRoutes[mount.id] = { ...mount, routeId: module.routeId }
+    }
+  }
+
+  const entrySources = generateEntries(application, runtimeRoutes, routeFiles, components)
 
   return { ...discovery, splitModules, entrySources }
 }

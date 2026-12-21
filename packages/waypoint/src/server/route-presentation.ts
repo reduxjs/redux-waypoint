@@ -5,6 +5,7 @@ import type { PromiseReader } from '../modules/promise-reader'
 import type { ReadRouteData, RouteRecord } from '../modules/selection-observer'
 import type { RouteLocation } from '../navigation/destination'
 import type { PathSegment } from '../routing/path'
+import type { RoutePlace } from '../routing/route-lookup'
 import type { RouteNode } from '../routing/route-tree'
 import type { MatchedRoute, RouteOccurrence } from './matched-route'
 import type { BoundModule, DocumentState } from './module-binding'
@@ -130,7 +131,7 @@ export class RoutePresentation {
 
   /** The action owner ID the browser sends for this route occurrence. */
   readonly actionOwnerId: string | undefined
-  readonly node: Pick<RouteNode, 'kind' | 'pattern'>
+  readonly node: RoutePlace
   readonly file: string
   readonly key: string
   readonly location: RouteLocation
@@ -141,8 +142,10 @@ export class RoutePresentation {
   private readonly selection: PresentationModule['selection']
 
   constructor({ node, module }: RouteOccurrence, options: RoutePresentationOptions) {
+    const { kind, pattern, routeId } = node
+
     this.actionOwnerId = options.actionOwnerId
-    this.node = node
+    this.node = routeId === undefined ? { kind, pattern } : { kind, pattern, routeId }
     this.file = node.file
     this.key = options.key
     this.location = options.location
@@ -292,9 +295,9 @@ export function presentRouteModules({
   for (const module of modules) {
     const { file, binding, outcome, firstDepth } = module
     const above = chain.slice(0, firstDepth)
-    const routeData: ReadRouteData = (pattern) => {
-      const target = findMatchedRoute(above, pattern)
-      if (browserFiles.has(file) && !browserFiles.has(target.file)) throw serverOnlyRouteError(pattern)
+    const routeData: ReadRouteData = (lookup) => {
+      const target = findMatchedRoute(above, lookup)
+      if (browserFiles.has(file) && !browserFiles.has(target.file)) throw serverOnlyRouteError(lookup)
 
       return byFile.get(target.file)!.record
     }

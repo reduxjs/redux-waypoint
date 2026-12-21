@@ -25,6 +25,7 @@ const routes = defineRoutes([
         route('probe', './identity-probe.tsx'),
       ]),
     ]),
+    route('clubs/:team', './identity-team.tsx', [route('members/:member', './identity-member.tsx')]),
     route('groups/:group', './identity-group.tsx', [
       layout('./identity-pathless.tsx', [
         route('selector', './identity-ambiguous.tsx'),
@@ -64,7 +65,7 @@ async function textOf(page: Page, selector: string) {
   return (await page.locator(selector).textContent())?.trim()
 }
 
-test('components and selectors find the routes above them by pattern', { timeout: 180_000 }, async (t) => {
+test('components and selectors find the routes above them by ID or pattern', { timeout: 180_000 }, async (t) => {
   const missingSelection =
     'No enclosing route has the pattern "/teams/:team/elsewhere". Enclosing routes: ' +
     '"/" (./identity-layout.tsx), "/teams/:team" (./identity-team.tsx).'
@@ -76,7 +77,7 @@ test('components and selectors find the routes above them by pattern', { timeout
     '"/groups/:group" (./identity-group.tsx), "/groups/:group" (./identity-pathless.tsx). ' +
     'Read a pathless layout’s data through its own props, or give it a path of its own.'
   const serverOnly =
-    'The route "/teams/:team/vault/:vault" renders only on the server, ' +
+    'The route "vault" renders only on the server, ' +
     'so code that runs in the browser can’t read its data. ' +
     'Read it in the select of a server-only route, or pass what the browser needs down as props.'
   const environment = withExpectedServerErrors({}, [
@@ -89,7 +90,7 @@ test('components and selectors find the routes above them by pattern', { timeout
   ])
 
   await withBrowserFixture(routes, environment, async (origin, browser) => {
-    await t.test('a view reads its parent and the root layout, and follows the parent’s selection', async () => {
+    await t.test('a view reads its named parent and follows its selection alongside a pattern lookup', async () => {
       const errors: string[] = []
 
       const server = await openPage(browser, origin, errors, false)
@@ -129,7 +130,7 @@ test('components and selectors find the routes above them by pattern', { timeout
       assert.deepEqual(errors, [])
     })
 
-    await t.test('a route’s selector reads its parent’s params, search and loader record', async () => {
+    await t.test('a selector reads its named parent’s inputs and loader record across navigation', async () => {
       const errors: string[] = []
       const page = await openPage(browser, origin, errors)
 
@@ -141,6 +142,12 @@ test('components and selectors find the routes above them by pattern', { timeout
       await page.goto('/teams/red/members/ada?tab=roster')
       await hydrated(page)
       assert.equal(await textOf(page, '#member-summary'), 'ada of red on roster, Team red')
+
+      // The same module and descendant are also mounted under a different pattern.
+      await page.goto('/clubs/blue/members/ada')
+      await hydrated(page)
+      assert.equal(await textOf(page, '#member-summary'), 'ada of blue on overview, Team blue')
+      assert.equal(await textOf(page, '#member-team'), 'Team blue in Identity, title original')
 
       // A navigation runs the same lookups from a Flight response.
       await page.getByRole('link', { name: 'Home', exact: true }).click()
@@ -226,6 +233,9 @@ test('components and selectors find the routes above them by pattern', { timeout
       await hydrated(page)
       await found('Found nothing yet')
 
+      await read('named')
+      await found('Team red')
+
       await read('team')
       await found('Found /teams/:team')
 
@@ -252,6 +262,9 @@ test('components and selectors find the routes above them by pattern', { timeout
       await read('layout')
       await found('Found /')
 
+      await read('named')
+      await failed()
+
       await read('team')
       await failed()
 
@@ -260,6 +273,10 @@ test('components and selectors find the routes above them by pattern', { timeout
 
     await t.test('a server-only route reads its client parent in its selector and receives it as props', async () => {
       const errors: string[] = []
+
+      const response = await fetch(origin + '/teams/red/vault/v1?tab=keys')
+      assert.equal(response.status, 200)
+      assert.doesNotMatch(await response.text(), /vault-private-record/)
 
       const server = await openPage(browser, origin, errors, false)
       await server.goto('/teams/red/vault/v1?tab=keys')
@@ -292,7 +309,7 @@ test('components and selectors find the routes above them by pattern', { timeout
           {
             link: 'Vault reader',
             path: '/teams/red/vault/v1/reader',
-            error: 'The route "/teams/:team/vault/:vault" renders only on the server',
+            error: 'The route "vault" renders only on the server',
           },
         ]
 

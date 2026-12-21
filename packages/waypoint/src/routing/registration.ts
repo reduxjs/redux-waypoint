@@ -6,7 +6,8 @@ import type { RouteManifest } from './route-tree'
  *
  * `Link`, GET forms and `useNavigate` check absolute templates with parameter or splat segments. Concrete URLs
  * and relative destinations remain open. `routeData` and `useRouteData` check the full pattern, including
- * static paths. They still need the module type and check ancestry at runtime.
+ * static paths. Pattern lookups need the module type. Named lookups infer it from `NamedRouteModules`.
+ * Both check ancestry at runtime.
  *
  * @example
  * const routes = defineRoutes([route('projects/:projectId', './project.tsx')])

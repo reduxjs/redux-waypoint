@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { RouteData, RoutePattern } from '../modules/module-types'
+import type { RouteData, RouteId, RouteLookupKey, RouteLookupModule } from '../modules/module-types'
 import type { RouteRecord } from '../modules/selection-observer'
 import type { MatchedRouteIdentity } from '../routing/route-lookup'
 
@@ -100,33 +100,33 @@ export function UnknownAncestry({ children }: { children: ReactNode }) {
 
 /**
  * Read a matched route that encloses this component: its decoded `params` and `search`, its selected `data`, and
- * its original `loaderData`. Name the route by its full pattern, as the route tree declares it, and pass its module's
- * type, for example `useRouteData<typeof import('./project')>('/projects/:id')`. A type-only reference is enough.
+ * its original `loaderData`. A registered `routeId` infers the module, as in `useRouteData('project')`. For a full
+ * pattern, pass the module type explicitly, as in `useRouteData<typeof import('./project')>('/projects/:id')`.
  *
  * The result is what that route's view renders in this delivery, so it never comes from an earlier page and never
  * suspends. It changes when the route's selection reacts to Redux. A deferred `loaderData` field is the same Promise
  * the route received: React's `use` waits for it at this component's nearest Suspense boundary.
  *
- * A pattern names the route or layout that declares it, never an index that shares it. The hook throws if no
- * enclosing route has the pattern, if routes of different files share it, or if the route renders only on the
- * server. A Server Component reads the routes above it in its route's `select`.
+ * Neither form can target an index or a server-only route. A pattern shared by different files is ambiguous.
+ * Use IDs to distinguish pathless layouts. A Server Component reads ancestors in its route's `select`.
  */
-export function useRouteData<Module = never>(pattern: RoutePattern<Module>): RouteData<Module> {
+export function useRouteData<Module = never, Id extends RouteId = RouteId>(
+  lookup: RouteLookupKey<Module, Id>,
+): RouteData<RouteLookupModule<Module, Id>> {
   const enclosing = useContext(EnclosingRoutes)
   if (enclosing === unknownRoutes)
-    throw new UnknownRouteAncestry(`Can’t read "${pattern}" where the enclosing routes aren’t known.`)
+    throw new UnknownRouteAncestry(`Can’t read "${lookup}" where the enclosing routes aren’t known.`)
 
-  const route = findMatchedRoute(enclosing, pattern)
+  const route = findMatchedRoute(enclosing, lookup)
   const shown = useContext(ShownRoutes).find((entry) => entry.route === route)
 
-  if (!route.record) throw serverOnlyRouteError(pattern)
-  if (!shown) throw new Error(`The route "${pattern}" hasn’t rendered its view here.`)
+  if (!route.record) throw serverOnlyRouteError(lookup)
+  if (!shown) throw new Error(`The route "${lookup}" hasn’t rendered its view here.`)
 
   const { params, search } = route.record
   const { view } = shown
   const { data, loaderData } = useSyncExternalStore(view.subscribe, view.getSnapshot, view.getServerSnapshot)
   const result = useMemo(() => ({ params, search, data, loaderData }), [params, search, data, loaderData])
 
-  // The caller names the route's module type. The runtime finds the route by its pattern.
-  return result as RouteData<Module>
+  return result as RouteData<RouteLookupModule<Module, Id>>
 }

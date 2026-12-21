@@ -96,6 +96,36 @@ describe('findMatchedRoute', () => {
     expect(target).not.toBe(chain[1])
   })
 
+  test('distinct IDs identify pathless layouts even when their pattern is ambiguous', () => {
+    const chain = [
+      { kind: 'layout', pattern: '/', file: 'app.tsx', routeId: 'shell' },
+      { kind: 'layout', pattern: '/', file: 'nav.tsx', routeId: 'tabs' },
+      { kind: 'index', pattern: '/', file: 'index.tsx', routeId: 'home' },
+    ] as const
+
+    expect(findMatchedRoute(chain, 'shell')).toBe(chain[0])
+    expect(findMatchedRoute(chain, 'tabs')).toBe(chain[1])
+    expect(() => findMatchedRoute(chain, '/')).toThrow('more than one enclosing route')
+    expect(() => findMatchedRoute(chain, 'home')).toThrow('The index route "home" receives its own data as props')
+    expect(() => findMatchedRoute(chain, 'app.tsx')).toThrow('Enclosing route IDs: "shell", "tabs".')
+    expect(() => findMatchedRoute(routesAbove(chain, 'nav.tsx'), 'tabs')).toThrow(
+      'No enclosing route has routeId "tabs"',
+    )
+  })
+
+  test('an ID finds the outermost enclosing mount across patterns and never guesses an unnamed route', () => {
+    const chain = [
+      { kind: 'route', pattern: '/projects', file: 'project', routeId: 'project' },
+      { kind: 'layout', pattern: '/projects', file: 'frame' },
+      { kind: 'route', pattern: '/projects/:id', file: 'project', routeId: 'project' },
+    ] as const
+
+    expect(findMatchedRoute(chain, 'project')).toBe(chain[0])
+    expect(findMatchedRoute(chain.slice(1), 'project')).toBe(chain[2])
+    expect(() => findMatchedRoute(chain, 'frame')).toThrow('Check the routeId export')
+    expect(() => findMatchedRoute(chain, '')).toThrow('No enclosing route has routeId')
+  })
+
   test('accepts any route description that has a kind, pattern and file', () => {
     const routes = [
       { kind: 'route', pattern: '/projects/:id', file: 'project', record: 'project data' },

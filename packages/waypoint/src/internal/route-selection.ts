@@ -4,6 +4,7 @@ import type { UrlInputs } from '../modules/module-types'
 import type { TrackedPromise } from '../modules/promise-reader'
 import type { ModuleSelector, ReadRouteData, SelectionContext } from '../modules/selection-observer'
 import type { RenderedData, RouteEntry, RouteView } from '../navigation/route-data'
+import type { RoutePlace } from '../routing/route-lookup'
 import type { DocumentState, RouteState } from '../store'
 
 import { createPromiseReader, observeRecord } from '../modules/promise-reader'
@@ -132,9 +133,9 @@ type ReachedRoute<State extends DocumentState, Inputs extends UrlInputs> = Selec
 function browserRouteLookup(routes: readonly RouteEntry[], file: string): ReadRouteData {
   const above = routesAbove(routes, file)
 
-  return (pattern) => {
-    const route = findMatchedRoute(above, pattern)
-    if (!route.record) throw serverOnlyRouteError(pattern)
+  return (lookup) => {
+    const route = findMatchedRoute(above, lookup)
+    if (!route.record) throw serverOnlyRouteError(lookup)
 
     return route.record
   }
@@ -145,7 +146,7 @@ function browserRouteLookup(routes: readonly RouteEntry[], file: string): ReadRo
  * the server, a failure there is this route's loader's to retry.
  */
 export function createRouteEntry(
-  place: Pick<RouteEntry, 'kind' | 'pattern'>,
+  place: RoutePlace,
   file: string,
   inputs: UrlInputs,
   loaderData: Record<string, unknown>,
@@ -154,8 +155,7 @@ export function createRouteEntry(
   observeRecord(loaderData, reader, file)
 
   return {
-    kind: place.kind,
-    pattern: place.pattern,
+    ...place,
     file,
     record: { params: inputs.params, search: inputs.search, loaderData },
   }

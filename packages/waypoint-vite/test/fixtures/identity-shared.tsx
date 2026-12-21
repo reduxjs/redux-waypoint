@@ -2,9 +2,10 @@ import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
 import type { State } from './presentation-store'
 
+export const routeId = 'shared'
+
 type Module = typeof import('./identity-shared')
 type Layout = typeof import('./identity-layout')
-type Middle = typeof import('./identity-middle')
 
 /** Whether this selector can find a route. A route this file encloses at a lower occurrence is never above it. */
 function finds(lookup: () => unknown) {
@@ -22,7 +23,7 @@ export function select(state: State, { params, routeData }: SelectArgs<Module>) 
     id: params.id,
     title: state.title,
     app: routeData<Layout>('/').loaderData.app,
-    findsMiddle: finds(() => routeData<Middle>('/shared/:id/mid/:mid')),
+    findsMiddle: finds(() => routeData('middle')),
   }
 }
 
