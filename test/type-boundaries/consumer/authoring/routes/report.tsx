@@ -1,3 +1,5 @@
+export const routeId = 'report'
+
 export function loader({ search }: Route.LoaderArgs) {
   return { report: Promise.resolve({ title: String(search.title), count: Promise.resolve(1) }) }
 }

@@ -8,6 +8,7 @@ import type { Route as Todos } from './routes/todos.js'
 
 import Badge from './components/badge.js'
 import Card from './components/card.js'
+import Preview from './components/preview.js'
 import Price from './components/price.js'
 
 // A second augmentation sees the same namespace and can use the generated aliases.
@@ -60,6 +61,9 @@ export type PriceInputs = Expect<Equal<PriceTypes.LoaderArgs['props'], { amount:
 export type Label = Expect<Equal<Product.Props['data'], { label: string }>>
 
 void (<Card productId="1" />)
+void (<Preview productId="1" />)
+// @ts-expect-error Re-exported inputs are required too.
+void (<Preview />)
 void (<Price amount={1} />)
 void (<Badge />)
 // @ts-expect-error Required caller inputs are checked.
