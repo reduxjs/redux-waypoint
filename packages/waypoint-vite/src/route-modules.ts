@@ -1,4 +1,4 @@
-import type { Plugin, Rolldown } from 'vite'
+import type { EnvironmentModuleNode, Plugin, Rolldown } from 'vite'
 
 import type { DiscoveryConfig, ModuleDirectory } from './application-discovery'
 import type { ReadBuildModules } from './build-state'
@@ -9,7 +9,7 @@ import type { ForwardedExport, RouteAnalysis } from './separate'
 import { existsSync, realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { basename, relative, resolve } from 'node:path'
-import { normalizePath, parseSync } from 'vite'
+import { normalizePath, parseSync, transformWithOxc } from 'vite'
 
 import { componentExports } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
@@ -203,9 +203,40 @@ function clientImports(): Plugin {
  * source of a split module.
  */
 function moduleBoundaries(readModules: ReadBuildModules): Plugin {
+  const sources = new WeakMap<EnvironmentModuleNode, string>()
+
   return {
     name: 'waypoint:module-boundaries',
     enforce: 'pre',
+
+    // Remember the authored TypeScript before Vite lowers it. Module nodes belong to a single
+    // environment and disappear with their graph when Vite restarts.
+    transform(code, id) {
+      if (this.environment.mode !== 'dev' || !/\.tsx?(?:\?|$)/.test(id)) return
+
+      const { file } = parseModuleId(id)
+      if (!readModules(this.environment.getTopLevelConfig()).splitModules.has(file)) return
+
+      const node = this.environment.moduleGraph.getModuleById(id)
+      if (node) sources.set(node, code)
+    },
+
+    // Vite can reload the page for an edit to an already loaded view. Metadata alone cannot tell
+    // us whether an Inputs edit also changed the implementation. Compare with types erased and
+    // JSX intact so moving a type above the view doesn't change JSX development line numbers.
+    async hotUpdate({ type, file, modules, read }) {
+      if (type !== 'update' || !/\.tsx?$/.test(file)) return
+      const previous = modules.map((node) => sources.get(node)).find((source) => source !== undefined)
+      if (previous === undefined) return
+
+      const options = { jsx: 'preserve', sourcemap: false } as const
+      const before = await transformWithOxc(previous, file, options)
+      const after = await transformWithOxc(await read(), file, options)
+      if (before.code === after.code) return []
+
+      // Until the browser requests the new module, a quick revert is a runtime change too.
+      for (const node of modules) sources.delete(node)
+    },
 
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
