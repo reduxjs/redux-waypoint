@@ -32,7 +32,7 @@ test('normalizes relative paths and escapes module specifiers and non-identifier
       mounts: [],
     },
     { kind: 'route', file: resolve('outside.ts'), routeId: undefined, mounts: [] },
-    { kind: 'component', file: join(root, 'ui', 'Product.jsx'), hasInputs: false },
+    { kind: 'component', file: join(root, 'ui', 'Product.jsx'), hasInputs: false, reexportsInputs: false },
   ])
 
   const path = "'./ui/products/it\\'s here.server.tsx'"
@@ -47,12 +47,17 @@ test('normalizes relative paths and escapes module specifiers and non-identifier
 test('adding an unrelated module leaves the other declarations intact', () => {
   const root = resolve('app')
   const route: ApplicationModule = { kind: 'route', file: join(root, 'home.js'), routeId: undefined, mounts: [] }
-  const card: ApplicationModule = { kind: 'component', file: join(root, 'card.tsx'), hasInputs: true }
+  const card: ApplicationModule = {
+    kind: 'component',
+    file: join(root, 'card.tsx'),
+    hasInputs: true,
+    reexportsInputs: false,
+  }
 
   const before = generateDeclarations(root, [route])
   const after = generateDeclarations(root, [route, card])
   expect(after).not.toContain('NamedRouteModules')
-  expect(after).toContain("type Inputs = import('./card.tsx').Inputs")
+  expect(after).toBe(generateDeclarations(root, [route, { ...card, hasInputs: false }]))
   expect(after).toContain(before.slice(before.indexOf('declare module')))
   expect(generateDeclarations(resolve('another'), [{ ...route, file: resolve('another/home.js') }])).toBe(before)
 })

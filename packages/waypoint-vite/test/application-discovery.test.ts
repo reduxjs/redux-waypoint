@@ -93,6 +93,7 @@ test('custom directories preserve layout and server mounts and classify componen
   const detail = await write('ui/pages/products/[id]/index.server.jsx', "export const routeId = 'product'")
   const card = await write('ui/cards/Card.tsx', `${inputs}\n${managed}`)
   const preview = await write('ui/cards/Preview.tsx', `export interface Inputs { productId: string }\n${managed}`)
+  const shared = await write('ui/cards/Shared.tsx', `export type { Inputs } from './shared'\n${managed}`)
   const summary = await write('ui/cards/Summary.jsx', `export const Inputs = {}\n${managed}`)
   await write('components/Other.tsx', managed)
   await write('ui/cards/Ordinary.tsx', `${inputs}\nexport type loader = string\nexport interface Pending {}\n${view}`)
@@ -121,9 +122,10 @@ test('custom directories preserve layout and server mounts and classify componen
         },
       ],
     },
-    { kind: 'component', file: card, hasInputs: true },
-    { kind: 'component', file: preview, hasInputs: true },
-    { kind: 'component', file: summary, hasInputs: false },
+    { kind: 'component', file: card, hasInputs: true, reexportsInputs: false },
+    { kind: 'component', file: preview, hasInputs: true, reexportsInputs: false },
+    { kind: 'component', file: shared, hasInputs: true, reexportsInputs: true },
+    { kind: 'component', file: summary, hasInputs: false, reexportsInputs: false },
   ])
 })
 

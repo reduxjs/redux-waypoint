@@ -55,6 +55,17 @@ The loader and selector receive them under `props`. The view receives them direc
 a `productId` input destructures `{ productId, data }`. A component with no caller fields can omit
 `Inputs` and use `Component.LoaderArgs`.
 
+Run `waypoint typegen` from the directory with your Vite configuration and commit the resulting
+`waypoint.d.ts`. The generated type imports keep the source extensions, so `routes/todos.tsx` can
+sit beside a `routes/todos.ts` helper. Both Bundler and NodeNext accept these type-only references
+without enabling `allowImportingTsExtensions`.
+
+Once a managed component has a generated namespace, you can add, edit, or remove a directly exported
+`Inputs` type or interface without regenerating. If you use an export list such as
+`export type { Inputs } from './shared'`, run `waypoint typegen` when you add or remove that export
+list. Edits to the shared type's fields take effect immediately. Use `waypoint typegen --check` to
+check the file without changing it.
+
 ## Server and browser types
 
 Give Node files their own project. Install `@types/node` as a development dependency if your app

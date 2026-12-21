@@ -26,6 +26,9 @@ const preamble = `${declarationHeader}
 import type { ActionArgs, LoaderArgs, Middleware, MiddlewareArgs } from '@reduxjs/waypoint/authoring'
 import type * as W from '@reduxjs/waypoint/authoring'
 
+// A directly exported Inputs type or interface shadows this default inside its augmentation.
+type Inputs = {}
+
 type PendingProps<_Inputs extends object = never> = W.PendingProps
 type ErrorBoundaryProps<_Inputs extends object = never> = W.ErrorBoundaryProps`
 
@@ -43,14 +46,13 @@ function routeDeclaration(source: string) {
 }`
 }
 
-function componentDeclaration(source: string, hasInputs: boolean) {
-  // A type re-export is neither a local binding nor a property of typeof import(...).
-  const inputs = hasInputs ? `import(${source}).Inputs` : '{}'
+function componentDeclaration(source: string, reexportsInputs: boolean) {
+  // An export list does not introduce a declaration that can shadow the file-local default.
+  const inputs = reexportsInputs ? `\n    type Inputs = W.ReexportedInputs<import(${source}).Inputs>` : ''
 
   return `declare module ${source} {
   namespace Component {
-    type Module = typeof import(${source})
-    type Inputs = ${inputs}
+    type Module = typeof import(${source})${inputs}
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -75,7 +77,7 @@ export function generateDeclarations(root: string, modules: readonly Application
 
     const source = literal(path)
     if (module.kind === 'component') {
-      declarations.set(path, componentDeclaration(source, module.hasInputs))
+      declarations.set(path, componentDeclaration(source, module.reexportsInputs))
       continue
     }
 

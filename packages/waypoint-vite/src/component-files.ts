@@ -13,6 +13,7 @@ export type ComponentFile = {
   file: string
   loader: boolean
   hasInputs: boolean
+  reexportsInputs: boolean
 }
 
 /**
@@ -24,10 +25,10 @@ const managedExports = ['loader', 'middleware', 'actions', 'select', 'Pending', 
 
 /** Inspect the runtime exports to tell whether Waypoint should manage this component and whether it has a loader. */
 export function componentExports(file: string) {
-  const { runtime, hasInputs } = inspectComponent(file)
+  const { runtime, hasInputs, reexportsInputs } = inspectComponent(file)
   if (!runtime.has('default') || !managedExports.some((name) => runtime.has(name))) return
 
-  return { loader: runtime.has('loader'), hasInputs }
+  return { loader: runtime.has('loader'), hasInputs, reexportsInputs }
 }
 
 /**

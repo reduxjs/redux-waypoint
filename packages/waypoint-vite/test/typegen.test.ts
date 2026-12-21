@@ -83,13 +83,37 @@ test('uses custom directories or an explicit manifest in preference to the conve
   await run('write', { routesDir: 'ui/pages', componentsDir: 'ui/cards' })
   const source = await readFile(output, 'utf8')
   expect(source).toContain("declare module './ui/pages/index.tsx'")
-  expect(source).toContain("type Inputs = import('./ui/cards/Card.tsx').Inputs")
+  expect(source).toContain("type Inputs = W.ReexportedInputs<import('./ui/cards/Card.tsx').Inputs>")
   expect(source).not.toContain('NamedRouteModules')
 
   await run('write', { routes: defineRoutes([index('./other.ts')]) })
   const explicit = await readFile(output, 'utf8')
   expect(explicit).toContain("other: typeof import('./other.ts')")
   expect(explicit).not.toContain('ui/')
+})
+
+test('local input edits need no regeneration while export lists require an explicit type import', async () => {
+  const card = 'components/Card.tsx'
+  const view = 'export function loader() { return {} }\nexport default () => null'
+  await write(card, view)
+  await run('write')
+  const original = await readFile(output, 'utf8')
+
+  await write(card, `export interface Inputs { id: string }\n${view}`)
+  await run('check')
+  await write(card, `export type Inputs = { title: string }\n${view}`)
+  await run('check')
+
+  await write(card, `type Fields = { id: string }\nexport type { Fields as Inputs }\n${view}`)
+  await expect(run('check')).rejects.toThrow(/out of date.*waypoint typegen/)
+  expect(await readFile(output, 'utf8')).toBe(original)
+  await run('write')
+  expect(await readFile(output, 'utf8')).toContain("W.ReexportedInputs<import('./components/Card.tsx').Inputs>")
+
+  await write(card, view)
+  await expect(run('check')).rejects.toThrow(/out of date.*waypoint typegen/)
+  await run('write')
+  expect(await readFile(output, 'utf8')).toBe(original)
 })
 
 test('checks missing, current and stale output without writes and skips unchanged generation', async () => {

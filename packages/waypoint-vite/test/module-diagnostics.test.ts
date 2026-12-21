@@ -60,7 +60,7 @@ for (const example of examples) {
       const file = normalizePath(join(root, 'Project.tsx'))
       const components = new Map<string, ComponentFile>()
       if (example.moduleKind === 'managed component') {
-        components.set(file, { file: 'Project.tsx', loader: false, hasInputs: false })
+        components.set(file, { file: 'Project.tsx', loader: false, hasInputs: false, reexportsInputs: false })
       }
 
       const config = {

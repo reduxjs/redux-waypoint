@@ -3,13 +3,15 @@
 import type { ActionArgs, LoaderArgs, Middleware, MiddlewareArgs } from '@reduxjs/waypoint/authoring'
 import type * as W from '@reduxjs/waypoint/authoring'
 
+// A directly exported Inputs type or interface shadows this default inside its augmentation.
+type Inputs = {}
+
 type PendingProps<_Inputs extends object = never> = W.PendingProps
 type ErrorBoundaryProps<_Inputs extends object = never> = W.ErrorBoundaryProps
 
 declare module './components/badge.tsx' {
   namespace Component {
     type Module = typeof import('./components/badge.tsx')
-    type Inputs = {}
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -25,7 +27,6 @@ declare module './components/badge.tsx' {
 declare module './components/card.tsx' {
   namespace Component {
     type Module = typeof import('./components/card.tsx')
-    type Inputs = import('./components/card.tsx').Inputs
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -41,7 +42,7 @@ declare module './components/card.tsx' {
 declare module './components/preview.tsx' {
   namespace Component {
     type Module = typeof import('./components/preview.tsx')
-    type Inputs = import('./components/preview.tsx').Inputs
+    type Inputs = W.ReexportedInputs<import('./components/preview.tsx').Inputs>
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,
@@ -57,7 +58,6 @@ declare module './components/preview.tsx' {
 declare module './components/price.tsx' {
   namespace Component {
     type Module = typeof import('./components/price.tsx')
-    type Inputs = import('./components/price.tsx').Inputs
 
     export type LoaderArgs<_Inputs extends object = never, Store = W.DefaultStore> = W.ComponentLoaderArgs<
       Inputs,

@@ -18,9 +18,12 @@ managed component `preview.tsx`. Bundler and NodeNext both accept the exact file
 type-only references without `allowImportingTsExtensions`. Keep these declarations in the
 application project. TypeScript doesn't copy augmentations into a route's emitted declaration.
 
-Each managed component references its own exported `Inputs` type directly. The fixture
-covers a type alias, an interface, a re-export from a shared module and a component
-without inputs. No list of loader fields, actions or caller inputs needs to be generated.
+A directly exported `Inputs` type or interface shadows the declaration file's empty
+default. That keeps `badge.tsx`, `card.tsx` and `price.tsx` working as caller fields
+are added, edited or removed. Export lists don't shadow the default, so `preview.tsx`
+needs an explicit type import. Run `waypoint typegen` when switching to or from an
+export list. A stale import reports the missing export when checking declarations.
+With `skipLibCheck`, accessing a removed field gives a regeneration hint instead.
 
 The fallback project excludes `waypoint.d.ts` and checks explicit annotations. The full
 project includes the same files, the augmented modules and an unlisted file. Both use

@@ -26,7 +26,7 @@ function inspectSource(file: string, kind: 'route module' | 'managed component c
 
 /** Keep type-only exports separate so they cannot opt an ordinary React component into the managed runtime. */
 export function inspectComponent(file: string) {
-  const { exports } = inspectSource(file, 'managed component candidate')
+  const { exports, parsed } = inspectSource(file, 'managed component candidate')
   const runtime = new Set<string>()
   let hasInputs = false
 
@@ -40,7 +40,20 @@ export function inspectComponent(file: string) {
     }
   }
 
-  return { runtime, hasInputs }
+  // An export list does not shadow the fallback in the augmentation, even when
+  // the component defines the type locally and then exports it by name.
+  const declaresInputs =
+    hasInputs &&
+    parsed.program.body.some((statement) => {
+      if (statement.type !== 'ExportNamedDeclaration') return false
+      const { declaration } = statement
+      return (
+        (declaration?.type === 'TSInterfaceDeclaration' || declaration?.type === 'TSTypeAliasDeclaration') &&
+        declaration.id.name === 'Inputs'
+      )
+    })
+
+  return { runtime, hasInputs, reexportsInputs: hasInputs && !declaresInputs }
 }
 
 /** TypeScript assertions and satisfies checks leave a literal's runtime value unchanged. */
