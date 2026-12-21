@@ -39,7 +39,8 @@ export function ErrorBoundary({ error, retry }: Route.ErrorBoundaryProps) {
   return <button onClick={retry}>{error.message}</button>
 }
 
-export default function Todos({ data, actions, loaderData }: Route.Props) {
+// The view still has its original loader annotation after adding select and actions.
+export default function Todos({ data, actions, loaderData }: Route.Props<typeof loader>) {
   // @ts-expect-error A selector replaces the loader's fields in data.
   void data.title
   // @ts-expect-error The raw loader field is deferred.

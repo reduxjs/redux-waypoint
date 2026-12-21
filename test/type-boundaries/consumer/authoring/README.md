@@ -6,6 +6,11 @@ existing source module. Its namespace shadows the application preset's global na
 that file. Include all aliases for that kind of module. Aliases omitted from the local
 namespace won't fall back individually.
 
+The generated aliases accept the fallback type arguments so existing annotations still
+compile. Always use the discovered module and its exported `Inputs` for inference. A view
+annotated with `Route.Props<typeof loader>` must see the selector's result once the
+module exports `select`. Keep explicit store arguments since the module doesn't supply them.
+
 Use the same relative specifier in the augmentation, its `typeof import(...)` and any
 `NamedRouteModules` entry. The `.js` suffix resolves to these `.tsx` sources under both
 Bundler and NodeNext. Keep these declarations in the application project. TypeScript

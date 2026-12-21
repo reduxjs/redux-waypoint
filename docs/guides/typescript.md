@@ -44,6 +44,10 @@ Use `Route.LoaderArgs`, `Route.ActionArgs`, and `Route.MiddlewareArgs` for reque
 contribute to the view, pass the local exports together, as in
 `Route.Props<{ loader: typeof loader; select: typeof select; actions: typeof actions }>`.
 
+Once `waypoint.d.ts` includes your module, you can leave those annotations in place. For example, if
+you add a selector, `Route.Props<typeof loader>` gets its `data` from the selector and `loaderData`
+from the loader.
+
 For a managed component, declare caller fields with `export type Inputs` or
 `export interface Inputs`. Use `Component.LoaderArgs<Inputs>` in the loader.
 `Component.SelectArgs<typeof loader>` and `Component.Props<typeof loader>` infer those same inputs.

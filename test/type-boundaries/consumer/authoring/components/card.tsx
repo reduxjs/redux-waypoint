@@ -27,6 +27,10 @@ export function ErrorBoundary({ productId, error }: Component.ErrorBoundaryProps
   )
 }
 
-export default function Card({ data, productId }: Component.Props) {
+// Keep the annotation from before discovery, when the loader was the only source of data.
+export default function Card({ data, productId }: Component.Props<typeof loader>) {
+  // @ts-expect-error The selector only exposes label.
+  void data.product
+
   return <span title={productId}>{data.label.toUpperCase()}</span>
 }

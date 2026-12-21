@@ -1,3 +1,5 @@
+import type { ResponseRecord } from '@reduxjs/waypoint'
+
 import type { Equal, Expect } from '../assert.js'
 import type { LocalSelection as PriceSelection } from './components/price.js'
 import type { default as Report, LocalSelection as ReportSelection } from './routes/report.js'
@@ -5,6 +7,9 @@ import type { default as Report, LocalSelection as ReportSelection } from './rou
 import { action } from '@reduxjs/waypoint'
 
 import Price from './components/price.js'
+
+// @ts-expect-error A component loader cannot use a route response.
+export type ComponentResponse = Component.Props<() => ResponseRecord<{ title: string }>>['data']['title']
 
 export type RawReport = Expect<
   Equal<ReportSelection['loaderData']['report'], Promise<{ title: string; count: Promise<number> }>>

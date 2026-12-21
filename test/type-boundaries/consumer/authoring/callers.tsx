@@ -1,4 +1,4 @@
-import type { NamedRouteModules, Register, ResponseRecord, RouteProps } from '@reduxjs/waypoint'
+import type { NamedRouteModules, Register, RouteProps } from '@reduxjs/waypoint'
 
 import type { Equal, Expect } from '../assert.js'
 import type { Component as Product } from './components/card.js'
@@ -36,8 +36,22 @@ export type ReportData = Expect<Equal<Report.Props['data'], { report: { title: s
 // @ts-expect-error The other route's actions aren't available here.
 export type NoActions = Report.Action<'setDone'>
 
-// @ts-expect-error A component loader cannot use a route response.
-export type ComponentResponse = Product.Props<() => ResponseRecord<{ title: string }>>['data']['title']
+// Explicit fallback types can be stale once Waypoint knows the module's exports.
+type OldInputs = { oldId: number }
+type OldLoader = (args: { props: OldInputs }) => { oldField: string }
+type Store = { version: number }
+
+export type RouteSelection = Expect<Equal<Todos.SelectArgs<OldLoader>, Todos.SelectArgs>>
+export type RoutePending = Expect<Equal<Todos.PendingProps<OldInputs>, Todos.PendingProps>>
+export type RouteBoundary = Expect<Equal<Todos.ErrorBoundaryProps<OldInputs>, Todos.ErrorBoundaryProps>>
+
+export type Caller = Expect<Equal<Product.LoaderArgs<OldInputs, Store>['props'], Product.LoaderArgs['props']>>
+export type CustomStore = Expect<Equal<Product.LoaderArgs<OldInputs, Store>['store'], Store>>
+export type Selection = Expect<Equal<Product.SelectArgs<OldLoader, OldInputs>, Product.SelectArgs>>
+export type View = Expect<Equal<Product.Props<OldLoader, OldInputs>, Product.Props>>
+export type Pending = Expect<Equal<Product.PendingProps<OldInputs>, Product.PendingProps>>
+export type Boundary = Expect<Equal<Product.ErrorBoundaryProps<OldInputs>, Product.ErrorBoundaryProps>>
+
 // @ts-expect-error Caller fields are flat in the view. Only loaders and selectors get a props object.
 export type NestedProps = Product.Props['props']
 
