@@ -1,18 +1,15 @@
 # Managed component inputs
 
-```tsx title="components/ProductCard.tsx" group="catalog"
-import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
+```tsx title="components/ProductCard.tsx" group="catalog" component
+export type Inputs = { productId: string }
 
-type Module = typeof import('./ProductCard')
-type Inputs = { productId: string }
-
-export function loader({ props }: ComponentLoaderArgs<Inputs>) {
+export function loader({ props }: Component.LoaderArgs) {
   if (props.productId !== 'tea') throw new Error('Unknown product')
 
   return { name: 'Green tea', price: 12 }
 }
 
-export default function ProductCard({ data }: ComponentProps<Module, Inputs>) {
+export default function ProductCard({ data }: Component.Props) {
   return (
     <p>
       {data.name} costs {data.price.toFixed(2)}
@@ -58,21 +55,17 @@ export default function ReadToggle() {
 }
 ```
 
-```tsx title="routes/articles/[slug]/index.server.tsx" group="article"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
+```tsx title="routes/articles/[slug]/index.server.tsx" group="article" route
 import { findArticle } from '../../../articles.server'
 import ReadToggle from '../../../components/ReadToggle'
 
-type Module = typeof import('./index.server')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   if (!params.slug) throw new Error('Missing slug')
 
   return { article: findArticle(params.slug) }
 }
 
-export default function Article({ data }: RouteProps<Module>) {
+export default function Article({ data }: Route.Props) {
   // @ts-expect-error Node globals belong in the separate data module.
   process.cwd()
 
