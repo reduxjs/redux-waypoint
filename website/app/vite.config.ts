@@ -46,6 +46,7 @@ export default defineConfig(({ mode }) => ({
         domains: ['waypoint.reduxjs.org'],
         preview,
         previewUrls: true,
+        ...(!preview && { observability: { enabled: true, redactQueryString: true } }),
         staticAssets: { docs: '../docs/dist' },
       }),
   ],

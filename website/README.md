@@ -108,6 +108,9 @@ The [Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the
 together in `website/app/dist/.cloudflare/output/v1/` according to [vite.config.ts](app/vite.config.ts).
 [CI](../.github/workflows/ci.yml) runs `pnpm website:test` separately.
 
+Include `blog/*` in the build watch paths for both production and previews so changes to posts trigger a build.
+The production build enables Workers Logs with query string values redacted. Preview builds omit this setting.
+
 To check the build locally, run `pnpm worker:build` followed by `pnpm worker:deploy --dry-run`.
 To publish that build, authenticate with the Cloudflare account that owns `reduxjs.org` and run
 `pnpm worker:deploy`. It uploads the existing output without rebuilding.

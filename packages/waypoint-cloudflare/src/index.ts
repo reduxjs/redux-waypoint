@@ -13,6 +13,13 @@ export interface CloudflareOptions {
   preview?: boolean
   /** Enable workers.dev preview and version URLs even when production uses a custom domain. */
   previewUrls?: boolean
+  /** Workers Logs settings to include in the prebuilt deployment. */
+  observability?: {
+    /** Collect invocation and application logs in Cloudflare. */
+    enabled: boolean
+    /** Redact query string values in logged request URLs. */
+    redactQueryString?: boolean
+  }
   /** Vite-root-relative directories keyed by URL segment, e.g. { docs: '../docs/dist' }. */
   staticAssets?: Record<string, string>
   /** Pin the Workers runtime behavior. Defaults to 2026-12-08. */
@@ -82,6 +89,7 @@ async function packageWorker(root: string, outDir: string, options: CloudflareOp
     domains: isPreview ? undefined : options.domains,
     workersDev: !options.domains?.length,
     previewUrls: options.previewUrls,
+    observability: options.observability,
     assets: { htmlHandling: 'auto-trailing-slash', notFoundHandling: 'none' },
     // Let cf discover the chunk filenames in bundle/ after Vite has hashed them.
     manifest: { type: 'partial', mainModule: 'worker.mjs', modules: {} },

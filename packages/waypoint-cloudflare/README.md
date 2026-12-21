@@ -31,6 +31,9 @@ are served as public files. Requests without a matching asset reach Waypoint.
 - `previewUrls` controls workers.dev Preview and Version URLs on the parent Worker. Set it to `true`
   on the production build to make these URLs available when using custom domains. Cloudflare
   otherwise defaults to the Worker's workers.dev setting.
+- `observability` configures [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
+  Set it to `{ enabled: true, redactQueryString: true }` to collect logs and redact query string
+  values in request URLs. The adapter omits this setting unless you supply it.
 - `compatibilityDate` pins the Workers runtime behavior. It defaults to `2026-12-08` with Node.js compatibility.
 - `staticAssets` mounts additional public build directories by URL segment. For example,
   `{ docs: '../docs/dist' }` serves a sibling site's output under `/docs/`. Paths resolve from the Vite root.

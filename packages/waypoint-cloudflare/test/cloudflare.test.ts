@@ -1,3 +1,5 @@
+import type { CloudflareOptions } from '../src'
+
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +9,7 @@ import { assert, expect, onTestFinished, test } from 'vitest'
 
 import { cloudflare } from '../src'
 
-async function fixture(preview = false) {
+async function fixture(options: Partial<CloudflareOptions> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'waypoint-cloudflare-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const dist = join(root, 'build')
@@ -46,9 +48,9 @@ async function fixture(preview = false) {
       cloudflare({
         name: 'reader',
         domains: ['reader.example.com'],
-        preview,
         previewUrls: true,
         staticAssets: { docs: 'build/manual' },
+        ...options,
       }),
     ],
   })
@@ -62,6 +64,7 @@ test('packages the finished server graphs and exposes only the client and mounte
   const output = JSON.parse(await readFile(join(worker, '../../config.json'), 'utf8'))
   expect(output.buildContext.isPreview).toBe(false)
   const config = JSON.parse(await readFile(join(worker, 'worker.config.json'), 'utf8'))
+  expect(config).not.toHaveProperty('observability')
   expect(config).toMatchObject({
     name: 'reader',
     domains: ['reader.example.com'],
@@ -76,8 +79,17 @@ test('packages the finished server graphs and exposes only the client and mounte
   expect(await readFile(join(worker, 'assets/docs/index.html'), 'utf8')).toBe('Guide')
 })
 
+test('passes Workers Logs settings to the prebuilt deployment', async () => {
+  const observability = { enabled: true, redactQueryString: true }
+  const { builder, worker } = await fixture({ observability })
+  await builder.buildApp()
+
+  const config = JSON.parse(await readFile(join(worker, 'worker.config.json'), 'utf8'))
+  expect(config.observability).toEqual(observability)
+})
+
 test('marks a preview build for the CLI and leaves out production domains', async () => {
-  const { builder, worker } = await fixture(true)
+  const { builder, worker } = await fixture({ preview: true })
   await builder.buildApp()
 
   const output = JSON.parse(await readFile(join(worker, '../../config.json'), 'utf8'))
