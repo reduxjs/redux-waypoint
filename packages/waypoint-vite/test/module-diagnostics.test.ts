@@ -59,7 +59,9 @@ for (const example of examples) {
       const root = await mkdtemp(join(fixtures, '.diagnostic-'))
       const file = normalizePath(join(root, 'Project.tsx'))
       const components = new Map<string, ComponentFile>()
-      if (example.moduleKind === 'managed component') components.set(file, { file: 'Project.tsx', loader: false })
+      if (example.moduleKind === 'managed component') {
+        components.set(file, { file: 'Project.tsx', loader: false, hasInputs: false })
+      }
 
       const config = {
         root,

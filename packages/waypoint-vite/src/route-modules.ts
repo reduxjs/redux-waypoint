@@ -1,6 +1,7 @@
-import type { Plugin, ResolvedConfig, Rolldown } from 'vite'
+import type { Plugin, Rolldown } from 'vite'
 
-import type { ModuleDirectory, ReadBuildModules } from './build-state'
+import type { DiscoveryConfig, ModuleDirectory } from './application-discovery'
+import type { ReadBuildModules } from './build-state'
 import type { ComponentFile } from './component-files'
 import type { Unsupported } from './route-bindings'
 import type { ForwardedExport, RouteAnalysis } from './separate'
@@ -83,7 +84,7 @@ export interface ResolvedRouteFiles {
  * Several route nodes may share a filename, and two filenames may resolve to the same module.
  */
 export function resolveRouteFiles(
-  config: ResolvedConfig,
+  config: DiscoveryConfig,
   routes: readonly { readonly file: string }[],
 ): ResolvedRouteFiles {
   const byFilename = new Map<string, string>()

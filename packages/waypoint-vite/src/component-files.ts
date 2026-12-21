@@ -1,17 +1,18 @@
-import type { ResolvedConfig } from 'vite'
+import type { DiscoveryConfig } from './application-discovery'
 
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { readdirSync, realpathSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { normalizePath, parseSync } from 'vite'
+import { normalizePath } from 'vite'
 
-import { moduleDiagnostic } from './diagnostics'
 import { isComponentSource } from './module-filenames'
+import { inspectComponent } from './module-source'
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
 export type ComponentFile = {
   /** All three builds use this filename relative to the app root to identify the component. */
   file: string
   loader: boolean
+  hasInputs: boolean
 }
 
 /**
@@ -23,38 +24,17 @@ const managedExports = ['loader', 'middleware', 'actions', 'select', 'Pending', 
 
 /** Inspect the runtime exports to tell whether Waypoint should manage this component and whether it has a loader. */
 export function componentExports(file: string) {
-  const code = readFileSync(file, 'utf8')
-  const parsed = parseSync(file, code)
+  const { runtime, hasInputs } = inspectComponent(file)
+  if (!runtime.has('default') || !managedExports.some((name) => runtime.has(name))) return
 
-  const error = parsed.errors[0]
-  if (error) {
-    const message = `Cannot inspect managed component candidate "${file}": ${error.message}`
-    const diagnostic = moduleDiagnostic(message, file, code, error.labels[0]?.start ?? 0)
-
-    throw Object.assign(
-      new Error(`${message}\n${file}:${diagnostic.loc.line}:${diagnostic.loc.column + 1}\n${diagnostic.frame}`),
-      { loc: diagnostic.loc, frame: diagnostic.frame },
-    )
-  }
-
-  const exportNames = new Set(
-    parsed.module.staticExports
-      .flatMap((statement) => statement.entries)
-      .filter((entry) => !entry.isType)
-      .map(({ exportName }) => (exportName.kind === 'Default' ? 'default' : exportName.name)),
-  )
-
-  const isManaged = exportNames.has('default') && managedExports.some((name) => exportNames.has(name))
-  if (!isManaged) return
-
-  return { loader: exportNames.has('loader') }
+  return { loader: runtime.has('loader'), hasInputs }
 }
 
 /**
  * Find managed modules under the configured directory by their exports. Ordinary JSX files keep their
  * normal build behavior.
  */
-export function discoverComponents(config: ResolvedConfig, routeFiles: ReadonlySet<string>, directory: string) {
+export function discoverComponents(config: DiscoveryConfig, routeFiles: ReadonlySet<string>, directory: string) {
   const files = new Map<string, ComponentFile>()
   validateModuleDirectory(config.root, directory, config.publicDir, 'componentsDir')
   const stats = statSync(directory, { throwIfNoEntry: false })

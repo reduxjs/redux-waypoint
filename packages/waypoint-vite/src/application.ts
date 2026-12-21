@@ -1,10 +1,12 @@
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 
-import type { BuildState, ModuleDirectory } from './build-state'
+import type { ModuleDirectory } from './application-discovery'
+import type { BuildState } from './build-state'
 import type { WaypointOptions } from './index'
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { normalizePath } from 'vite'
 
 import { discoverBuildState, sameBuildBindings } from './build-state'
@@ -31,7 +33,12 @@ function affectsDirectory(
 }
 
 /** Rebuild all three graphs together. Leave ordinary source edits to Vite's module HMR. */
-function watchBuild(server: ViteDevServer, options: WaypointOptions, current: BuildState) {
+function watchBuild(
+  server: ViteDevServer,
+  options: WaypointOptions,
+  current: BuildState,
+  update: (next: BuildState) => void,
+) {
   const { config } = server
   for (const file of current.application.candidates) {
     if (!containsPath(config.root, file)) server.watcher.add(file)
@@ -49,6 +56,12 @@ function watchBuild(server: ViteDevServer, options: WaypointOptions, current: Bu
       const next = await discoverBuildState(config, options, routeConfig)
       if (scan !== revision || server.config !== config) return
       if (!problem && sameBuildBindings(next, current)) {
+        // A routeId or Inputs edit updates discovery without replacing the running module graphs.
+        if (!isDeepStrictEqual(next.modules, current.modules)) {
+          current = next
+          update(next)
+        }
+
         routeConfig = next.routeConfig
         return
       }
@@ -193,7 +206,10 @@ export function applicationEntries(options: WaypointOptions) {
     },
 
     configureServer(server) {
-      if (server.config.server.watch !== null) watchBuild(server, options, stateFor(server.config))
+      const { config } = server
+      if (config.server.watch === null) return
+
+      watchBuild(server, options, stateFor(config), (next) => builds.set(config, next))
     },
 
     /** Vite may request a virtual entry by its original name or its resolved name with the `\0` prefix. */

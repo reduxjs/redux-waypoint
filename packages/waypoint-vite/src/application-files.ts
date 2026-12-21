@@ -1,5 +1,4 @@
-import type { ResolvedConfig } from 'vite'
-
+import type { DiscoveryConfig } from './application-discovery'
 import type { WaypointOptions } from './index'
 
 import { lstatSync, statSync } from 'node:fs'
@@ -10,7 +9,7 @@ import { isServerHelper, isServerModule } from './module-filenames'
 import { containsPath, physicalPath } from './route-paths'
 
 /** Resolve only the explicit filename, or check both conventional extensions before choosing a module. */
-export function resolveApplicationFiles(config: ResolvedConfig, options: WaypointOptions) {
+export function resolveApplicationFiles(config: DiscoveryConfig, options: WaypointOptions) {
   const candidates = new Set<string>()
 
   function select(option: 'store' | 'middleware' | 'routes', basename: string, override?: string) {

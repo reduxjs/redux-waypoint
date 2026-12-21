@@ -1,6 +1,6 @@
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 
-import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, isRunnableDevEnvironment, normalizePath, resolveConfig } from 'vite'
@@ -8,7 +8,8 @@ import { expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { waypoint } from '../src'
-import * as applicationEntries from '../src/application-entries'
+import { applicationEntries } from '../src/application'
+import * as entries from '../src/application-entries'
 import { clientViewSpecifier } from '../src/module-ids'
 import { sourceAliases } from './source-aliases'
 
@@ -62,7 +63,7 @@ test('an active client graph keeps its bindings during failed config resolution 
     server = await createServer({ ...config, plugins: [replaceDuringResolve, plugins] })
     const client = server.environments.client
 
-    const generate = vi.spyOn(applicationEntries, 'generateEntries').mockImplementationOnce(() => {
+    const generate = vi.spyOn(entries, 'generateEntries').mockImplementationOnce(() => {
       throw new Error('Entry generation failed')
     })
     try {
@@ -147,4 +148,46 @@ test('overlapping config resolutions keep their own development preflight policy
 
   const original = await resolveConfig({ ...config, plugins: [plugins, resolveOther] }, 'serve')
   expect(original.server.cors).toHaveProperty('preflightContinue', true)
+})
+
+test('development refreshes route IDs and Inputs without restarting unchanged graphs', async () => {
+  const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
+  const root = await mkdtemp(join(fixtures, '.metadata-'))
+  const page = join(root, 'page.server.tsx')
+  const card = join(root, 'components/Card.tsx')
+  const managed = 'export function select() { return {} }\nexport default () => null'
+  const { plugin, stateFor } = applicationEntries({
+    routes: defineRoutes([index('./page.server.tsx')]),
+  })
+  let server: ViteDevServer | undefined
+
+  try {
+    await mkdir(join(root, 'components'))
+    await writeFile(page, 'export default () => null')
+    await writeFile(card, managed)
+
+    server = await createServer({
+      root,
+      cacheDir: 'node_modules/.vite',
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [plugin],
+      server: { middlewareMode: true, hmr: false, ws: false },
+    })
+
+    const { config } = server
+    const modules = () => stateFor(config).modules
+    expect(modules()).toMatchObject([{ routeId: undefined }, { hasInputs: false }])
+
+    // Append so the watcher never sees a truncated file that would drop the component binding.
+    await appendFile(page, "\nexport const routeId = 'dashboard'")
+    await expect.poll(modules, { timeout: 5000 }).toMatchObject([{ routeId: 'dashboard' }, { hasInputs: false }])
+
+    await appendFile(card, '\nexport interface Inputs { id: string }')
+    await expect.poll(modules, { timeout: 5000 }).toMatchObject([{ routeId: 'dashboard' }, { hasInputs: true }])
+    expect(server.config).toBe(config)
+  } finally {
+    await server?.close()
+    await rm(root, { recursive: true, force: true, maxRetries: 3 })
+  }
 })
