@@ -1,10 +1,12 @@
 import type { ErrorBoundaryProps, LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
 
+export const routeId = 'vault'
+
 type Module = typeof import('./identity-vault.server')
 type Team = typeof import('./identity-team')
 
 export function loader({ params }: LoaderArgs) {
-  return { vault: `Vault ${params.vault}` }
+  return { vault: `Vault ${params.vault}`, privateField: 'vault-private-record' }
 }
 
 /** A Server Component reads the routes above it here, and receives what it selects as props. */

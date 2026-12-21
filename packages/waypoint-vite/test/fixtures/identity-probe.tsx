@@ -6,13 +6,14 @@ import { useDispatch } from 'react-redux'
 
 type Module = typeof import('./identity-probe')
 
-/** The probe reads only whether a route is there, so any route module type will do. */
+/** Pattern lookups only check whether a route is there, so any module type will do. */
 type AnyRoute = Record<never, never>
 
-/** The patterns the probe can look up. Redux chooses one after hydration, so only the browser runs the lookup. */
+/** The routes the probe can look up. Redux chooses one after hydration, so only the browser runs the lookup. */
 const targets = {
   layout: '/',
   team: '/teams/:team',
+  named: 'team',
   vault: '/teams/:team/vault/:vault',
   group: '/groups/:group',
   elsewhere: '/elsewhere',
@@ -25,12 +26,11 @@ function isTarget(field: string): field is keyof typeof targets {
 export function select(state: State, { routeData }: SelectArgs<Module>) {
   if (!isTarget(state.field)) return { found: 'Found nothing yet' }
 
-  // This throws if no route above the probe has the pattern, if routes of different files have it, or if the route
-  // renders only on the server.
-  const pattern = targets[state.field]
-  routeData<AnyRoute>(pattern)
+  const target = targets[state.field]
+  if (target === 'team') return { found: routeData(target).loaderData.name }
 
-  return { found: `Found ${pattern}` }
+  routeData<AnyRoute>(target)
+  return { found: `Found ${target}` }
 }
 
 function Targets() {

@@ -3,9 +3,9 @@ import { useRouteData } from '@reduxjs/waypoint'
 type Shared = typeof import('./identity-shared')
 type Middle = typeof import('./identity-middle')
 
-/** Two occurrences of the shared file have the outer pattern. They have the same data, so the outermost one answers. */
+/** The ID matches all three mounts. The inner mount also has a distinct pattern. */
 export default function IdentitySharedLeaf() {
-  const outer = useRouteData<Shared>('/shared/:id')
+  const outer = useRouteData('shared')
   const middle = useRouteData<Middle>('/shared/:id/mid/:mid')
   const inner = useRouteData<Shared>('/shared/:id/mid/:mid/inner')
 
