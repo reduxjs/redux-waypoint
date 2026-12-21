@@ -704,7 +704,9 @@ test('development rediscovers routes at the configured root after edits, additio
 
     const document = (path: string) => expect.poll(() => documentAt(path), { timeout: 10_000, interval: 100 })
 
+    const declarations = () => readFile(join(app, 'waypoint.d.ts'), 'utf8')
     await document('/').toEqual({ status: 200, heading: 'Home' })
+    expect(await declarations()).toContain("declare module './app/pages/index.tsx'")
 
     const detail = join(pages, '[id]')
     await mkdir(detail)
@@ -722,6 +724,8 @@ test('development rediscovers routes at the configured root after edits, additio
     )
     await document('/example').toEqual({ status: 200, heading: 'Server title example' })
 
+    const original = await declarations()
+    expect(original).toContain("declare module './app/pages/[id]/index.tsx'")
     const graph = server.environments.client
     const view = await graph.transformRequest(clientViewSpecifier('/app/pages/[id]/index.tsx'))
 
@@ -744,6 +748,8 @@ test('development rediscovers routes at the configured root after edits, additio
     await writeFile(duplicate, 'export default function Other() { return <h1>Other</h1> }')
     await expect.poll(() => report.mock.calls.flat().join(' '), { timeout: 10_000 }).toContain('Duplicate index')
 
+    expect(await declarations()).toBe(original)
+
     // The invalid scan cannot publish this new route, but its loader still belongs on the server.
     await writeFile(
       join(detail, 'report.jsx'),
@@ -757,6 +763,7 @@ test('development rediscovers routes at the configured root after edits, additio
     await rename(duplicate, join(detail, 'other.server.jsx'))
     await document('/example/other').toEqual({ status: 200, heading: 'Other' })
     await document('/example/report').toEqual({ status: 200, heading: 'Report' })
+    expect(await declarations()).toContain("declare module './app/pages/[id]/other.server.jsx'")
     const recovered = await server.environments.client.transformRequest(
       clientViewSpecifier('/app/pages/[id]/report.jsx'),
     )
@@ -768,8 +775,12 @@ test('development rediscovers routes at the configured root after edits, additio
     await document('/example/edit').toEqual({ status: 200, heading: 'EDITED TITLE EXAMPLE' })
     await document('/example').toEqual({ status: 404, heading: 'Not Found' })
 
+    expect(await declarations()).not.toContain('./app/pages/[id]/index.tsx')
+    expect(await declarations()).toContain('./app/pages/[id]/edit.tsx')
+
     await rm(renamed)
     await document('/example/edit').toEqual({ status: 404, heading: 'Not Found' })
+    expect(await declarations()).not.toContain('./app/pages/[id]/edit.tsx')
     await document('/').toEqual({ status: 200, heading: 'Home' })
   } finally {
     await server.close()

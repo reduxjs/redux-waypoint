@@ -1,6 +1,6 @@
 import type { InlineConfig, Plugin, ViteDevServer } from 'vite'
 
-import { appendFile, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, isRunnableDevEnvironment, normalizePath, resolveConfig } from 'vite'
@@ -182,10 +182,14 @@ test('development refreshes type-only Inputs without restarting unchanged graphs
     const modules = () => stateFor(config).modules
     expect(modules()).toMatchObject([{ routeId: undefined }, { hasInputs: false }])
 
+    const output = join(root, 'waypoint.d.ts')
+    await utimes(output, 1, 1)
+
     // Append so the watcher never sees a truncated file that would drop the component binding.
     await appendFile(card, '\nexport interface Inputs { id: string }')
     await expect.poll(modules, { timeout: 5000 }).toMatchObject([{ routeId: undefined }, { hasInputs: true }])
     expect(server.config).toBe(config)
+    expect((await stat(output)).mtimeMs).toBe(1000)
   } finally {
     await server?.close()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
@@ -249,6 +253,10 @@ test('development updates named lookups when a file-based layout gains, renames 
       await expect
         .poll(() => server?.httpServer !== previous && server?.httpServer?.listening, { timeout: 12_000 })
         .toBe(true)
+
+      const declarations = await readFile(join(root, 'waypoint.d.ts'), 'utf8')
+      if (id) expect(declarations).toContain(`${id}: typeof import('./routes/layout.server.tsx')`)
+      else expect(declarations).not.toContain('NamedRouteModules')
 
       const response = await fetch(server.resolvedUrls!.local[0]!)
       const html = await response.text()
