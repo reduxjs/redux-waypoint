@@ -1,7 +1,7 @@
 import type { JSX, JSXElementConstructor, ReactNode } from 'react'
 
 import type { MiddlewareContext, RequestContext } from '../request-context'
-import type { RegisteredPattern } from '../routing/registration'
+import type { NamedRouteModules, RegisteredPattern } from '../routing/registration'
 import type { DefaultStore } from '../store'
 import type { Action } from './action'
 import type { ComponentInputRecord } from './component-inputs'
@@ -366,14 +366,21 @@ type LoaderFields<Module, Kind extends ModuleKind> = Module extends { loader: (.
     ? { loaderData: Invalid<'Export loader as a function that returns a record or omit the export.'> }
     : { loaderData: Record<never, never> }
 
-/**
- * Name a matched route by its full pattern, as the route tree declares it, for example `'/projects/:id'`. Waypoint
- * can't check that the pattern belongs to `Module`, so pass the route module's type, as in
- * `typeof import('./project')`. Without it, the pattern doesn't type-check.
- */
-export type RoutePattern<Module> = [Module] extends [never]
-  ? "Pass the route module type, for example <typeof import('./project')>."
+/** Only registered IDs can stand in for a module type. Slash-prefixed strings always use the pattern API. */
+export type RouteId = Exclude<keyof NamedRouteModules & string, `/${string}` | ''>
+
+/** Keep the missing-registration hint out of string completions and reject it as a literal ID. */
+type MissingRouteId = string & Invalid<'Include waypoint.d.ts for route IDs or pass a module type for a pattern.'>
+
+/** Without an explicit module, infer only from registered IDs. */
+export type RouteLookupKey<Module, Id extends RouteId> = [Module] extends [never]
+  ? [RouteId] extends [never]
+    ? MissingRouteId
+    : Id
   : RegisteredPattern
+
+/** An explicit module always goes with a pattern, independently of the registered route IDs. */
+export type RouteLookupModule<Module, Id extends RouteId> = [Module] extends [never] ? NamedRouteModules[Id] : Module
 
 /**
  * A route selector reads the routes above it with `routeData`. Their loaders' top-level results settle before any
@@ -383,7 +390,9 @@ export type RoutePattern<Module> = [Module] extends [never]
  * component is identified by explicit caller inputs, including `{}` when it takes none.
  */
 type RouteLookup = {
-  routeData<Ancestor = never>(pattern: RoutePattern<Ancestor>): Omit<RouteData<Ancestor>, 'data'>
+  routeData<Ancestor = never, Id extends RouteId = RouteId>(
+    lookup: RouteLookupKey<Ancestor, Id>,
+  ): Omit<RouteData<RouteLookupModule<Ancestor, Id>>, 'data'>
 }
 
 /**

@@ -129,6 +129,8 @@ async function checkRouteCompletions(
   editor: Awaited<ReturnType<typeof startEditor>>,
   file: string,
   prefixes: string[],
+  example = '/projects/:projectId',
+  expected = ['/about', '/projects/:projectId/files/*'],
 ) {
   const textDocument = { uri: pathToFileURL(file).href }
   const text = readFileSync(file, 'utf8')
@@ -139,7 +141,7 @@ async function checkRouteCompletions(
   })
 
   for (const prefix of prefixes) {
-    const line = lines.findIndex((source) => source.includes(prefix + '/projects/:projectId'))
+    const line = lines.findIndex((source) => source.includes(prefix + example))
     assert.ok(line >= 0, `Missing completion probe for ${prefix}`)
 
     const position = { line, character: lines[line]!.indexOf(prefix) + prefix.length }
@@ -149,8 +151,7 @@ async function checkRouteCompletions(
     })
     const labels = result.items.map(({ label }) => label)
 
-    assert.ok(labels.includes('/about'), `Missing static route for ${prefix}`)
-    assert.ok(labels.includes('/projects/:projectId/files/*'), `Missing nested route for ${prefix}`)
+    for (const route of expected) assert.ok(labels.includes(route), `Missing ${route} for ${prefix}: ${labels}`)
   }
 }
 
@@ -303,6 +304,13 @@ async function inspect(root: string, tsc: string, mode: Mode) {
     assert.match(hover.contents.value, /revision: number/)
 
     if (mode === 'live') {
+      await checkRouteCompletions(
+        editor,
+        join(root, 'authoring', 'named.tsx'),
+        ["routeData('", "useRouteData('"],
+        'todos',
+        ['todos', 'report'],
+      )
       await checkAuthoring(editor, root)
       await checkRouteCompletions(editor, join(root, 'registered', 'links.tsx'), [
         '<Link to="',
