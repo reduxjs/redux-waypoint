@@ -213,9 +213,12 @@ async function checkAuthoring(editor: Awaited<ReturnType<typeof startEditor>>, r
       'textDocument/definition',
       { textDocument, position },
     )
+
+    // The server can encode the drive colon and lowercase the drive letter on Windows.
+    const declarationLine = positionAt(declaration, '').line
     assert.ok(
       locations.some(
-        ({ uri, range }) => uri === textDocument.uri && range.start.line === positionAt(declaration, '').line,
+        ({ uri, range }) => relative(fileURLToPath(uri), path) === '' && range.start.line === declarationLine,
       ),
       JSON.stringify(locations),
     )
