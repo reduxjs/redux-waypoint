@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { defineRoutes, index, layout, route } from '../../waypoint/src/index'
 import { readDocument } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
+import { copyDevelopmentFixture } from './development-fixture'
 import { sourceAliases } from './source-aliases'
 import { createUpstream } from './upstream'
 
@@ -256,8 +257,9 @@ describe('server-only modules', () => {
   const leakingRoutes = defineRoutes(leaks.map((leak, position) => route(`leak-${position}`, leak.route)))
 
   test('development loads them only in the RSC environment, even through a plain module', async () => {
+    const app = await copyDevelopmentFixture(root)
     const server = await createServer({
-      root,
+      root: app,
       configFile: false,
       // Other suites' development servers share the package's dependency cache. This root bundles different ones.
       cacheDir: join(artifacts, 'server-components-cache'),
@@ -290,6 +292,7 @@ describe('server-only modules', () => {
       }
     } finally {
       await server.close()
+      await rm(app, { recursive: true, force: true, maxRetries: 3 })
     }
   })
 

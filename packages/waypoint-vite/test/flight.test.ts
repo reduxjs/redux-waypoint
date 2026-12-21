@@ -14,6 +14,7 @@ import type * as SsrCodec from '../src/runtime/ssr/flight-decoder'
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query'
 import { defineStore } from '@reduxjs/waypoint'
 import { deliverChanges, startDelivery, withoutQuerySlices } from '@reduxjs/waypoint/internal/hydration'
+import { rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { createLogger, createServer, isRunnableDevEnvironment } from 'vite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
@@ -35,8 +36,10 @@ import {
   encodeRouteInputs,
 } from '../src/runtime/shared/flight-model'
 import { readStateUpdates } from '../src/runtime/shared/state-updates'
+import { copyDevelopmentFixture } from './development-fixture'
 import { sourceAliases } from './source-aliases'
 
+let app: string
 let server: ViteDevServer
 let handle: (request: Request) => Promise<Response>
 let encode: typeof FlightServer.renderToReadableStream
@@ -59,8 +62,9 @@ beforeAll(async () => {
     info(message, options)
   }
 
+  app = await copyDevelopmentFixture(fileURLToPath(new URL('./fixtures/flight/', import.meta.url)))
   server = await createServer({
-    root: fileURLToPath(new URL('./fixtures/flight/', import.meta.url)),
+    root: app,
     configFile: false,
     cacheDir: '.artifacts/flight-cache',
     customLogger: logger,
@@ -84,6 +88,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close()
+  if (app) await rm(app, { recursive: true, force: true, maxRetries: 3 })
 })
 
 test('a server route can use a class and a function while its managed component receives a Map of Dates', async () => {

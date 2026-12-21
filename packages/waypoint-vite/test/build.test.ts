@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, createBuilder, createServer, isRunnableDevEnvironment, normalizePath, resolveConfig } from 'vite'
-import { expect, test, vi } from 'vitest'
+import { beforeAll, expect, test, vi } from 'vitest'
 
 import { defineRoutes, index, route } from '../../waypoint/src/index'
 import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
@@ -16,9 +16,17 @@ import { entries } from '../src/application-entries'
 import { discoverComponents } from '../src/component-files'
 import { clientViewSpecifier } from '../src/module-ids'
 import { resolveRouteFiles, routeModules } from '../src/route-modules'
+import { copyDevelopmentFixture } from './development-fixture'
 import { sourceAliases } from './source-aliases'
 
-const root = fileURLToPath(new URL('./fixtures/', import.meta.url))
+const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
+let root: string
+
+beforeAll(async () => {
+  root = await copyDevelopmentFixture(fixtures)
+  return () => rm(root, { recursive: true, force: true, maxRetries: 3 })
+})
+
 const routes = defineRoutes([
   index('./index.tsx'),
   route('projects/:id', './project.tsx'),
@@ -769,7 +777,7 @@ test('development rediscovers routes at the configured root after edits, additio
   }
 }, 45_000)
 
-test.each(['../pages', root, '', 'public/pages'])('diagnoses an invalid route directory %j', async (routesDir) => {
+test.each(['../pages', fixtures, '', 'public/pages'])('diagnoses an invalid route directory %j', async (routesDir) => {
   await expect(resolveConfig({ root, configFile: false, plugins: [waypoint({ routesDir })] }, 'build')).rejects.toThrow(
     /routesDir/,
   )

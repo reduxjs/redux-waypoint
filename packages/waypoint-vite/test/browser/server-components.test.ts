@@ -17,6 +17,7 @@ import { createBuilder, createServer } from 'vite'
 
 import { withProjectService } from '../../../../test/project-service.ts'
 import { withWaypointServer } from '../../../../test/with-waypoint-server.ts'
+import { copyDevelopmentFixture } from '../development-fixture.ts'
 
 const root = fileURLToPath(new URL('../fixtures/server-components/', import.meta.url))
 
@@ -129,8 +130,9 @@ test(
   { timeout: 120_000 },
   async () => {
     const cacheDir = await mkdtemp(join(tmpdir(), 'waypoint-leaf-cache-'))
+    const app = await copyDevelopmentFixture(root)
     const server = await createServer({
-      root,
+      root: app,
       cacheDir,
       configFile: false,
       logLevel: 'error',
@@ -148,6 +150,7 @@ test(
       }
     } finally {
       await server.close()
+      await rm(app, { recursive: true, force: true, maxRetries: 3 })
       await rm(cacheDir, { recursive: true, force: true, maxRetries: 3 })
     }
   },
