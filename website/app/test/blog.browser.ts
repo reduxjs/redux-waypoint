@@ -29,6 +29,8 @@ publishedAt: 2025-01-01T21:00:00-05:00
 ## Chapter one
 
 A **good** book.
+
+The chapter covers \`"use client"\` and \`"use server"\`.
 `,
   )
 
@@ -82,6 +84,9 @@ A **good** book.
     assert.match(html, /January 1, 2025/)
     assert.match(html, /<h2>Chapter one<\/h2>/)
     assert.match(html, /A <strong>good<\/strong> book/)
+    assert.ok(
+      html.includes('The chapter covers <code>&quot;use client&quot;</code> and <code>&quot;use server&quot;</code>.'),
+    )
     assert.match(html, /<link rel="canonical" href="https:\/\/waypoint\.reduxjs\.org\/blog\/books"/)
     assert.match(html, /<meta name="robots" content="noindex"/)
     assert.match(html, /<meta property="og:type" content="article"/)

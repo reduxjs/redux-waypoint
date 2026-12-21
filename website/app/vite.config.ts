@@ -26,6 +26,8 @@ export default defineConfig(({ mode }) => ({
     waypoint(),
     {
       name: 'blog-posts',
+      // Compile Markdown before the RSC transforms scan prose mentioning "use client" or "use server".
+      enforce: 'pre',
       applyToEnvironment: (environment) => environment.name === 'rsc',
       configureServer(server) {
         // The blog lives outside the app root. Watch the directory so new files invalidate the glob too.
