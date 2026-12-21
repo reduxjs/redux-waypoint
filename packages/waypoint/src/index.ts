@@ -26,7 +26,7 @@ export type { FormResult } from './navigation/form-result'
 export type { LinkProps } from './navigation/link'
 export type { ContextKey, MiddlewareContext, RequestContext } from './request-context'
 export type { Params } from './routing/params'
-export type { Register } from './routing/registration'
+export type { NamedRouteModules, Register } from './routing/registration'
 export type { RouteManifest } from './routing/route-tree'
 export type { RouteState } from './store'
 

@@ -25,3 +25,6 @@ export type RouteCaller = LoaderArgs['props']
 
 // @ts-expect-error An SSR loader cannot access a browser document.
 export type MissingDocument = typeof document
+
+// @ts-expect-error Importing the package alone does not install the application namespaces.
+export type AppNamespace = Route.Props

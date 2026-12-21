@@ -32,6 +32,29 @@ check JSX against the inputs you declared for callers. For example, a caller pas
 `LocalTime` even though the component also receives `data` and `loaderData`. If your editor asks you
 to pass these props, check which project includes the file containing the JSX.
 
+## Annotate a module before running the dev server
+
+The application preset includes `Route` and `Component` in every file. If you override
+`compilerOptions.types`, keep `"@reduxjs/waypoint/authoring"` in that list.
+
+Use `Route.LoaderArgs`, `Route.ActionArgs`, and `Route.MiddlewareArgs` for request arguments.
+`Route.Middleware` types the whole middleware function. For a loader-only route, pass
+`typeof loader` to `Route.Props` to infer its data without importing the module. In a selector,
+`Route.SelectArgs<typeof loader>` keeps deferred fields as promises. When a selector or actions also
+contribute to the view, pass the local exports together, as in
+`Route.Props<{ loader: typeof loader; select: typeof select; actions: typeof actions }>`.
+
+Once `waypoint.d.ts` includes your module, you can leave those annotations in place. For example, if
+you add a selector, `Route.Props<typeof loader>` gets its `data` from the selector and `loaderData`
+from the loader.
+
+For a managed component, declare caller fields with `export type Inputs` or
+`export interface Inputs`. Use `Component.LoaderArgs<Inputs>` in the loader.
+`Component.SelectArgs<typeof loader>` and `Component.Props<typeof loader>` infer those same inputs.
+The loader and selector receive them under `props`. The view receives them directly, so a view with
+a `productId` input destructures `{ productId, data }`. A component with no caller fields can omit
+`Inputs` and use `Component.LoaderArgs`.
+
 ## Server and browser types
 
 Give Node files their own project. Install `@types/node` as a development dependency if your app
