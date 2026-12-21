@@ -18,6 +18,8 @@ and the root `packageManager` field and regenerate the lockfile.
 | `pnpm test` / `pnpm test:watch`     | Run runtime and compile-time tests once or in watch mode          |
 | `pnpm test:browser`                 | Run the framework Chrome suites after `pnpm build`                |
 | `pnpm test:examples`                | Smoke-test each example through the server CLI after `pnpm build` |
+| `pnpm typegen`                      | Generate example and website declarations                         |
+| `pnpm typegen:check`                | Check committed declarations without writing to them              |
 | `pnpm typecheck`                    | Build packages and type-check the workspace                       |
 | `pnpm lint`                         | Run oxlint                                                        |
 | `pnpm format` / `pnpm format:check` | Apply or check oxfmt formatting                                   |

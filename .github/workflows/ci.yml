@@ -44,6 +44,9 @@ jobs:
       # Install workspace dependencies from the committed lockfile.
       - run: pnpm install --frozen-lockfile
 
+      # Check committed declarations before starting Vite or building any applications.
+      - run: pnpm typegen:check
+
       # Check formatting, linting, types, and tests.
       - run: pnpm check
 
