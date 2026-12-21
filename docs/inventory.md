@@ -19,18 +19,20 @@ and private helper types out of the reference.
 - `routes.md` covers `defineRoutes`, `route`, `layout`, `index`, `RouteManifest`, `Params`, and
   optional augmentation of `Register` with `routes`.
 - `navigation.md` covers `Link`, `LinkProps`, `useNavigate`, `useNavigation`, and `useRevalidate`.
-- `route-modules.md` covers the default view, `RouteProps`, `children`, `params`, `search`, and the
-  named exports `loader`, `select`, `middleware`, `actions`, `Pending`, and `ErrorBoundary`. Only
-  routes with client views can declare `actions`.
-- `managed-components.md` covers discovery, the default view, `ComponentProps`, JSON inputs,
-  children, and optional `loader`, `select`, `Pending`, and `ErrorBoundary` exports. Keep middleware
-  and actions on routes. Document how hydration matches instances by position, how equivalent inputs
-  share loader work, and how encoded input size limits affect independent loads and refreshes.
+- `route-modules.md` covers the default view, `Route.Props`, `Route.Action`, `RouteProps`,
+  `children`, `params`, `search`, and the named exports `loader`, `select`, `middleware`, `actions`,
+  `Pending`, and `ErrorBoundary`. Only routes with client views can declare `actions`.
+- `managed-components.md` covers discovery, the default view, `Inputs`, `Component.Props`,
+  `ComponentProps`, JSON inputs, children, and optional `loader`, `select`, `Pending`, and
+  `ErrorBoundary` exports. Keep middleware and actions on routes. Document how hydration matches
+  instances by position, how equivalent inputs share loader work, and how encoded input size limits
+  affect independent loads and refreshes.
 - `loaders-and-selectors.md` covers `LoaderArgs`, `ComponentLoaderArgs`, `SelectArgs`, `loaderData`,
   `data`, and the selector's `read`. A managed component loader returns a record and cannot set the
   page response.
-- `route-data.md` covers `useRouteData`, `RouteData`, and `routeData` in route selectors. Both
-  lookups need the ancestor module type. `routeData` and `read` come from selector arguments.
+- `route-data.md` covers `useRouteData`, `RouteData`, and `routeData` in route selectors. Both infer
+  the ancestor module from an optional `routeId` via `NamedRouteModules`, or accept an explicit
+  module type and pattern. `routeData` and `read` come from selector arguments.
 - `fallbacks.md` covers `PendingProps`, `ErrorBoundaryProps`, error messages, and optional `retry`.
 
 ### Actions, forms, and the store
@@ -57,7 +59,9 @@ and private helper types out of the reference.
 ### Configuration and serving
 
 - `typescript.md` covers `@reduxjs/waypoint/tsconfig.json`, `@reduxjs/waypoint/tsconfig.node.json`,
-  and `jsxImportSource`. TypeScript selects the `jsx-runtime` and `jsx-dev-runtime` entry points.
+  `jsxImportSource`, the `Route` and `Component` namespaces, `waypoint.d.ts`, and
+  `waypoint typegen [--check]`. TypeScript selects the `jsx-runtime` and `jsx-dev-runtime` entry
+  points.
 - `vite.md` covers [`@reduxjs/waypoint-vite`](../packages/waypoint-vite/src/index.ts), `waypoint`,
   `WaypointOptions`, route discovery, `routes`, `routesDir`, `componentsDir`, `store`, and
   `middleware`.

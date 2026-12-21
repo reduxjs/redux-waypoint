@@ -41,7 +41,7 @@ We can carry that choice through the sign-in page in the URL. In `routes/custome
 `requireCustomer`, leaving the exports below it alone.
 
 ```tsx title="routes/customer.tsx" checkpoint="forms-and-validation"
-const requireCustomer: RequestMiddleware = ({ context, request }) => {
+const requireCustomer: Route.Middleware = ({ context, request }) => {
   const customer = context.get(shopper).customer
   if (!customer) {
     if (new URL(request.url).pathname === '/checkout') {
@@ -80,20 +80,18 @@ Before we write the form, let's give it somewhere to go when it succeeds. Create
 it here and let the shopper go back to correct it.
 
 ```tsx title="routes/review.tsx" checkpoint="forms-and-validation"
-import { Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { Link, redirect } from '@reduxjs/waypoint'
 
 import { shopper } from '../session.server'
 
-type Module = typeof import('./review')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const { shipping, cart } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')
   return { shipping }
 }
 
-export default function Review({ data }: RouteProps<Module>) {
+export default function Review({ data }: Route.Props) {
   const address = data.shipping
   return (
     <main className="page narrow">
@@ -136,15 +134,13 @@ address we saved.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/checkout.tsx" checkpoint="forms-and-validation"
-import { action, Form, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, redirect, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
 import { shopper } from '../session.server'
 import { type Shipping, shippingFields, validateShipping } from '../shipping'
 
-type Module = typeof import('./checkout')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const { cart, shipping } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   return { shipping: shipping ?? null }
@@ -220,7 +216,7 @@ function ContinueButton() {
   return <button disabled={pending}>{pending ? 'Saving…' : 'Review order'}</button>
 }
 
-export default function Checkout({ data, actions }: RouteProps<Module>) {
+export default function Checkout({ data, actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Shipping | Waypoint Outfitters</title>
@@ -273,8 +269,9 @@ effect.
 
 ## Try correcting a mistake
 
-Run `pnpm typecheck` and `pnpm dev`. Start signed out, add a tent, open the cart and click
-**Checkout**. Once you continue as Robin, you should be looking at the shipping form.
+Run `pnpm typegen` for the checkout and review routes, then `pnpm typecheck` and `pnpm dev`. Start
+signed out, add a tent, open the cart and click **Checkout**. Once you continue as Robin, you should
+be looking at the shipping form.
 
 1. Enter a made-up name, `robin` for the email and a street. Submit. Check the email message and
    make sure the street is still there.

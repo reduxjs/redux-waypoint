@@ -5,34 +5,33 @@ description: >-
   use loader data and actions.
 ---
 
-Waypoint infers the props a component receives from its module's exports. Use the type of the module
-itself so a change to a loader or action shows up wherever you use its result.
+Hover over `data.name` in this route. TypeScript knows it's a string. Where did that type come from?
 
-```tsx title="message.tsx"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
-type Module = typeof import('./message')
-
-export function loader({ search }: LoaderArgs) {
+```tsx title="message.tsx" route
+export function loader({ search }: Route.LoaderArgs) {
   return { name: typeof search.name === 'string' ? search.name : 'visitor' }
 }
 
-export default function Message({ data }: RouteProps<Module>) {
+export default function Message({ data }: Route.Props) {
   return <h1>Hello, {data.name}</h1>
 }
 ```
 
-`typeof import('./message')` refers to this file's exports in a type position. It creates no runtime
-import. Let TypeScript infer the return type of `loader`. If you rename `name` in the return value,
-TypeScript flags `data.name` in the view.
+The loader returns an object with a `name` field. In this file, `Route.Props` uses that return type
+for `data`. Try renaming the field to `greeting` in the loader. Your editor will point to
+`data.name` in the view as soon as you make the change.
+
+Every route can use the same spelling, `Route.Props`, because [`waypoint.d.ts`](./typescript.md)
+connects each module's types to its own exports. You don't need to import `Route` or declare a
+second copy of your data.
 
 ## Type loader arguments
 
-| Server function           | Default store                 | Application store                       |
-| ------------------------- | ----------------------------- | --------------------------------------- |
-| Route loader              | `LoaderArgs`                  | `LoaderArgs<AppStore>`                  |
-| Managed component loader  | `ComponentLoaderArgs<Inputs>` | `ComponentLoaderArgs<Inputs, AppStore>` |
-| Action's second parameter | `ActionArgs`                  | `ActionArgs<AppStore>`                  |
+| Server function           | Default store          | Application store                        |
+| ------------------------- | ---------------------- | ---------------------------------------- |
+| Route loader              | `Route.LoaderArgs`     | `Route.LoaderArgs<AppStore>`             |
+| Managed component loader  | `Component.LoaderArgs` | `Component.LoaderArgs<Inputs, AppStore>` |
+| Action's second parameter | `Route.ActionArgs`     | `Route.ActionArgs<AppStore>`             |
 
 Derive `AppStore` from the [store factory](./redux.md) with `ReturnType<typeof createStore>`. All
 three functions get the request, context, store, and decoded URL inputs. Use the raw types and
@@ -41,36 +40,33 @@ with the inputs passed in JSX.
 
 ## Infer selected and original data
 
-```tsx title="summary.tsx"
-import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
-
-type Module = typeof import('./summary')
-
+```tsx title="summary.tsx" route
 export function loader() {
   return { checkedAt: new Date().toISOString() }
 }
 
-export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
+export function select(_state: unknown, { loaderData }: Route.SelectArgs) {
   return { day: loaderData.checkedAt.slice(0, 10) }
 }
 
-export default function Summary({ loaderData, data }: RouteProps<Module>) {
+export default function Summary({ loaderData, data }: Route.Props) {
   return <time dateTime={loaderData.checkedAt}>{data.day}</time>
 }
 ```
 
-`SelectArgs` infers `loaderData` from the loader alone, so you can refer to the same module while
-defining the selector. `RouteProps` also sees the selector result. For a promise field, `loaderData`
-keeps the promise and `data` has the resolved top-level value.
+`Route.SelectArgs` gets `loaderData` from the loader. The selector returns a different object, so
+`Route.Props` gives the component both `data.day` and `loaderData.checkedAt`. If you return a
+promise in a field, `loaderData` keeps the promise and `data` has the resolved top-level value.
 
-A [managed component](./components.md#which-props-should-i-declare) uses
-`ComponentProps<Module, Inputs>` and `SelectArgs<Module, Inputs>`. Supply `{}` for empty inputs. Its
-fallbacks use `PendingProps<Inputs>` and `ErrorBoundaryProps<Inputs>`.
+In a [managed component](./components.md#which-props-should-i-declare), use `Component.SelectArgs`
+and `Component.Props`. Export a type or interface named `Inputs` for the fields a parent passes in
+JSX. The selector sees them under `props`. The view, `Component.PendingProps`, and
+`Component.ErrorBoundaryProps` receive the fields directly.
 
 ## Pass an action to a child
 
-Use indexed access to pass the exact callable a route received. The child's prop changes with the
-handler's input and success type.
+Suppose a button in your settings page needs to rename the current user. Give it just that action.
+`Route.Action<'rename'>` looks up the callable by its key in `actions`.
 
 <!-- typecheck
 ```ts title="settings.server.ts" group="rename"
@@ -78,16 +74,15 @@ export declare function rename(input: { name: string }): Promise<{ name: string 
 ```
 -->
 
-```tsx title="settings.tsx" group="rename"
-import { action, useAction, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="settings.tsx" group="rename" route
+import { action, useAction } from '@reduxjs/waypoint'
 import { rename } from './settings.server'
 
 export const actions = { rename: action({ handler: rename }) }
 
-type Props = RouteProps<typeof import('./settings')>
-type Rename = Props['actions']['rename']
+type ButtonProps = { save: Route.Action<'rename'> }
 
-function UseDefault({ save }: { save: Rename }) {
+function UseDefault({ save }: ButtonProps) {
   const { submit, pending } = useAction(save)
   return (
     <button disabled={pending} onClick={() => submit({ name: 'Guest' })}>
@@ -96,14 +91,17 @@ function UseDefault({ save }: { save: Rename }) {
   )
 }
 
-export default function Settings({ actions }: Props) {
+export default function Settings({ actions }: Route.Props) {
   return <UseDefault save={actions.rename} />
 }
 ```
 
-Here the server function `rename` checks the submitted name and returns the saved name. You can also
-use `ActionCall<Input, Data>` to describe a reusable control independently of a route. The handler
-declaration itself isn't the callable passed to the child.
+Try changing `'rename'` to `'save'` in `ButtonProps`. TypeScript checks the name against this
+route's actions. It also checks the object you pass to `submit` against the handler's input.
+
+For a control you share across routes, you can use `ActionCall<Input, Data>` to describe a reusable
+control independently of a route. The handler declaration itself isn't the callable passed to the
+child.
 
 ## Check links against your routes
 
@@ -143,7 +141,10 @@ export function BookLink({ id }: Params<'/books/:id'>) {
 ```
 
 Registration checks absolute templates containing parameters or splats in `Link`, GET forms,
-`useNavigate`, and `redirect`. Concrete URLs and relative links stay open.
-[Ancestor lookups](./parent-route-data.md) check full patterns including static paths, and still
-need the ancestor module type. TypeScript can't determine which routes enclose a component at
-runtime.
+`useNavigate`, and `redirect`. Concrete URLs and relative links stay open. This registration also
+checks full patterns for [ancestor lookups](./parent-route-data.md). Looking up a parent by its
+`routeId` works independently of `Register.routes`.
+
+If you're writing a helper outside a route module, you can still import `RouteProps`, `SelectArgs`,
+or `ComponentProps` from `@reduxjs/waypoint` and pass the module type explicitly. For instance,
+`RouteProps<typeof import('./settings')>` describes the settings page from a neighboring file.

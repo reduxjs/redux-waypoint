@@ -33,11 +33,7 @@ file a **route module**.
 
 Here's the whole module, with a couple of sample books so you can see the shape of the data.
 
-```tsx title="routes/books.tsx"
-import type { RouteProps } from '@reduxjs/waypoint'
-
-type Module = typeof import('./books')
-
+```tsx title="routes/books.tsx" route
 export function loader() {
   return {
     books: [
@@ -47,7 +43,7 @@ export function loader() {
   }
 }
 
-export default function ReadingList({ data }: RouteProps<Module>) {
+export default function ReadingList({ data }: Route.Props) {
   return (
     <main>
       <h1>Reading list</h1>
@@ -73,10 +69,9 @@ already in it.
 We could make `loader` an async function and look up your books in a database. As long as we return
 the same shape of data, we can leave `ReadingList` alone.
 
-TypeScript can follow that relationship too. `typeof import('./books')` asks TypeScript for the type
-of this file's exports. `RouteProps` uses the return type of `loader` to figure out what's in
-`data`. If we changed the field name from `books` to `titles`, our editor would point out the old
-name in `data.books.map`.
+TypeScript follows that same connection. The `Route.Props` type in this file uses the return type of
+`loader` to figure out what's in `data`. If we changed the field name from `books` to `titles`, our
+editor would point out the old name in `data.books.map`.
 
 ## Following links and making changes
 

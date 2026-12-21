@@ -94,25 +94,22 @@ export declare function listTasks(): Promise<{ id: string; title: string; done: 
 ```
 -->
 
-```tsx title="tasks.tsx" group="preferences"
-import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
+```tsx title="tasks.tsx" group="preferences" route
 import type { AppState } from './store'
 import TaskFilter from './TaskFilter'
 import { listTasks } from './tasks.server'
-
-type Module = typeof import('./tasks')
 
 export async function loader() {
   return { tasks: await listTasks() }
 }
 
-export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+export function select(state: AppState, { loaderData }: Route.SelectArgs) {
   const { tasks } = loaderData
   const visible = state.preferences.hideCompleted ? tasks.filter((task) => !task.done) : tasks
   return { visible }
 }
 
-export default function Tasks({ data }: RouteProps<Module>) {
+export default function Tasks({ data }: Route.Props) {
   return (
     <>
       <TaskFilter />

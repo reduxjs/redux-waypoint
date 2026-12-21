@@ -33,10 +33,10 @@ routes/
 
 Render `children` in `layout.tsx` to place the matched child.
 
-```tsx title="routes/books/layout.tsx"
-import { Link, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/books/layout.tsx" route
+import { Link } from '@reduxjs/waypoint'
 
-export default function Books({ children }: RouteProps<typeof import('./layout')>) {
+export default function Books({ children }: Route.Props) {
   return (
     <section>
       <Link to=".">All books</Link>
@@ -55,14 +55,14 @@ Use a directory like `[id]/` for a single segment. A file named `[id].tsx` won't
 segments, use a final `[...]/` directory. Its anonymous splat is available as `params['*']`. Here's
 a catch-all with its own HTTP status.
 
-```tsx title="routes/books/[...]/index.tsx"
-import { response, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/books/[...]/index.tsx" route
+import { response } from '@reduxjs/waypoint'
 
 export function loader() {
   return response({}, { status: 404 })
 }
 
-export default function Missing({ params }: RouteProps<typeof import('./index')>) {
+export default function Missing({ params }: Route.Props) {
   return <p>No book page for {params['*']}.</p>
 }
 ```

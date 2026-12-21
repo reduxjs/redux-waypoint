@@ -20,8 +20,8 @@ export declare function saveCity(city: string): Promise<void>
 ```
 -->
 
-```tsx group="simple" title="settings.tsx"
-import { action, Form, response, type RouteProps } from '@reduxjs/waypoint'
+```tsx group="simple" title="settings.tsx" route
+import { action, Form, response } from '@reduxjs/waypoint'
 import { saveCity } from './settings.server'
 
 export const actions = {
@@ -36,7 +36,7 @@ export const actions = {
   }),
 }
 
-export default function Settings({ actions }: RouteProps<typeof import('./settings')>) {
+export default function Settings({ actions }: Route.Props) {
   return (
     <Form action={actions.save}>
       {(result) => (
@@ -84,7 +84,7 @@ export declare function saveCity(city: string): Promise<void>
 ```
 -->
 
-```tsx group="city" title="address.tsx"
+```tsx group="city" title="address.tsx" route
 import { action, response } from '@reduxjs/waypoint'
 import { readCity, saveCity } from './address.server'
 
@@ -111,10 +111,10 @@ The named status `'unprocessable_content'` is HTTP 422. Add the view to the same
 form's render function to read the last result, including the original text and the first validation
 message for each field.
 
-```tsx group="city"
-import { Form, type RouteProps } from '@reduxjs/waypoint'
+```tsx group="city" title="address.tsx" append
+import { Form } from '@reduxjs/waypoint'
 
-export default function Address({ data, actions }: RouteProps<typeof import('./address')>) {
+export default function Address({ data, actions }: Route.Props) {
   return (
     <Form action={actions.save}>
       {(result) => {

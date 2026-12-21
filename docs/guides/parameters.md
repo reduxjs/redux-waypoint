@@ -14,10 +14,8 @@ gives you `params.id === '42'` and `search.page === '2'`.
 Waypoint decodes parameter values. Your loader decides whether a string identifies a valid record.
 For numeric IDs, check the format before converting.
 
-```tsx title="book.tsx"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
-export function loader({ params, search }: LoaderArgs) {
+```tsx title="book.tsx" route
+export function loader({ params, search }: Route.LoaderArgs) {
   const id = params.id
   if (!id || !/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(Number(id))) {
     return new Response('Invalid book ID', { status: 400 })
@@ -26,7 +24,7 @@ export function loader({ params, search }: LoaderArgs) {
   return { id: Number(id), tab: search.tab === 'reviews' ? 'reviews' : 'details' }
 }
 
-export default function Book({ data }: RouteProps<typeof import('./book')>) {
+export default function Book({ data }: Route.Props) {
   return (
     <h1>
       Book {data.id} / {data.tab}
@@ -45,10 +43,8 @@ using them as file paths.
 For `?tag=red&tag=blue&q=`, `search.tag` is an array in URL order, `search.q` is the empty string,
 and `search.page` is `undefined`. Normalize each field according to how you use it.
 
-```ts
-import type { LoaderArgs } from '@reduxjs/waypoint'
-
-export function loader({ search }: LoaderArgs) {
+```ts route
+export function loader({ search }: Route.LoaderArgs) {
   const tags = typeof search.tag === 'string' ? [search.tag] : (search.tag ?? [])
   const q = typeof search.q === 'string' ? search.q.trim() : ''
   const page = typeof search.page === 'string' ? Number(search.page) : 1
@@ -66,10 +62,10 @@ repeated keys, use `URLSearchParams` in the destination string or submit multipl
 Use a GET `Form` when the visitor supplies part of the URL. The browser can submit it before
 hydration. After hydration Waypoint handles eligible same-window submissions as navigations.
 
-```tsx title="products.tsx"
-import { Form, Link, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="products.tsx" route
+import { Form, Link } from '@reduxjs/waypoint'
 
-export default function Products({ search }: RouteProps<typeof import('./products')>) {
+export default function Products({ search }: Route.Props) {
   const q = typeof search.q === 'string' ? search.q : ''
 
   return (

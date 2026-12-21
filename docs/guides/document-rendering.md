@@ -14,10 +14,10 @@ finished HTML.
 Add this `middleware` export to an existing route module to request complete HTML for that page and
 its children.
 
-```tsx title="print.tsx"
-import { documentRendering, type RequestMiddleware } from '@reduxjs/waypoint'
+```tsx title="print.tsx" route
+import { documentRendering } from '@reduxjs/waypoint'
 
-export const middleware: RequestMiddleware[] = [
+export const middleware: Route.Middleware[] = [
   ({ context }) => {
     context.set(documentRendering, 'complete')
   },

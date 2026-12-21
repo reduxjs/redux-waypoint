@@ -83,15 +83,12 @@ a view. This time we'll export both a default view and a loader.
 Create `components/Recommendation.tsx`.
 
 ```tsx title="components/Recommendation.tsx" checkpoint="reusable-components"
-import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
-
 import { findProduct } from '../catalog.server'
 import ProductCard from './ProductCard'
 
-type Module = typeof import('./Recommendation')
-type Inputs = { productId: string }
+export type Inputs = { productId: string }
 
-export async function loader({ props }: ComponentLoaderArgs<Inputs>) {
+export async function loader({ props }: Component.LoaderArgs) {
   if (typeof props.productId !== 'string' || !props.productId) throw new Error('Missing product ID')
   const product = await findProduct(props.productId)
   if (!product) throw new Error('Unknown recommendation')
@@ -106,20 +103,23 @@ export function ErrorBoundary() {
   return <li>Recommendation unavailable.</li>
 }
 
-export default function Recommendation({ data }: ComponentProps<Module, Inputs>) {
+export default function Recommendation({ data }: Component.Props) {
   return <ProductCard product={data.product} />
 }
 ```
 
-There's one new piece of information in the loader arguments. The parent chooses the ID by writing
-`<Recommendation productId="firefly" />`, so the loader reads `props.productId`.
-`ComponentLoaderArgs<Inputs>` describes those caller props. A browser can request a recommendation
-independently, so the loader still checks the ID and looks up the record.
+Run `pnpm typegen` in another terminal in your working copy. Look for `Recommendation.tsx` in
+`waypoint.d.ts`. Why isn't `ProductCard.tsx` there too? It only renders the product we pass it.
+`Recommendation` exports a loader, so Waypoint manages it.
 
-How does TypeScript know the parent doesn't have to pass `data` too? The starter includes
-`components/` in the app project and sets `jsxImportSource` to `@reduxjs/waypoint`. With those JSX
-types, `ComponentProps<Module, Inputs>` lets the caller supply just the inputs. Inside the view,
-`data` is inferred from the loader, just like it is on a route.
+The parent chooses the ID by writing `<Recommendation productId="firefly" />`. Our exported `Inputs`
+type tells TypeScript which props the parent supplies. In the loader, `Component.LoaderArgs` gives
+us `props.productId`. A browser can request a recommendation independently, so the loader still
+checks the ID and looks up the record.
+
+The starter sets `jsxImportSource` to `@reduxjs/waypoint`. That lets TypeScript check the caller's
+inputs while Waypoint supplies the data. Inside the view, `Component.Props` includes both
+`productId` and `data.product`. We only need the product here.
 
 ## Try two recommendations
 

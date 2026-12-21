@@ -59,20 +59,20 @@ export declare function recordVote(request: Request): Promise<string>
 ```
 -->
 
-```tsx group="receipt" title="feedback.tsx"
-import { action, useAction, type ActionArgs, type RouteProps } from '@reduxjs/waypoint'
+```tsx group="receipt" title="feedback.tsx" route
+import { action, useAction } from '@reduxjs/waypoint'
 import { recordVote } from './feedback.server'
 
 export const actions = {
   helpful: action({
     revalidate: false,
-    async handler(_input: undefined, { request }: ActionArgs) {
+    async handler(_input: undefined, { request }: Route.ActionArgs) {
       return { receipt: await recordVote(request) }
     },
   }),
 }
 
-export default function Feedback({ actions }: RouteProps<typeof import('./feedback')>) {
+export default function Feedback({ actions }: Route.Props) {
   const { submit, pending, result } = useAction(actions.helpful)
   if (result?.status === 'success') return <p>Thanks. Receipt {result.data.receipt}</p>
 

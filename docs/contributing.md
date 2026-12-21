@@ -113,11 +113,11 @@ node --test --test-name-pattern="route listings" test/storefront.smoke.ts
 ```
 
 Prefer inferred types. For instance, let TypeScript infer a loader's return type and use
-`RouteProps` to connect it to the view. Keep imports together in short examples. You can use inline
-`type` specifiers to import types and values from the same package. The formatter preserves import
-order and spacing in documentation examples. Otherwise, follow the
-[repository conventions](../AGENTS.md). Let the Vite integration determine server and browser
-boundaries. Leave React directives out of examples.
+`Route.Props` to connect it to the view. Mark the fence with `route` or `component` for generated
+types. Keep imports together in short examples. You can use inline `type` specifiers to import types
+and values from the same package. The formatter preserves import order and spacing in documentation
+examples. Otherwise, follow the [repository conventions](../AGENTS.md). Let the Vite integration
+determine server and browser boundaries. Leave React directives out of examples.
 
 ## Keep pages current
 

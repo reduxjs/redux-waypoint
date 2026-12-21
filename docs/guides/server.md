@@ -31,15 +31,11 @@ On a streaming page the body may still be arriving, so this measures time to pre
 ## Run code for just one branch
 
 Export `middleware` from a route module to run it only when the route matches. A layout's middleware
-also applies to its children. Pass the module type to `RequestMiddleware` to get decoded `params`
-and `search`. For example, add this check to the route module for `reports/:year`.
+also applies to its children. Use `Route.Middleware` here to get decoded `params` and `search`. For
+example, add this check to the route module for `reports/:year`.
 
-```tsx title="report.tsx"
-import type { RequestMiddleware } from '@reduxjs/waypoint'
-
-type Module = typeof import('./report')
-
-export const middleware: RequestMiddleware<Module>[] = [
+```tsx title="report.tsx" route
+export const middleware: Route.Middleware[] = [
   ({ params }) => {
     if (!params.year || !/^[0-9]{4}$/.test(params.year)) {
       return new Response('Expected a four-digit year', { status: 400 })
@@ -99,11 +95,10 @@ export const middleware: RequestMiddleware[] = [
 A loader or action can read the value with `context.get`. Add this loader to the home route to
 supply a greeting in `data.greeting`.
 
-```tsx title="home.tsx" group="locale"
-import type { LoaderArgs } from '@reduxjs/waypoint'
+```tsx title="home.tsx" group="locale" route
 import { locale } from './locale.server'
 
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   return { greeting: context.get(locale) === 'fr' ? 'Bonjour' : 'Hello' }
 }
 ```

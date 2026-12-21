@@ -27,16 +27,17 @@ export declare function readProject(id: string): Promise<{ title: string; owner:
 ```
 -->
 
-```tsx title="project.tsx" group="project"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+```tsx title="project.tsx" group="project" route
 import { readProject } from './projects.server'
 
-export async function loader({ params }: LoaderArgs) {
+export const routeId = 'project'
+
+export async function loader({ params }: Route.LoaderArgs) {
   if (!params.id) throw new Response('Missing ID', { status: 400 })
   return { project: await readProject(params.id) }
 }
 
-export default function Project({ data, children }: RouteProps<typeof import('./project')>) {
+export default function Project({ data, children }: Route.Props) {
   return (
     <section>
       <h1>{data.project.title}</h1>
@@ -46,16 +47,18 @@ export default function Project({ data, children }: RouteProps<typeof import('./
 }
 ```
 
-Pass the parent's module type and its **full path pattern** to the hook. At `/projects/42` the
-pattern is still `/projects/:id`.
+Notice that `project.tsx` exports `routeId`. We didn't have to add a name to `routes.ts` or change
+the URL. This works with [file-based routing](./file-based-routing.md) too. Pick a unique, nonempty
+string literal that doesn't start with `/`.
 
-```tsx title="overview.tsx" group="project"
+Run `pnpm exec waypoint typegen` after adding the ID. Now the child can use that name to read the
+parent's data. Try hovering over `data.project` to see the fields from `readProject`.
+
+```tsx title="overview.tsx" group="project" route
 import { useRouteData } from '@reduxjs/waypoint'
 
-type Project = typeof import('./project')
-
 export default function Overview() {
-  const { data, params } = useRouteData<Project>('/projects/:id')
+  const { data, params } = useRouteData('project')
   return (
     <p>
       Project {params.id} belongs to {data.project.owner}.
@@ -73,18 +76,13 @@ suspend. Reading a promise from `loaderData` with React's `use` can.
 To display the owner in a different child, add `route('owner', './owner.tsx')` beside the index.
 This child can export a selector without a loader.
 
-```tsx title="owner.tsx" group="project"
-import type { RouteProps, SelectArgs } from '@reduxjs/waypoint'
-
-type Project = typeof import('./project')
-type Module = typeof import('./owner')
-
-export function select(_state: unknown, { routeData }: SelectArgs<Module>) {
-  const { loaderData } = routeData<Project>('/projects/:id')
+```tsx title="owner.tsx" group="project" route
+export function select(_state: unknown, { routeData }: Route.SelectArgs) {
+  const { loaderData } = routeData('project')
   return { owner: loaderData.project.owner }
 }
 
-export default function Owner({ data }: RouteProps<Module>) {
+export default function Owner({ data }: Route.Props) {
   return <p>Owned by {data.owner}</p>
 }
 ```
@@ -96,12 +94,17 @@ and all return before selection starts. If the parent returned a promise field, 
 
 ## Which routes can I read?
 
-- Name an enclosing route or layout. An index shares its parent's pattern and is never the target. A
-  missing match or different enclosing files with the same pattern throws. Give a pathless layout
-  its own path or pass its data down explicitly if the pattern would be ambiguous.
-- The module type describes the result. TypeScript can't verify that you paired it with the right
-  pattern.
+- You can only read an enclosing route or layout. TypeScript checks the name. Waypoint checks that
+  the route encloses you when the page renders. An index route can never be the target.
+- Two pathless layouts can share a URL pattern. Give each its own ID to tell them apart. If the same
+  module appears more than once above you, you get its outermost match.
 - Client views and their selectors can only read client routes. A server-only route's selector can
   also read server-only ancestors.
 - A [managed component](./components.md) view can call the hook under a known parent. Its selector
   has no `routeData`. For a reusable component, consider passing the value as a prop.
+
+If the parent has no ID, pass its module type and full pattern, for example
+`useRouteData<typeof import('./project')>('/projects/:id')`. The same syntax works with `routeData`.
+A pattern that matches different enclosing modules is ambiguous and throws.
+[Registering your routes](./type-inference.md#check-links-against-your-routes) checks the pattern,
+but TypeScript can't tell whether you chose the right module type.

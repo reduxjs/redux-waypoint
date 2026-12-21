@@ -50,7 +50,7 @@ In `routes/product.tsx`, import `loadReviews` from `../reviews.server` and repla
 the existing `actions` and `ErrorBoundary` exports.
 
 ```tsx title="routes/product.tsx" checkpoint="progressive-rendering"
-export async function loader({ params }: LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 

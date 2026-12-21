@@ -13,17 +13,17 @@ answer the request directly. Choose based on whether you want the route's React 
 Return `response(data, options)` from the loader. For example, point a `*` route at this module to
 render a missing page inside your existing layout.
 
-```tsx title="missing.tsx"
-import { response, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="missing.tsx" route
+import { response } from '@reduxjs/waypoint'
 
-export function loader({ request }: LoaderArgs) {
+export function loader({ request }: Route.LoaderArgs) {
   return response(
     { path: new URL(request.url).pathname },
     { status: 'not_found', headers: { 'Cache-Control': 'no-store' } },
   )
 }
 
-export default function Missing({ data }: RouteProps<typeof import('./missing')>) {
+export default function Missing({ data }: Route.Props) {
   return <h1>No page at {data.path}</h1>
 }
 ```
@@ -55,10 +55,10 @@ redirect, return a native response. [Middleware](./server.md) can modify the out
 
 ## Redirect to another route
 
-```ts
-import { redirect, type LoaderArgs } from '@reduxjs/waypoint'
+```ts route
+import { redirect } from '@reduxjs/waypoint'
 
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   if (!params.id) return redirect('/projects')
 
   return redirect('/projects/:id', {

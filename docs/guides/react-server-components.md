@@ -22,11 +22,10 @@ export declare function readArticle(slug: string): Promise<{ title: string; body
 ```
 -->
 
-```tsx title="article.server.tsx" group="article"
-import type { RouteProps } from '@reduxjs/waypoint'
+```tsx title="article.server.tsx" group="article" route
 import { readArticle } from './articles.server'
 
-export default async function Article({ params }: RouteProps<typeof import('./article.server')>) {
+export default async function Article({ params }: Route.Props) {
   if (!params.slug) throw new Error('Missing slug')
 
   const article = await readArticle(params.slug)

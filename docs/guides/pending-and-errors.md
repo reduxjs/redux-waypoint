@@ -12,10 +12,8 @@ failure view. Put the fallback close to the part of the page that can wait or fa
 
 For a route at `/reports/:id`, you can name the report before its data arrives.
 
-```tsx
-import type { PendingProps } from '@reduxjs/waypoint'
-
-export function Pending({ params }: PendingProps) {
+```tsx route
+export function Pending({ params }: Route.PendingProps) {
   return <p role="status">Loading report {params.id}…</p>
 }
 ```
@@ -34,10 +32,8 @@ left for the view to wait for. To let the page start sooner, return a
 
 Add an error view in the same file. Offer a retry only when Waypoint supplies one.
 
-```tsx
-import type { ErrorBoundaryProps } from '@reduxjs/waypoint'
-
-export function ErrorBoundary({ params, error, retry }: ErrorBoundaryProps) {
+```tsx route
+export function ErrorBoundary({ params, error, retry }: Route.ErrorBoundaryProps) {
   return (
     <section role="alert">
       <h2>Report {params.id} is unavailable</h2>
@@ -60,19 +56,17 @@ streaming starts, a late failure can't change the HTTP status already sent.
 
 ## Let one component fail independently
 
-For a managed component, include the caller inputs in the fallback types. The fields arrive as
+In a managed component, both fallback types pick up the exported `Inputs`. The fields arrive as
 individual props, just as they do in the default view.
 
-```tsx
-import type { ErrorBoundaryProps, PendingProps } from '@reduxjs/waypoint'
+```tsx component
+export type Inputs = { city: string }
 
-type Inputs = { city: string }
-
-export function Pending({ city }: PendingProps<Inputs>) {
+export function Pending({ city }: Component.PendingProps) {
   return <p role="status">Checking the forecast for {city}…</p>
 }
 
-export function ErrorBoundary({ city, retry }: ErrorBoundaryProps<Inputs>) {
+export function ErrorBoundary({ city, retry }: Component.ErrorBoundaryProps) {
   return (
     <p role="alert">
       Forecast unavailable for {city}.{retry && <button onClick={retry}>Retry</button>}

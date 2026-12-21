@@ -89,6 +89,8 @@ We've provided the parts of an outdoor store that would take time away from lear
   the server without setting up a database.
 - `public/` contains the illustrations and logo. `storefront.css` already has the styles for the
   pages we'll build, so keep the class names you see in the examples.
+- The copy command generates `waypoint.d.ts` for that checkpoint. Open it and look for
+  `routes/home.tsx`. In the next chapter we'll add two more files to that list.
 - `tsconfig.json` checks the React code with browser types. It references `tsconfig.node.json`,
   which checks server code and configuration files with Node.js types. `pnpm typecheck` checks both
   projects.

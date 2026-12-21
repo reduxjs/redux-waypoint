@@ -92,11 +92,9 @@ Stop the dev server while we add the new routes. Create `routes/sign-in.tsx`.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/sign-in.tsx" checkpoint="authentication-and-sessions"
-import { action, Form, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, redirect } from '@reduxjs/waypoint'
 
 import { shopper, signIn } from '../session.server'
-
-type Module = typeof import('./sign-in')
 
 export const actions = {
   enter: action({
@@ -107,7 +105,7 @@ export const actions = {
   }),
 }
 
-export default function SignIn({ actions }: RouteProps<Module>) {
+export default function SignIn({ actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Sign in | Waypoint Outfitters</title>
@@ -152,13 +150,11 @@ the layout we used for the header, it adds nothing to the URL.
 Create `routes/customer.tsx`.
 
 ```tsx title="routes/customer.tsx" checkpoint="authentication-and-sessions"
-import { redirect, type RequestMiddleware, type RouteProps } from '@reduxjs/waypoint'
+import { redirect } from '@reduxjs/waypoint'
 
 import { shopper, signedIn } from '../session.server'
 
-type Module = typeof import('./customer')
-
-const requireCustomer: RequestMiddleware = ({ context }) => {
+const requireCustomer: Route.Middleware = ({ context }) => {
   const customer = context.get(shopper).customer
   if (!customer) return redirect('/sign-in')
 
@@ -167,7 +163,7 @@ const requireCustomer: RequestMiddleware = ({ context }) => {
 
 export const middleware = [requireCustomer]
 
-export default function CustomerLayout({ children }: RouteProps<Module>) {
+export default function CustomerLayout({ children }: Route.Props) {
   return children
 }
 ```
@@ -185,13 +181,11 @@ Create `routes/account.tsx`. Notice how the loader can rely on `signedIn`. Even 
 the sign-out form directly, the same middleware runs before `leave`.
 
 ```tsx title="routes/account.tsx" checkpoint="authentication-and-sessions"
-import { action, Form, Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, Link, redirect } from '@reduxjs/waypoint'
 
 import { shopper, signedIn, signOut } from '../session.server'
 
-type Module = typeof import('./account')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const customer = context.get(signedIn)
   return { name: customer.name }
 }
@@ -205,7 +199,7 @@ export const actions = {
   }),
 }
 
-export default function Account({ data, actions }: RouteProps<Module>) {
+export default function Account({ data, actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Account | Waypoint Outfitters</title>
@@ -233,7 +227,7 @@ public pages, where the customer might be signed out. Can you see why the layout
 In `routes/layout.tsx`, replace the loader with this one.
 
 ```tsx title="routes/layout.tsx" checkpoint="authentication-and-sessions"
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart), name: session.customer?.name ?? null }
 }
@@ -253,8 +247,8 @@ Replace the `nav` in that file, keeping the wordmark above it.
 
 ## Test account access before and after sign-in
 
-Run `pnpm dev` again and add a pack to your cart. While you're signed out, type `/account` in the
-address bar. You should end up at `/sign-in`.
+Run `pnpm typegen` to include the new routes. Start `pnpm dev` again and add a pack to your cart.
+While you're signed out, type `/account` in the address bar. You should end up at `/sign-in`.
 
 With the cookie visible in developer tools, click **Continue as Robin**. Look at the ID again. It
 changed, and yet the header on the account page still says **Cart (1)**. Now sign out. That ends

@@ -26,12 +26,11 @@ In Chapter 4 we used a path parameter to identify a particular product. Here the
 the catalog route. The part after `?` is the query string, and Waypoint gives the loader its decoded
 values in `search`. We haven't done anything with them yet.
 
-Add `type LoaderArgs` to the Waypoint import and replace the loader. Keep the `Module` type and the
-price formatter.
+Replace the loader in `routes/products.tsx`. Keep the price formatter.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/products.tsx" checkpoint="working-with-urls"
-export async function loader({ search }: LoaderArgs) {
+export async function loader({ search }: Route.LoaderArgs) {
   const all = await listProducts()
   const categories = [...new Set(all.map((product) => product.category))]
   const q = typeof search.q === 'string' ? search.q.trim() : ''

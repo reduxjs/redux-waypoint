@@ -32,39 +32,88 @@ check JSX against the inputs you declared for callers. For example, a caller pas
 `LocalTime` even though the component also receives `data` and `loaderData`. If your editor asks you
 to pass these props, check which project includes the file containing the JSX.
 
-## Annotate a module before running the dev server
+## Generate the application types
 
-The application preset includes `Route` and `Component` in every file. If you override
+The application preset makes `Route` and `Component` available without imports. If you override
 `compilerOptions.types`, keep `"@reduxjs/waypoint/authoring"` in that list.
 
-Use `Route.LoaderArgs`, `Route.ActionArgs`, and `Route.MiddlewareArgs` for request arguments.
-`Route.Middleware` types the whole middleware function. For a loader-only route, pass
-`typeof loader` to `Route.Props` to infer its data without importing the module. In a selector,
-`Route.SelectArgs<typeof loader>` keeps deferred fields as promises. When a selector or actions also
-contribute to the view, pass the local exports together, as in
-`Route.Props<{ loader: typeof loader; select: typeof select; actions: typeof actions }>`.
+How does TypeScript know which loader goes with `Route.Props`? Run this command from the directory
+with your Vite configuration.
 
-Once `waypoint.d.ts` includes your module, you can leave those annotations in place. For example, if
-you add a selector, `Route.Props<typeof loader>` gets its `data` from the selector and `loaderData`
-from the loader.
+```sh
+pnpm exec waypoint typegen
+```
 
-For a managed component, declare caller fields with `export type Inputs` or
-`export interface Inputs`. Use `Component.LoaderArgs<Inputs>` in the loader.
-`Component.SelectArgs<typeof loader>` and `Component.Props<typeof loader>` infer those same inputs.
-The loader and selector receive them under `props`. The view receives them directly, so a view with
-a `productId` input destructures `{ productId, data }`. A component with no caller fields can omit
-`Inputs` and use `Component.LoaderArgs`.
+The CLI comes with `@reduxjs/waypoint-vite`. It finds your routes and managed components using the
+same configuration as the dev server. It writes one file, `waypoint.d.ts`, in the Vite root. That
+file ties each module's namespace to its own exports. The `*.ts` pattern above already includes it.
+If you list directories individually, add `"waypoint.d.ts"` to the application project's `include`.
 
-Run `waypoint typegen` from the directory with your Vite configuration and commit the resulting
-`waypoint.d.ts`. The generated type imports keep the source extensions, so `routes/todos.tsx` can
-sit beside a `routes/todos.ts` helper. Both Bundler and NodeNext accept these type-only references
-without enabling `allowImportingTsExtensions`.
+Commit the file with your app. Anyone who checks out the project can open a route in their editor or
+run `tsc -b` without starting a server. You don't need `rootDirs` or a declaration next to each
+route. The generated type imports keep the source extensions so TypeScript can tell
+`routes/todos.tsx` apart from a `routes/todos.ts` helper. Both Bundler and NodeNext accept these
+type-only references without enabling `allowImportingTsExtensions`.
 
-Once a managed component has a generated namespace, you can add, edit, or remove a directly exported
-`Inputs` type or interface without regenerating. If you use an export list such as
-`export type { Inputs } from './shared'`, run `waypoint typegen` when you add or remove that export
-list. Edits to the shared type's fields take effect immediately. Use `waypoint typegen --check` to
-check the file without changing it.
+### When should I regenerate?
+
+The planned Vite integration will update the file as you work in the development server. You can
+always run `pnpm exec waypoint typegen` yourself. Run it when you change which modules Waypoint
+knows about or how it refers to them.
+
+- Add, remove, or move a route module or managed component. This includes turning an ordinary
+  component into a managed one by adding a loader.
+- Add, change, or remove a [`routeId`](./parent-route-data.md). Restart a running dev server so it
+  uses the new ID too.
+- Add or remove an `Inputs` re-export such as `export type { Inputs } from './shared'`. This also
+  applies to a local export list like `export type { Inputs }`.
+
+**Changing the data doesn't require another run.** For an existing module, TypeScript sees a new
+action, a different loader result, or a new selector immediately. You can add, edit, or remove a
+directly exported `type Inputs` or `interface Inputs` on a managed component. Editing the fields of
+a re-exported type in `shared.ts` works immediately too.
+
+In CI, run this before starting a server or generating anything. It fails if the file is missing or
+out of date and leaves the working tree alone.
+
+```sh
+pnpm exec waypoint typegen --check
+```
+
+## Annotate a module before running the dev server
+
+Suppose you're writing a route before you've added it to `routes.ts`. The preset's fallback types
+already describe request arguments like `Route.LoaderArgs`, `Route.ActionArgs`, and
+`Route.MiddlewareArgs`. Use `Route.Middleware` for the whole middleware function.
+
+Until the file has a generated namespace, TypeScript doesn't know what the loader returns or which
+actions the route exports. To work on a loader and its view together, pass the loader's type
+locally.
+
+```tsx title="welcome.tsx"
+export function loader({ search }: Route.LoaderArgs) {
+  return { name: typeof search.name === 'string' ? search.name : 'visitor' }
+}
+
+export default function Welcome({ data }: Route.Props<typeof loader>) {
+  return <h1>Welcome, {data.name}!</h1>
+}
+```
+
+Use `Route.SelectArgs<typeof loader>` in a selector. If the view also needs the selector result or
+actions, you can give it the relevant exports together. For example, in a route that exports
+`loader`, `select`, and `actions`, use
+`type PageProps = Route.Props<{ loader: typeof loader; select: typeof select; actions: typeof actions }>`.
+
+For a managed component, use `Component.LoaderArgs<Inputs>` to tell the loader about the caller's
+fields. Both `Component.SelectArgs<typeof loader>` and `Component.Props<typeof loader>` can infer
+those fields from the loader. The loader and selector get them under `props`. The view receives them
+directly.
+
+Once you've added the route or component, run `pnpm exec waypoint typegen`. You can drop the local
+type arguments. If you keep them, the generated types still use the module's current exports.
+[`Route.Action<'rename'>`](./type-inference.md#pass-an-action-to-a-child) and named ancestor lookups
+need the generated declarations.
 
 ## Server and browser types
 
@@ -91,6 +140,7 @@ application consumes those declarations. Keep the output outside the source dire
 | `middleware.server.ts`, `database.server.ts` | Node, with Node globals and no DOM library                                                      |
 | `routes/book.tsx`, `components/Cover.tsx`    | Application, including colocated loaders                                                        |
 | `routes/article.server.tsx`                  | Application, because it can compose interactive JSX                                             |
+| `waypoint.d.ts`                              | Application, for the generated route and component types                                        |
 | `register.d.ts`                              | Both, if you opt into [route registration](./type-inference.md#check-links-against-your-routes) |
 
 Adjust the include lists for your layout. Every file imported into a composite project must belong
@@ -133,6 +183,6 @@ the whole project.
 
 ## Type loader arguments
 
-Use `LoaderArgs` for a route and `ComponentLoaderArgs<Inputs>` for a managed component. See
+Use `Route.LoaderArgs` for a route and `Component.LoaderArgs` for a managed component. See
 [Type Inference](./type-inference.md) for connecting a loader, selector, and action to a view
 without repeating their result types.

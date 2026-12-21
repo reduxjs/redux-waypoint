@@ -91,7 +91,7 @@ Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoi
 ```json title="tsconfig.json"
 {
   "extends": "@reduxjs/waypoint/tsconfig.json",
-  "include": ["routes"],
+  "include": ["routes", "waypoint.d.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
 ```
@@ -108,14 +108,19 @@ Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoi
 
 ## Run the development server
 
-Check the types and start Vite.
+Run these commands from `waypoint-todos` to generate the types for your home page, check the app,
+and start Vite.
 
 ```sh
+pnpm exec waypoint typegen
 pnpm typecheck
 pnpm dev
 ```
 
 Open the URL Vite prints, usually `http://localhost:5173/`. You should see **Hello, Waypoint!**
+
+You'll see a new file next to `routes.ts`. Commit `waypoint.d.ts` with your app so anyone who checks
+it out gets the same types before starting Vite.
 
 Continue to the [Quick Start](./quick-start.md) to build a todo list in this project.
 

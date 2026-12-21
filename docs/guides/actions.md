@@ -21,13 +21,13 @@ export declare function addItem(request: Request, quantity: number): Promise<num
 ```
 -->
 
-```tsx title="cart.tsx" group="cart"
-import { action, response, type ActionArgs } from '@reduxjs/waypoint'
+```tsx title="cart.tsx" group="cart" route
+import { action, response } from '@reduxjs/waypoint'
 import { addItem } from './cart.server'
 
 export const actions = {
   add: action({
-    async handler(quantity: number, { request }: ActionArgs) {
+    async handler(quantity: number, { request }: Route.ActionArgs) {
       if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10) {
         const issues = [{ message: 'Choose a quantity from 1 to 10.' }]
         return response({ issues }, { status: 422 })
@@ -53,10 +53,10 @@ nothing. Returning a plain object with an `issues` field counts as success. Use
 In the same route module, take `actions` from the component props. The exported declarations
 describe the handlers. The prop contains the callable functions.
 
-```tsx group="cart"
-import { useAction, type RouteProps } from '@reduxjs/waypoint'
+```tsx group="cart" title="cart.tsx" append
+import { useAction } from '@reduxjs/waypoint'
 
-export default function Cart({ actions }: RouteProps<typeof import('./cart')>) {
+export default function Cart({ actions }: Route.Props) {
   const { submit, pending, result, reset } = useAction(actions.add)
 
   return (
@@ -90,13 +90,12 @@ Switching actions or committing a new page visit clears the result and hides lat
 
 ## Handle a call yourself
 
-You can pass a callable down as a prop and await it directly. Use `ActionCall` to describe its input
-and successful result. A direct call rejects when Waypoint can't give you an action result.
+Pass `actions.add` to a child as a prop or to a helper like this one in the same module.
+[`Route.Action<'add'>`](./type-inference.md#pass-an-action-to-a-child) gets its input and success
+types from the handler above. A direct call rejects when Waypoint can't give you an action result.
 
-```ts
-import type { ActionCall } from '@reduxjs/waypoint'
-
-async function addOne(add: ActionCall<number, { count: number }>) {
+```tsx group="cart" title="cart.tsx" append
+async function addOne(add: Route.Action<'add'>) {
   try {
     const answer = await add(1)
     switch (answer.status) {

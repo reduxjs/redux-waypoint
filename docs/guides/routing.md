@@ -23,10 +23,8 @@ export const routes = defineRoutes([
 The index renders at `/`. The second route matches `/about`, and the third matches paths like
 `/books/42`. Each file is a **route module**. Its default export is the component to render.
 
-```tsx title="routes/book.tsx"
-import type { RouteProps } from '@reduxjs/waypoint'
-
-export default function Book({ params }: RouteProps<typeof import('./book')>) {
+```tsx title="routes/book.tsx" route
+export default function Book({ params }: Route.Props) {
   return <h1>Book {params.id}</h1>
 }
 ```
@@ -34,6 +32,10 @@ export default function Book({ params }: RouteProps<typeof import('./book')>) {
 You can add a [loader](./data.md), [actions](./actions.md), or [middleware](./server.md) to the same
 module. Only files in the route configuration get URLs, so other components can live alongside the
 routes that use them.
+
+The [generated types](./typescript.md) connect `Route.Props` to this module's exports. If another
+route needs to [read this route's data](./parent-route-data.md), you can also export a `routeId`
+from the module.
 
 The Vite plugin reads the named `routes` export automatically.
 
@@ -78,10 +80,10 @@ export const routes = defineRoutes([
 Render `children` in **each** parent where the next matched component should appear. For example,
 `shell.tsx` can wrap `children` in a `main` element. The project can add navigation.
 
-```tsx title="project.tsx"
-import { Link, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="project.tsx" route
+import { Link } from '@reduxjs/waypoint'
 
-export default function Project({ children }: RouteProps<typeof import('./project')>) {
+export default function Project({ children }: Route.Props) {
   return (
     <>
       <nav>

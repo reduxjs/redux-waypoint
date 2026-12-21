@@ -126,11 +126,11 @@ We can calculate that list whenever we have the current state and the loader res
 reads state and derives a value from it is called a **selector**. Waypoint lets a route export a
 selector called `select`.
 
-In `routes/products.tsx`, import `type AppState` from `../store` and add `type SelectArgs` to the
-Waypoint import. Insert this function after the loader.
+In `routes/products.tsx`, import `type AppState` from `../store` and insert this function after the
+loader.
 
 ```tsx title="routes/products.tsx" checkpoint="adding-redux"
-export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+export function select(state: AppState, { loaderData }: Route.SelectArgs) {
   const recent = state.recent.flatMap((id) => {
     const product = loaderData.products.find((item) => item.id === id)
     return product ? [product] : []
@@ -141,7 +141,7 @@ export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
 
 Waypoint passes two arguments to `select`. The first is the current Redux state, including our
 `recent` slice. The second gives us information about this route. We're taking `loaderData` from it,
-the original record returned by the catalog loader. `SelectArgs<Module>` lets TypeScript infer which
+the original record returned by the catalog loader. `Route.SelectArgs` lets TypeScript infer which
 products we're working with.
 
 For each recent ID, we keep the matching product if it's in the current results. A lantern drops out
@@ -165,7 +165,7 @@ Insert this section just before the closing `</main>` in `Products`.
 ```
 
 Hover over `data.recent` in your editor. It's a list of products, even though `state.recent` is a
-list of strings. `RouteProps<Module>` gets the type from the selector's return value. Try dropping
+list of strings. `Route.Props` gets the type from the selector's return value. Try dropping
 `...loaderData` from that return value and see which parts of the page TypeScript flags. Put it back
 before running the app.
 

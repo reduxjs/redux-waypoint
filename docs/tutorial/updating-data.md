@@ -52,11 +52,11 @@ the loaders and actions for that request. Anywhere we have the request's `contex
 The header needs a number, even on a page like the homepage that doesn't load any data of its own. A
 layout can export a loader just like any other route.
 
-Open `routes/layout.tsx`. Add `type LoaderArgs` to the Waypoint import. Import `countItems` from
-`../cart.server` and `shopper` from `../session.server`. Add this loader after `type Module`.
+Open `routes/layout.tsx`. Import `countItems` from `../cart.server` and `shopper` from
+`../session.server`. Add this loader after the imports.
 
 ```tsx title="routes/layout.tsx" checkpoint="updating-data"
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart) }
 }
@@ -156,19 +156,17 @@ the product detail route.
 route('cart', './routes/cart.tsx'),
 ```
 
-Create `routes/cart.tsx`. Start with the imports, a type for the page's props, and the loader.
+Create `routes/cart.tsx`. Start with the imports and the loader.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
-import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
+import { action, Link, response, useAction } from '@reduxjs/waypoint'
 
 import { readCart } from '../cart.server'
 import { findProduct } from '../catalog.server'
 import { shopper } from '../session.server'
 
-type CartProps = RouteProps<typeof import('./cart')>
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   return readCart(context.get(shopper).cart)
 }
 ```
@@ -229,8 +227,8 @@ Add the formatter, the row's props and `CartRow` below the action.
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 type RowProps = {
-  item: CartProps['data']['items'][number]
-  update: CartProps['actions']['update']
+  item: Route.Props['data']['items'][number]
+  update: Route.Action<'update'>
 }
 
 function CartRow({ item, update }: RowProps) {
@@ -272,14 +270,15 @@ function CartRow({ item, update }: RowProps) {
 }
 ```
 
-`CartProps` lets us get the type of one item from the loader's array and the type of `update` from
-the route's actions. That way the row stays in sync with both exports.
+`Route.Props['data']['items'][number]` gives us the type of one item in the loader's array.
+`Route.Action<'update'>` gives us the function the page passes to each row. We'll be able to check
+both once we've generated types for the new route.
 
 Finish the file with the page component. Give each row the product ID as its key so its submission
 state stays with that product when another row disappears.
 
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
-export default function Cart({ data, actions }: CartProps) {
+export default function Cart({ data, actions }: Route.Props) {
   return (
     <main className="page">
       <title>Cart | Waypoint Outfitters</title>
@@ -297,8 +296,9 @@ export default function Cart({ data, actions }: CartProps) {
 
 ## Watch the header
 
-Run `pnpm typecheck` and `pnpm dev`. Open the Switchback 22L Daypack and add one to the cart. Open
-**Cart (1)**. Now, before clicking **+**, keep an eye on the number in the header.
+Run `pnpm typegen` for the new cart route, then `pnpm typecheck` and `pnpm dev`. Open the Switchback
+22L Daypack and add one to the cart. Open **Cart (1)**. Now, before clicking **+**, keep an eye on
+the number in the header.
 
 The quantity in the row changes to two, the subtotal changes to $158.00, and the header says **Cart
 (2)**. How did a button in `CartRow` manage to update `Layout`? We never passed it a callback for

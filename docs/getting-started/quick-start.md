@@ -70,17 +70,15 @@ it matches that URL on the server. We just need to tell it how to get them. That
 
 Replace `routes/home.tsx` with the following.
 
-```tsx title="routes/home.tsx" group="browse"
-import { Link, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/home.tsx" group="browse" route
+import { Link } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
-
-type Module = typeof import('./home')
 
 export function loader() {
   return { todos: structuredClone(todos) }
 }
 
-export default function Home({ data }: RouteProps<Module>) {
+export default function Home({ data }: Route.Props) {
   return (
     <main>
       <h1>Todos</h1>
@@ -105,9 +103,8 @@ the list ends up in `data.todos`. The browser gets the copy, and Waypoint's Vite
 loader and `todos.server.ts` on the server.
 
 Try hovering over `todo` inside `map`. TypeScript knows that `done` is a boolean, even though we
-haven't written a `Todo` type anywhere. The line `typeof import('./home')` is a type reference to
-this very file. `RouteProps<Module>` can look at what our loader returns and work out the type of
-`data.todos` from there.
+haven't written a `Todo` type anywhere. `Route.Props` gets the type of `data.todos` from the loader
+in this file.
 
 In the first `Link`, `todo.id` is `'1'`. Waypoint fills in `:id` to make a link to `/todos/1`. Let's
 get that value back out of the URL on the other page.
@@ -115,23 +112,20 @@ get that value back out of the URL on the other page.
 ## The detail page
 
 Create `routes/todo.tsx`. This time the loader needs an argument. Waypoint passes it an object that
-includes `params`, and the `LoaderArgs` type describes that object.
+includes `params`, and the `Route.LoaderArgs` type describes that object.
 
-```tsx title="routes/todo.tsx" group="browse"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/todo.tsx" group="browse" route
 import { Link, response } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
 
-type Module = typeof import('./todo')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const todo = todos.find((item) => item.id === params.id)
   if (!todo) return response({ todo: null }, { status: 'not_found' })
 
   return { todo: { ...todo } }
 }
 
-export default function Todo({ data }: RouteProps<Module>) {
+export default function Todo({ data }: Route.Props) {
   const { todo } = data
   if (!todo) return <h1>Todo not found</h1>
 
@@ -150,9 +144,11 @@ the IDs in our array. If `find` comes up empty, `response` lets us give the brow
 (`'not_found'`) and still render `Todo` with `todo: null`. TypeScript knows that's a possibility, so
 we check for it before reading `todo.title`.
 
-We've got both pages now. Run these commands from `waypoint-todos`.
+We've added a route, so let's update `waypoint.d.ts` before checking the app. Run these commands
+from `waypoint-todos`.
 
 ```sh
+pnpm exec waypoint typegen
 pnpm typecheck
 pnpm dev
 ```
@@ -188,14 +184,11 @@ export const todos = [
 ```
 -->
 
-```tsx title="routes/todo.tsx" group="update"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/todo.tsx" group="update" route
 import { action, Link, response, useAction } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
 
-type Module = typeof import('./todo')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const todo = todos.find((item) => item.id === params.id)
   if (!todo) return response({ todo: null }, { status: 'not_found' })
 
@@ -216,7 +209,7 @@ export const actions = {
   }),
 }
 
-export default function Todo({ data, actions }: RouteProps<Module>) {
+export default function Todo({ data, actions }: Route.Props) {
   const { submit, pending, result } = useAction(actions.setDone)
   const { todo } = data
   if (!todo) return <h1>Todo not found</h1>
@@ -248,7 +241,8 @@ to show a message.
 
 Try changing `submit(!todo.done)` to `submit('true')`. TypeScript should object to the string. The
 only place we wrote `boolean` was in the server handler, and now TypeScript can check the value we
-send from the button. Undo that edit before trying the button.
+send from the button. We added an action to a route TypeScript already knows about, so there was no
+need to run `waypoint typegen` again. Undo that edit before trying the button.
 
 ## How both pages get the updated todo
 

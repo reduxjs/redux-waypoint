@@ -51,19 +51,15 @@ export declare function listProducts(): Promise<unknown[]>
 ```
 -->
 
-```tsx title="routes/products.tsx" group="count"
-import type { RouteProps } from '@reduxjs/waypoint'
-
+```tsx title="routes/products.tsx" group="count" route
 import { listProducts } from '../catalog.server'
-
-type Module = typeof import('./products')
 
 export async function loader() {
   const products = await listProducts()
   return { products }
 }
 
-export default function Products({ data }: RouteProps<Module>) {
+export default function Products({ data }: Route.Props) {
   return (
     <main className="catalog">
       <title>Gear catalog | Waypoint Outfitters</title>
@@ -92,8 +88,9 @@ effect later for something we can only observe in the browser.
 Hover over `data.products`. Your editor should show `Product[]`, even though we didn't import
 `Product` or write a props interface.
 
-Remember the `Module` type from our layout? This module exports a loader, so `RouteProps<Module>`
-can use its return type to work out what's inside `data`. Try changing `return { products }` to
+When we ran `pnpm typegen`, we hadn't even written this loader. How did TypeScript know what it
+returns? The generated file connects `Route.Props` to the exports of `routes/products.tsx`.
+TypeScript follows that connection as you edit the file. Try changing `return { products }` to
 `return { items: products }`. TypeScript should point you to the old field name in the component.
 Undo the edit before you continue.
 
@@ -107,8 +104,8 @@ There's one detail worth thinking about before we write the JSX. If a tent sells
 shoppers to be able to see it. If the catalog itself is empty, we need to say so in place of the
 grid. Those are two different decisions, one for the list and one for each item.
 
-Here's the complete `routes/products.tsx`. Keep the imports, module type and loader. Add the price
-formatter and replace the component.
+Here's the complete `routes/products.tsx`. Keep the import and loader. Add the price formatter and
+replace the component.
 
 <!-- typecheck
 ```ts title="catalog.server.ts" group="catalog"
@@ -126,12 +123,8 @@ export declare function listProducts(): Promise<Product[]>
 -->
 
 <!-- oxfmt-ignore -->
-```tsx title="routes/products.tsx" group="catalog"
-import type { RouteProps } from '@reduxjs/waypoint'
-
+```tsx title="routes/products.tsx" group="catalog" route
 import { listProducts } from '../catalog.server'
-
-type Module = typeof import('./products')
 
 export async function loader() {
   const products = await listProducts()
@@ -140,7 +133,7 @@ export async function loader() {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function Products({ data }: RouteProps<Module>) {
+export default function Products({ data }: Route.Props) {
   return (
     <main className="catalog">
       <title>Gear catalog | Waypoint Outfitters</title>
