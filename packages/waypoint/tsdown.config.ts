@@ -6,6 +6,7 @@ export default defineConfig({
   ...shared,
   entry: [
     'src/index.ts',
+    'src/authoring.ts',
     'src/jsx-runtime.ts',
     'src/jsx-dev-runtime.ts',
     'src/server/index.ts',

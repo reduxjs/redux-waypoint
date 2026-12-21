@@ -1,0 +1,9 @@
+{
+  "extends": "@reduxjs/waypoint/tsconfig.json",
+  "compilerOptions": {
+    "jsxImportSource": "@reduxjs/waypoint",
+    "skipLibCheck": false,
+    "noUncheckedIndexedAccess": true,
+    "customConditions": ["browser"]
+  }
+}

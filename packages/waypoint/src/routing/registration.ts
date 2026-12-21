@@ -19,6 +19,9 @@ import type { RouteManifest } from './route-tree'
  */
 export interface Register {}
 
+/** Generated application declarations associate each route name with its module, independently of URL patterns. */
+export interface NamedRouteModules {}
+
 /** Unregistered applications can name any absolute pattern, including routes discovered at build time. */
 export type RegisteredPattern = Register extends { routes: infer Routes extends RouteManifest }
   ? Routes[number]['pattern']

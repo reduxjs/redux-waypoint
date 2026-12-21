@@ -4,5 +4,12 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/server", "src/index.ts", "src/jsx-runtime.ts", "src/jsx-dev-runtime.ts", "src/internal"]
+  "include": [
+    "src/server",
+    "src/index.ts",
+    "src/authoring.ts",
+    "src/jsx-runtime.ts",
+    "src/jsx-dev-runtime.ts",
+    "src/internal"
+  ]
 }

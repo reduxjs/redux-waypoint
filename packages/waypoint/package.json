@@ -35,6 +35,13 @@
         "default": "./dist/index.mjs"
       }
     },
+    "./authoring": {
+      "import": {
+        "types": "./dist/authoring.d.mts",
+        "default": "./dist/authoring.mjs"
+      },
+      "types": "./dist/authoring.d.mts"
+    },
     "./internal/server": {
       "browser": null,
       "import": {

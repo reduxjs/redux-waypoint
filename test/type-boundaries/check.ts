@@ -27,7 +27,32 @@ function compile(directory: string, args: string[], expectedError?: RegExp) {
   return output
 }
 
+/** The same explicit annotations must compile before discovery and after the generated file is included. */
+async function checkAuthoring(directory: string) {
+  compile(directory, ['-p', 'authoring/tsconfig.fallback.json'])
+  compile(directory, ['-p', 'authoring'])
+  compile(directory, ['-p', 'authoring', '--module', 'NodeNext', '--moduleResolution', 'NodeNext'])
+
+  const files = compile(directory, ['-p', 'authoring', '--listFilesOnly'])
+  assert.doesNotMatch(files, /node_modules\/(?:@types\/node|waypoint-probe-db)\//)
+
+  // A rename can leave a dangling import until discovery runs again. Check the file itself, then the app
+  // with the preset's normal skipLibCheck setting. An unlisted file must keep its safe defaults in both.
+  const path = join(directory, 'authoring/waypoint.d.ts')
+  const original = await readFile(path, 'utf8')
+  await writeFile(
+    path,
+    original + "\ndeclare module './deleted.js' { namespace Route { type Module = typeof import('./deleted.js') } }\n",
+  )
+  const stale = compile(directory, ['-p', 'authoring'], /waypoint.d.ts.*TS2307:.*deleted/)
+  assert.equal(stale.match(/error TS\d+:/g)?.length, 1, stale)
+  compile(directory, ['-p', 'authoring', '--skipLibCheck'])
+  await writeFile(path, original)
+}
+
 async function checkCompiler(directory: string) {
+  await checkAuthoring(directory)
+
   compile(directory, ['-p', 'browser'], /error TS6305:/)
   compile(directory, ['-b'])
   compile(directory, ['-p', 'browser/tsconfig.react-form.json'])

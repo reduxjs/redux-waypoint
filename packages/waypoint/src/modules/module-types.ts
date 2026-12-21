@@ -198,10 +198,13 @@ type RouteAction<Declared> =
       : Invalid<'Use ActionArgs and narrow the raw params and search in the handler.'>
     : never
 
-/** A module that exports `actions` receives a callable for each one. */
-type ActionProps<Module> = Module extends { actions: infer Actions }
-  ? { actions: { readonly [Name in keyof Actions]: RouteAction<Actions[Name]> } }
+/** Infer the client calls independently of a route's loader, selector and view. */
+export type RouteActions<Module> = Module extends { actions: infer Actions }
+  ? { readonly [Name in keyof Actions]: RouteAction<Actions[Name]> }
   : {}
+
+/** Only modules with an actions export receive the actions prop. */
+type ActionProps<Module> = Module extends { actions: unknown } ? { actions: RouteActions<Module> } : {}
 
 /** Server operation that observed the failure. File names use the route or component manifest's spelling. */
 export type FailureContext = {

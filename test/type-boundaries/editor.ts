@@ -154,6 +154,92 @@ async function checkRouteCompletions(
   }
 }
 
+/** Exercise the application project before any declarations have been emitted. */
+async function checkAuthoring(editor: Awaited<ReturnType<typeof startEditor>>, root: string) {
+  for (const { file, access, declaration, hover } of [
+    {
+      file: 'routes/todos.tsx',
+      access: 'loaderData.count',
+      declaration: 'count: Promise.resolve(3)',
+      hover: 'count: Promise<number>',
+    },
+    {
+      file: 'components/card.tsx',
+      access: 'props.productId',
+      declaration: 'productId: string',
+      hover: 'productId: string',
+    },
+    { file: 'unlisted.tsx', access: 'params.id', hover: 'string | undefined' },
+  ]) {
+    const path = join(root, 'authoring', file)
+    const textDocument = { uri: pathToFileURL(path).href }
+    const text = readFileSync(path, 'utf8')
+    const lines = text.split('\n')
+
+    function positionAt(search: string, offset: string) {
+      const line = lines.findIndex((source) => source.includes(search))
+      assert.ok(line >= 0, `Missing ${search} in ${file}`)
+      return { line, character: lines[line]!.indexOf(search) + offset.length }
+    }
+
+    editor.send('textDocument/didOpen', {
+      textDocument: { ...textDocument, languageId: 'typescriptreact', version: 1, text },
+    })
+
+    const diagnostics = async () =>
+      (await editor.request<DiagnosticReport>('textDocument/diagnostic', { textDocument })).items
+    assert.deepEqual(await diagnostics(), [])
+
+    const [receiver, field] = access.split('.')
+    assert.ok(field)
+    const position = positionAt(access, receiver + '.')
+    const info = await editor.request<{ contents: { value: string } }>('textDocument/hover', { textDocument, position })
+    assert.ok(info.contents.value.includes(hover), info.contents.value)
+
+    if (!declaration) {
+      // Remove the suppression comments in the editor to check the advice on unbound field accesses.
+      editor.send('textDocument/didChange', {
+        textDocument: { ...textDocument, version: 2 },
+        contentChanges: [{ text: text.replaceAll('@ts-expect-error', '') }],
+      })
+      const messages = (await diagnostics()).map(({ message }) => message).join('\n')
+      assert.match(messages, /heading.*pass typeof loader/)
+      assert.match(messages, /setDone.*Route.Props/)
+      assert.match(messages, /amount.*Pass Inputs to Component.LoaderArgs/)
+      continue
+    }
+
+    const locations = await editor.request<{ uri: string; range: { start: { line: number } } }[]>(
+      'textDocument/definition',
+      { textDocument, position },
+    )
+    assert.ok(
+      locations.some(
+        ({ uri, range }) => uri === textDocument.uri && range.start.line === positionAt(declaration, '').line,
+      ),
+      JSON.stringify(locations),
+    )
+
+    if (file === 'routes/todos.tsx') {
+      const result = await editor.request<{ items: { label: string }[] }>('textDocument/completion', {
+        textDocument,
+        position: positionAt("Route.Action<'setDone'>", "Route.Action<'"),
+      })
+      assert.ok(result.items.some(({ label }) => label === 'setDone'))
+    }
+
+    editor.send('textDocument/didChange', {
+      textDocument: { ...textDocument, version: 2 },
+      contentChanges: [{ text: text.replace(declaration, declaration.replace(field, 'renamed')) }],
+    })
+    const updated = await diagnostics()
+    assert.ok(
+      updated.some(({ code, message }) => code === 2339 && message.includes(field)),
+      JSON.stringify(updated),
+    )
+  }
+}
+
 async function inspect(root: string, tsc: string, mode: Mode) {
   const rootUri = pathToFileURL(root).href
   const browser = join(root, 'browser', 'project.tsx')
@@ -214,6 +300,7 @@ async function inspect(root: string, tsc: string, mode: Mode) {
     assert.match(hover.contents.value, /revision: number/)
 
     if (mode === 'live') {
+      await checkAuthoring(editor, root)
       await checkRouteCompletions(editor, join(root, 'registered', 'links.tsx'), [
         '<Link to="',
         "navigate('",
