@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 
 import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 /** Settings for the Worker and any additional static sites mounted alongside the app. */
 export interface CloudflareOptions {
@@ -13,12 +13,14 @@ export interface CloudflareOptions {
   preview?: boolean
   /** Enable workers.dev preview and version URLs even when production uses a custom domain. */
   previewUrls?: boolean
-  /** Workers Logs settings to include in the prebuilt deployment. */
+  /** Workers Logs and Issues settings to include in the prebuilt deployment. */
   observability?: {
     /** Collect invocation and application logs in Cloudflare. */
-    enabled: boolean
+    enabled?: boolean
     /** Redact query string values in logged request URLs. */
     redactQueryString?: boolean
+    /** Group related Worker failures in Cloudflare Issues. */
+    issues?: { enabled: boolean }
   }
   /** Vite-root-relative directories keyed by URL segment, e.g. { docs: '../docs/dist' }. */
   staticAssets?: Record<string, string>
@@ -64,10 +66,12 @@ async function packageWorker(root: string, outDir: string, options: CloudflareOp
 
   await cp(join(dist, 'server.mjs'), join(bundle, 'server.mjs'))
   await writeFile(join(bundle, 'worker.mjs'), entry)
+
+  // The CLI discovers external source maps alongside their JavaScript modules in the private bundle.
   for (const environment of ['rsc', 'ssr']) {
     await cp(join(dist, environment), join(bundle, environment), {
       recursive: true,
-      filter: async (path) => (await stat(path)).isDirectory() || ['.js', '.mjs'].includes(extname(path)),
+      filter: async (path) => (await stat(path)).isDirectory() || /\.m?js(?:\.map)?$/.test(path),
     })
   }
 

@@ -109,7 +109,9 @@ together in `website/app/dist/.cloudflare/output/v1/` according to [vite.config.
 [CI](../.github/workflows/ci.yml) runs `pnpm website:test` separately.
 
 Include `blog/*` in the build watch paths for both production and previews so changes to posts trigger a build.
-The production build enables Workers Logs with query string values redacted. Preview builds omit this setting.
+The production build enables Workers Logs with query string values redacted and groups failures in Cloudflare
+Issues. It includes source maps for the RSC and SSR bundles so stack traces point to the original TypeScript.
+Preview builds omit these settings. The site keeps server maps out of the public assets.
 
 To check the build locally, run `pnpm worker:build` followed by `pnpm worker:deploy --dry-run`.
 To publish that build, authenticate with the Cloudflare account that owns `reduxjs.org` and run

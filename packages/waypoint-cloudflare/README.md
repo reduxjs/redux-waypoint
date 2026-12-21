@@ -31,14 +31,24 @@ are served as public files. Requests without a matching asset reach Waypoint.
 - `previewUrls` controls workers.dev Preview and Version URLs on the parent Worker. Set it to `true`
   on the production build to make these URLs available when using custom domains. Cloudflare
   otherwise defaults to the Worker's workers.dev setting.
-- `observability` configures [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
-  Set it to `{ enabled: true, redactQueryString: true }` to collect logs and redact query string
-  values in request URLs. The adapter omits this setting unless you supply it.
+- `observability` configures [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)
+  and [Issues](https://developers.cloudflare.com/workers/observability/issues/). Set it to
+  `{ enabled: true, redactQueryString: true, issues: { enabled: true } }` to collect logs, redact
+  query string values, and group related failures. The adapter omits this setting unless you supply it.
 - `compatibilityDate` pins the Workers runtime behavior. It defaults to `2026-12-08` with Node.js compatibility.
 - `staticAssets` mounts additional public build directories by URL segment. For example,
   `{ docs: '../docs/dist' }` serves a sibling site's output under `/docs/`. Paths resolve from the Vite root.
   Build that site first and configure its base URL to match. The build rejects a mount that
   collides with an existing client path.
+
+## Server source maps
+
+For stack traces that point to your original files, set `build.sourcemap: true` in Vite's
+`rsc` and `ssr` environments. The adapter copies external `.js.map` and `.mjs.map` files alongside
+the server modules in the Worker bundle. The Cloudflare CLI uploads them with `cf deploy --prebuilt`.
+Keep source maps off in the client environment unless you want them in the public assets.
+
+## Runtime
 
 Use APIs available in the Workers runtime. The adapter packages Vite's JavaScript modules and does
 not provision resources or bind Cloudflare services. See the [Waypoint website](../../website/app/vite.config.ts)

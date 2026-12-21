@@ -15,39 +15,52 @@ const reviews = readFileSync(new URL('./components/rendering/Reviews.tsx', impor
 const blog = fileURLToPath(new URL('../../blog', import.meta.url))
 const preview = process.env.WAYPOINT_PREVIEW === 'true'
 
-export default defineConfig(({ mode }) => ({
-  environments: { rsc: { define: { __REVIEWS_EXCERPT__: JSON.stringify(reviews) } } },
-  resolve: { alias: { '@blog': blog } },
-  publicDir: '../shared/public',
-  define: { 'import.meta.env.WAYPOINT_PREVIEW': preview },
-  // Workspace checks replace built packages while the site may be running.
-  server: { watch: { ignored: ['**/packages/*/dist/**'] } },
-  plugins: [
-    waypoint(),
-    {
-      name: 'blog-posts',
-      // Compile Markdown before the RSC transforms scan prose mentioning "use client" or "use server".
-      enforce: 'pre',
-      applyToEnvironment: (environment) => environment.name === 'rsc',
-      configureServer(server) {
-        // The blog lives outside the app root. Watch the directory so new files invalidate the glob too.
-        server.watcher.add(blog)
-      },
-      async transform(source, id) {
-        if (!id.endsWith('.md?post')) return
+export default defineConfig(({ mode }) => {
+  const productionWorker = mode === 'cloudflare' && !preview
 
-        const post = await compilePost(id.slice(0, -'?post'.length), source)
-        return `export default ${JSON.stringify(post)}`
+  return {
+    environments: {
+      rsc: {
+        define: { __REVIEWS_EXCERPT__: JSON.stringify(reviews) },
+        build: { sourcemap: productionWorker },
       },
+      ssr: { build: { sourcemap: productionWorker } },
     },
-    mode === 'cloudflare' &&
-      cloudflare({
-        name: 'redux-waypoint',
-        domains: ['waypoint.reduxjs.org'],
-        preview,
-        previewUrls: true,
-        ...(!preview && { observability: { enabled: true, redactQueryString: true } }),
-        staticAssets: { docs: '../docs/dist' },
-      }),
-  ],
-}))
+    resolve: { alias: { '@blog': blog } },
+    publicDir: '../shared/public',
+    define: { 'import.meta.env.WAYPOINT_PREVIEW': preview },
+    // Workspace checks replace built packages while the site may be running.
+    server: { watch: { ignored: ['**/packages/*/dist/**'] } },
+    plugins: [
+      waypoint(),
+      {
+        name: 'blog-posts',
+        // Compile Markdown before the RSC transforms scan prose mentioning "use client" or "use server".
+        enforce: 'pre',
+        applyToEnvironment: (environment) => environment.name === 'rsc',
+        configureServer(server) {
+          // The blog lives outside the app root. Watch the directory so new files invalidate the glob too.
+          server.watcher.add(blog)
+        },
+        async transform(source, id) {
+          if (!id.endsWith('.md?post')) return
+
+          const post = await compilePost(id.slice(0, -'?post'.length), source)
+          // The generated module contains only data. No executable code maps back to the Markdown.
+          return { code: `export default ${JSON.stringify(post)}`, map: { mappings: '' } }
+        },
+      },
+      mode === 'cloudflare' &&
+        cloudflare({
+          name: 'redux-waypoint',
+          domains: ['waypoint.reduxjs.org'],
+          preview,
+          previewUrls: true,
+          ...(productionWorker && {
+            observability: { enabled: true, redactQueryString: true, issues: { enabled: true } },
+          }),
+          staticAssets: { docs: '../docs/dist' },
+        }),
+    ],
+  }
+})

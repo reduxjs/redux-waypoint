@@ -2,7 +2,7 @@ import type { CloudflareOptions } from '../src'
 
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBuilder } from 'vite'
 import { assert, expect, onTestFinished, test } from 'vitest'
@@ -35,12 +35,12 @@ async function fixture(options: Partial<CloudflareOptions> = {}) {
           join(dist, 'rsc/index.js'),
           `
           export default async function handle(request) {
-            const { render } = await import('../ssr/assets/render.js')
+            const { render } = await import('../ssr/assets/render.mjs')
             return new Response(render(request.url))
           }
         `,
         )
-        await writeFile(join(dist, 'ssr/assets/render.js'), 'export const render = url => new URL(url).pathname')
+        await writeFile(join(dist, 'ssr/assets/render.mjs'), 'export const render = url => new URL(url).pathname')
         await writeFile(join(dist, 'manual/index.html'), 'Guide')
       },
     },
@@ -79,8 +79,29 @@ test('packages the finished server graphs and exposes only the client and mounte
   expect(await readFile(join(worker, 'assets/docs/index.html'), 'utf8')).toBe('Guide')
 })
 
-test('passes Workers Logs settings to the prebuilt deployment', async () => {
-  const observability = { enabled: true, redactQueryString: true }
+test('keeps server source maps beside their modules and out of public assets', async () => {
+  const { builder, dist, worker } = await fixture()
+  const maps = ['rsc/index.js.map', 'ssr/assets/render.mjs.map']
+  const sourceMap = JSON.stringify({ version: 3, sources: ['view.tsx'], names: [], mappings: 'AAAA' })
+  for (const path of maps) {
+    await mkdir(dirname(join(dist, path)), { recursive: true })
+    await writeFile(join(dist, path), sourceMap)
+  }
+  await writeFile(join(dist, 'ssr/assets/style.css.map'), '{}')
+
+  await builder.buildApp()
+
+  for (const path of maps) {
+    expect(await readFile(join(worker, 'bundle', path), 'utf8')).toBe(sourceMap)
+  }
+  expect(await readdir(join(worker, 'bundle/ssr/assets'))).not.toContain('style.css.map')
+
+  const assets = await readdir(join(worker, 'assets'), { recursive: true })
+  expect(assets.filter((path) => path.endsWith('.map'))).toEqual([])
+})
+
+test('passes Workers Logs and Issues settings to the prebuilt deployment', async () => {
+  const observability = { enabled: true, redactQueryString: true, issues: { enabled: true } }
   const { builder, worker } = await fixture({ observability })
   await builder.buildApp()
 
