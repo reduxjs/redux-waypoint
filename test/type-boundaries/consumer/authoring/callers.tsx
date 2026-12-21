@@ -1,13 +1,15 @@
-import type { NamedRouteModules, Register, RouteProps } from '@reduxjs/waypoint'
+import type { NamedRouteModules, Register, RouteData, RouteProps } from '@reduxjs/waypoint'
 
 import type { Equal, Expect } from '../assert.js'
 import type { Component as Product } from './components/card.js'
+import type { Component as PreviewTypes } from './components/preview.tsx'
 import type { Component as PriceTypes } from './components/price.js'
 import type { Route as Report } from './routes/report.js'
 import type { Route as Todos } from './routes/todos.js'
 
 import Badge from './components/badge.js'
 import Card from './components/card.js'
+import Preview from './components/preview.jsx'
 import Price from './components/price.js'
 
 // A second augmentation sees the same namespace and can use the generated aliases.
@@ -21,8 +23,15 @@ export type Heading = Expect<Equal<Todos.Heading, string>>
 // @ts-expect-error A merged namespace belongs to one module.
 export type ReportHeading = Report.Heading
 
-export type Names = Expect<Equal<keyof NamedRouteModules, 'todos' | 'report'>>
+export type Names = Expect<Equal<keyof NamedRouteModules, 'todos' | 'report' | 'product'>>
 export type Named = Expect<Equal<NamedRouteModules['todos'], typeof import('./routes/todos.js')>>
+
+// Both views have .ts helpers with the same basename and different exports.
+type ProductData = RouteData<NamedRouteModules['product']>
+export type ProductPrice = Expect<Equal<ProductData['loaderData'], { price: number }>>
+export type ProductLabel = Expect<Equal<ProductData['data'], { label: string }>>
+export type PreviewInputs = Expect<Equal<PreviewTypes.LoaderArgs['props'], { productId: string }>>
+
 export type Unregistered = Expect<Equal<keyof Register, never>>
 export type SetDone = Expect<
   Equal<Todos.Action<'setDone'>, RouteProps<NamedRouteModules['todos']>['actions']['setDone']>
@@ -60,6 +69,9 @@ export type PriceInputs = Expect<Equal<PriceTypes.LoaderArgs['props'], { amount:
 export type Label = Expect<Equal<Product.Props['data'], { label: string }>>
 
 void (<Card productId="1" />)
+void (<Preview productId="1" />)
+// @ts-expect-error Re-exported inputs are required too.
+void (<Preview />)
 void (<Price amount={1} />)
 void (<Badge />)
 // @ts-expect-error Required caller inputs are checked.

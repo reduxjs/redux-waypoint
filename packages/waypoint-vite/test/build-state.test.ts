@@ -175,7 +175,10 @@ test('development refreshes route IDs and Inputs without restarting unchanged gr
       server: { middlewareMode: true, hmr: false, ws: false },
     })
 
-    const { config } = server
+    const { config, watcher } = server
+    // The initial directory scan can still be in progress when createServer returns.
+    await expect.poll(() => Object.values(watcher.getWatched()).flat()).toContain('Card.tsx')
+
     const modules = () => stateFor(config).modules
     expect(modules()).toMatchObject([{ routeId: undefined }, { hasInputs: false }])
 

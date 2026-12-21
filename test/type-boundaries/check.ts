@@ -50,8 +50,98 @@ async function checkAuthoring(directory: string) {
   await writeFile(path, original)
 }
 
+/** Change the component files while the committed declarations stay fixed, as in an editor without Vite. */
+async function checkInputEdits(directory: string) {
+  const project = join(directory, 'authoring')
+  const declarations = join(project, 'waypoint.d.ts')
+  const original = await readFile(declarations, 'utf8')
+  const badge = join(project, 'components/badge.tsx')
+  const card = join(project, 'components/card.tsx')
+  const preview = join(project, 'components/preview.tsx')
+
+  // Badge had no inputs at generation time. Card had an exported interface.
+  await writeFile(
+    badge,
+    `export type Inputs = { count: number }
+
+     export function loader({ props }: Component.LoaderArgs<Inputs>) {
+       return { total: props.count.toFixed() }
+     }
+
+     export function select(_state: unknown, { props, loaderData }: Component.SelectArgs<typeof loader, Inputs>) {
+       return { label: props.count + loaderData.total }
+     }
+
+     export default function Badge({ count, data }: Component.Props<typeof loader, Inputs>) {
+       return <small>{count.toFixed()} {data.label.toUpperCase()}</small>
+     }`,
+  )
+  await writeFile(
+    card,
+    `type OldInputs = { productId: string }
+
+     export function loader({ props }: Component.LoaderArgs<OldInputs>) {
+       // @ts-expect-error The removed field cannot come back through an explicit annotation.
+       void props.productId
+       return { title: 'Card' }
+     }
+
+     export default function Card({ data }: Component.Props<typeof loader, OldInputs>) {
+       return <span>{data.title}</span>
+     }`,
+  )
+  await writeFile(
+    join(project, 'callers.tsx'),
+    `import Badge from './components/badge.js'
+     import Card from './components/card.js'
+
+     void <Badge count={1} />
+     // @ts-expect-error Newly declared inputs are required.
+     void <Badge />
+     // @ts-expect-error Injected props are still reserved.
+     void <Badge count={1} data={{ label: 'injected' }} />
+     void <Card />
+     // @ts-expect-error Removed inputs are no longer accepted.
+     void <Card productId="1" />`,
+  )
+  compile(directory, ['-p', 'authoring'])
+
+  // The original exports and stale explicit arguments must both yield to a changed interface.
+  await writeFile(card, 'export interface Inputs { quantity: number }\n' + (await readFile(card, 'utf8')))
+  await writeFile(
+    join(project, 'callers.tsx'),
+    `import Card from './components/card.js'
+     import Preview from './components/preview.jsx'
+
+     void <Card quantity={2} />
+     // @ts-expect-error The previous input is gone.
+     void <Card productId="1" />
+     void <Preview productId="1" available />
+     // @ts-expect-error Shared type edits also reach JSX through a re-export.
+     void <Preview productId="1" />`,
+  )
+  await writeFile(
+    join(project, 'components/shared.ts'),
+    'export type Inputs = { productId: string; available: boolean }',
+  )
+  compile(directory, ['-p', 'authoring', '--module', 'NodeNext', '--moduleResolution', 'NodeNext'])
+
+  const badgeSource = await readFile(badge, 'utf8')
+  await writeFile(badge, badgeSource.replace('count: number', 'count: number; retry: boolean'))
+  compile(directory, ['-p', 'authoring'], /badge.tsx.*Remove .*retry.* from the caller inputs/)
+  await writeFile(badge, badgeSource)
+
+  // Removing an export list leaves a dangling type import until the next typegen.
+  await writeFile(preview, (await readFile(preview, 'utf8')).replace("export type { Inputs } from './shared.js'", ''))
+  compile(directory, ['-p', 'authoring'], /waypoint.d.ts.*has no exported member 'Inputs'/)
+  const stale = compile(directory, ['-p', 'authoring', '--skipLibCheck'], /preview.tsx.*Run waypoint typegen/)
+  assert.doesNotMatch(stale, /Invalid<any>/)
+  assert.equal(await readFile(declarations, 'utf8'), original)
+}
+
 async function checkCompiler(directory: string) {
   await checkAuthoring(directory)
+  await checkInputEdits(directory)
 
   compile(directory, ['-p', 'browser'], /error TS6305:/)
   compile(directory, ['-b'])

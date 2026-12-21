@@ -3,6 +3,7 @@ import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { ModuleDirectory } from './application-discovery'
 import type { BuildState } from './build-state'
 import type { WaypointOptions } from './index'
+import type { TypegenConfig } from './typegen'
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve, sep } from 'node:path'
@@ -12,6 +13,7 @@ import { normalizePath } from 'vite'
 import { discoverBuildState, sameBuildBindings } from './build-state'
 import { isComponentSource, routeModuleName } from './module-filenames'
 import { containsPath, isIgnoredEntry } from './route-paths'
+import { typegenRequest } from './typegen'
 
 function affectsDirectory(
   event: string,
@@ -182,6 +184,17 @@ export function applicationEntries(options: WaypointOptions) {
     /** Once Vite knows the app root, discover its modules and generate all three entries. */
     async configResolved(resolved) {
       const next = await discoverBuildState(resolved, options)
+      builds.set(resolved, next)
+
+      // Vite's environment plugins still need the build state during config resolution. Return the
+      // same scan to the CLI before any development-only work, particularly declaration writes.
+      const inline: TypegenConfig = resolved.inlineConfig
+      const request = inline[typegenRequest]
+      if (request) {
+        request.modules = next.modules
+        return
+      }
+
       const modules = next.application
 
       if (modules.store) {
@@ -201,8 +214,6 @@ export function applicationEntries(options: WaypointOptions) {
       ) {
         resolved.server.cors.preflightContinue = true
       }
-
-      builds.set(resolved, next)
     },
 
     configureServer(server) {

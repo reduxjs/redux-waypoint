@@ -1,6 +1,6 @@
 # Waypoint declaration contract
 
-`waypoint.d.ts` is the hand-written output for one application project. The top-level
+`waypoint.d.ts` is the output of `waypoint typegen` for this application project. The top-level
 type imports make the file an external module. Each relative `declare module` augments an
 existing source module. Its namespace shadows the application preset's global namespace in
 that file. Include all aliases for that kind of module. Aliases omitted from the local
@@ -12,16 +12,20 @@ annotated with `Route.Props<typeof loader>` must see the selector's result once 
 module exports `select`. Keep explicit store arguments since the module doesn't supply them.
 
 Use the same relative specifier in the augmentation, its `typeof import(...)` and any
-`NamedRouteModules` entry. The `.js` suffix resolves to these `.tsx` sources under both
-Bundler and NodeNext. Keep these declarations in the application project. TypeScript
-doesn't copy the augmentations into a route's emitted declaration.
+`NamedRouteModules` entry. Keep the discovered extension. For example, `./routes/product.js`
+resolves to the helper `product.ts` before the view `product.tsx`. The same applies to the
+managed component `preview.tsx`. Bundler and NodeNext both accept the exact filenames in
+type-only references without `allowImportingTsExtensions`. Keep these declarations in the
+application project. TypeScript doesn't copy augmentations into a route's emitted declaration.
 
-A directly exported `type Inputs` or `interface Inputs` wins over the declaration file's
-empty default. To use a shared type, declare `export type Inputs = SharedInputs` locally.
-A re-export through `export type { Inputs }` doesn't participate in this lookup. No list
-of loader fields, actions or caller inputs needs to be generated.
+A directly exported `Inputs` type or interface shadows the declaration file's empty
+default. That keeps `badge.tsx`, `card.tsx` and `price.tsx` working as caller fields
+are added, edited or removed. Export lists don't shadow the default, so `preview.tsx`
+needs an explicit type import. Run `waypoint typegen` when switching to or from an
+export list. A stale import reports the missing export when checking declarations.
+With `skipLibCheck`, accessing a removed field gives a regeneration hint instead.
 
-The fixture compiles twice. The fallback project excludes `waypoint.d.ts` and checks
-explicit annotations. The full project includes the same files, the augmented modules
-and an unlisted file. Both use the packed application preset. The editor tests change
-source fields in memory without rewriting the declarations.
+The fallback project excludes `waypoint.d.ts` and checks explicit annotations. The full
+project includes the same files, the augmented modules and an unlisted file. Both use
+the packed application preset. The editor tests change source fields in memory without
+rewriting the declarations.

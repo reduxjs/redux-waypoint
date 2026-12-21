@@ -32,7 +32,7 @@ test('only ErrorBoundary registers a component that exports no other managed fea
   const view = 'export default function Card() { return null }'
 
   await writeFile(file, view + '\nexport function ErrorBoundary() { return null }')
-  expect(componentExports(file)).toEqual({ loader: false, hasInputs: false })
+  expect(componentExports(file)).toEqual({ loader: false, hasInputs: false, reexportsInputs: false })
 
   await writeFile(file, view + '\nexport function Error() { return null }')
   expect(componentExports(file)).toBeUndefined()
@@ -46,7 +46,7 @@ test('a props export does not register a managed component or affect loader disc
   expect(componentExports(file)).toBeUndefined()
 
   await writeFile(file, source + '\nexport function loader() { return {} }')
-  expect(componentExports(file)).toEqual({ loader: true, hasInputs: false })
+  expect(componentExports(file)).toEqual({ loader: true, hasInputs: false, reexportsInputs: false })
 })
 
 test('discovery produces the explicit manifest, including indexes below layoutless directories', async () => {

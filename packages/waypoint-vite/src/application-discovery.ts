@@ -35,7 +35,12 @@ export type ApplicationModule =
       readonly routeId: string | undefined
       readonly mounts: RouteManifest
     }
-  | { readonly kind: 'component'; readonly file: string; readonly hasInputs: boolean }
+  | {
+      readonly kind: 'component'
+      readonly file: string
+      readonly hasInputs: boolean
+      readonly reexportsInputs: boolean
+    }
 
 function moduleDirectory(
   config: DiscoveryConfig,
@@ -153,8 +158,8 @@ export async function discoverApplication(
   const modules = describeRoutes(routes, routeFiles)
   const components = discoverComponents(config, new Set(routeFiles.byFilename.values()), componentsDir.path)
 
-  for (const [file, { hasInputs }] of components) {
-    modules.push({ kind: 'component', file, hasInputs })
+  for (const [file, { hasInputs, reexportsInputs }] of components) {
+    modules.push({ kind: 'component', file, hasInputs, reexportsInputs })
   }
 
   return { application, componentsDir, routesDir, routeConfig, routes, routeFiles, components, modules }

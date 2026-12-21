@@ -1,5 +1,7 @@
 import { action, response } from '@reduxjs/waypoint'
 
+export const routeId = 'todos'
+
 export const middleware: Route.Middleware[] = [
   ({ params, request }: Route.MiddlewareArgs, next) => (params.id ? next() : Response.redirect(request.url)),
 ]

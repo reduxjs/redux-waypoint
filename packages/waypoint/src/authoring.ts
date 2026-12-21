@@ -35,6 +35,15 @@ export type RouteProps<Source> = ViewProps<ModuleOf<Source>>
 export type Middleware = RequestMiddleware<{}>
 export type MiddlewareArgs = RequestMiddlewareArgs<{}>
 
+/**
+ * A removed re-export leaves an unresolved import in a stale waypoint.d.ts. Wrap the check in a
+ * tuple so TypeScript checks that error type instead of propagating it through the view as any.
+ * With skipLibCheck, keep the component usable without inputs and explain stale field accesses.
+ */
+export type ReexportedInputs<Inputs extends object> = [unknown] extends [Inputs]
+  ? Record<never, 'Run waypoint typegen after changing the Inputs re-export.'>
+  : Inputs
+
 /** Use the caller inputs declared by the component, or infer them from a local loader. */
 export type ComponentSelectArgs<Source, Inputs extends object = {}> = SelectArgs<
   ModuleOf<Source>,
