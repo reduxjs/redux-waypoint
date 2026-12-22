@@ -59,7 +59,7 @@ jobs:
       - run: pnpm --filter waypoint-website build:worker && pnpm worker:test
         if: matrix.os == 'ubuntu-latest' && matrix.node == ''
 
-      # Build and validate the tarballs, then serve a fixture with the packed runner.
+      # Build and validate the tarballs, then exercise the packed server and both create commands.
       - run: pnpm pack:check
 
       # Serve each example built by pack:check through the installed server CLI. Request a page where its concept is at
