@@ -1,0 +1,7 @@
+{
+  "extends": "@reduxjs/waypoint/tsconfig.node.json",
+  "compilerOptions": {
+    "outDir": "./node_modules/.cache/node-types"
+  },
+  "include": ["vite.config.ts", "routes.ts", "*.server.ts"]
+}

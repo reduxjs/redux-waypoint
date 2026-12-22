@@ -1,0 +1,106 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { valid } from 'semver'
+import { expect, onTestFinished, test } from 'vitest'
+
+import pkg from '../package.json' with { type: 'json' }
+
+function fixture() {
+  const cwd = mkdtempSync(join(tmpdir(), 'waypoint-cli-'))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 3 }))
+
+  function run(args: string[], env: NodeJS.ProcessEnv = {}) {
+    const cli = join(import.meta.dirname, '..', pkg.bin['create-waypoint'])
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { ...process.env, npm_execpath: '', npm_config_user_agent: 'pnpm/12', ...env },
+    })
+    if (result.error) throw result.error
+    return { status: result.status, output: result.stdout + result.stderr }
+  }
+  return { cwd, run }
+}
+
+test('help and version do not create a project', () => {
+  const { cwd, run } = fixture()
+  expect(run(['--help']).output).toContain('npm create @reduxjs/waypoint@latest [directory] -- [options]')
+  expect(run(['--version']).output.trim()).toBe(pkg.version)
+  expect(readdirSync(cwd)).toEqual([])
+})
+
+test('creates an installable Minimal project in an empty directory with spaces without prompting', () => {
+  const { cwd, run } = fixture()
+  const root = join(cwd, 'My App')
+  mkdirSync(root)
+  const { status, output } = run(['My App', '--no-install', '--no-git'])
+  expect(status, output).toBe(0)
+  expect(output).toContain("cd 'My App'\n  pnpm install\n  pnpm dev")
+  expect(readdirSync(root).sort()).toEqual([
+    '.gitignore',
+    'package.json',
+    'routes',
+    'routes.ts',
+    'tsconfig.json',
+    'tsconfig.node.json',
+    'vite.config.ts',
+    'waypoint.d.ts',
+  ])
+  expect(readFileSync(join(root, '.gitignore'), 'utf8')).toContain('node_modules/')
+  expect(readFileSync(join(root, 'routes/home.tsx'), 'utf8')).toContain('Hello, Waypoint!')
+  const app = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  expect(app.name).toBe('my-app')
+  expect(app.scripts).toEqual({ dev: 'vite', typecheck: 'tsc -b', build: 'vite build', start: 'waypoint-server' })
+
+  const dependencies = { ...app.dependencies, ...app.devDependencies }
+  expect(dependencies).not.toHaveProperty(pkg.name)
+  for (const range of Object.values<string>(dependencies)) expect(valid(range)).toBeTruthy()
+  for (const name of ['waypoint', 'waypoint-vite', 'waypoint-server']) {
+    expect(dependencies['@reduxjs/' + name]).toBe(pkg.version)
+  }
+})
+
+test('accepts the current directory with a fresh repository and skips nested initialization', () => {
+  const { cwd, run } = fixture()
+  execFileSync('git', ['init'], { cwd, stdio: 'pipe' })
+  writeFileSync(join(cwd, '.git', 'marker'), 'keep')
+  const result = run(['.', '--yes', '--no-install'])
+  expect(result.status, result.output).toBe(0)
+  expect(result.output).not.toContain('cd ')
+  expect(readFileSync(join(cwd, '.git', 'marker'), 'utf8')).toBe('keep')
+  expect(run(['packages/app', '-y', '--no-install']).status).toBe(0)
+  expect(existsSync(join(cwd, 'packages/app/.git'))).toBe(false)
+})
+
+test('initializes Git without staging or committing files', () => {
+  const { cwd, run } = fixture()
+  const result = run(['.', '--yes', '--no-install'])
+  expect(result.status, result.output).toBe(0)
+  expect(existsSync(join(cwd, '.git'))).toBe(true)
+  expect(execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8' })).toBe('')
+  expect(spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status).not.toBe(0)
+})
+
+test('protects existing content even with --yes', () => {
+  const { cwd, run } = fixture()
+  const file = join(cwd, 'package.json')
+  writeFileSync(file, 'keep')
+  for (const directory of ['.', 'package.json', 'node_modules', '!!!', ' ']) {
+    expect(run([directory, '--yes', '--no-install']).status).toBe(1)
+  }
+  expect(readdirSync(cwd)).toEqual(['package.json'])
+  expect(readFileSync(file, 'utf8')).toBe('keep')
+})
+
+test('an unavailable installer leaves the project and shows a retry command', () => {
+  const { cwd, run } = fixture()
+  const result = run(['app', '--yes', '--no-git'], { PATH: cwd, npm_config_user_agent: 'npm/11' })
+  expect(result.status).toBe(1)
+  expect(result.output).toContain('Installation failed')
+  expect(result.output).toContain('cd app\n  npm install\n  npm run dev')
+  expect(result.output).not.toContain('app is ready')
+  expect(existsSync(join(cwd, 'app/package.json'))).toBe(true)
+})
