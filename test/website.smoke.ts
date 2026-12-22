@@ -153,6 +153,25 @@ test('the reviews loader accepts only the offered delays, even on direct request
   )
 })
 
+test('the homepage can refresh while the demo shows reviews', async () => {
+  await withBuiltExample(app, async (origin) => {
+    const props = JSON.stringify({ bookId: 2, delay: 0, run: 0 })
+    const shown = [['components/rendering/Reviews.tsx', props]]
+    const response = await fetch(origin, {
+      headers: {
+        Accept: 'text/x-component',
+        'X-Waypoint-Revalidate': '1',
+        'X-Waypoint-Refresh-Components': encodeURIComponent(JSON.stringify(shown)),
+      },
+    })
+    const flight = await response.text()
+
+    // The loader can succeed even when rendering fails. Only a successful refresh sends a state checkpoint.
+    assert.match(flight, /Mira Chen/)
+    assert.ok(flight.includes('"state":{"waypoint":'), 'Expected a refresh checkpoint')
+  })
+})
+
 test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
   const index = await readFile(new URL('sitemap-index.xml', docs), 'utf8')
   assert.ok(index.includes(`<loc>${site}/docs/sitemap-0.xml</loc>`))

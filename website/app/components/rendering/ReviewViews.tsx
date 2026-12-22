@@ -2,6 +2,7 @@ import type { getReviews } from './reviews.server'
 
 import { createContext, useContext, useLayoutEffect } from 'react'
 
+// During a refresh, Waypoint also renders visible reviews outside the demo's timer provider.
 export const ReviewContext = createContext<{
   loaded: (count: number) => void
   failed: () => void
@@ -19,8 +20,8 @@ export function ReviewsSkeleton() {
 
 /** Stop the clock when Waypoint commits the view with its resolved data. */
 export function ReviewsList({ reviews }: { reviews: Awaited<ReturnType<typeof getReviews>> }) {
-  const { loaded } = useContext(ReviewContext)!
-  useLayoutEffect(() => loaded(reviews.length), [loaded, reviews.length])
+  const loaded = useContext(ReviewContext)?.loaded
+  useLayoutEffect(() => loaded?.(reviews.length), [loaded, reviews.length])
 
   return (
     <ul className="review-list">
@@ -41,14 +42,14 @@ export function ReviewsList({ reviews }: { reviews: Awaited<ReturnType<typeof ge
 }
 
 export function ReviewsFailure({ retry }: { retry: (() => void) | undefined }) {
-  const { failed, retry: restart } = useContext(ReviewContext)!
-  useLayoutEffect(failed, [failed])
+  const { failed, retry: restart } = useContext(ReviewContext) ?? {}
+  useLayoutEffect(() => failed?.(), [failed])
 
   return (
     <div className="reviews-error" role="alert">
       <p>We couldn’t load the reviews.</p>
       {retry && (
-        <button type="button" onClick={() => restart(retry)}>
+        <button type="button" onClick={restart ? () => restart(retry) : retry}>
           Retry
         </button>
       )}
