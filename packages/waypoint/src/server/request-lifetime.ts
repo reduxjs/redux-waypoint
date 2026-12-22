@@ -146,7 +146,8 @@ export function startRequest(incoming: Request, report: ReportFailure) {
     ? new Request(incoming.url, {
         method: incoming.method,
         headers: incoming.headers,
-        body: incoming.body,
+        // Workers can expose a stream even for Content-Length: 0. Fetch forbids a body on GET and HEAD.
+        body: incoming.method === 'GET' || incoming.method === 'HEAD' ? null : incoming.body,
         duplex: 'half',
         signal: responseSignal,
         referrer: incoming.referrer,
