@@ -1,6 +1,6 @@
 import type { WaypointOptions } from '../src'
 
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -241,16 +241,22 @@ test('development follows the route configuration and its imports as routing swi
         { timeout: 10_000 },
       )
 
+    const declarations = () => readFile(join(root, 'waypoint.d.ts'), 'utf8')
     await page().toEqual([200, 'Home'])
     await page('/book').toEqual([200, 'Book'])
+    const fileRoutes = await declarations()
 
     await writeFile(config, source)
     await page().toEqual([200, 'Book'])
     await page('/book').toEqual([404, 'Not Found'])
 
+    expect(await declarations()).not.toContain('./routes/index.tsx')
     await writeFile(dependency, "export const pages: string[] = ['index']")
     await page().toEqual([200, 'Home'])
     await page('/book').toEqual([404, 'Not Found'])
+
+    expect(await declarations()).toContain('./routes/index.tsx')
+    expect(await declarations()).not.toContain('./routes/book.tsx')
 
     const book = `
       import { defineRoutes, index } from '@reduxjs/waypoint'
@@ -259,13 +265,17 @@ test('development follows the route configuration and its imports as routing swi
     await writeFile(config, book)
     await page().toEqual([200, 'Book'])
 
+    const configured = await declarations()
+    expect(configured).toContain('./routes/book.tsx')
     await writeFile(config, 'export default []')
     await page().toEqual([500, undefined])
+    expect(await declarations()).toBe(configured)
     await writeFile(config, book)
     await page().toEqual([200, 'Book'])
 
     await rm(config)
     await page('/book').toEqual([200, 'Book'])
+    expect(await declarations()).toBe(fileRoutes)
 
     await writeFile(join(root, 'routes.js'), book)
     await page().toEqual([200, 'Book'])

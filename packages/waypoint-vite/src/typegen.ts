@@ -1,4 +1,4 @@
-import type { InlineConfig } from 'vite'
+import type { InlineConfig, ResolvedConfig } from 'vite'
 
 import type { ApplicationModule } from './application-discovery'
 
@@ -16,6 +16,19 @@ type TypegenRequest = { modules?: readonly ApplicationModule[] }
 
 export type TypegenConfig = InlineConfig & { [typegenRequest]?: TypegenRequest }
 
+/** Use the same module identities and relative imports for the CLI and the development server. */
+export async function generateApplicationTypes(
+  config: ResolvedConfig,
+  modules: readonly ApplicationModule[],
+  operation: 'check' | 'write',
+) {
+  const root = config.resolve.preserveSymlinks ? config.root : await realpath(config.root)
+  const source = generateDeclarations(root, modules)
+
+  if (operation === 'check') await checkDeclarations(root, source)
+  else await writeDeclarations(root, source)
+}
+
 /** Resolve the development configuration without starting a server. Only the CLI owns writes here. */
 export async function typegen(operation: 'check' | 'write', config: InlineConfig = {}) {
   const request: TypegenRequest = {}
@@ -23,10 +36,5 @@ export async function typegen(operation: 'check' | 'write', config: InlineConfig
   const resolved = await resolveConfig(inline, 'serve')
   if (!request.modules) throw new Error('Add waypoint() to your Vite plugins before running `waypoint typegen`.')
 
-  // Discovery follows symlinks unless Vite preserves them. Match that choice for relative imports.
-  const root = resolved.resolve.preserveSymlinks ? resolved.root : await realpath(resolved.root)
-  const source = generateDeclarations(root, request.modules)
-
-  if (operation === 'check') await checkDeclarations(root, source)
-  else await writeDeclarations(root, source)
+  await generateApplicationTypes(resolved, request.modules, operation)
 }
