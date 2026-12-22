@@ -13,6 +13,7 @@ import { test } from 'node:test'
 import { promisify, stripVTControlCharacters } from 'node:util'
 
 import { withWaypointServer } from '../../../test/with-waypoint-server.ts'
+import { environment } from './environment.ts'
 
 /** Serve the real tarballs under their public names so both create and install run against the unmodified manifests. */
 async function localRegistry(t: TestContext) {
@@ -98,7 +99,7 @@ for (const manager of ['npm', 'pnpm']) {
     const config = join(cwd, 'registry.npmrc')
     await writeFile(config, `@reduxjs:registry=${url}/\n`)
     const env = {
-      ...process.env,
+      ...environment,
       npm_config_userconfig: config,
       npm_config_cache: join(cwd, 'npm-cache'),
       XDG_CACHE_HOME: join(cwd, 'cache'),

@@ -6,6 +6,7 @@ import { valid } from 'semver'
 import { expect, onTestFinished, test } from 'vitest'
 
 import pkg from '../package.json' with { type: 'json' }
+import { environment } from './environment'
 
 function fixture() {
   const cwd = mkdtempSync(join(tmpdir(), 'waypoint-cli-'))
@@ -17,7 +18,7 @@ function fixture() {
       cwd,
       encoding: 'utf8',
       timeout: 5000,
-      env: { ...process.env, npm_execpath: '', npm_config_user_agent: 'pnpm/12', ...env },
+      env: { ...environment, npm_config_user_agent: 'pnpm/12', ...env },
     })
     if (result.error) throw result.error
     return { status: result.status, output: result.stdout + result.stderr }
