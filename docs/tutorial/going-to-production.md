@@ -49,10 +49,12 @@ pnpm build
 pnpm start
 ```
 
-The first command checks `waypoint.d.ts` without changing it. If you missed a new module, run
-`pnpm typegen` and try again. Then we check both TypeScript projects and run the Vite production
-build. While the server is running, open the new `dist/` directory in your editor. You'll find two
-parts of the application we've been writing side by side.
+During development, Waypoint kept `waypoint.d.ts` up to date for us. A production build leaves that
+file alone. `pnpm typegen --check` verifies it without writing to it. If it's missing or out of
+date, run `pnpm typegen` in your working copy and try again.
+
+While the server is running, open the new `dist/` directory in your editor. You'll find two parts of
+the application we've been writing side by side.
 
 - `client/` contains the JavaScript and CSS the browser needs, along with the images we put in
   `public/`.

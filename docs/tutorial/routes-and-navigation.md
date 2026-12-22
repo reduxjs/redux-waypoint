@@ -17,8 +17,8 @@ follow a link.
 ## Start with the homepage
 
 Continue in `.work/my-shop` from [Chapter 1](./getting-started.md), or
-[make a fresh copy](./getting-started.md#start-the-storefront) of `starter`. If Vite is running,
-leave it open. Waypoint will pick up the new routes when you save `routes.ts`.
+[make a fresh copy](./getting-started.md#start-the-storefront) of `starter`. If Vite isn't already
+running in your copy, start it with `pnpm dev`.
 
 ## Give the catalog a page
 
@@ -147,16 +147,8 @@ You can read the two paths straight out of the configuration. At `/` we get `Lay
 
 ## Follow a link, then refresh
 
-We've added two route modules. In your working copy, update `waypoint.d.ts` and check the app.
-
-```sh
-pnpm typegen
-pnpm typecheck
-pnpm dev
-```
-
-The starter's `typegen` script runs `waypoint typegen`. Look in `waypoint.d.ts` again. You should
-see `routes/layout.tsx` and `routes/products.tsx` alongside `routes/home.tsx`.
+Take another look at `waypoint.d.ts`. When you saved `routes.ts`, Waypoint added `routes/layout.tsx`
+and `routes/products.tsx` alongside `routes/home.tsx`.
 
 Open the homepage and choose **Browse gear**. Look at the address bar and the tab title. Try
 **Home**, then **Catalog**, then the browser's Back and Forward buttons. Finally, refresh the

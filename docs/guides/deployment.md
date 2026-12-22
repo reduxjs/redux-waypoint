@@ -11,7 +11,9 @@ assets. The Waypoint Vite plugin builds both from the same route configuration.
 ## Build the application
 
 With `waypoint()` in [your Vite configuration](./routing.md#configure-routes), run these commands
-from the app directory.
+from the app directory. TypeScript uses the `waypoint.d.ts` you committed with your app. If you
+added routes or managed components without running the dev server,
+[update the declarations](./typescript.md#work-without-the-dev-server) first.
 
 ```sh
 pnpm exec tsc -b

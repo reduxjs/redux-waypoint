@@ -17,7 +17,7 @@ account page and decide who can open it.
 
 Continue with your copy from Chapter 9, or run
 `node checkpoints/create.ts reusable-components accounts` at the project root and open
-`.work/accounts`. Run `pnpm dev` if you'd like to try the experiment above.
+`.work/accounts`. If you're using a fresh copy, run `pnpm dev` there before trying the experiment.
 
 ## Follow the cookie
 
@@ -88,7 +88,7 @@ We could spend an entire tutorial on verifying someone's identity. We'll use the
 function to skip that part. It creates a demo customer named Robin on the server. Two shoppers may
 see the same name, but they get different customer IDs.
 
-Stop the dev server while we add the new routes. Create `routes/sign-in.tsx`.
+Create `routes/sign-in.tsx`.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/sign-in.tsx" checkpoint="authentication-and-sessions"
@@ -136,8 +136,7 @@ What if someone types `/account` into the address bar without signing in? We cou
 in the account loader, but we'll also need to check it when someone submits an action on that page.
 And pretty soon we'll want the same rule at checkout.
 
-This is a good use for another layout. In `routes.ts`, add these entries after the cart inside the
-storefront layout.
+This is a good use for another layout. Here's how we'll group the pages in `routes.ts`.
 
 ```ts title="routes.ts" checkpoint="authentication-and-sessions"
 route('sign-in', './routes/sign-in.tsx'),
@@ -145,7 +144,8 @@ layout('./routes/customer.tsx', [route('account', './routes/account.tsx')]),
 ```
 
 The sign-in page stays public. Anything we put inside the new layout will share its middleware. Like
-the layout we used for the header, it adds nothing to the URL.
+the layout we used for the header, it adds nothing to the URL. Let's create the two files before we
+add these entries.
 
 Create `routes/customer.tsx`.
 
@@ -218,6 +218,9 @@ export default function Account({ data, actions }: Route.Props) {
 }
 ```
 
+Now add the sign-in route and customer layout to `routes.ts` after the cart, inside the storefront
+layout.
+
 ## Show the account in the header
 
 We'd like Robin to be able to reach this page from anywhere in the store. The header also appears on
@@ -247,8 +250,8 @@ Replace the `nav` in that file, keeping the wordmark above it.
 
 ## Test account access before and after sign-in
 
-Run `pnpm typegen` to include the new routes. Start `pnpm dev` again and add a pack to your cart.
-While you're signed out, type `/account` in the address bar. You should end up at `/sign-in`.
+Add a pack to your cart. While you're signed out, type `/account` in the address bar. You should end
+up at `/sign-in`.
 
 With the cookie visible in developer tools, click **Continue as Robin**. Look at the ID again. It
 changed, and yet the header on the account page still says **Cart (1)**. Now sign out. That ends

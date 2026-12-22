@@ -24,9 +24,10 @@ Keep using the copy from [Chapter 2](./routes-and-navigation.md). If you're star
 ```sh
 node checkpoints/create.ts routes-and-navigation my-catalog
 cd .work/my-catalog
+pnpm dev
 ```
 
-Run `pnpm dev` in your working copy and open `/products`. We'll only edit `routes/products.tsx`.
+Open `/products`. We'll only edit `routes/products.tsx`.
 
 ## Where should we load the products?
 
@@ -88,11 +89,11 @@ effect later for something we can only observe in the browser.
 Hover over `data.products`. Your editor should show `Product[]`, even though we didn't import
 `Product` or write a props interface.
 
-When we ran `pnpm typegen`, we hadn't even written this loader. How did TypeScript know what it
-returns? The generated file connects `Route.Props` to the exports of `routes/products.tsx`.
-TypeScript follows that connection as you edit the file. Try changing `return { products }` to
-`return { items: products }`. TypeScript should point you to the old field name in the component.
-Undo the edit before you continue.
+When Waypoint added `routes/products.tsx` to `waypoint.d.ts`, we hadn't even written this loader.
+How did TypeScript know what it returns? The generated file connects `Route.Props` to the exports of
+`routes/products.tsx`. TypeScript follows that connection as you edit the file. Try changing
+`return { products }` to `return { items: products }`. TypeScript should point you to the old field
+name in the component. Undo the edit before you continue.
 
 ## Show the gear
 
@@ -189,15 +190,14 @@ of the JSX doesn't keep it private.
 
 ## Compare your catalog
 
-Stop Vite and run `pnpm typecheck`. To check your version against the completed chapter, run this
-from the project root.
+In another terminal, run `pnpm typecheck` from your working copy. To check your version against the
+completed chapter, run this from the project root.
 
 ```sh
 node checkpoints/create.ts loading-data chapter-three
 ```
 
-Compare your page with `.work/chapter-three/routes/products.tsx`. You can run `pnpm dev` from either
-copy.
+Compare your page with `.work/chapter-three/routes/products.tsx`.
 
 So far one URL has been enough to load the whole list. What if you want to bookmark just the tent
 you're considering? We'll give each product its own URL in [4. Dynamic Routes](./dynamic-routes.md).

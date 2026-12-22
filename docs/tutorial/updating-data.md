@@ -18,8 +18,8 @@ the cart.
 We'll use a route **action** to make a change on the server, `useAction` to show what a button is
 doing, and a loader on the layout to keep the count up to date.
 
-Continue from `working-with-urls`, or run `node checkpoints/create.ts working-with-urls basket` and
-open `.work/basket`. Stop Vite while we add the cart route.
+Continue from `working-with-urls`. For a fresh copy, run
+`node checkpoints/create.ts working-with-urls basket` and start `pnpm dev` in `.work/basket`.
 
 ## Give each shopper a cart
 
@@ -149,14 +149,8 @@ during the next submission, so we hide the old message while the button says “
 
 ## Edit the cart
 
-Now let's give the shopper a place to see what they've added. In `routes.ts`, add this child after
-the product detail route.
-
-```ts title="routes.ts" checkpoint="updating-data"
-route('cart', './routes/cart.tsx'),
-```
-
-Create `routes/cart.tsx`. Start with the imports and the loader.
+Now let's give the shopper a place to see what they've added. Create `routes/cart.tsx`. Start with
+the imports and the loader.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
@@ -271,8 +265,7 @@ function CartRow({ item, update }: RowProps) {
 ```
 
 `Route.Props['data']['items'][number]` gives us the type of one item in the loader's array.
-`Route.Action<'update'>` gives us the function the page passes to each row. We'll be able to check
-both once we've generated types for the new route.
+`Route.Action<'update'>` gives us the function the page passes to each row.
 
 Finish the file with the page component. Give each row the product ID as its key so its submission
 state stays with that product when another row disappears.
@@ -294,11 +287,19 @@ export default function Cart({ data, actions }: Route.Props) {
 }
 ```
 
+In `routes.ts`, add this child after the product detail route.
+
+```ts title="routes.ts" checkpoint="updating-data"
+route('cart', './routes/cart.tsx'),
+```
+
+Save `routes.ts` and hover over `update` in `CartRow`. TypeScript knows from the handler that
+`quantity` has to be a number.
+
 ## Watch the header
 
-Run `pnpm typegen` for the new cart route, then `pnpm typecheck` and `pnpm dev`. Open the Switchback
-22L Daypack and add one to the cart. Open **Cart (1)**. Now, before clicking **+**, keep an eye on
-the number in the header.
+Open the Switchback 22L Daypack and add one to the cart. Open **Cart (1)**. Now, before clicking
+**+**, keep an eye on the number in the header.
 
 The quantity in the row changes to two, the subtotal changes to $158.00, and the header says **Cart
 (2)**. How did a button in `CartRow` manage to update `Layout`? We never passed it a callback for

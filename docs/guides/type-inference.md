@@ -21,7 +21,8 @@ The loader returns an object with a `name` field. In this file, `Route.Props` us
 for `data`. Try renaming the field to `greeting` in the loader. Your editor will point to
 `data.name` in the view as soon as you make the change.
 
-Every route can use the same spelling, `Route.Props`, because [`waypoint.d.ts`](./typescript.md)
+You can write `Route.Props` in every route because the Vite plugin keeps
+[`waypoint.d.ts`](./typescript.md#generate-the-application-types) up to date as you add routes. It
 connects each module's types to its own exports. You don't need to import `Route` or declare a
 second copy of your data.
 

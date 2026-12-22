@@ -21,8 +21,9 @@ should see “Water the plants (done)”.
 There's no button on the list page itself. As we build it, see if you can work out how it'll pick up
 the change.
 
-Open `waypoint-todos` in your editor. If the server is running, stop it with Ctrl+C. We'll keep the
-packages and TypeScript configuration from Installation. Each named code block shows the whole file.
+Open `waypoint-todos` in your editor and keep `pnpm dev` running as you work. If you tried the
+production build in Installation, stop `pnpm start` with Ctrl+C and run `pnpm dev` again. Each named
+code block shows the whole file.
 
 ## Route configuration
 
@@ -30,16 +31,7 @@ We'll keep the list at `/` and give each todo an address based on its ID. Since 
 `/todos/1` and `/todos/2` will look alike, we'd like to use the same component for both. A **route
 parameter** lets us write `todos/:id` once and use `id` to look up whichever todo you asked for.
 
-Replace `routes.ts`. We've added `route` to the import and one entry for the detail page.
-
-```ts title="routes.ts" group="browse"
-import { defineRoutes, index, route } from '@reduxjs/waypoint'
-
-export const routes = defineRoutes([
-  index('./routes/home.tsx'), // /
-  route('todos/:id', './routes/todo.tsx'), // /todos/1, /todos/2, ...
-])
-```
+We'll add the new entry to `routes.ts` once we have a page for it.
 
 ## Storing todos on the server
 
@@ -139,24 +131,27 @@ export default function Todo({ data }: Route.Props) {
 }
 ```
 
-For `/todos/1`, Waypoint passes us `params.id` as the string `'1'`. That's why we used strings for
-the IDs in our array. If `find` comes up empty, `response` lets us give the browser a 404 status
+Now replace `routes.ts`. We've added `route` to the import and one entry for the detail page.
+
+```ts title="routes.ts" group="browse"
+import { defineRoutes, index, route } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([
+  index('./routes/home.tsx'), // /
+  route('todos/:id', './routes/todo.tsx'), // /todos/1, /todos/2, ...
+])
+```
+
+When you save `routes.ts`, Waypoint picks up the new page and adds its types to `waypoint.d.ts`. For
+`/todos/1`, Waypoint passes us `params.id` as the string `'1'`. That's why we used strings for the
+IDs in our array. If `find` comes up empty, `response` lets us give the browser a 404 status
 (`'not_found'`) and still render `Todo` with `todo: null`. TypeScript knows that's a possibility, so
 we check for it before reading `todo.title`.
 
-We've added a route, so let's update `waypoint.d.ts` before checking the app. Run these commands
-from `waypoint-todos`.
-
-```sh
-pnpm exec waypoint typegen
-pnpm typecheck
-pnpm dev
-```
-
-Open the URL Vite prints. Both titles should be links. Click **Water the plants** and you should see
-“Still to do” at `/todos/1`. Once React is running in the browser, `Link` asks the server for the
-next page without loading a whole new document. Follow **All todos**, then choose **Pick up milk**.
-The same component now shows a different title at `/todos/2`.
+Open the homepage in your browser. Both titles should be links. Click **Water the plants** and you
+should see “Still to do” at `/todos/1`. Once React is running in the browser, `Link` asks the server
+for the next page without loading a whole new document. Follow **All todos**, then choose **Pick up
+milk**. The same component now shows a different title at `/todos/2`.
 
 Try changing the address to `/todos/99`. You'll see “Todo not found”. Change the ID back to `1` and
 press Enter. This time you went straight to the detail page without following a link. The loader
@@ -241,8 +236,7 @@ to show a message.
 
 Try changing `submit(!todo.done)` to `submit('true')`. TypeScript should object to the string. The
 only place we wrote `boolean` was in the server handler, and now TypeScript can check the value we
-send from the button. We added an action to a route TypeScript already knows about, so there was no
-need to run `waypoint typegen` again. Undo that edit before trying the button.
+send from the button. Undo that edit before trying the button.
 
 ## How both pages get the updated todo
 

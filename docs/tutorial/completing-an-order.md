@@ -14,8 +14,8 @@ receipt, the cart should be empty.
 Let's decide which information to save when Robin clicks the button, give the receipt its own URL
 and make sure only the customer who placed the order can open it.
 
-Continue from Chapter 11, or run `node checkpoints/create.ts forms-and-validation orders` and open
-`.work/orders`. Stop the dev server while we change the routes.
+Continue from Chapter 11, or run `node checkpoints/create.ts forms-and-validation orders` and run
+`pnpm dev` in `.work/orders`.
 
 ## Show the final total
 
@@ -139,17 +139,6 @@ We've used a dynamic route for a product before. A receipt works much the same w
 important difference. Anyone can look up a tent. Knowing an order ID shouldn't let someone see what
 another customer bought.
 
-In `routes.ts`, add the order route after `review` inside the customer layout.
-
-```ts title="routes.ts" checkpoint="completing-an-order"
-layout('./routes/customer.tsx', [
-  route('account', './routes/account.tsx'),
-  route('checkout', './routes/checkout.tsx'),
-  route('review', './routes/review.tsx'),
-  route('orders/:orderId', './routes/order.tsx'),
-]),
-```
-
 Create `routes/order.tsx`.
 
 ```tsx title="routes/order.tsx" checkpoint="completing-an-order"
@@ -185,6 +174,17 @@ export default function Confirmation({ data }: Route.Props) {
     </main>
   )
 }
+```
+
+In `routes.ts`, add the order route after `review` inside the customer layout.
+
+```ts title="routes.ts" checkpoint="completing-an-order"
+layout('./routes/customer.tsx', [
+  route('account', './routes/account.tsx'),
+  route('checkout', './routes/checkout.tsx'),
+  route('review', './routes/review.tsx'),
+  route('orders/:orderId', './routes/order.tsx'),
+]),
 ```
 
 The middleware checks that we have a customer. The loader takes care of ownership by searching only
@@ -237,9 +237,8 @@ export default function Account({ data, actions }: Route.Props) {
 
 ## Try placing the same order twice
 
-Run `pnpm typegen` to include the order route. Start `pnpm dev`, put a tent in your cart and go
-through checkout with a fictional address. When you reach `/review`, open the same URL in a second
-tab. Leave that tab alone for a moment.
+Put a tent in your cart and go through checkout with a fictional address. When you reach `/review`,
+open the same URL in a second tab. Leave that tab alone for a moment.
 
 In the first tab, click **Pay with WayPal**. Check the order number and the cart count, then
 refresh. Did you just buy another tent?

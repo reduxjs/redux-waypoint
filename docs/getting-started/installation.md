@@ -108,27 +108,28 @@ Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoi
 
 ## Run the development server
 
-Run these commands from `waypoint-todos` to generate the types for your home page, check the app,
-and start Vite.
+Start Vite from `waypoint-todos`.
 
 ```sh
-pnpm exec waypoint typegen
-pnpm typecheck
 pnpm dev
 ```
 
 Open the URL Vite prints, usually `http://localhost:5173/`. You should see **Hello, Waypoint!**
 
-You'll see a new file next to `routes.ts`. Commit `waypoint.d.ts` with your app so anyone who checks
-it out gets the same types before starting Vite.
+When Vite starts, Waypoint creates
+[`waypoint.d.ts`](../guides/typescript.md#generate-the-application-types) next to `routes.ts` and
+keeps it up to date as you work. Commit it with your app so anyone who checks out the project can
+run `pnpm typecheck` without starting Vite.
 
 Continue to the [Quick Start](./quick-start.md) to build a todo list in this project.
 
 ## Create a production build (optional)
 
-Stop the development server with Ctrl+C. Build the app and start the standalone Node.js server.
+Stop the development server with Ctrl+C. Check the types, build the app, and start the standalone
+Node.js server.
 
 ```sh
+pnpm typecheck
 pnpm build
 pnpm start
 ```

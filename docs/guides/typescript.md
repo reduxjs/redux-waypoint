@@ -37,48 +37,63 @@ to pass these props, check which project includes the file containing the JSX.
 The application preset makes `Route` and `Component` available without imports. If you override
 `compilerOptions.types`, keep `"@reduxjs/waypoint/authoring"` in that list.
 
-How does TypeScript know which loader goes with `Route.Props`? Run this command from the directory
-with your Vite configuration.
+When you start the Vite development server, the Waypoint plugin creates `waypoint.d.ts` in the Vite
+root. This file connects each route's `Route` namespace and each managed component's `Component`
+namespace to that module's exports. The `*.ts` pattern above already includes it.
+
+For example, create `routes/todos.tsx` and add it to `routes.ts`. When you save the configuration,
+Waypoint adds the new route to `waypoint.d.ts`. Now `Route.Props` in `todos.tsx` knows what your
+loader returns. With [file-based routing](./file-based-routing.md), saving the route file is enough.
+
+**Commit `waypoint.d.ts` with your app.** After a fresh checkout and dependency install, you can
+open a route in your editor or run `pnpm exec tsc -b` without starting the server.
+
+### When does the file change?
+
+Leave Vite running as you work. Waypoint watches your route configuration and keeps the declarations
+up to date as you add, remove, or move routes and managed components. Changing just the URL pattern
+for an existing module doesn't change its declaration.
+
+If you add, change, or remove a [`routeId`](./parent-route-data.md), Waypoint updates the names you
+can pass to `useRouteData` and `routeData` and restarts the dev server for you.
+
+Try changing what a loader returns. TypeScript picks up the new fields immediately because
+`waypoint.d.ts` refers to the loader in your code. The file itself doesn't need to change. The same
+goes for edits to selectors and actions.
+
+### Work without the dev server
+
+If `waypoint.d.ts` is missing or you've changed which modules or route IDs it should include, run
+this command from the app directory before checking types. The CLI comes with
+`@reduxjs/waypoint-vite` and uses your Vite configuration.
 
 ```sh
 pnpm exec waypoint typegen
 ```
 
-The CLI comes with `@reduxjs/waypoint-vite`. It finds your routes and managed components using the
-same configuration as the dev server. It writes one file, `waypoint.d.ts`, in the Vite root. That
-file ties each module's namespace to its own exports. The `*.ts` pattern above already includes it.
-If you list directories individually, add `"waypoint.d.ts"` to the application project's `include`.
+For an existing managed component, you can add, edit, or remove a directly exported `type Inputs` or
+`interface Inputs` without running the command. TypeScript sees those changes immediately.
 
-Commit the file with your app. Anyone who checks out the project can open a route in their editor or
-run `tsc -b` without starting a server. You don't need `rootDirs` or a declaration next to each
-route. The generated type imports keep the source extensions so TypeScript can tell
-`routes/todos.tsx` apart from a `routes/todos.ts` helper. Both Bundler and NodeNext accept these
-type-only references without enabling `allowImportingTsExtensions`.
+An export list works a little differently. If you add or remove
+`export type { Inputs } from './shared'` or `export type { Inputs }`, Waypoint needs to update the
+declaration for that component. The dev server takes care of this automatically. With the server
+off, run `pnpm exec waypoint typegen`. You can still edit the fields in `shared.ts` without
+regenerating anything.
 
-### When should I regenerate?
+### Check the committed file in CI
 
-The planned Vite integration will update the file as you work in the development server. You can
-always run `pnpm exec waypoint typegen` yourself. Run it when you change which modules Waypoint
-knows about or how it refers to them.
-
-- Add, remove, or move a route module or managed component. This includes turning an ordinary
-  component into a managed one by adding a loader.
-- Add, change, or remove a [`routeId`](./parent-route-data.md). Restart a running dev server so it
-  uses the new ID too.
-- Add or remove an `Inputs` re-export such as `export type { Inputs } from './shared'`. This also
-  applies to a local export list like `export type { Inputs }`.
-
-**Changing the data doesn't require another run.** For an existing module, TypeScript sees a new
-action, a different loader result, or a new selector immediately. You can add, edit, or remove a
-directly exported `type Inputs` or `interface Inputs` on a managed component. Editing the fields of
-a re-exported type in `shared.ts` works immediately too.
-
-In CI, run this before starting a server or generating anything. It fails if the file is missing or
-out of date and leaves the working tree alone.
+Check the file before starting a dev server or running anything that could update it.
+`waypoint typegen --check` fails if `waypoint.d.ts` is missing or out of date. It never modifies any
+files.
 
 ```sh
 pnpm exec waypoint typegen --check
+pnpm exec tsc -b
+pnpm exec vite build
 ```
+
+TypeScript checks both projects. The [production build](./deployment.md) bundles the application.
+Neither step regenerates `waypoint.d.ts`.
 
 ## Annotate a module before running the dev server
 
@@ -110,8 +125,8 @@ fields. Both `Component.SelectArgs<typeof loader>` and `Component.Props<typeof l
 those fields from the loader. The loader and selector get them under `props`. The view receives them
 directly.
 
-Once you've added the route or component, run `pnpm exec waypoint typegen`. You can drop the local
-type arguments. If you keep them, the generated types still use the module's current exports.
+Once Waypoint adds your module to `waypoint.d.ts`, you can drop the local type arguments. If you
+keep them, the generated types still use the module's current exports.
 [`Route.Action<'rename'>`](./type-inference.md#pass-an-action-to-a-child) and named ancestor lookups
 need the generated declarations.
 
@@ -143,9 +158,17 @@ application consumes those declarations. Keep the output outside the source dire
 | `waypoint.d.ts`                              | Application, for the generated route and component types                                        |
 | `register.d.ts`                              | Both, if you opt into [route registration](./type-inference.md#check-links-against-your-routes) |
 
-Adjust the include lists for your layout. Every file imported into a composite project must belong
-to that project or a referenced project. For example, if `middleware.server.ts` imports a shared
-`session.ts`, include `session.ts` in the Node project too.
+Adjust the include lists for your layout. If you only list directories in the application project,
+add `"waypoint.d.ts"` to its `include`. You don't need `rootDirs` or a declaration beside each
+route.
+
+The generated type imports keep the source extensions so TypeScript can tell `routes/todos.tsx`
+apart from a `routes/todos.ts` helper. Both Bundler and NodeNext accept these type-only references
+without enabling `allowImportingTsExtensions`.
+
+Every file imported into a composite project must belong to that project or a referenced project.
+For example, if `middleware.server.ts` imports a shared `session.ts`, include `session.ts` in the
+Node project too.
 
 ## Use a Node API from a loader
 

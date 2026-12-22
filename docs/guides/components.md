@@ -111,8 +111,13 @@ values.
 | `Pending`       | Renders while the component waits.                 |
 | `ErrorBoundary` | Renders if loading or selecting data fails.        |
 
-A file with just a default component stays an ordinary React component. A managed component with
-only a selector can read existing state in the browser without a loader request.
+A file with just a default component stays an ordinary React component. When you save
+`LocalTime.tsx` with its loader, the dev server adds the component to
+[`waypoint.d.ts`](./typescript.md#generate-the-application-types). Now `Component.Props` includes
+`data.time`.
+
+A managed component with only a selector can read existing state in the browser without a loader
+request.
 
 If you've used Server Components in Next.js, the idea of keeping server work close to the UI may
 feel familiar. Here the Vite plugin separates the loader and its server dependencies from the

@@ -16,14 +16,14 @@ them on the server and use the result to help the shopper correct any mistakes. 
 whole form with JavaScript turned off, too.
 
 Start with your account pages from Chapter 10 or run
-`node checkpoints/create.ts authentication-and-sessions shipping` and open `.work/shipping`. Stop
-the dev server while we add two routes. Please use fictional details throughout.
+`node checkpoints/create.ts authentication-and-sessions shipping` and start `pnpm dev` in
+`.work/shipping`. Please use fictional details throughout.
 
 ## Return to checkout after sign-in
 
 We let anyone shop. By the time we ask for a shipping address, we want to know which customer the
-order will belong to. In `routes.ts`, replace the customer layout entry with this one. Keep the cart
-and sign-in page outside it.
+order will belong to. Here's how we'll put the checkout and review pages under the customer layout.
+We'll update `routes.ts` once we've written both pages.
 
 ```ts title="routes.ts" checkpoint="forms-and-validation"
 layout('./routes/customer.tsx', [
@@ -33,7 +33,7 @@ layout('./routes/customer.tsx', [
 ]),
 ```
 
-Both pages and their actions now inherit `requireCustomer`. Follow that middleware through in your
+Both pages and their actions will inherit `requireCustomer`. Follow that middleware through in your
 head for a moment. If I click **Checkout** while I'm signed out, it'll send me to sign in, and then
 I'll end up looking at my account. I'd much rather continue checking out.
 
@@ -269,9 +269,12 @@ effect.
 
 ## Try correcting a mistake
 
-Run `pnpm typegen` for the checkout and review routes, then `pnpm typecheck` and `pnpm dev`. Start
-signed out, add a tent, open the cart and click **Checkout**. Once you continue as Robin, you should
-be looking at the shipping form.
+Replace the customer layout entry in `routes.ts` with the
+[new routes](#return-to-checkout-after-sign-in) from the start of this chapter. Keep the cart and
+sign-in page outside it. Save your changes and run `pnpm typecheck` in another terminal.
+
+Start signed out, add a tent, open the cart and click **Checkout**. Once you continue as Robin, you
+should be looking at the shipping form.
 
 1. Enter a made-up name, `robin` for the email and a street. Submit. Check the email message and
    make sure the street is still there.

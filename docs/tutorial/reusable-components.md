@@ -15,7 +15,7 @@ lantern just by supplying its ID. Let's separate the job of displaying a card fr
 looking up an item.
 
 Start with `progressive-rendering`. For a fresh copy, run
-`node checkpoints/create.ts progressive-rendering cards` and open `.work/cards`.
+`node checkpoints/create.ts progressive-rendering cards` and start `pnpm dev` in `.work/cards`.
 
 ## Extract the card first
 
@@ -66,9 +66,9 @@ imports because we still use it for the filters and sorting.
 </ul>
 ```
 
-Run `pnpm dev` and visit `/products`. The page should look exactly as it did before. The catalog
-loader still reads the list once. Asking each card to fetch its own product here would mean 15 extra
-lookups for data we already have.
+Visit `/products`. The page should look exactly as it did before. The catalog loader still reads the
+list once. Asking each card to fetch its own product here would mean 15 extra lookups for data we
+already have.
 
 ## Load a suggestion by ID
 
@@ -108,9 +108,9 @@ export default function Recommendation({ data }: Component.Props) {
 }
 ```
 
-Run `pnpm typegen` in another terminal in your working copy. Look for `Recommendation.tsx` in
-`waypoint.d.ts`. Why isn't `ProductCard.tsx` there too? It only renders the product we pass it.
-`Recommendation` exports a loader, so Waypoint manages it.
+Save the file and open `waypoint.d.ts`. Waypoint has already added `Recommendation.tsx`. Why isn't
+`ProductCard.tsx` there too? It only renders the product we pass it. `Recommendation` exports a
+loader, so Waypoint manages it.
 
 The parent chooses the ID by writing `<Recommendation productId="firefly" />`. Our exported `Inputs`
 type tells TypeScript which props the parent supplies. In the loader, `Component.LoaderArgs` gives

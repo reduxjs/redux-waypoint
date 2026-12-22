@@ -51,8 +51,8 @@ Notice that `project.tsx` exports `routeId`. We didn't have to add a name to `ro
 the URL. This works with [file-based routing](./file-based-routing.md) too. Pick a unique, nonempty
 string literal that doesn't start with `/`.
 
-Run `pnpm exec waypoint typegen` after adding the ID. Now the child can use that name to read the
-parent's data. Try hovering over `data.project` to see the fields from `readProject`.
+When you save `project.tsx`, the dev server picks up the ID. In the overview, pass `'project'` to
+the hook and hover over `data.project` to see the fields from `readProject`.
 
 ```tsx title="overview.tsx" group="project" route
 import { useRouteData } from '@reduxjs/waypoint'

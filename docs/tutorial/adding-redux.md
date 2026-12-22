@@ -20,7 +20,7 @@ process we'll see how Redux Toolkit fits into Waypoint and how a route can combi
 with the data it loads.
 
 Start from `completing-an-order`, or run `node checkpoints/create.ts completing-an-order recent` and
-open `.work/recent`. Stop Vite before adding the store file.
+run `pnpm dev` in `.work/recent`.
 
 ## Decide what to remember
 
@@ -167,12 +167,12 @@ Insert this section just before the closing `</main>` in `Products`.
 Hover over `data.recent` in your editor. It's a list of products, even though `state.recent` is a
 list of strings. `Route.Props` gets the type from the selector's return value. Try dropping
 `...loaderData` from that return value and see which parts of the page TypeScript flags. Put it back
-before running the app.
+before continuing.
 
 ## How long does the history last?
 
-Run `pnpm typecheck` and `pnpm dev`. Use the catalog links to visit the Alder Two-Person Tent, add
-it to your cart and follow its recommendation to the Firefly Camp Lantern. Click **Catalog** and
+Run `pnpm typecheck` in another terminal. Use the catalog links to visit the Alder Two-Person Tent,
+add it to your cart and follow its recommendation to the Firefly Camp Lantern. Click **Catalog** and
 scroll to the bottom. You should see the lantern first, then the tent.
 
 Search for `tent` and click **Apply**. Only the tent should appear in the recent list. Click **Clear
