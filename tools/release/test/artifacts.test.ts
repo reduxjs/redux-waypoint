@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, onTestFinished, test } from 'vitest'
@@ -10,6 +10,21 @@ import { readPackages, updateVersion } from '../versions'
 
 const repository = 'reduxjs/redux-waypoint'
 const version = '0.10.0'
+const template = 'templates/minimal/package.json'
+const cliFiles = [
+  'LICENSE',
+  'README.md',
+  ...[
+    '_gitignore',
+    'package.json',
+    'routes.ts',
+    'routes/home.tsx',
+    'tsconfig.json',
+    'tsconfig.node.json',
+    'vite.config.ts',
+    'waypoint.d.ts',
+  ].map((file) => 'dist/templates/minimal/' + file),
+]
 const files = ['LICENSE', 'README.md', 'dist/index.mjs', 'dist/index.d.mts']
 
 /** Use the repository's metadata and package relationships, with small, offline tarballs. */
@@ -28,12 +43,22 @@ function workspace() {
     writeFileSync(pkg.path, updateVersion(pkg, version))
   }
 
-  function pack(name: string, overrides: Record<string, unknown> = {}, entries = files) {
+  const source = 'packages/create-waypoint/' + template
+  cpSync(join(original, source), source)
+
+  function pack(
+    name: string,
+    overrides: Record<string, unknown> = {},
+    entries = name === 'create-waypoint' ? cliFiles : files,
+    templateVersion = version,
+  ) {
     const root = `packages/${name}`
     const cwd = `${root}/.artifacts`
     const manifest = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'))
     const paths = [...entries, ...Object.values<string>(manifest.bin ?? {})]
-    for (const target of Object.values<string | { import: { types: string; default: string } }>(manifest.exports)) {
+    for (const target of Object.values<string | { import: { types: string; default: string } }>(
+      manifest.exports ?? {},
+    )) {
       if (typeof target === 'string') paths.push(target)
       else if (target.import.default !== './dist/index.mjs') paths.push(target.import.default, target.import.types)
     }
@@ -44,13 +69,21 @@ function workspace() {
       writeFileSync(join(cwd, file), 'fixture')
     }
 
-    const json = JSON.stringify(manifest, (_key, value) => {
-      if (value === 'catalog:') return '1.2.3'
-      if (value === 'workspace:~') return '~' + version
-      if (value === 'workspace:*') return version
-      return value
-    })
+    function resolveVersions(manifest: object, release: string) {
+      return JSON.stringify(manifest, (_key, value) => {
+        if (value === 'catalog:') return '1.2.3'
+        if (value === 'workspace:~') return '~' + release
+        if (value === 'workspace:*') return release
+        return value
+      })
+    }
+
+    const json = resolveVersions(manifest, version)
     writeFileSync(`${cwd}/package/package.json`, JSON.stringify({ ...JSON.parse(json), ...overrides }))
+    if (name === 'create-waypoint') {
+      const app = JSON.parse(readFileSync(source, 'utf8'))
+      writeFileSync(`${cwd}/package/dist/${template}`, resolveVersions(app, templateVersion))
+    }
     execFileSync('tar', ['-czf', 'package.tgz', 'package/package.json', ...names], { cwd })
   }
 
@@ -58,11 +91,12 @@ function workspace() {
   return pack
 }
 
-test('inspects the five packed packages and hashes their exact bytes in dependency order', () => {
+test('inspects the packed CLI and libraries and hashes their exact bytes in dependency order', () => {
   workspace()
   const artifacts = inspectArtifacts(repository, version)
   const names = artifacts.map(({ name }) => name)
-  expect(names).toHaveLength(5)
+  expect(names).toHaveLength(6)
+  expect(names.indexOf('@reduxjs/waypoint-vite')).toBeLessThan(names.indexOf('@reduxjs/create-waypoint'))
   expect(names.indexOf('@reduxjs/waypoint-node')).toBeLessThan(names.indexOf('@reduxjs/waypoint-server'))
   expect(names.indexOf('@reduxjs/waypoint')).toBeLessThan(names.indexOf('@reduxjs/waypoint-vite'))
 
@@ -80,7 +114,7 @@ test('rejects a different repository owner, a version mismatch and unexpected pu
 
   mkdirSync('packages/extra')
   writeFileSync('packages/extra/package.json', JSON.stringify({ name: '@reduxjs/extra', version }))
-  expect(() => inspectArtifacts(repository, version)).toThrow('five public')
+  expect(() => inspectArtifacts(repository, version)).toThrow('public Redux Waypoint packages')
 })
 
 test.each([
@@ -125,4 +159,32 @@ test.each(['.npmrc', 'src/.env', 'dist/key.pem', 'tsconfig.json'])('rejects an u
   const pack = workspace()
   pack('waypoint-cloudflare', {}, [...files, file])
   expect(() => inspectArtifacts(repository, version)).toThrow(file)
+})
+
+test('rejects a CLI with stale Waypoint versions in the bundled template after a release bump', () => {
+  const pack = workspace()
+  pack('create-waypoint', {}, cliFiles, '0.9.0')
+  expect(() => inspectArtifacts(repository, version)).toThrow('Incorrect range for @reduxjs/waypoint')
+})
+
+test('requires the create-waypoint executable and bundled template files', () => {
+  const pack = workspace()
+  pack('create-waypoint', { bin: {} })
+  expect(() => inspectArtifacts(repository, version)).toThrow('Incorrect bin')
+
+  pack(
+    'create-waypoint',
+    {},
+    cliFiles.filter((file) => !file.endsWith('_gitignore')),
+  )
+  expect(() => inspectArtifacts(repository, version)).toThrow('Missing dist/templates/minimal/_gitignore')
+})
+
+test('allows only the expected template assets and only in the CLI', () => {
+  const pack = workspace()
+  pack('waypoint-cloudflare', {}, [...files, 'dist/templates/minimal/package.json'])
+  expect(() => inspectArtifacts(repository, version)).toThrow('Unexpected file in @reduxjs/waypoint-cloudflare')
+
+  pack('create-waypoint', {}, [...cliFiles, 'dist/templates/minimal/extra.mjs'])
+  expect(() => inspectArtifacts(repository, version)).toThrow('Unexpected file in @reduxjs/create-waypoint')
 })
