@@ -1,0 +1,29 @@
+---
+import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro'
+
+import waypoint from '../../../packages/waypoint/package.json'
+import { repository } from './links'
+
+const tag = `v${waypoint.version}`
+---
+
+<SiteTitle />
+<a class="version" href={`${repository}/releases/tag/${tag}`} aria-label={`Redux Waypoint ${tag} release notes`}>
+  {tag}
+</a>
+
+<style>
+  .version {
+    align-self: center;
+    margin-inline-start: clamp(0.75rem, var(--sl-nav-gap), 1.25rem);
+    color: var(--sl-color-text);
+    font-size: var(--sl-text-base);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .version:hover {
+    color: var(--sl-color-text-accent);
+    text-decoration: underline;
+  }
+</style>

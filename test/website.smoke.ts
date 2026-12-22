@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
+import waypoint from '../packages/waypoint/package.json' with { type: 'json' }
 import { withExpectedServerErrors } from './fixture-server-errors.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
@@ -171,6 +172,17 @@ test('the docs sitemap lists canonical pages with distinct descriptions', async 
     assert.ok(!descriptions.has(description), `Duplicate description on ${url}`)
     descriptions.add(description)
   }
+})
+
+test('the docs header links the Waypoint version to its GitHub release', async () => {
+  const page = await readFile(new URL('getting-started/introduction/index.html', docs), 'utf8')
+  const header = page.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1]
+  assert.ok(header)
+
+  const tag = `v${waypoint.version}`
+  const release = header.match(/<a\b[^>]*href="([^"]+\/releases\/tag\/[^"]+)"[^>]*>([^<]+)<\/a>/)
+  assert.equal(release?.[1], `https://github.com/reduxjs/redux-waypoint/releases/tag/${tag}`)
+  assert.equal(release?.[2]?.trim(), tag)
 })
 
 test('the homepage serves its content and theme, and the docs link back to it', async () => {
