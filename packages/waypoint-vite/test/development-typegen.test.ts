@@ -3,13 +3,14 @@ import type { InlineConfig, ViteDevServer } from 'vite'
 import { appendFile, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBuilder, createLogger, createServer, preview, resolveConfig } from 'vite'
+import { createBuilder, createLogger, createServer, normalizePath, preview, resolveConfig } from 'vite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import * as entries from '../src/application-entries'
 import * as declarations from '../src/declaration-file'
+import * as routeConfig from '../src/route-config'
 import { typegen } from '../src/typegen'
 import { sourceAliases } from './source-aliases'
 
@@ -224,3 +225,132 @@ test('a slow write cannot overwrite the declarations for a later Inputs edit', a
   expect(publish).toHaveBeenCalledTimes(2)
   expect(server.config).toBe(initial)
 })
+
+test.each(['routes.ts', 'page.ts'])(
+  'picks up edits to %s during a restart',
+  async (input) => {
+    for (const page of ['one', 'two', 'three']) {
+      await writeFile(join(root, page + '.tsx'), `export default () => <h1>${page}</h1>`)
+    }
+
+    const routes = join(root, 'routes.ts')
+    const dependency = join(root, 'page.ts')
+    const manifest = `
+      import { defineRoutes, index } from '@reduxjs/waypoint'
+      export const routes = defineRoutes([index('./' + page + '.tsx')])
+    `
+
+    await writeFile(routes, `const page = 'one'\n${manifest}`)
+    await writeFile(dependency, "export const page = 'two'")
+
+    const server = await start({ ...config(), server: { host: '127.0.0.1', port: 0 } })
+    await server.listen()
+    await watched(server, 'routes.ts')
+    await watched(server, 'page.ts')
+
+    const { watcher, httpServer } = server
+
+    // Hold the replacement after Vite has evaluated the intermediate manifest. The old watcher
+    // must observe the final edit before the replacement can install its own watcher.
+    const release = deferred<void>()
+    const load = routeConfig.loadRouteConfig
+    const replacements: string[] = []
+
+    const loading = vi.spyOn(routeConfig, 'loadRouteConfig').mockImplementation(async (config, file) => {
+      const result = await load(config, file)
+      if (config === server.config) return result
+
+      replacements.push(result.routes[0]!.file)
+      if (replacements.length === 1) await release.promise
+      return result
+    })
+
+    try {
+      // In the import case, only the replacement knows page.ts is an input to discovery.
+      const select = input === 'routes.ts' ? "const page = 'two'" : "import { page } from './page'"
+      await writeFile(routes, `${select}\n${manifest}`)
+      await expect.poll(() => replacements, { timeout: 10_000 }).toEqual(['./two.tsx'])
+
+      const observed: string[] = []
+      watcher.on('change', (file) => observed.push(normalizePath(file)))
+
+      const file = join(root, input)
+      const source = input === 'routes.ts' ? `const page = 'three'\n${manifest}` : "export const page = 'three'"
+      await writeFile(file, source)
+      await expect.poll(() => observed, { timeout: 5000 }).toContain(normalizePath(file))
+    } finally {
+      release.resolve()
+    }
+
+    await expect
+      .poll(
+        async () => {
+          if (server.httpServer === httpServer || !server.httpServer?.listening) return
+          const response = await fetch(server.resolvedUrls!.local[0]!, { signal: AbortSignal.timeout(5000) })
+          return (await response.text()).match(/<h1>([^<]+)<\/h1>/)?.[1]
+        },
+        { timeout: 15_000 },
+      )
+      .toBe('three')
+
+    expect((await read()).match(/declare module '.+?'/g)).toEqual(["declare module './three.tsx'"])
+    expect(replacements).toEqual(['./two.tsx', './three.tsx'])
+
+    loading.mockRestore()
+    await typegen('check', config())
+  },
+  40_000,
+)
+
+test('coalesces edits on the original watcher when a replacement fails', async () => {
+  const file = join(root, 'routes/index.tsx')
+  const release = deferred<void>()
+  const options = config()
+  let attempts = 0
+
+  const server = await start({
+    ...options,
+    plugins: [
+      options.plugins,
+      {
+        name: 'test-failed-restart',
+        async configResolved() {
+          attempts++
+          if (attempts === 2) {
+            await release.promise
+            throw new Error('Failed to resolve the replacement')
+          }
+        },
+      },
+    ],
+  })
+  await watched(server, 'index.tsx')
+
+  const { config: initial, watcher } = server
+  const original = await read()
+
+  try {
+    await appendFile(file, "\nexport const routeId = 'intermediate'")
+    await expect.poll(() => attempts, { timeout: 5000 }).toBe(2)
+
+    const observed: string[] = []
+    watcher.on('add', (path) => observed.push(normalizePath(path)))
+
+    const added = join(root, 'routes/final.tsx')
+    const moved = join(root, 'routes/home.tsx')
+    await rename(file, moved)
+    await writeFile(added, "export const routeId = 'final'\nexport default () => null")
+    await expect
+      .poll(() => observed, { timeout: 5000 })
+      .toEqual(expect.arrayContaining([normalizePath(moved), normalizePath(added)]))
+    expect(await read()).toBe(original)
+  } finally {
+    release.resolve()
+  }
+
+  await expect.poll(() => server.config !== initial, { timeout: 10_000 }).toBe(true)
+  expect(await read()).toContain("final: typeof import('./routes/final.tsx')")
+  expect(await read()).toContain("intermediate: typeof import('./routes/home.tsx')")
+  await typegen('check', config())
+  expect(attempts).toBe(3)
+}, 30_000)

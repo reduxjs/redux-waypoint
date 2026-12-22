@@ -34,9 +34,14 @@ function affectsDirectory(
   return false
 }
 
+interface DevelopmentSession {
+  writing: Promise<void>
+  refreshAfterRestart(files: ReadonlySet<string>): void
+}
+
 // Vite reuses the inline config when restarting, including for edits to vite.config.ts. The new
-// watcher can start before the old one closes. Hand off any pending write without sharing apps.
-const developmentServers = new WeakMap<InlineConfig, { writing: Promise<void> }>()
+// watcher can start before the old one closes. Hand off pending writes and edits per application.
+const developmentServers = new WeakMap<InlineConfig, DevelopmentSession>()
 
 /** Rebuild all three graphs together. Leave ordinary source edits to Vite's module HMR. */
 function serveApplication(
@@ -63,7 +68,7 @@ function serveApplication(
 
   // configureServer runs once for all environments. Even servers without a watcher get the initial file.
   const previous = developmentServers.get(config.inlineConfig)
-  const session = { writing: generate(previous?.writing) }
+  const session = { writing: generate(previous?.writing), refreshAfterRestart }
   developmentServers.set(config.inlineConfig, session)
   if (config.server.watch === null) return session.writing
 
@@ -75,13 +80,21 @@ function serveApplication(
   let problem: Error | undefined
   let routeConfig = current.routeConfig
   let revision = 0
-  let restarting = false
+  let editsDuringRestart: Set<string> | undefined
+
+  function refreshAfterRestart(files: ReadonlySet<string>) {
+    if (config.server.watch === null) return
+
+    // Only the active server knows which imports contributed to its cached route configuration.
+    if (routeConfig && [...routeConfig.inputs].some((file) => files.has(file))) routeConfig = undefined
+    void refresh(generationFailed || files.has(output))
+  }
 
   async function refresh(retryGeneration = false) {
+    if (editsDuringRestart) return
+
     // A later edit can finish evaluating its imports before an earlier one does.
     const scan = ++revision
-    if (restarting) return
-
     const stale = () =>
       scan !== revision || server.config !== config || developmentServers.get(config.inlineConfig) !== session
 
@@ -115,14 +128,24 @@ function serveApplication(
 
     // The replacement server owns the new bindings and their declarations. Vite keeps this watcher
     // alive until the replacement is ready, or continues using it if the restart fails.
-    restarting = true
+    editsDuringRestart = new Set()
     try {
       await server.restart()
     } catch (error) {
       config.logger.error(error instanceof Error ? error.message : String(error))
     } finally {
-      restarting = false
-      if (server.config === config && scan !== revision) void refresh()
+      const files = editsDuringRestart
+      editsDuringRestart = undefined
+
+      // Vite swaps the server in place on success. If a later plugin failed after our
+      // configureServer hook, restore the original session after the replacement's last write.
+      const active = developmentServers.get(server.config.inlineConfig)
+      if (server.config === config && active !== session) {
+        developmentServers.set(config.inlineConfig, session)
+        session.writing = generate(active?.writing)
+      }
+
+      if (files.size) developmentServers.get(server.config.inlineConfig)?.refreshAfterRestart(files)
     }
   }
 
@@ -131,17 +154,22 @@ function serveApplication(
 
     // Never feed our own writes back into discovery, even while recovering from a failed scan.
     // Retry if the developer moves aside a conflicting file or deletes the generated declarations.
-    if (file === output) {
-      if (generationFailed || event === 'unlink') void refresh(true)
+    if (file === output && !generationFailed && event !== 'unlink') return
+    if (/^\.waypoint-.*\.tmp$/.test(basename(file))) return
+
+    // Collect paths before filtering against the old graph. A replacement may already have
+    // read a new dependency that the old graph doesn't know about.
+    if (editsDuringRestart) {
+      editsDuringRestart.add(file)
       return
     }
-    if (/^\.waypoint-.*\.tmp$/.test(basename(file))) return
 
     // Rescanning components or the store should not execute the route configuration again.
     if (routeConfig?.inputs.has(file)) routeConfig = undefined
 
     // The file that repairs a failed scan need not be in the last successful snapshot.
     if (
+      file === output ||
       problem ||
       current.application.candidates.has(file) ||
       affectsDirectory(event, path, current.componentsDir, isComponentSource) ||
@@ -153,7 +181,7 @@ function serveApplication(
           (name) => event !== 'change' && routeModuleName(name) !== undefined,
         ))
     ) {
-      void refresh(generationFailed)
+      void refresh(generationFailed || file === output)
     }
   })
 
