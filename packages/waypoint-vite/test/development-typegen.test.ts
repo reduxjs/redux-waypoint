@@ -226,9 +226,14 @@ test('a slow write cannot overwrite the declarations for a later Inputs edit', a
   expect(server.config).toBe(initial)
 })
 
-test.each(['routes.ts', 'page.ts'])(
-  'picks up edits to %s during a restart',
-  async (input) => {
+test.each([
+  ['routes.ts', 'delivered'],
+  ['page.ts', 'delivered'],
+  ['routes.ts', 'coalesced'],
+  ['page.ts', 'coalesced'],
+] as const)(
+  'picks up edits to %s during a restart with the final event %s',
+  async (input, delivery) => {
     for (const page of ['one', 'two', 'three']) {
       await writeFile(join(root, page + '.tsx'), `export default () => <h1>${page}</h1>`)
     }
@@ -250,8 +255,8 @@ test.each(['routes.ts', 'page.ts'])(
 
     const { watcher, httpServer } = server
 
-    // Hold the replacement after Vite has evaluated the intermediate manifest. The old watcher
-    // must observe the final edit before the replacement can install its own watcher.
+    // Hold the replacement after Vite has evaluated the intermediate manifest but before
+    // it can install its own watcher.
     const release = deferred<void>()
     const load = routeConfig.loadRouteConfig
     const replacements: string[] = []
@@ -265,19 +270,24 @@ test.each(['routes.ts', 'page.ts'])(
       return result
     })
 
+    const observed: string[] = []
+    const file = join(root, input)
+
     try {
       // In the import case, only the replacement knows page.ts is an input to discovery.
       const select = input === 'routes.ts' ? "const page = 'two'" : "import { page } from './page'"
       await writeFile(routes, `${select}\n${manifest}`)
       await expect.poll(() => replacements, { timeout: 10_000 }).toEqual(['./two.tsx'])
 
-      const observed: string[] = []
-      watcher.on('change', (file) => observed.push(normalizePath(file)))
+      // Simulate a coalesced save without racing the watcher's throttling window.
+      if (delivery === 'coalesced') watcher.unwatch(file)
+      watcher.on('all', (_, path) => observed.push(normalizePath(path)))
 
-      const file = join(root, input)
       const source = input === 'routes.ts' ? `const page = 'three'\n${manifest}` : "export const page = 'three'"
       await writeFile(file, source)
-      await expect.poll(() => observed, { timeout: 5000 }).toContain(normalizePath(file))
+      if (delivery === 'delivered') {
+        await expect.poll(() => observed, { timeout: 5000 }).toContain(normalizePath(file))
+      }
     } finally {
       release.resolve()
     }
@@ -293,6 +303,7 @@ test.each(['routes.ts', 'page.ts'])(
       )
       .toBe('three')
 
+    if (delivery === 'coalesced') expect(observed).not.toContain(normalizePath(file))
     expect((await read()).match(/declare module '.+?'/g)).toEqual(["declare module './three.tsx'"])
     expect(replacements).toEqual(['./two.tsx', './three.tsx'])
 

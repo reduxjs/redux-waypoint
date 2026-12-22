@@ -36,7 +36,7 @@ function affectsDirectory(
 
 interface DevelopmentSession {
   writing: Promise<void>
-  refreshAfterRestart(files: ReadonlySet<string>): void
+  refreshAfterRestart(outputChanged: boolean): void
 }
 
 // Vite reuses the inline config when restarting, including for edits to vite.config.ts. The new
@@ -80,18 +80,19 @@ function serveApplication(
   let problem: Error | undefined
   let routeConfig = current.routeConfig
   let revision = 0
-  let editsDuringRestart: Set<string> | undefined
+  let restart: { edited: boolean; outputChanged: boolean } | undefined
 
-  function refreshAfterRestart(files: ReadonlySet<string>) {
+  function refreshAfterRestart(outputChanged: boolean) {
     if (config.server.watch === null) return
 
-    // Only the active server knows which imports contributed to its cached route configuration.
-    if (routeConfig && [...routeConfig.inputs].some((file) => files.has(file))) routeConfig = undefined
-    void refresh(generationFailed || files.has(output))
+    // The old watcher can coalesce saves to routes.ts or its imports while Vite is evaluating
+    // them. The startup scans can reuse that stale manifest, so recheck it after the handoff.
+    routeConfig = undefined
+    void refresh(generationFailed || outputChanged)
   }
 
   async function refresh(retryGeneration = false) {
-    if (editsDuringRestart) return
+    if (restart) return
 
     // A later edit can finish evaluating its imports before an earlier one does.
     const scan = ++revision
@@ -128,25 +129,32 @@ function serveApplication(
 
     // The replacement server owns the new bindings and their declarations. Vite keeps this watcher
     // alive until the replacement is ready, or continues using it if the restart fails.
-    editsDuringRestart = new Set()
+    restart = { edited: false, outputChanged: false }
     try {
       await server.restart()
     } catch (error) {
       config.logger.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      const files = editsDuringRestart
-      editsDuringRestart = undefined
-
-      // Vite swaps the server in place on success. If a later plugin failed after our
-      // configureServer hook, restore the original session after the replacement's last write.
-      const active = developmentServers.get(server.config.inlineConfig)
-      if (server.config === config && active !== session) {
-        developmentServers.set(config.inlineConfig, session)
-        session.writing = generate(active?.writing)
-      }
-
-      if (files.size) developmentServers.get(server.config.inlineConfig)?.refreshAfterRestart(files)
     }
+
+    const { edited, outputChanged } = restart
+    restart = undefined
+
+    // Vite swaps the server in place on success.
+    const active = developmentServers.get(server.config.inlineConfig)
+    if (server.config !== config) {
+      active?.refreshAfterRestart(outputChanged)
+      return
+    }
+
+    // If a later plugin failed after our configureServer hook, restore the original session
+    // and wait for the replacement's last write before publishing its declarations again.
+    if (active !== session) {
+      developmentServers.set(config.inlineConfig, session)
+      session.writing = generate(active?.writing)
+    }
+
+    // Retrying a failed restart without a corrective edit could start a restart loop.
+    if (edited) refreshAfterRestart(outputChanged)
   }
 
   server.watcher.on('all', (event, path) => {
@@ -157,10 +165,9 @@ function serveApplication(
     if (file === output && !generationFailed && event !== 'unlink') return
     if (/^\.waypoint-.*\.tmp$/.test(basename(file))) return
 
-    // Collect paths before filtering against the old graph. A replacement may already have
-    // read a new dependency that the old graph doesn't know about.
-    if (editsDuringRestart) {
-      editsDuringRestart.add(file)
+    if (restart) {
+      restart.edited = true
+      if (file === output) restart.outputChanged = true
       return
     }
 
