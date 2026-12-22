@@ -398,6 +398,27 @@ test('unsupported methods answer 405 after application middleware and before rou
   expect(routeMiddleware).not.toHaveBeenCalled()
 })
 
+test.each(['GET', 'HEAD'])('middleware receives a bodyless %s even when the host exposes a stream', async (method) => {
+  // Cloudflare Workers can expose a stream even for Content-Length: 0.
+  const incoming = request('/', { method, headers: { 'Content-Length': '0' } })
+  const pull = vi.fn()
+  const stream = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 })
+  vi.spyOn(incoming, 'body', 'get').mockReturnValue(stream)
+
+  const handle = createDocumentHandler([], {}, createDefaultStore, [
+    ({ request }) => {
+      expect(request.method).toBe(method)
+      expect(request.body).toBeNull()
+      return new Response('ok')
+    },
+  ])
+
+  const response = await handle(incoming)
+  expect(response.status).toBe(200)
+  expect(await response.text()).toBe(method === 'HEAD' ? '' : 'ok')
+  expect(pull).not.toHaveBeenCalled()
+})
+
 test.each(['OPTIONS', 'DELETE', 'POST', 'PUT'])('application middleware can own a %s endpoint', async (method) => {
   const routeMiddleware = vi.fn()
   const handle = createDocumentHandler(
