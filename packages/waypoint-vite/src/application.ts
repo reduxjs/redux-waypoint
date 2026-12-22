@@ -10,6 +10,7 @@ import { basename, join, relative, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { normalizePath } from 'vite'
 
+import { ssrInput } from './application-entries'
 import { discoverBuildState, sameBuildBindings } from './build-state'
 import { isComponentSource, routeModuleName } from './module-filenames'
 import { containsPath, isIgnoredEntry } from './route-paths'
@@ -237,7 +238,13 @@ export function applicationEntries(options: WaypointOptions) {
        * choose `.mjs` when the app has no `"type": "module"` declaration.
        */
       const serverEnvironment = (name: 'rsc' | 'ssr') => ({
-        build: { outDir: join(outDir, name), rolldownOptions: { output: { entryFileNames: '[name].js' } } },
+        build: {
+          outDir: join(outDir, name),
+          rolldownOptions: {
+            ...(name === 'ssr' && { input: ssrInput }),
+            output: { entryFileNames: '[name].js' },
+          },
+        },
         resolve: { noExternal: true as const },
       })
 
