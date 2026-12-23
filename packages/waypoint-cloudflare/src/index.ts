@@ -1,27 +1,19 @@
-import type { Plugin } from 'vite'
+import type { ParsedBuildOutputWorkerConfig } from '@cloudflare/config'
+import type { Plugin, ViteBuilder } from 'vite'
 
 import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-/** Settings for the Worker and any additional static sites mounted alongside the app. */
-export interface CloudflareOptions {
-  /** Cloudflare Worker service name. */
-  name: string
-  /** Custom hostnames. Supplying domains disables the workers.dev hostname. */
-  domains?: string[]
+const outputDir = '.cloudflare/output/v1'
+const workerDir = 'workers/default'
+const handlerImport = '@reduxjs/waypoint-cloudflare/handler'
+
+/** Cloudflare Build Output v1 settings. The adapter supplies the module inventory and runtime defaults. */
+export interface CloudflareOptions extends Omit<ParsedBuildOutputWorkerConfig, 'manifest' | 'compatibilityDate'> {
+  /** Vite-root-relative Worker entry module. Defaults to forwarding every request to Waypoint. */
+  entrypoint?: string
   /** Build for `cf previews deploy --prebuilt` instead of a production deployment. */
   preview?: boolean
-  /** Enable workers.dev preview and version URLs even when production uses a custom domain. */
-  previewUrls?: boolean
-  /** Workers Logs and Issues settings to include in the prebuilt deployment. */
-  observability?: {
-    /** Collect invocation and application logs in Cloudflare. */
-    enabled?: boolean
-    /** Redact query string values in logged request URLs. */
-    redactQueryString?: boolean
-    /** Group related Worker failures in Cloudflare Issues. */
-    issues?: { enabled: boolean }
-  }
   /** Vite-root-relative directories keyed by URL segment, e.g. { docs: '../docs/dist' }. */
   staticAssets?: Record<string, string>
   /** Pin the Workers runtime behavior. Defaults to 2026-12-08. */
@@ -33,11 +25,43 @@ export function cloudflare(options: CloudflareOptions): Plugin {
   return {
     name: 'waypoint:cloudflare',
     apply: 'build',
+    config(config) {
+      if (!options.entrypoint) return
+
+      // Compile the Worker separately so its runtime imports and exports never enter the React graphs.
+      const outDir = config.build?.outDir ?? 'dist'
+      return {
+        environments: {
+          cloudflare: {
+            consumer: 'server',
+            resolve: { noExternal: true, conditions: ['workerd', 'worker', 'module', 'browser'] },
+            build: {
+              ssr: true,
+              outDir: join(outDir, outputDir, workerDir, 'bundle'),
+              emptyOutDir: false,
+              copyPublicDir: false,
+              target: 'es2022',
+              rolldownOptions: {
+                input: resolve(config.root ?? '.', options.entrypoint),
+                external: [handlerImport, /^cloudflare:/, /^node:/],
+                preserveEntrySignatures: 'strict',
+                output: {
+                  entryFileNames: 'worker.mjs',
+                  // Keep chunks beside the entry so the handler import works from any of them.
+                  chunkFileNames: '[name]-[hash].mjs',
+                  paths: { [handlerImport]: './server.mjs' },
+                },
+              },
+            },
+          },
+        },
+      }
+    },
     buildApp: {
       // Wait for plugin-rsc to finish all three environments, including the final SSR pass.
       order: 'post',
-      async handler({ config }) {
-        await packageWorker(config.root, config.build.outDir, options)
+      async handler(builder) {
+        await packageWorker(builder, options)
       },
     },
   }
@@ -54,10 +78,12 @@ export default {
 `
 
 /** Write Cloudflare Build Output v1. Preserve Vite's relative imports and lazy chunks. */
-async function packageWorker(root: string, outDir: string, options: CloudflareOptions) {
-  const dist = resolve(root, outDir)
-  const output = join(dist, '.cloudflare/output/v1')
-  const worker = join(output, 'workers/default')
+async function packageWorker(builder: ViteBuilder, options: CloudflareOptions) {
+  const { root, build } = builder.config
+  const { entrypoint, preview = false, staticAssets, ...settings } = options
+  const dist = resolve(root, build.outDir)
+  const output = join(dist, outputDir)
+  const worker = join(output, workerDir)
   const bundle = join(worker, 'bundle')
   const assets = join(worker, 'assets')
 
@@ -65,7 +91,11 @@ async function packageWorker(root: string, outDir: string, options: CloudflareOp
   await mkdir(bundle, { recursive: true })
 
   await cp(join(dist, 'server.mjs'), join(bundle, 'server.mjs'))
-  await writeFile(join(bundle, 'worker.mjs'), entry)
+  if (entrypoint) {
+    await builder.build(builder.environments.cloudflare!)
+  } else {
+    await writeFile(join(bundle, 'worker.mjs'), entry)
+  }
 
   // The CLI discovers external source maps alongside their JavaScript modules in the private bundle.
   for (const environment of ['rsc', 'ssr']) {
@@ -76,7 +106,7 @@ async function packageWorker(root: string, outDir: string, options: CloudflareOp
   }
 
   await cp(join(dist, 'client'), assets, { recursive: true })
-  for (const [segment, source] of Object.entries(options.staticAssets ?? {})) {
+  for (const [segment, source] of Object.entries(staticAssets ?? {})) {
     if (!/^[a-zA-Z0-9_-]+$/.test(segment)) {
       throw new Error(`Expected one URL segment for the static asset directory: ${segment}`)
     }
@@ -85,20 +115,17 @@ async function packageWorker(root: string, outDir: string, options: CloudflareOp
     await cp(resolve(root, source), destination, { recursive: true })
   }
 
-  const isPreview = options.preview ?? false
   const config = {
-    name: options.name,
-    compatibilityDate: options.compatibilityDate ?? '2026-12-08',
-    compatibilityFlags: ['nodejs_compat'],
-    domains: isPreview ? undefined : options.domains,
-    workersDev: !options.domains?.length,
-    previewUrls: options.previewUrls,
-    observability: options.observability,
-    assets: { htmlHandling: 'auto-trailing-slash', notFoundHandling: 'none' },
+    ...settings,
+    compatibilityDate: settings.compatibilityDate ?? '2026-12-08',
+    compatibilityFlags: [...new Set(['nodejs_compat', ...(settings.compatibilityFlags ?? [])])],
+    domains: preview ? undefined : settings.domains,
+    workersDev: settings.workersDev ?? !settings.domains?.length,
+    assets: { htmlHandling: 'auto-trailing-slash', notFoundHandling: 'none', ...settings.assets },
     // Let cf discover the chunk filenames in bundle/ after Vite has hashed them.
     manifest: { type: 'partial', mainModule: 'worker.mjs', modules: {} },
-  }
+  } satisfies ParsedBuildOutputWorkerConfig
 
   await writeFile(join(worker, 'worker.config.json'), JSON.stringify(config))
-  await writeFile(join(output, 'config.json'), JSON.stringify({ buildContext: { isPreview } }))
+  await writeFile(join(output, 'config.json'), JSON.stringify({ buildContext: { isPreview: preview } }))
 }

@@ -4,24 +4,45 @@ import { emojis } from '../../shared/cursors'
 import { allowedOrigin, MovementBatch, parseMessage, RateLimit, visitorCountry } from '../src/messages'
 
 const production = new URL('https://waypoint.reduxjs.org/cursors/home')
+const branch = new URL('https://website-multiplayer-cursors-redux-waypoint.timdorr.workers.dev/cursors/home')
+const deployment = new URL('https://88a79edb-redux-waypoint.timdorr.workers.dev/cursors/home')
 const local = new URL('http://127.0.0.1:8788/cursors/home')
+const sites = [production, branch, deployment]
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
-test('only the production website can join the production room', () => {
-  expect(allowedOrigin(production, production.origin)).toBe(true)
+test.each(sites)('only the matching website origin can join %s', (target) => {
+  for (const source of sites) {
+    expect(allowedOrigin(target, source.origin)).toBe(source === target)
+  }
+
   for (const origin of [
     null,
     'null',
-    'http://waypoint.reduxjs.org',
-    'https://waypoint.reduxjs.org.example.com',
-    'https://preview.workers.dev',
+    target.origin.replace('https:', 'http:'),
+    target.origin + '.example.com',
+    target.origin + ':8443',
     'http://localhost:5173',
   ]) {
-    expect(allowedOrigin(production, origin)).toBe(false)
+    expect(allowedOrigin(target, origin)).toBe(false)
   }
+})
+
+test.each([
+  'https://preview.workers.dev',
+  'https://preview-redux-waypoint.other.workers.dev',
+  'https://preview-other.timdorr.workers.dev',
+  'https://redux-waypoint.timdorr.workers.dev',
+  'https://nested.preview-redux-waypoint.timdorr.workers.dev',
+  branch.origin + '.example.com',
+  branch.origin + ':8443',
+  branch.origin.replace('https:', 'http:'),
+])('rejects unrecognized preview targets even with a matching origin %s', (origin) => {
+  const target = new URL('/cursors/home', origin)
+  expect(allowedOrigin(target, origin)).toBe(false)
+  expect(visitorCountry(target, 'GB')).toBeNull()
 })
 
 test('development accepts a loopback origin on another port', () => {
@@ -34,10 +55,12 @@ test('development accepts a loopback origin on another port', () => {
 })
 
 test('country codes are optional and local emulation never supplies a visitor location', () => {
-  expect(visitorCountry(production, 'GB')).toBe('GB')
   expect(visitorCountry(local, 'GB')).toBeNull()
-  for (const country of [undefined, null, 'XX', 'T1', 'US-CA', 'USA']) {
-    expect(visitorCountry(production, country)).toBeNull()
+  for (const target of sites) {
+    expect(visitorCountry(target, 'GB')).toBe('GB')
+    for (const country of [undefined, null, 'XX', 'T1', 'US-CA', 'USA']) {
+      expect(visitorCountry(target, country)).toBeNull()
+    }
   }
 })
 

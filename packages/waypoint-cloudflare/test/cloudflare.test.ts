@@ -1,5 +1,6 @@
 import type { CloudflareOptions } from '../src'
 
+import { readBuildOutput } from '@cloudflare/build-output-utils'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,7 +23,10 @@ async function fixture(options: Partial<CloudflareOptions> = {}) {
     configFile: false,
     logLevel: 'silent',
     build: { outDir: 'build', emptyOutDir: false },
-    environments: { client: { build: { outDir: 'build/client' } } },
+    environments: {
+      client: { build: { outDir: 'build/client' } },
+      ...(options.entrypoint && { cloudflare: { build: { sourcemap: true } } }),
+    },
     builder: {
       async buildApp(builder) {
         assert.isDefined(builder.environments.client)
@@ -54,7 +58,7 @@ async function fixture(options: Partial<CloudflareOptions> = {}) {
       }),
     ],
   })
-  return { builder, dist, worker }
+  return { builder, root, dist, worker }
 }
 
 test('packages the finished server graphs and exposes only the client and mounted assets', async () => {
@@ -125,4 +129,85 @@ test('rejects a mount that would overwrite client files', async () => {
   const { builder, dist } = await fixture()
   await mkdir(join(dist, 'client/docs'), { recursive: true })
   await expect(builder.buildApp()).rejects.toThrow(/EEXIST/)
+})
+
+test('a TypeScript entry can handle requests directly or delegate to the finished Waypoint app', async () => {
+  const { builder, root, dist } = await fixture({ entrypoint: 'worker.ts' })
+  await writeFile(
+    join(root, 'worker.ts'),
+    `
+    import handleRequest from '@reduxjs/waypoint-cloudflare/handler'
+
+    export const version: number = 1
+
+    export default {
+      async fetch(request: Request) {
+        if (new URL(request.url).pathname === '/health') {
+          const { health } = await import('./health')
+          return health()
+        }
+
+        return handleRequest(request)
+      },
+    }
+  `,
+  )
+  await writeFile(join(root, 'health.ts'), "export function health(): Response { return new Response('ok') }")
+  await builder.buildApp()
+
+  const { workers } = await readBuildOutput(dist)
+  const { config, assetsDir, bundleDir } = workers.default
+  assert.ok(bundleDir && assetsDir && config.manifest)
+  const entry = join(bundleDir, config.manifest.mainModule)
+  const { default: handler, version } = await import(pathToFileURL(entry).href)
+  expect(version).toBe(1)
+  const health = await handler.fetch(new Request('https://reader.example.com/health'))
+  expect(await health.text()).toBe('ok')
+  const books = await handler.fetch(new Request('https://reader.example.com/books'))
+  expect(await books.text()).toBe('/books')
+
+  const modules = Object.keys(config.manifest.modules)
+  expect(modules).toContain('server.mjs')
+  expect(modules).toContain('ssr/assets/render.mjs')
+  expect(modules.some((name) => /^health-.*\.mjs$/.test(name))).toBe(true)
+  expect(JSON.parse(await readFile(entry + '.map', 'utf8')).sources).toEqual([expect.stringMatching(/worker\.ts$/)])
+  expect((await readdir(assetsDir)).sort()).toEqual(['docs', 'index.html'])
+})
+
+test.each([false, true])('keeps Worker runtime imports and Durable Object exports (preview: %s)', async (preview) => {
+  const { builder, root, dist } = await fixture({
+    entrypoint: 'worker.ts',
+    preview,
+    exports: { Counter: { type: 'durable-object', storage: 'sqlite' } },
+    compatibilityFlags: ['nodejs_compat', 'enable_ctx_exports'],
+    limits: { cpuMs: 50 },
+  })
+  await writeFile(
+    join(root, 'worker.ts'),
+    `
+    import handleRequest from '@reduxjs/waypoint-cloudflare/handler'
+    export { Counter } from './counter'
+    export default { fetch(request: Request) { return handleRequest(request) } }
+  `,
+  )
+  await writeFile(
+    join(root, 'counter.ts'),
+    `
+    import { DurableObject } from 'cloudflare:workers'
+    export class Counter extends DurableObject {}
+  `,
+  )
+  await builder.buildApp()
+
+  const { rootConfig, workers } = await readBuildOutput(dist)
+  expect(rootConfig.buildContext.isPreview).toBe(preview)
+  const { config, bundleDir } = workers.default
+  assert.ok(bundleDir && config.manifest)
+  expect(config.domains).toEqual(preview ? undefined : ['reader.example.com'])
+  expect(config.exports).toEqual({ Counter: { type: 'durable-object', storage: 'sqlite' } })
+  expect(config.compatibilityFlags).toEqual(['nodejs_compat', 'enable_ctx_exports'])
+  expect(config.limits).toEqual({ cpuMs: 50 })
+  const source = await readFile(join(bundleDir, config.manifest.mainModule), 'utf8')
+  expect(source).toContain('cloudflare:workers')
+  expect(source).toMatch(/export \{[^}]*\bCounter\b/)
 })

@@ -133,12 +133,10 @@ export default function Home({ data }: RouteProps<Module>) {
               This table shows up to five visitors. Open Redux DevTools to inspect the full slice and the{' '}
               <code>cursors/positionsReceived</code> actions.
             </p>
-            {!import.meta.env.WAYPOINT_PREVIEW && (
-              <p>
-                Other visitors can see your pointer, emoji and country code when available. Choose{' '}
-                <strong>Stop sharing</strong> to disconnect.
-              </p>
-            )}
+            <p>
+              Other visitors can see your pointer, emoji and country code when available. Choose{' '}
+              <strong>Stop sharing</strong> to disconnect.
+            </p>
             <a href={topics.redux}>Explore Redux integration →</a>
           </div>
         </section>
@@ -157,7 +155,7 @@ export default function Home({ data }: RouteProps<Module>) {
           ))}
         </dl>
       </section>
-      {!import.meta.env.WAYPOINT_PREVIEW && <CursorTools />}
+      <CursorTools />
     </>
   )
 }

@@ -6,9 +6,16 @@ import { site } from '../../shared/metadata'
 const production = new URL(site).origin
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+// Cloudflare prefixes the Worker name with either a branch preview name or a deployment ID.
+const previewHost = /^[a-z0-9][a-z0-9-]*-redux-waypoint\.timdorr\.workers\.dev$/
+
+function deployedSite(target: URL) {
+  return target.origin === production || (target.protocol === 'https:' && previewHost.test(target.host))
+}
+
 /** A local Vite origin may use another port, but can only join a local Worker. */
 export function allowedOrigin(target: URL, origin: string | null) {
-  if (target.origin === production) return origin === production
+  if (deployedSite(target)) return origin === target.origin
   if (!loopback.has(target.hostname) || !origin || !URL.canParse(origin)) return false
 
   const source = new URL(origin)
@@ -21,7 +28,7 @@ export function allowedOrigin(target: URL, origin: string | null) {
 
 /** Local development may provide synthetic geolocation data. Never treat it as a real location. */
 export function visitorCountry(target: URL, country: unknown) {
-  if (target.origin !== production || typeof country !== 'string') return null
+  if (!deployedSite(target) || typeof country !== 'string') return null
   return /^[A-Z]{2}$/.test(country) && country !== 'XX' ? country : null
 }
 

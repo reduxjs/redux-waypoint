@@ -53,11 +53,7 @@ export default function CursorDemo() {
           ))}
         </tbody>
       </table>
-      {ids.length === 0 && (
-        <div className="cursor-message">
-          {import.meta.env.WAYPOINT_PREVIEW ? 'Live cursors are off in previews.' : messages[status]}
-        </div>
-      )}
+      {ids.length === 0 && <div className="cursor-message">{messages[status]}</div>}
     </div>
   )
 }

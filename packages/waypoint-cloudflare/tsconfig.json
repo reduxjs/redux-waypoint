@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // Cloudflare's config declarations reference Worker globals that aren't available in Vite's Node process.
+    "skipLibCheck": true
   },
   "include": ["src"]
 }

@@ -108,9 +108,20 @@ The chapter covers \`"use client"\` and \`"use server"\`.
       if (request.isNavigationRequest()) documents.push(request.url())
     })
 
-    await page.goto('/')
-    assert.equal(await page.getByRole('group', { name: 'Multiplayer cursors' }).count(), 0)
-    await page.getByText('Live cursors are off in previews.').waitFor()
+    const sockets = new Set<string>()
+    page.on('websocket', (socket) => sockets.add(socket.url()))
+
+    const home = await page.goto('/')
+    assert.ok(home)
+    const html = (await home.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    assert.match(html, /<meta name="robots" content="noindex"/)
+    assert.match(html, /<table aria-label="Live cursor state"/)
+
+    // The preview uses its own origin. This standalone Node server has no cursor room.
+    await page.getByText('Connection lost. Trying again…').waitFor()
+    await page.getByRole('button', { name: 'Stop sharing' }).click()
+    assert.deepEqual([...sockets], [`ws://127.0.0.1:${address.port}/cursors/home`])
+
     await page.getByLabel('Color theme').selectOption('dark')
     await page.locator('html[data-theme="dark"]').waitFor()
 
@@ -128,6 +139,7 @@ The chapter covers \`"use client"\` and \`"use server"\`.
 
     await page.locator('header').getByRole('link', { name: 'Redux Waypoint' }).click()
     await page.waitForURL('/')
+    await page.getByRole('button', { name: 'Share my cursor' }).waitFor()
     assert.deepEqual(documents, [baseURL + '/'])
     assert.deepEqual(errors, [])
   })

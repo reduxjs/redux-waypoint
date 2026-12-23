@@ -7,5 +7,14 @@
     "outDir": "./node_modules/.cache/node-types",
     "allowImportingTsExtensions": true
   },
-  "include": ["vite.config.ts", "routes.ts", "*.server.ts", "blog/compile.ts", "highlight.ts", "test/*.ts", "dev.ts"]
+  "include": [
+    "vite.config.ts",
+    "worker.config.ts",
+    "routes.ts",
+    "*.server.ts",
+    "blog/compile.ts",
+    "highlight.ts",
+    "test/*.ts",
+    "dev.ts"
+  ]
 }

@@ -1,0 +1,106 @@
+import type { MessageEvent, WebSocket } from 'miniflare'
+
+import type { ServerMessage } from '../../shared/cursors'
+
+import { readBuildOutput } from '@cloudflare/build-output-utils'
+import { Miniflare, MiniflareWorkerConfigSchema } from 'miniflare'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const production = 'https://waypoint.reduxjs.org'
+const branch = 'https://live-cursors-redux-waypoint.timdorr.workers.dev'
+const deployment = 'https://88a79edb-redux-waypoint.timdorr.workers.dev'
+
+/** Read the deployment manifest just as cf does, then give workerd the bytes of every packaged module. */
+async function packagedWorker() {
+  const { rootConfig, workers } = await readBuildOutput(join(import.meta.dirname, '../../app/dist'))
+  const { config, bundleDir, assetsDir } = workers.default
+  const preview = rootConfig.buildContext.isPreview
+  const { manifest } = config
+  assert.ok(manifest && bundleDir && assetsDir)
+  assert.equal(config.name, 'redux-waypoint')
+  assert.equal(config.env, undefined)
+  assert.deepEqual(config.domains, preview ? undefined : ['waypoint.reduxjs.org'])
+  assert.deepEqual(config.exports?.CursorRoom, { type: 'durable-object', storage: 'sqlite' })
+
+  const files = Object.entries(manifest.modules).map(([name, { type }]) => {
+    const contents = readFileSync(join(bundleDir, name))
+    return [name, { type, contents }] as const
+  })
+  const workerConfig = MiniflareWorkerConfigSchema.parse({
+    ...config,
+    manifest: { mainModule: manifest.mainModule, modulesRoot: bundleDir, modules: Object.fromEntries(files) },
+    assets: { ...config.assets, directory: assetsDir, hasUserWorker: true },
+  })
+  const worker = new Miniflare({ cf: false, enableDevRegistry: false, workers: [{ config: workerConfig }] })
+
+  return { worker, preview }
+}
+
+async function message(socket: WebSocket): Promise<ServerMessage> {
+  const { data } = await new Promise<MessageEvent>((resolve) =>
+    socket.addEventListener('message', resolve, { once: true }),
+  )
+  assert.ok(typeof data === 'string')
+  return JSON.parse(data)
+}
+
+async function connect(worker: Miniflare, origin: string) {
+  const response = await worker.dispatchFetch(origin + '/cursors/home', {
+    headers: { Upgrade: 'websocket', Origin: origin },
+    cf: { country: 'GB' },
+  })
+  assert.equal(response.status, 101)
+  const socket = response.webSocket
+  assert.ok(socket)
+
+  const initial = message(socket)
+  socket.accept()
+  const snapshot = await initial
+  assert.equal(snapshot.type, 'snapshot')
+  return { socket, snapshot }
+}
+
+test('the packaged website serves Waypoint, static docs and the cursor room', { timeout: 30_000 }, async (t) => {
+  const { worker, preview } = await packagedWorker()
+  t.after(() => worker.dispose())
+  const origin = preview ? branch : production
+
+  const home = await worker.dispatchFetch(origin + '/', { headers: { Cookie: 'waypoint-theme=dark' } })
+  assert.equal(home.status, 200)
+  const html = await home.text()
+  assert.match(html, /<html [^>]*data-theme="dark"/)
+  assert.match(html, /Powered by Redux/)
+
+  const docs = await worker.dispatchFetch(origin + '/docs/getting-started/introduction/')
+  assert.equal(docs.status, 200)
+  assert.match(await docs.text(), /<title>Introduction \| Redux Waypoint/)
+
+  const denied = await worker.dispatchFetch(origin + '/cursors/home', {
+    headers: { Upgrade: 'websocket', Origin: preview ? production : branch },
+  })
+  assert.equal(denied.status, 403)
+
+  const first = await connect(worker, origin)
+  assert.equal(first.snapshot.cursors.length, 1)
+  assert.equal(first.snapshot.cursors[0]?.country, 'GB')
+
+  // Waking the object must recover the first visitor from the socket attachment.
+  await worker.unsafeEvictDurableObject('redux-waypoint', 'CursorRoom', { name: 'home', webSockets: 'hibernate' })
+  const joined = message(first.socket)
+  const second = await connect(worker, preview ? deployment : production)
+  assert.notEqual(first.snapshot.id, second.snapshot.id)
+  assert.deepEqual(second.snapshot.cursors[0], first.snapshot.cursors[0])
+  assert.deepEqual(await joined, { type: 'join', cursor: second.snapshot.cursors[1] })
+
+  const moved = message(second.socket)
+  first.socket.send(JSON.stringify({ type: 'move', x: 0.25, y: 0.8 }))
+  assert.deepEqual(await moved, { type: 'positions', positions: [{ id: first.snapshot.id, x: 0.25, y: 0.8 }] })
+
+  const left = message(second.socket)
+  first.socket.close()
+  assert.deepEqual(await left, { type: 'leave', id: first.snapshot.id })
+  second.socket.close()
+})

@@ -7,9 +7,6 @@
     "build:packages": "pnpm --filter \"./packages/*\" -r run build",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "clean": "pnpm -r run clean",
-    "cursors:build": "pnpm --filter redux-waypoint-cursors run build",
-    "cursors:deploy": "pnpm --filter redux-waypoint-cursors run deploy",
-    "cursors:dev": "pnpm --filter redux-waypoint-cursors run dev",
     "docs:build": "pnpm --filter waypoint-docs build",
     "docs:dev": "pnpm --filter waypoint-docs dev",
     "docs:preview": "pnpm --filter waypoint-docs preview",
@@ -34,7 +31,8 @@
     "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck",
     "worker:build": "pnpm build:packages && pnpm docs:build && pnpm --filter waypoint-website build:worker",
     "worker:deploy": "cd website/app/dist && npx --yes cf deploy --prebuilt",
-    "worker:preview": "cd website/app/dist && npx --yes cf previews deploy --prebuilt"
+    "worker:preview": "cd website/app/dist && npx --yes cf previews deploy --prebuilt",
+    "worker:test": "pnpm --filter waypoint-website-worker test:worker"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",

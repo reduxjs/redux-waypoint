@@ -1,14 +1,7 @@
-import { defineConfig, exports, triggers } from 'cf/config'
+import { defineConfig } from 'cf/config'
 
+import { worker } from '../app/worker.config.ts'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
-export default defineConfig({
-  worker: {
-    name: 'redux-waypoint-cursors',
-    entrypoint,
-    compatibilityDate: '2026-12-17',
-    workersDev: false,
-    exports: { CursorRoom: exports.durableObject({ storage: 'sqlite' }) },
-    triggers: [triggers.fetch({ pattern: 'waypoint.reduxjs.org/cursors/*', zone: 'reduxjs.org' })],
-  },
-})
+// Local workerd and its generated types. Production and previews are packaged by the website.
+export default defineConfig({ worker: { ...worker, entrypoint } })
