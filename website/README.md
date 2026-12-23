@@ -164,8 +164,13 @@ deploy only. This also replaces any active traffic split.
 
 Check [the homepage](https://waypoint.reduxjs.org/), [Getting Started](https://waypoint.reduxjs.org/docs/getting-started/introduction/)
 and [the tutorial](https://waypoint.reduxjs.org/docs/tutorial/). Confirm the theme survives a reload
-and the tutorial starter ZIP downloads. To roll back, select the previous version in the Worker's
-Deployments tab.
+and the tutorial starter ZIP downloads.
+
+For ordinary rollbacks, select the previous version in the Worker's **Deployments** tab.
+Cloudflare [blocks rollbacks across Durable Object class lifecycle changes](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#bindings),
+including the first deployment that creates `CursorRoom`. To recover from that deployment,
+deploy a corrective version that disables or reverts cursor sharing while retaining the
+`CursorRoom` class, its named export and its declaration in [worker.config.ts](app/worker.config.ts).
 
 ## Branch previews
 
