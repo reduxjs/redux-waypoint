@@ -638,7 +638,7 @@ test('the application middleware module must export middleware', async () => {
 
 /** Decode the built RSC entry's reference through the generated SSR manifest. A reference-shaped value alone
  * cannot tell us whether React can find and execute the forwarded view in the production output. */
-test('the production build resolves a view and runs middleware forwarded by another route', async () => {
+test('the production build resolves forwarded exports and gives each server entry a distinct source map', async () => {
   const artifacts = fileURLToPath(new URL('../.artifacts/', import.meta.url))
   await mkdir(artifacts, { recursive: true })
   const directory = await mkdtemp(join(artifacts, 'forwarded-'))
@@ -651,6 +651,10 @@ test('the production build resolves a view and runs middleware forwarded by anot
       resolve: { alias: sourceAliases },
       plugins: [waypoint({ routes })],
       build: { outDir: directory },
+      environments: {
+        rsc: { build: { sourcemap: true } },
+        ssr: { build: { sourcemap: true } },
+      },
     })
 
     await builder.buildApp()
@@ -667,6 +671,14 @@ test('the production build resolves a view and runs middleware forwarded by anot
       new Request('https://example.test/forwarded/42', { headers: { 'x-waypoint-middleware-only': '1' } }),
     )
     expect(denied.status).toBe(403)
+
+    // Cloudflare can resolve stack frames by basename even when the modules live in separate directories.
+    const serverEntries = { rsc: 'index.js', ssr: 'render.js' }
+    for (const [environment, file] of Object.entries(serverEntries)) {
+      const entry = join(directory, environment, file)
+      expect(await readFile(entry, 'utf8')).toContain(`//# sourceMappingURL=${file}.map`)
+      expect(JSON.parse(await readFile(entry + '.map', 'utf8')).file).toBe(file)
+    }
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 3 })
   }

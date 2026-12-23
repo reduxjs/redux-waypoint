@@ -7,9 +7,12 @@ import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from '
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
-  ssr: 'virtual:waypoint/entry-ssr',
   client: 'virtual:waypoint/entry-browser',
 } as const
+
+// plugin-rsc names each entry above "index". Give SSR its own input name so Cloudflare can
+// distinguish the two server source maps by filename, even without their directory paths.
+export const ssrInput = { render: 'virtual:waypoint/entry-ssr' } as const
 
 /** Import the app's store factory, or use `defineStore()` when the app didn't configure one. */
 function generateStoreImport(file: string | undefined) {
@@ -90,7 +93,7 @@ function rscEntry(
     `const views = new Map([${viewEntries.join(', ')}])`,
     `const componentModules = new Map([${componentEntries.join(', ')}])`,
     'async function renderHtml(flight, options) {',
-    "  const { renderDocument } = await import.meta.viteRsc.loadModule('ssr', 'index')",
+    "  const { renderDocument } = await import.meta.viteRsc.loadModule('ssr', 'render')",
     '  return renderDocument(flight, options)',
     '}',
     'export default createFlightHandler({',
@@ -127,7 +130,7 @@ export function generateEntries(
 
   return new Map([
     ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport, components)],
-    ['\0' + entries.ssr, ssrEntry(storeImport)],
+    ['\0' + ssrInput.render, ssrEntry(storeImport)],
     ['\0' + entries.client, browserEntry(storeImport)],
   ])
 }
