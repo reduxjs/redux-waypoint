@@ -5,9 +5,9 @@
   "scripts": {
     "build": "vite build --configLoader runner",
     "build:worker": "vite build --configLoader runner --mode cloudflare",
-    "dev": "vite --configLoader runner",
+    "dev": "node dev.ts",
     "start": "waypoint-server",
-    "test:browser": "node --test test/blog.browser.ts",
+    "test:browser": "node --test test/blog.browser.ts test/cursors.browser.ts",
     "typecheck": "tsc -b"
   },
   "dependencies": {

@@ -1,0 +1,199 @@
+/* The local subset covers just the eight choices on systems without an emoji font. */
+@font-face {
+  font-family: 'Cursor Emoji';
+  src:
+    local('Apple Color Emoji'),
+    local('Segoe UI Emoji'),
+    local('Noto Color Emoji'),
+    url('../../../shared/fonts/noto-color-emoji-cursors.woff2') format('woff2');
+  unicode-range: U+1F30E, U+1F408, U+1F419, U+1F47B, U+1F680, U+1F916, U+1F986, U+1F9ED;
+  font-display: swap;
+}
+
+.cursor-state {
+  /* Reserve all five rows so a visitor arriving or leaving doesn't move the page. */
+  min-height: 18.75rem;
+  border-top: 1px solid var(--grid);
+  padding: 1rem var(--inset);
+
+  h3 {
+    color: var(--accent);
+    font: inherit;
+    letter-spacing: 0;
+  }
+
+  table {
+    margin-top: 0.6rem;
+    border-collapse: collapse;
+    width: 100%;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th {
+    font: 500 0.875rem var(--font-body);
+    color: var(--muted);
+  }
+
+  th,
+  td {
+    height: 2.35rem;
+    border-bottom: 1px solid var(--grid);
+  }
+
+  :is(th, td):nth-last-child(-n + 2) {
+    text-align: right;
+    width: 19%;
+  }
+
+  td:first-child {
+    font-family: 'Cursor Emoji', var(--font-body);
+    font-size: 1.1rem;
+    width: 10%;
+  }
+
+  td:nth-child(2) {
+    width: 34%;
+  }
+
+  strong {
+    margin-left: 0.5em;
+    background: var(--tint);
+    color: var(--accent);
+    padding: 0.15em 0.4em;
+    font: 600 0.75rem var(--font-body);
+    border-radius: 0.25rem;
+  }
+
+  @media (width < 24rem) {
+    font-size: 0.75rem;
+    th {
+      font-size: 0.75rem;
+    }
+    strong {
+      padding: 0;
+      background: none;
+    }
+  }
+}
+
+.cursor-message {
+  font: 1rem/1.5 var(--font-body);
+  color: var(--muted);
+  text-align: center;
+  padding: 3rem 1rem;
+}
+
+/* Leave the footer links above the toolbar, with the same page height whether sharing is on or off. */
+html:has(#redux) {
+  scroll-padding-bottom: 5.5rem;
+
+  .colophon {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+.cursor-tools {
+  --edge: max(1rem, env(safe-area-inset-right));
+  --bottom: max(1rem, env(safe-area-inset-bottom));
+  --button: 2.25rem;
+  position: fixed;
+  z-index: 6;
+  bottom: var(--bottom);
+  right: var(--edge);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  font:
+    600 0.9375rem/1.35 'Cursor Emoji',
+    var(--font-body);
+
+  &,
+  .cursor-emojis {
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--grid);
+    border-radius: 0.8rem;
+    box-shadow:
+      0 3px 18px #261b3d20,
+      0 1px 3px #261b3d12;
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: var(--button);
+    min-height: var(--button);
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    font: inherit;
+    color: var(--muted);
+    cursor: pointer;
+
+    &:hover,
+    &[aria-pressed='true'] {
+      background: var(--tint);
+      color: var(--ink);
+    }
+
+    &[aria-pressed='true'] {
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+  }
+
+  .cursor-toggle {
+    padding-inline: 0.6rem;
+    color: var(--accent);
+
+    &[aria-expanded='true'] svg:last-child {
+      transform: rotate(180deg);
+    }
+  }
+
+  .cursor-sharing {
+    padding-inline: 0.7rem;
+    background: var(--tint);
+    color: var(--accent);
+
+    &:hover {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
+
+  .cursor-emojis {
+    display: flex;
+    font-size: 1.125rem;
+    box-shadow: none;
+    border: none;
+    gap: 0.125rem;
+  }
+
+  @media (width < 46rem), (pointer: coarse) {
+    --button: 2.75rem;
+
+    .cursor-emojis {
+      position: absolute;
+      bottom: calc(100% + 0.5rem);
+      right: 0;
+      padding: 0.3rem;
+      box-shadow: 0 3px 18px #261b3d20;
+      border: 1px solid var(--grid);
+    }
+  }
+
+  @media (width < 27rem) {
+    .cursor-toggle span {
+      display: none;
+    }
+
+    .cursor-emojis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+    }
+  }
+}

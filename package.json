@@ -31,7 +31,8 @@
     "website:typecheck": "pnpm build:packages --logLevel error && pnpm --filter waypoint-website typecheck",
     "worker:build": "pnpm build:packages && pnpm docs:build && pnpm --filter waypoint-website build:worker",
     "worker:deploy": "cd website/app/dist && npx --yes cf deploy --prebuilt",
-    "worker:preview": "cd website/app/dist && npx --yes cf previews deploy --prebuilt"
+    "worker:preview": "cd website/app/dist && npx --yes cf previews deploy --prebuilt",
+    "worker:test": "pnpm --filter waypoint-website-worker test:worker"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",

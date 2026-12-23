@@ -34,6 +34,12 @@
         "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
       }
+    },
+    "./handler": {
+      "import": {
+        "types": "./dist/handler.d.mts",
+        "default": "./dist/handler.mjs"
+      }
     }
   },
   "publishConfig": {
@@ -41,13 +47,17 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsdown --config ../../tsdown.config.ts",
+    "build": "tsc -b config && tsdown",
     "clean": "git clean -fdX .",
-    "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz",
-    "typecheck": "tsc -p tsconfig.json"
+    "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && node test/packed.ts",
+    "typecheck": "tsc -b"
   },
   "devDependencies": {
+    "@cloudflare/build-output-utils": "catalog:",
+    "@cloudflare/config": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
     "@types/node": "catalog:",
+    "typescript": "catalog:",
     "vite": "catalog:"
   },
   "peerDependencies": {

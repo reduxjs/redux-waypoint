@@ -3,6 +3,7 @@
 @import './components/walkthrough/walkthrough.css';
 @import './components/actions/actions.css';
 @import './components/rendering/rendering.css';
+@import './components/cursors/cursors.css';
 @import './blog/blog.css';
 
 body {
@@ -381,76 +382,6 @@ p code,
   }
 }
 
-.store {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4rem 1.5rem;
-  position: relative;
-  color: var(--ink);
-  text-align: center;
-  font-size: 1rem;
-  padding: 2.5rem 5%;
-
-  strong {
-    grid-column: 1 / -1;
-    justify-self: center;
-    background: var(--accent);
-    color: var(--on-accent);
-    padding: 0.9rem 2rem;
-    font-size: 1.25rem;
-    border-radius: 0.25rem;
-    position: relative;
-
-    &::after {
-      content: '';
-      position: absolute;
-      left: 50%;
-      top: 100%;
-      height: 2rem;
-      border-left: 2px solid var(--accent);
-    }
-  }
-
-  div {
-    position: relative;
-    background: var(--surface);
-    border: 1px solid var(--accent);
-    border-radius: 0.25rem;
-
-    &::before {
-      position: absolute;
-      content: '';
-      bottom: 100%;
-      left: 50%;
-      width: calc(50% + 0.85rem);
-      height: 2rem;
-      border-top: 2px solid var(--accent);
-      border-left: 2px solid var(--accent);
-      border-radius: 0.6rem 0 0;
-    }
-
-    &:last-child::before {
-      left: auto;
-      right: 50%;
-      transform: scaleX(-1);
-    }
-  }
-
-  h3,
-  p {
-    padding: 0.8rem 0.3rem;
-    margin: 0;
-  }
-
-  h3 {
-    background: var(--tint);
-  }
-
-  p + p {
-    border-top: 1px solid var(--grid);
-  }
-}
-
 /* Feature index and footer */
 
 .features {
@@ -645,14 +576,6 @@ footer {
     border-radius: 0;
     --inset: var(--gutter);
     font-size: 0.8125rem;
-  }
-
-  .store {
-    padding: 0;
-    font-size: 0.875rem;
-    h3 {
-      font-size: 1rem;
-    }
   }
 
   .features dl {

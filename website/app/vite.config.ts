@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 import { compilePost } from './blog/compile'
+import { worker } from './worker.config'
 
 // Managed modules cannot be imported as raw assets. Only the RSC highlighter needs this excerpt.
 const reviews = readFileSync(new URL('./components/rendering/Reviews.tsx', import.meta.url), 'utf8')
@@ -25,6 +26,7 @@ export default defineConfig(({ mode }) => {
         build: { sourcemap: productionWorker },
       },
       ssr: { build: { sourcemap: productionWorker } },
+      ...(mode === 'cloudflare' && { cloudflare: { build: { sourcemap: productionWorker } } }),
     },
     resolve: { alias: { '@blog': blog } },
     publicDir: '../shared/public',
@@ -52,7 +54,8 @@ export default defineConfig(({ mode }) => {
       },
       mode === 'cloudflare' &&
         cloudflare({
-          name: 'redux-waypoint',
+          ...worker,
+          entrypoint: '../cursors/src/index.ts',
           domains: ['waypoint.reduxjs.org'],
           preview,
           previewUrls: true,

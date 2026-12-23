@@ -6,6 +6,7 @@ import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import { codeStyle } from '../highlight'
 import books from '../snippets/books.tsx?raw'
 import unread from '../snippets/unread.tsx?raw'
+import store from '../store.ts?raw'
 import experiment from './rendering/ReviewExperiment.tsx?raw'
 import server from './rendering/reviews.server.ts?raw'
 
@@ -147,4 +148,10 @@ export function RenderingCode() {
       <div dangerouslySetInnerHTML={{ __html: view }} />
     </div>
   )
+}
+
+const registration = highlight(excerpt(store), 'tsx')
+
+export function StoreCode() {
+  return <div dangerouslySetInnerHTML={{ __html: registration }} />
 }

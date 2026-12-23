@@ -2,11 +2,13 @@ import type { RouteProps } from '@reduxjs/waypoint'
 
 import { siteName } from '../../shared/metadata'
 import ActionDemo from '../components/actions/ActionDemo.server'
+import { StoreCode } from '../components/Code.server'
+import CursorDemo from '../components/cursors/CursorDemo'
+import CursorTools from '../components/cursors/CursorTools'
 import LoaderDemo from '../components/loader/LoaderDemo.server'
 import MapIllustration from '../components/MapIllustration.server'
 import Metadata from '../components/Metadata.server'
 import RenderingDemo from '../components/rendering/RenderingDemo.server'
-import StoreDiagram from '../components/StoreDiagram.server'
 import { features, learn, topics } from '../links'
 
 type Module = typeof import('./home.server')
@@ -109,18 +111,32 @@ export default function Home({ data }: RouteProps<Module>) {
           <div>
             <h2>Powered by Redux</h2>
             <p>
-              Waypoint creates a Redux store to manage navigation and route data. You can use that same store for your
-              own application state.
+              Waypoint creates a Redux store for routing and data management. The cursors you see moving around this
+              page come from a Redux Toolkit slice we added to that same store.
             </p>
             <p>
-              For example, a “Recently viewed” sidebar can follow readers from page to page. Add a Redux Toolkit slice
-              that keeps the most recent books they opened.
+              Waypoint picks up <code>store.ts</code> automatically. Each time the server sends a batch of positions,
+              one action updates the <code>cursors</code> slice.
             </p>
           </div>
-          <StoreDiagram />
+          <figure className="listing cursor-demo">
+            <figcaption>store.ts</figcaption>
+            <StoreCode />
+            <CursorDemo />
+          </figure>
           <div>
-            <p>Dispatch an action when a reader opens a book, then use a selector to read the list in the sidebar.</p>
-            <p>If multiple pages need the same data from an API, you can share cached results with RTK Query.</p>
+            <p>
+              Move your mouse or change your emoji. Even if you’re here alone, you can watch your row update. The
+              coordinates run from 0 to 1 across the whole page.
+            </p>
+            <p>
+              This table shows up to five visitors. Open Redux DevTools to inspect the full slice and the{' '}
+              <code>cursors/positionsReceived</code> actions.
+            </p>
+            <p>
+              Other visitors can see your pointer, emoji and country code when available. Choose{' '}
+              <strong>Stop sharing</strong> to disconnect.
+            </p>
             <a href={topics.redux}>Explore Redux integration →</a>
           </div>
         </section>
@@ -139,6 +155,7 @@ export default function Home({ data }: RouteProps<Module>) {
           ))}
         </dl>
       </section>
+      <CursorTools />
     </>
   )
 }

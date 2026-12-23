@@ -1,0 +1,20 @@
+{
+  "name": "waypoint-website-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:worker": "node --test test/packaged.browser.ts",
+    "typecheck": "cf workers types && tsc && tsc -p tsconfig.node.json"
+  },
+  "devDependencies": {
+    "@cloudflare/build-output-utils": "catalog:",
+    "@cloudflare/vite-plugin": "catalog:",
+    "@reduxjs/waypoint-cloudflare": "workspace:*",
+    "@types/node": "catalog:",
+    "cf": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
