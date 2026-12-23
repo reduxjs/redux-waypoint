@@ -23,8 +23,10 @@ const emojiKey = 'waypoint:cursor-emoji'
 const sharingKey = 'waypoint:share-cursor'
 const disclosure = 'Other visitors can see your pointer position, emoji and country code when available.'
 
-// Keep an opt-out through client-side navigation even if the browser blocks storage.
-let sharing = true
+// A full storage area can still return stale values after a failed write.
+let sharing: boolean | undefined
+let storedSharing: string | null | undefined
+let selectedEmoji: Emoji | undefined
 
 export default function CursorTools() {
   const [initialPointer, setInitialPointer] = useState<Point>()
@@ -37,16 +39,23 @@ export default function CursorTools() {
 
   useEffect(() => {
     try {
-      sharing = localStorage.getItem(sharingKey) !== 'off'
+      const current = localStorage.getItem(sharingKey)
+      const changedWhileAway = storedSharing !== undefined && current !== storedSharing
+      if (sharing === undefined || changedWhileAway) sharing = current !== 'off'
+      storedSharing = current
+
+      // Each window can keep its own emoji even when they share a browser profile.
       const saved = localStorage.getItem(emojiKey)
-      if (isEmoji(saved)) setEmoji(saved)
+      if (isEmoji(saved)) selectedEmoji ??= saved
     } catch {
       // Use this document's preferences when storage is unavailable.
     }
-    setEnabled(sharing)
+    setEnabled(sharing ?? true)
+    setEmoji(selectedEmoji ?? emojis[0])
 
     function syncSharing(event: StorageEvent) {
       if (event.key !== sharingKey) return
+      storedSharing = event.newValue
       sharing = event.newValue !== 'off'
       setInitialPointer(undefined)
       setEnabled(sharing)
@@ -68,13 +77,16 @@ export default function CursorTools() {
     setInitialPointer(pointer)
     setEnabled(value)
     try {
-      localStorage.setItem(sharingKey, value ? 'on' : 'off')
+      const next = value ? 'on' : 'off'
+      localStorage.setItem(sharingKey, next)
+      storedSharing = next
     } catch {
       // The in-memory preference still applies.
     }
   }
 
   function choose(value: Emoji) {
+    selectedEmoji = value
     setEmoji(value)
     try {
       localStorage.setItem(emojiKey, value)

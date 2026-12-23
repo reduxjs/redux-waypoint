@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test'
 import type { Page } from 'playwright-core'
 
 import assert from 'node:assert/strict'
@@ -37,13 +38,18 @@ async function checkPosition(sender: Page, receiver: Page, id: string) {
   })()`)
 }
 
-test('two homepage visitors share cursors through the local Worker', async (t) => {
+async function startBrowser(t: TestContext) {
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
   const server = await startDevServers()
   t.after(() => server.close())
 
   const context = await browser.newContext({ baseURL: server.url })
+  return { context, server }
+}
+
+test('two homepage visitors share cursors through the local Worker', async (t) => {
+  const { context, server } = await startBrowser(t)
   const errors: string[] = []
   const connections: string[] = []
 
@@ -138,4 +144,63 @@ test('two homepage visitors share cursors through the local Worker', async (t) =
   assert.notEqual(await selfId(receiver), second)
   assert.equal(connections.length, before + 1)
   assert.deepEqual(errors, [])
+})
+
+test('an opt-out and emoji survive navigation when storage is readable but full', async (t) => {
+  const { context } = await startBrowser(t)
+  const page = await context.newPage()
+  let connections = 0
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname === '/cursors/home') connections++
+  })
+
+  const stop = page.getByRole('button', { name: 'Stop sharing' })
+  const resume = page.getByRole('button', { name: 'Share my cursor' })
+  const self = page.locator('tr[data-self]')
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Duck' }).click()
+  await self.filter({ hasText: '🦆' }).waitFor()
+
+  await page.evaluate(`
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('waypoint:')) throw new DOMException('Storage full', 'QuotaExceededError')
+      write.call(this, key, value)
+    }
+    window.restoreWrites = () => { Storage.prototype.setItem = write }
+  `)
+  await page.getByRole('button', { name: 'Rocket' }).click()
+  await stop.click()
+  await resume.waitFor()
+
+  const blog = page.getByRole('link', { name: 'Blog', exact: true })
+  await blog.click()
+  await page.waitForURL('/blog')
+  await page.goBack()
+  await page.getByRole('group', { name: 'Multiplayer cursors' }).waitFor()
+  assert.ok(await resume.isVisible())
+  assert.equal(connections, 1)
+
+  // A change from another window while the toolbar is unmounted still applies.
+  const other = await context.newPage()
+  await other.goto('/')
+  await other.locator('tr[data-self]').filter({ hasText: '🦆' }).waitFor()
+  await blog.click()
+  await page.waitForURL('/blog')
+  await other.getByRole('button', { name: 'Stop sharing' }).click()
+  await other.getByRole('button', { name: 'Share my cursor' }).click()
+  await page.goBack()
+  await self.filter({ hasText: '🚀' }).waitFor()
+  assert.equal(connections, 2)
+
+  // Once writes succeed, the new choices also survive a full reload.
+  await page.evaluate('window.restoreWrites()')
+  await page.getByRole('button', { name: 'Cat' }).click()
+  await stop.click()
+  await other.getByRole('button', { name: 'Share my cursor' }).waitFor()
+  await page.reload()
+  await resume.waitFor()
+  assert.equal(connections, 2)
+  await resume.click()
+  await self.filter({ hasText: '🐈' }).waitFor()
 })
