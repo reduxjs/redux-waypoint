@@ -27,7 +27,13 @@ export function nextSteps(directory: string, manager: PackageManager, installed:
 // Ask Git about the nearest existing parent before creating a directory or prompting to initialize it.
 export function inRepository(root: string) {
   let cwd = root
-  while (!existsSync(cwd)) cwd = dirname(cwd)
+  while (!existsSync(cwd)) {
+    const parent = dirname(cwd)
+    if (parent === cwd) {
+      throw new Error(`Cannot access "${root}". Check that the drive or network share is available.`)
+    }
+    cwd = parent
+  }
 
   try {
     execFileSync('git', ['rev-parse', '--git-dir'], { cwd, stdio: 'pipe' })

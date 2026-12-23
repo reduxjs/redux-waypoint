@@ -85,6 +85,27 @@ test('initializes Git without staging or committing files', () => {
   expect(spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status).not.toBe(0)
 })
 
+test('stops before creating files when even the filesystem root is unavailable', () => {
+  const { cwd, run } = fixture()
+  const result = run(['missing/app', '--yes', '--no-install'], {
+    NODE_OPTIONS: '--import=' + new URL('./unavailable-root.ts', import.meta.url).href,
+  })
+
+  expect(result.status).toBe(1)
+  expect(result.output).toContain('Cannot access')
+  expect(result.output).toContain(join('missing', 'app'))
+  expect(readdirSync(cwd)).toEqual([])
+})
+
+test('creates missing parents even when Git is unavailable', () => {
+  const { cwd, run } = fixture()
+  const result = run(['new/packages/app', '--yes', '--no-install'], { PATH: cwd })
+
+  expect(result.status, result.output).toBe(0)
+  expect(result.output).toContain('Could not initialize Git')
+  expect(existsSync(join(cwd, 'new/packages/app/package.json'))).toBe(true)
+})
+
 test('protects existing content even with --yes', () => {
   const { cwd, run } = fixture()
   const file = join(cwd, 'package.json')
