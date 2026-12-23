@@ -6,7 +6,7 @@
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["components", "routes", "snippets", "*.ts"],
-  "exclude": ["vite.config.ts", "routes.ts", "*.server.ts"],
+  "include": ["components", "routes", "snippets", "*.ts", "test/cursors"],
+  "exclude": ["vite.config.ts", "routes.ts", "*.server.ts", "dev.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

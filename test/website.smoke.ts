@@ -116,6 +116,15 @@ function checkExamples(html: string) {
     [choices[2]],
   )
   assert.doesNotMatch(rendering, /class="review-list"|class="playback"/)
+
+  const redux = html.split('<section id="redux">')[1]?.split('</section>')[0]
+  assert.ok(redux)
+  const registration = redux.match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/)?.[1]?.replace(/<[^>]+>/g, '')
+  assert.ok(registration)
+  assert.match(registration, /defineStore\(\{/)
+  assert.match(registration, /cursors: cursors\.reducer/)
+  assert.match(redux, /<table aria-label="Live cursor state">/)
+  assert.doesNotMatch(redux, /data-visitor/)
 }
 
 test('the reviews loader accepts only the offered delays, even on direct requests', async () => {
@@ -168,7 +177,11 @@ test('the homepage can refresh while the demo shows reviews', async () => {
 
     // The loader can succeed even when rendering fails. Only a successful refresh sends a state checkpoint.
     assert.match(flight, /Mira Chen/)
-    assert.ok(flight.includes('"state":{"waypoint":'), 'Expected a refresh checkpoint')
+    const checkpoint = flight.match(/^\w+:(\{"state":.*\})$/m)?.[1]
+    assert.ok(checkpoint, 'Expected a refresh checkpoint')
+    const { state } = JSON.parse(checkpoint)
+    assert.ok(state.waypoint)
+    assert.deepEqual(state.cursors, { status: 'off', id: null, byId: {} })
   })
 })
 
@@ -203,7 +216,7 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     assert.match(html, /<a href="\/blog">Blog<\/a>/)
     assert.match(html, /<html [^>]*data-theme="dark"/)
     assert.match(html, /Full-stack React, powered by Redux/)
-    assert.equal(html.match(/<pre\b/g)?.length, 8)
+    assert.equal(html.match(/<pre\b/g)?.length, 9)
     assert.match(html, /--shiki-light/)
     assert.match(html, /--shiki-dark/)
     assert.doesNotMatch(html, /localhost:4321|declare function/)

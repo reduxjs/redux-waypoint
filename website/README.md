@@ -21,11 +21,33 @@ so the browser loads a new document.
 The website commands build the local framework packages before starting Vite, building the
 site or checking types. Restart the dev server after changing a framework package.
 
+### Try live cursors
+
+`pnpm website:dev` starts the Waypoint app and the [cursor Worker](cursors/) together.
+[The dev server](app/dev.ts) proxies `/cursors/` to a local Cloudflare runtime on port 8788.
+Vite can choose another port if either one is busy. No Cloudflare login is needed. Ctrl+C stops both servers.
+
+Open <http://localhost:5173/> in two visible windows. Sharing starts automatically.
+Move the pointer, scroll and change your emoji. Under **Powered by Redux**, compare your row
+with `state.cursors.byId` in Redux DevTools. Other visitors see your pointer, emoji and country
+code when available. Country codes are blank locally.
+
+Choose **Stop sharing** to disconnect across windows or **Share my cursor** to rejoin.
+Only the sharing preference and emoji go in `localStorage`. Each connection gets a new ID.
+
+Run these checks from the repository root. The browser suite uses Chrome and starts its own servers.
+
+| Command                                       | Purpose                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm test website`                           | Check coordinates, Redux state, reconnects, protocol validation and batching.     |
+| `pnpm build:packages`                         | Prepare Waypoint for the browser tests.                                           |
+| `pnpm --filter waypoint-website test:browser` | Exercise two pages against the local Worker and check the built blog and preview. |
+
 ## Production build
 
 | Command                  | Purpose                                                                       |
 | ------------------------ | ----------------------------------------------------------------------------- |
-| `pnpm website:typecheck` | Check the browser and Node projects, including the three homepage excerpts.   |
+| `pnpm website:typecheck` | Check the browser and Node projects, including the homepage excerpts.         |
 | `pnpm website:build`     | Build the Waypoint server and client in `website/app/dist/`.                  |
 | `pnpm website:start`     | Serve the Waypoint site at <http://127.0.0.1:3000/> with `waypoint-server`.   |
 | `pnpm docs:build`        | Build the docs in `website/docs/dist/`.                                       |
@@ -60,7 +82,7 @@ Both route loaders [check the publication time](app/blog/posts.server.ts) on eac
 
 ### Homepage
 
-The homepage loader supplies the books for all three examples. The [loader animation](app/components/loader/animation.ts)
+The homepage loader supplies the books for the first three examples. The [loader animation](app/components/loader/animation.ts)
 traces each book into the reading list. The [action animation](app/components/actions/animation.ts) shows
 a form submission followed by automatic revalidation. Both reuse the server-rendered data and
 [playback controls](app/components/walkthrough/Walkthrough.tsx). Choosing a book or replaying a
@@ -73,6 +95,11 @@ Changing the selection configures the next request. **Reload reviews** increment
 input because Waypoint reuses results for equivalent inputs. Each explicit reload adds a cache
 entry for this page. Retry uses the failed request’s inputs. The timer measures from mounting
 the component to receiving its resolved view, including the selected delay.
+
+The last example shows the actual [store registration](app/store.ts). The [cursor slice](app/components/cursors/slice.ts)
+receives one action per batch of positions. The table shows your row and up to four others.
+The overlay interpolates up to 12 other pointers outside Redux. The [shared protocol](shared/cursors.ts)
+uses coordinates between 0 and 1 relative to the entire document.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
 declarations before `// Excerpt` or after `// End`. [Code](app/components/Code.server.tsx)
@@ -87,11 +114,32 @@ In [`app/site.css`](app/site.css), keep one font import alongside the [shared co
 - Option B uses `@import '../shared/plex.css';` for IBM Plex Sans and IBM Plex Mono. This is the default.
 - Option D uses `@import '../shared/source.css';` for Source Serif 4, Source Sans 3 and Source Code Pro.
 
-Vite includes only the selected family set. The [local fonts](shared/fonts/) are Latin WOFF2
+The selected [text fonts](shared/fonts/) are Latin WOFF2
 files from Fontsource under the SIL Open Font License. The sans and serif families use the
 variable weight files and code uses regular weight. Keep the accompanying licenses when
-updating the fonts. The [compass SVG](shared/public/redux-waypoint-compass.svg) is served
+updating the fonts. The cursor picker also includes an eight-character [Noto Color Emoji](https://fonts.google.com/noto/specimen/Noto+Color+Emoji)
+subset from Google Fonts for systems without emoji support. The [compass SVG](shared/public/redux-waypoint-compass.svg) is served
 unchanged from Vite’s public directory.
+
+## Deploy the cursor Worker
+
+Deploy `redux-waypoint-cursors` independently of the website. Use the repository root and
+production branch `main`. In Workers Builds use `pnpm cursors:build` and `pnpm cursors:deploy`
+as the build and deploy commands. Leave branch previews off for this Worker.
+
+| Command                         | Purpose                                                            |
+| ------------------------------- | ------------------------------------------------------------------ |
+| `pnpm cursors:dev`              | Run just the Worker with `cf dev` on port 8788.                    |
+| `pnpm cursors:build`            | Run `cf build` and write `website/cursors/.cloudflare/output/v1/`. |
+| `pnpm cursors:deploy --dry-run` | Check that build without uploading it.                             |
+| `pnpm cursors:deploy`           | Publish the existing build with `cf deploy --prebuilt`.            |
+
+[cloudflare.config.ts](cursors/cloudflare.config.ts) sets the route `waypoint.reduxjs.org/cursors/*`
+in the `reduxjs.org` zone, disables `workers.dev` and exports the SQLite-backed `CursorRoom`.
+The [Worker](cursors/src/index.ts) forwards WebSocket upgrades at `/cursors/home` to its own
+`ctx.exports.CursorRoom.getByName('home')`. No separate binding is needed. The room accepts up to
+64 connections. WebSocket attachments keep cursor metadata available across hibernation.
+The room writes no cursor data to storage. Website previews omit the sharing controls.
 
 ## Deploy waypoint.reduxjs.org
 

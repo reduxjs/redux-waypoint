@@ -109,6 +109,8 @@ The chapter covers \`"use client"\` and \`"use server"\`.
     })
 
     await page.goto('/')
+    assert.equal(await page.getByRole('group', { name: 'Multiplayer cursors' }).count(), 0)
+    await page.getByText('Live cursors are off in previews.').waitFor()
     await page.getByLabel('Color theme').selectOption('dark')
     await page.locator('html[data-theme="dark"]').waitFor()
 

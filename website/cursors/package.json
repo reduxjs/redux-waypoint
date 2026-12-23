@@ -1,0 +1,19 @@
+{
+  "name": "redux-waypoint-cursors",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cf build",
+    "deploy": "cf deploy --prebuilt",
+    "dev": "cf dev",
+    "typecheck": "cf workers types && tsc && tsc -p tsconfig.node.json"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "cf": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
