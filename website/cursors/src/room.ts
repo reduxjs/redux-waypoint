@@ -97,13 +97,22 @@ export class CursorRoom extends DurableObject {
     socket.serializeAttachment(session.visitor)
   }
 
-  webSocketClose(socket: WebSocket) {
+  webSocketClose(socket: WebSocket, code: number, reason: string) {
     this.leave(socket)
+
+    // Hibernatable sockets require an explicit reply. A 1006 disconnect has no Close frame to acknowledge.
+    if (code === 1006 || socket.readyState === WebSocket.CLOSED) return
+
+    if (code >= 1000 && code < 5000 && ![1004, 1005, 1015].includes(code)) {
+      socket.close(code, reason)
+    } else {
+      socket.close()
+    }
   }
 
   webSocketError(socket: WebSocket) {
     this.leave(socket)
-    socket.close()
+    if (socket.readyState === WebSocket.OPEN) socket.close()
   }
 
   private leave(socket: WebSocket) {

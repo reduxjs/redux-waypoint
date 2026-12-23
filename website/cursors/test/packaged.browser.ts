@@ -1,9 +1,9 @@
-import type { MessageEvent, WebSocket } from 'miniflare'
+import type { CloseEvent, MessageEvent } from 'miniflare'
 
 import type { ServerMessage } from '../../shared/cursors'
 
 import { readBuildOutput } from '@cloudflare/build-output-utils'
-import { Miniflare, MiniflareWorkerConfigSchema } from 'miniflare'
+import { Miniflare, MiniflareWorkerConfigSchema, WebSocket } from 'miniflare'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -45,6 +45,17 @@ async function message(socket: WebSocket): Promise<ServerMessage> {
   )
   assert.ok(typeof data === 'string')
   return JSON.parse(data)
+}
+
+async function disconnect(socket: WebSocket, code?: number, reason?: string) {
+  const reply = new Promise<CloseEvent>((resolve) => socket.addEventListener('close', resolve, { once: true }))
+  socket.close(code, reason)
+
+  const event = await reply
+  assert.equal(socket.readyState, WebSocket.READY_STATE_CLOSED)
+  // 1005 represents an empty Close frame and cannot itself be sent.
+  assert.equal(event.code, code ?? 1005)
+  assert.equal(event.reason, reason ?? '')
 }
 
 async function connect(worker: Miniflare, origin: string) {
@@ -99,8 +110,11 @@ test('the packaged website serves Waypoint, static docs and the cursor room', { 
   first.socket.send(JSON.stringify({ type: 'move', x: 0.25, y: 0.8 }))
   assert.deepEqual(await moved, { type: 'positions', positions: [{ id: first.snapshot.id, x: 0.25, y: 0.8 }] })
 
-  const left = message(second.socket)
-  first.socket.close()
-  assert.deepEqual(await left, { type: 'leave', id: first.snapshot.id })
-  second.socket.close()
+  await worker.unsafeEvictDurableObject('redux-waypoint', 'CursorRoom', { name: 'home', webSockets: 'hibernate' })
+  await t.test('an idle room acknowledges Close frames and notifies peers', { timeout: 3000 }, async () => {
+    const left = message(second.socket)
+    await disconnect(first.socket, 4000, 'Leaving the homepage')
+    assert.deepEqual(await left, { type: 'leave', id: first.snapshot.id })
+    await disconnect(second.socket)
+  })
 })
