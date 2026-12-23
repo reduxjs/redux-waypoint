@@ -246,6 +246,9 @@ export function applicationEntries(options: WaypointOptions) {
           },
         },
         resolve: { noExternal: true as const },
+        // Keep the core's client boundaries visible to `rsc`, and share one copy of its modules in `ssr`: forms look up
+        // actions that the runtime registers there. plugin-rsc excludes React packages it finds, but can miss the core.
+        optimizeDeps: { exclude: ['@reduxjs/waypoint'] },
       })
 
       return {
