@@ -1,5 +1,6 @@
-import type { ParsedBuildOutputWorkerConfig } from '@cloudflare/config'
 import type { Plugin, ViteBuilder } from 'vite'
+
+import type { WorkerConfig } from '../.artifacts/config/worker'
 
 import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -9,7 +10,7 @@ const workerDir = 'workers/default'
 const handlerImport = '@reduxjs/waypoint-cloudflare/handler'
 
 /** Cloudflare Build Output v1 settings. The adapter supplies the module inventory and runtime defaults. */
-export interface CloudflareOptions extends Omit<ParsedBuildOutputWorkerConfig, 'manifest' | 'compatibilityDate'> {
+export interface CloudflareOptions extends Omit<WorkerConfig, 'manifest' | 'compatibilityDate'> {
   /** Vite-root-relative Worker entry module. Defaults to forwarding every request to Waypoint. */
   entrypoint?: string
   /** Build for `cf previews deploy --prebuilt` instead of a production deployment. */
@@ -124,7 +125,7 @@ async function packageWorker(builder: ViteBuilder, options: CloudflareOptions) {
     assets: { htmlHandling: 'auto-trailing-slash', notFoundHandling: 'none', ...settings.assets },
     // Let cf discover the chunk filenames in bundle/ after Vite has hashed them.
     manifest: { type: 'partial', mainModule: 'worker.mjs', modules: {} },
-  } satisfies ParsedBuildOutputWorkerConfig
+  } satisfies WorkerConfig
 
   await writeFile(join(worker, 'worker.config.json'), JSON.stringify(config))
   await writeFile(join(output, 'config.json'), JSON.stringify({ buildContext: { isPreview: preview } }))
