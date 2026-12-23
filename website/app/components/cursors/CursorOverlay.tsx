@@ -11,7 +11,7 @@ import { normalize, project } from './geometry'
 import { selectRemoteIds } from './slice'
 import './overlay.css'
 
-function Pointer({ id, page }: { id: string; page: PageSize }) {
+function RemoteCursor({ id, page }: { id: string; page: PageSize }) {
   const cursor = useSelector((state: AppState) => state.cursors.byId[id])
   const pointer = useRef<HTMLDivElement>(null)
   const displayed = useRef<Point | null>(null)
@@ -54,19 +54,13 @@ function Pointer({ id, page }: { id: string; page: PageSize }) {
   if (!cursor) return null
 
   return (
-    <div ref={pointer} data-cursor={id} className="remote-pointer">
-      <svg width="21" height="25" viewBox="0 0 21 25">
-        <path
-          d="M1 1 20 13 12 14 16 21.5 11 24 7 16 2 21Z"
-          stroke="white"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-          fill={cursor.color}
-        />
-      </svg>
-      <span style={{ borderColor: cursor.color }} data-left={cursor.x > 0.75} data-above={cursor.y > 0.98}>
-        {cursor.emoji} {cursor.country}
-      </span>
+    <div ref={pointer} data-cursor={id} className="remote-cursor" style={{ color: cursor.color }}>
+      {cursor.emoji}
+      {cursor.country && (
+        <span style={{ backgroundColor: cursor.color }} data-left={cursor.x > 0.75} data-above={cursor.y > 0.98}>
+          {cursor.country}
+        </span>
+      )}
     </div>
   )
 }
@@ -139,7 +133,7 @@ export default function CursorOverlay({ emoji, initialPointer }: Props) {
     <div className="cursor-overlay" aria-hidden="true">
       <div ref={layer}>
         {ids.map((id) => (
-          <Pointer key={id} id={id} page={page} />
+          <RemoteCursor key={id} id={id} page={page} />
         ))}
       </div>
     </div>

@@ -26,15 +26,6 @@ const disclosure = 'Other visitors can see your pointer position, emoji and coun
 // Keep an opt-out through client-side navigation even if the browser blocks storage.
 let sharing = true
 
-function PointerIcon() {
-  return (
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M2 2 19 14 11 15 8 22Z" />
-      <path d="M13 1 23 8 18 9 17 12Z" opacity=".55" />
-    </svg>
-  )
-}
-
 export default function CursorTools() {
   const [initialPointer, setInitialPointer] = useState<Point>()
   // Check for an existing opt-out before mounting the socket, including during hydration.
@@ -110,7 +101,7 @@ export default function CursorTools() {
             title={disclosure}
             onClick={() => setExpanded(!expanded)}
           >
-            {expanded ? <PointerIcon /> : emoji}
+            {!expanded && emoji}
             <span>{label}</span>
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
               <path d="m2 8 4-4 4 4" stroke="currentColor" fill="none" strokeWidth="1.5" />
@@ -141,7 +132,6 @@ export default function CursorTools() {
             share(!enabled, !enabled && event.detail ? { x: event.clientX, y: event.clientY } : undefined)
           }
         >
-          {!enabled && <PointerIcon />}
           {enabled ? 'Stop sharing' : 'Share my cursor'}
         </button>
       </div>

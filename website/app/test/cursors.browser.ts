@@ -14,7 +14,7 @@ async function selfId(page: Page) {
   return id
 }
 
-/** Check both the Redux values and the pointer tip after it has caught up with the latest batch. */
+/** Check both the Redux values and the emoji center after it has caught up with the latest batch. */
 async function checkPosition(sender: Page, receiver: Page, id: string) {
   const { x, y } = await sender.evaluate<{ x: number; y: number }>(`({
     x: (scrollX + ${mouse.x}) / document.documentElement.scrollWidth,
@@ -30,10 +30,10 @@ async function checkPosition(sender: Page, receiver: Page, id: string) {
 
   await receiver.locator(`[data-cursor="${id}"]`).waitFor()
   await receiver.waitForFunction(`(() => {
-    const tip = document.querySelector('[data-cursor]').getBoundingClientRect()
+    const emoji = document.querySelector('[data-cursor]').getBoundingClientRect()
     const { scrollWidth, scrollHeight } = document.documentElement
-    return Math.abs(tip.x + scrollX - ${x} * scrollWidth) < 2 &&
-      Math.abs(tip.y + scrollY - ${y} * scrollHeight) < 2
+    return Math.abs(emoji.x + emoji.width / 2 + scrollX - ${x} * scrollWidth) < 2 &&
+      Math.abs(emoji.y + emoji.height / 2 + scrollY - ${y} * scrollHeight) < 2
   })()`)
 }
 
@@ -89,7 +89,10 @@ test('two homepage visitors share cursors through the local Worker', async (t) =
   const duck = sender.getByRole('button', { name: 'Duck' })
   await duck.click()
   assert.equal(await duck.getAttribute('aria-pressed'), 'true')
-  await receiver.locator(`[data-cursor="${first}"]`).filter({ hasText: '🦆' }).waitFor()
+  const remote = receiver.locator(`[data-cursor="${first}"]`).filter({ hasText: '🦆' })
+  await remote.waitFor()
+  assert.equal(await remote.textContent(), '🦆')
+  assert.equal(await remote.locator('svg').count(), 0)
   await receiver.locator(`tr[data-visitor="${first}"]`).filter({ hasText: '🦆' }).waitFor()
 
   await receiver.getByLabel('Color theme').selectOption('dark')
