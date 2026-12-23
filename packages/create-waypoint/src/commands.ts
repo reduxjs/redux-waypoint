@@ -1,7 +1,7 @@
 import { log } from '@clack/prompts'
 import { execSync, execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 /** npm can inherit a parent pnpm script's user agent. Prefer the executable that actually launched us. */
 export function packageManager(env: NodeJS.ProcessEnv) {
@@ -13,12 +13,29 @@ export function packageManager(env: NodeJS.ProcessEnv) {
 
 type PackageManager = ReturnType<typeof packageManager>
 
+function navigation(directory: string) {
+  const destination = resolve(directory)
+  const path = relative(process.cwd(), destination)
+  if (!path) return
+
+  const target = path.startsWith('-') ? `.${sep}${path}` : path
+  if (/^[\w./-]+$/.test(target)) return `cd ${target}`
+
+  if (process.platform === 'win32') {
+    // cmd needs /d to change drives. Even inside double quotes, cmd and PowerShell expand different characters.
+    if (isAbsolute(target) || !/^[\w.\\ '&()-]+$/.test(target)) {
+      return `Open a terminal in "${destination}" and run`
+    }
+    return `cd "${target}"`
+  }
+
+  return `cd '${target.replaceAll("'", "'\\''")}'`
+}
+
 export function nextSteps(directory: string, manager: PackageManager, installed: boolean) {
   const steps = []
-  if (resolve(directory) !== process.cwd()) {
-    const path = /^[\w./\\:-]+$/.test(directory) ? directory : `'${directory.replaceAll("'", "'\\''")}'`
-    steps.push(`cd ${path}`)
-  }
+  const move = navigation(directory)
+  if (move) steps.push(move)
   if (!installed) steps.push(`${manager} install`)
   steps.push(manager === 'pnpm' ? 'pnpm dev' : 'npm run dev')
   return steps.join('\n  ')

@@ -39,7 +39,8 @@ test('creates an installable Minimal project in an empty directory with spaces w
   mkdirSync(root)
   const { status, output } = run(['My App', '--no-install', '--no-git'])
   expect(status, output).toBe(0)
-  expect(output).toContain("cd 'My App'\n  pnpm install\n  pnpm dev")
+  const cd = process.platform === 'win32' ? 'cd "My App"' : "cd 'My App'"
+  expect(output).toContain(`${cd}\n  pnpm install\n  pnpm dev`)
   expect(readdirSync(root).sort()).toEqual([
     '.gitignore',
     'package.json',

@@ -1,7 +1,8 @@
 import { confirm, isCancel, text } from '@clack/prompts'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync, execSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -86,7 +87,43 @@ test('prints only the remaining commands for the invoking package manager', () =
   const npm = packageManager({ npm_config_user_agent: 'npm/11.1.0 node/v24.20.0 win32 x64' })
   const pnpm = packageManager({ npm_config_user_agent: 'pnpm/12.23.0 npm/? node/? linux x64' })
   expect(nextSteps('.', npm, true)).toBe('npm run dev')
-  expect(nextSteps('My App', npm, false)).toBe("cd 'My App'\n  npm install\n  npm run dev")
+  expect(nextSteps('my-app', npm, false)).toBe('cd my-app\n  npm install\n  npm run dev')
   expect(nextSteps('app', pnpm, true)).toBe('cd app\n  pnpm dev')
   expect(nextSteps('.', pnpm, false)).toBe('pnpm install\n  pnpm dev')
+})
+
+const windows = process.platform === 'win32'
+
+test.each([
+  'My App',
+  '-demo',
+  "Sam's App & Co",
+  join('parent', 'nested app'),
+  ...(windows ? [] : ['literal\\backslash', 'say "hello"', '$(echo expanded) `pwd` $HOME; *']),
+])('the suggested cd reaches %s in the system shell', (directory) => {
+  mkdirSync(directory, { recursive: true })
+  const [command] = nextSteps(directory, 'pnpm', true).split('\n')
+  const output = execSync(`${command} && ${windows ? 'cd' : 'pwd'}`, { encoding: 'utf8' })
+
+  expect(realpathSync(output.trim())).toBe(realpathSync(directory))
+})
+
+test.runIf(windows)('the same command works in PowerShell', () => {
+  const directory = "Sam's App & Co"
+  mkdirSync(directory)
+  const [command] = nextSteps(directory, 'npm', true).split('\n')
+  const output = execFileSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', `${command}; (Get-Location).Path`],
+    { encoding: 'utf8' },
+  )
+
+  expect(realpathSync(output.trim())).toBe(realpathSync(directory))
+})
+
+test.runIf(windows)('gives explicit directions for drive changes and paths expanded by either Windows shell', () => {
+  const otherDrive = process.cwd().toUpperCase().startsWith('C:') ? 'D:' : 'C:'
+  for (const directory of [otherDrive + '\\app', '%TEMP%', 'app!name!', '$project', 'app[1]', '`app']) {
+    expect(nextSteps(directory, 'pnpm', true)).toBe(`Open a terminal in "${resolve(directory)}" and run\n  pnpm dev`)
+  }
 })
