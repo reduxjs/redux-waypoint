@@ -105,7 +105,7 @@ test.each([
   const [command] = nextSteps(directory, 'pnpm', true).split('\n')
   const output = execSync(`${command} && ${windows ? 'cd' : 'pwd'}`, { encoding: 'utf8' })
 
-  expect(realpathSync(output.trim())).toBe(realpathSync(directory))
+  expect(realpathSync.native(output.trim())).toBe(realpathSync.native(directory))
 })
 
 test.runIf(windows)('the same command works in PowerShell', () => {
@@ -118,7 +118,8 @@ test.runIf(windows)('the same command works in PowerShell', () => {
     { encoding: 'utf8' },
   )
 
-  expect(realpathSync(output.trim())).toBe(realpathSync(directory))
+  // PowerShell can expand the 8.3 alias in the Windows temporary directory.
+  expect(realpathSync.native(output.trim())).toBe(realpathSync.native(directory))
 })
 
 test.runIf(windows)('gives explicit directions for drive changes and paths expanded by either Windows shell', () => {
