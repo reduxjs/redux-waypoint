@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 export const publishingRepository = 'reduxjs/redux-waypoint'
 
 export const packageNames = new Set([
+  '@reduxjs/create-waypoint',
   '@reduxjs/waypoint',
   '@reduxjs/waypoint-cloudflare',
   '@reduxjs/waypoint-node',

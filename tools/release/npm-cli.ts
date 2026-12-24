@@ -49,7 +49,7 @@ export async function verifyInstall(packages: Artifact[], temp: string) {
       throw new Error(`Unexpected install for ${pkg.name}@${pkg.version}.`)
     }
   }
-  summary('Verified a clean installation of all five packages from the public npm registry.')
+  summary(`Verified a clean installation of all ${packages.length} packages from the public npm registry.`)
 }
 
 /** Re-running only a failed upload would reuse the previous attempt's list of missing packages. */

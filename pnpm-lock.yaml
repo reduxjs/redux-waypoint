@@ -192,6 +192,9 @@ catalogs:
     '@astrojs/starlight':
       specifier: 0.43.3
       version: 0.43.3
+    '@clack/prompts':
+      specifier: 1.9.0
+      version: 1.9.0
     '@cloudflare/build-output-utils':
       specifier: 1.0.5
       version: 1.0.5
@@ -835,6 +838,31 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@24.19.2)(yaml@2.9.1)
+
+  packages/create-waypoint:
+    dependencies:
+      '@clack/prompts':
+        specifier: 'catalog:'
+        version: 1.9.0
+    devDependencies:
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../waypoint
+      '@reduxjs/waypoint-server':
+        specifier: workspace:*
+        version: link:../waypoint-server
+      '@reduxjs/waypoint-vite':
+        specifier: workspace:*
+        version: link:../waypoint-vite
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)(yaml@2.9.1)
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
   packages/waypoint:
     dependencies:

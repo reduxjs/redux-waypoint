@@ -14,7 +14,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --deny-warnings .",
-    "pack:check": "pnpm build && pnpm -r run pack:check && node --test packages/waypoint-server/test/distribution.smoke.ts",
+    "pack:check": "pnpm build && pnpm -r run pack:check && node --test packages/waypoint-server/test/distribution.smoke.ts packages/create-waypoint/test/distribution.smoke.ts",
     "release": "node tools/release/index.ts",
     "release:body": "node tools/release/body.ts",
     "release:check": "pnpm pack:check && node tools/release/plan.ts --dry-run && vitest run tools/release --typecheck.enabled=false",

@@ -13,7 +13,7 @@ import { packageVersion, readPackages } from './versions.ts'
 const dependencyFields = ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies'] as const
 
 interface Manifest extends Record<string, unknown> {
-  exports: Record<string, string | { import: { types: string; default: string } }>
+  exports?: Record<string, string | { import: { types: string; default: string } }>
   bin?: Record<string, string>
   dependencies?: Record<string, string>
   optionalDependencies?: Record<string, string>
@@ -31,7 +31,7 @@ function checkMetadata(pkg: Package, directory: string, source: Manifest, packed
     bugs: { url: `${url}/issues` },
     publishConfig: { access: 'public', provenance: true },
     exports: source.exports,
-    bin: source.bin,
+    bin: pkg.name === '@reduxjs/create-waypoint' ? { 'create-waypoint': './dist/cli.mjs' } : source.bin,
   }
 
   if (packed.private) throw new Error(`${pkg.name} is private.`)
@@ -85,21 +85,44 @@ const allowedFiles = [
   'package/dist/**/*.{mjs,d.mts,mjs.map,d.mts.map}',
 ]
 
+const minimalFiles = [
+  '_gitignore',
+  'package.json',
+  'routes.ts',
+  'routes/home.tsx',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'vite.config.ts',
+  'waypoint.d.ts',
+].map((file) => 'dist/templates/minimal/' + file)
+
 /** Inspect regular files in the archive without extracting any paths into the checkout. */
 function checkFiles(name: string, packed: Manifest, contents: Buffer) {
+  const cli = name === '@reduxjs/create-waypoint'
   const listing = execFileSync('tar', ['-tvzf', '-'], { input: contents, encoding: 'utf8' })
   const files = new Set<string>()
   for (const entry of listing.trimEnd().split(/\r?\n/)) {
     const file = /^-.* (package\/\S+)$/.exec(entry)?.[1]
-    if (!file || files.has(file) || !allowedFiles.some((pattern) => posix.matchesGlob(file, pattern))) {
+    if (!file || files.has(file)) throw new Error(`Unexpected file in ${name}: ${entry}`)
+
+    const allowed = file.startsWith('package/dist/templates/')
+      ? cli && minimalFiles.includes(file.slice('package/'.length))
+      : allowedFiles.some((pattern) => posix.matchesGlob(file, pattern))
+    if (!allowed) {
       throw new Error(`Unexpected file in ${name}: ${entry}`)
     }
     files.add(file)
   }
 
   const required = ['LICENSE', 'README.md', ...Object.values(packed.bin ?? {})]
-  if (!packed.exports?.['.']) throw new Error(`Missing main export in ${name}.`)
-  for (const [entry, target] of Object.entries(packed.exports)) {
+  if (cli) {
+    if (packed.exports !== undefined) throw new Error('create-waypoint is a CLI-only package.')
+    required.push(...minimalFiles)
+  } else if (!packed.exports?.['.']) {
+    throw new Error(`Missing main export in ${name}.`)
+  }
+
+  for (const [entry, target] of Object.entries(packed.exports ?? {})) {
     if (typeof target === 'string' && entry.endsWith('.json')) {
       required.push(target)
       continue
@@ -128,6 +151,16 @@ function inspectPackage(pkg: Package) {
   checkFiles(pkg.name, packed, contents)
   const dependencies = checkDependencies(pkg, source, packed)
 
+  if (pkg.name === '@reduxjs/create-waypoint') {
+    const template = 'templates/minimal/package.json'
+    const original = readFileSync(`${directory}/${template}`, 'utf8')
+    const bundled = execFileSync('tar', ['-xOzf', '-', 'package/dist/' + template], {
+      input: contents,
+      encoding: 'utf8',
+    })
+    checkDependencies(pkg, JSON.parse(original), JSON.parse(bundled))
+  }
+
   const integrity = tarballIntegrity(contents)
   const artifact = { name: pkg.name, version: pkg.version, path, integrity }
   return { artifact, dependencies }
@@ -142,7 +175,7 @@ export function inspectArtifacts(repo: string, version: string): Artifact[] {
   const packages = readPackages()
   const names = new Set(packages.map((pkg) => pkg.name))
   if (packages.length !== packageNames.size || !isDeepStrictEqual(names, packageNames)) {
-    throw new Error('Expected the five public Redux Waypoint packages.')
+    throw new Error('Expected the public Redux Waypoint packages listed in tools/release/packages.ts.')
   }
   if (packageVersion(packages) !== version) throw new Error(`Expected all packages at ${version}.`)
 

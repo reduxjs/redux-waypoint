@@ -9,6 +9,7 @@ packages:
 linkWorkspacePackages: false
 
 catalog:
+  '@clack/prompts': 1.9.0
   '@arethetypeswrong/cli': 0.18.5
   '@astrojs/markdown-remark': 7.4.0
   '@astrojs/starlight': 0.43.3

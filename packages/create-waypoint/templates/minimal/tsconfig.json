@@ -1,0 +1,5 @@
+{
+  "extends": "@reduxjs/waypoint/tsconfig.json",
+  "include": ["routes", "waypoint.d.ts"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}
