@@ -1,6 +1,6 @@
 {
   "name": "@reduxjs/waypoint-server",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Standalone Node server for built Redux Waypoint applications",
   "keywords": [
     "node",

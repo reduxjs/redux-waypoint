@@ -1,6 +1,6 @@
 {
   "name": "@reduxjs/waypoint-vite",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Vite build integration for Redux Waypoint route modules",
   "keywords": [
     "react",

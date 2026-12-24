@@ -1,6 +1,6 @@
 {
   "name": "@reduxjs/create-waypoint",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Create a Redux Waypoint application",
   "keywords": [
     "react",

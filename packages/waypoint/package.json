@@ -1,6 +1,6 @@
 {
   "name": "@reduxjs/waypoint",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A Redux-backed routing framework for React",
   "keywords": [
     "framework",
