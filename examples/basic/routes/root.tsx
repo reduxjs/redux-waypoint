@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import type { AppState } from '../store'
 
 import { Link, useNavigation } from '@reduxjs/waypoint'
@@ -40,7 +38,7 @@ function RouteAnnouncer() {
 }
 
 /** The root layout wraps every page and stays mounted while visitors move between them. */
-export default function Root({ children }: RouteProps<typeof import('./root')>) {
+export default function Root({ children }: Route.Props) {
   return (
     <>
       <title>Todos · Redux Waypoint</title>

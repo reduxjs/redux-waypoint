@@ -11,6 +11,7 @@ export interface ExampleFile {
   fenceLine: number
   columnOffsets: number[]
   checkpoint?: string
+  kind?: 'route' | 'component'
 }
 
 export type Example = ExampleFile[]
@@ -54,7 +55,19 @@ function metadata(info: string, location: string) {
   if (checkpoint && (group || title !== name || !/^[a-z0-9-]+$/.test(checkpoint))) {
     throw new Error(`${location}: Use a checkpoint slug with a filename and no group.`)
   }
-  return { group, name, checkpoint }
+
+  const kinds = options.filter((value) => value === 'route' || value === 'component')
+  if (kinds.length > 1 || (checkpoint && kinds.length)) {
+    throw new Error(`${location}: Choose one module kind or a checkpoint.`)
+  }
+
+  const [kind] = kinds
+  const append = options.includes('append')
+  if (append && (!group || title !== name || kind)) {
+    throw new Error(`${location}: Append to a named file in a group. Set its module kind on the first fence.`)
+  }
+
+  return { group, name, checkpoint, kind, append }
 }
 
 /** Groups are local to one page. Each ungrouped fence gets its own TypeScript project, even for ambient declarations. */
@@ -90,7 +103,11 @@ export function pageExamples(page: string, source: string): Example[] {
           ? 'group:' + options.group
           : fenceLine
       const files: Example = groups.get(key) ?? []
-      if (!options.checkpoint && files.some((file) => file.name === options.name)) {
+      const previous = files.find((file) => file.name === options.name)
+      if (options.append && !previous) {
+        throw new Error(`${location}: No previous file "${options.name}" in group "${options.group}".`)
+      }
+      if (!options.checkpoint && !options.append && previous) {
         throw new Error(`${location}: Duplicate file "${options.name}" in group "${options.group}".`)
       }
 
@@ -100,7 +117,17 @@ export function pageExamples(page: string, source: string): Example[] {
         return line && original.endsWith(line) ? original.length - line.length : 0
       })
 
+      // Leave blank lines between parts of one module so diagnostics still point to the original Markdown.
+      if (options.append && previous) {
+        const offset = fenceLine - previous.fenceLine
+        previous.code += '\n'.repeat(offset - previous.columnOffsets.length + 1) + token.content
+        previous.columnOffsets.length = offset
+        previous.columnOffsets.push(...columnOffsets)
+        continue
+      }
+
       files.push({
+        ...(options.kind && { kind: options.kind }),
         ...(options.checkpoint && { checkpoint: options.checkpoint }),
         name: options.name,
         code: token.content,

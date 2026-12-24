@@ -61,12 +61,11 @@ to the browser.
 In a route like `projects/:id/tasks`, dispatch the endpoint's `initiate` call to the request store.
 Wait for the query to finish so its result is available when the page renders.
 
-```tsx title="tasks.tsx" group="query"
-import type { LoaderArgs } from '@reduxjs/waypoint'
+```tsx title="tasks.tsx" group="query" route
 import type { AppStore } from './store'
 import { tasksApi } from './tasks-api'
 
-export async function loader({ store, params }: LoaderArgs<AppStore>) {
+export async function loader({ store, params }: Route.LoaderArgs<AppStore>) {
   const project = params.id
   if (!project) throw new Response('Missing project', { status: 400 })
 
@@ -85,11 +84,8 @@ that belong on the server.
 Add the view to the same route module, reusing the `tasksApi` import. Pass the exact argument the
 loader used.
 
-```tsx group="query"
-import type { RouteProps } from '@reduxjs/waypoint'
-import { tasksApi } from './tasks-api'
-
-export default function Tasks({ data }: RouteProps<typeof import('./tasks')>) {
+```tsx group="query" title="tasks.tsx" append
+export default function Tasks({ data }: Route.Props) {
   const { currentData, isFetching, refetch } = tasksApi.useListQuery(data.project)
 
   return (
@@ -117,14 +113,11 @@ without reloading the route.
 If you need a count or filtered list, derive it from the cache in `select`. This alternative route
 also lets the layout [stream](./streaming.md) while the query runs.
 
-```tsx group="query" title="task-count.tsx"
-import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
+```tsx group="query" title="task-count.tsx" route
 import type { AppState, AppStore } from './store'
 import { tasksApi } from './tasks-api'
 
-type Module = typeof import('./task-count')
-
-export function loader({ store, params }: LoaderArgs<AppStore>) {
+export function loader({ store, params }: Route.LoaderArgs<AppStore>) {
   const project = params.id
   if (!project) throw new Response('Missing project', { status: 400 })
 
@@ -132,13 +125,13 @@ export function loader({ store, params }: LoaderArgs<AppStore>) {
   return { project, loaded: lookup.unwrap().then(() => {}) }
 }
 
-export function select(state: AppState, { loaderData, read }: SelectArgs<Module>) {
+export function select(state: AppState, { loaderData, read }: Route.SelectArgs) {
   read(loaderData.loaded)
   const entry = tasksApi.endpoints.list.select(loaderData.project)(state)
   return { count: entry.data?.length }
 }
 
-export default function TaskCount({ data }: RouteProps<Module>) {
+export default function TaskCount({ data }: Route.Props) {
   return <p>Tasks: {data.count ?? 'Unavailable'}</p>
 }
 ```

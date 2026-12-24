@@ -1,12 +1,10 @@
-import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
+import { action, Link, response, useAction } from '@reduxjs/waypoint'
 
 import { readCart } from '../cart.server'
 import { findProduct } from '../catalog.server'
 import { shopper } from '../session.server'
 
-type CartProps = RouteProps<typeof import('./cart')>
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   return readCart(context.get(shopper).cart)
 }
 
@@ -37,8 +35,8 @@ export const actions = {
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 type RowProps = {
-  item: CartProps['data']['items'][number]
-  update: CartProps['actions']['update']
+  item: Route.Props['data']['items'][number]
+  update: Route.Action<'update'>
 }
 
 function CartRow({ item, update }: RowProps) {
@@ -79,7 +77,7 @@ function CartRow({ item, update }: RowProps) {
   )
 }
 
-export default function Cart({ data, actions }: CartProps) {
+export default function Cart({ data, actions }: Route.Props) {
   return (
     <main className="page">
       <title>Cart | Waypoint Outfitters</title>

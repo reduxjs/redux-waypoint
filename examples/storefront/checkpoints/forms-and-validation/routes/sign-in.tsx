@@ -1,8 +1,6 @@
-import { action, Form, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, redirect } from '@reduxjs/waypoint'
 
 import { shopper, signIn } from '../session.server'
-
-type Module = typeof import('./sign-in')
 
 export const actions = {
   enter: action({
@@ -13,7 +11,7 @@ export const actions = {
   }),
 }
 
-export default function SignIn({ actions }: RouteProps<Module>) {
+export default function SignIn({ actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Sign in | Waypoint Outfitters</title>

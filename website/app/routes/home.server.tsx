@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { siteName } from '../../shared/metadata'
 import ActionDemo from '../components/actions/ActionDemo.server'
 import { StoreCode } from '../components/Code.server'
@@ -10,8 +8,6 @@ import MapIllustration from '../components/MapIllustration.server'
 import Metadata from '../components/Metadata.server'
 import RenderingDemo from '../components/rendering/RenderingDemo.server'
 import { features, learn, topics } from '../links'
-
-type Module = typeof import('./home.server')
 
 const title = `${siteName} | Full-stack React, powered by Redux.`
 const description = 'Build React apps with routing, server-side data loading, and a Redux store that’s ready to use.'
@@ -26,7 +22,7 @@ export function loader() {
   return { books }
 }
 
-export default function Home({ data }: RouteProps<Module>) {
+export default function Home({ data }: Route.Props) {
   return (
     <>
       <Metadata path="/" title={title} description={description} />

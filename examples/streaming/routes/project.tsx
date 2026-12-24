@@ -1,19 +1,15 @@
-import type { ErrorBoundaryProps, LoaderArgs, PendingProps, RouteProps, SelectArgs } from '@reduxjs/waypoint'
-
 import type { ActivityEntry } from '../projects.server'
 
 import { Suspense, use } from 'react'
 
 import { findProject, readActivity, readSummary } from '../projects.server'
 
-type Module = typeof import('./project')
-
 /**
  * The loader answers right away. The project is a ready value, while the summary and the activity are promises the
  * loader doesn't wait for. Waypoint streams each one to the browser when it settles, so waiting for the loader doesn't
  * hold the page back.
  */
-export function loader({ params, request }: LoaderArgs) {
+export function loader({ params, request }: Route.LoaderArgs) {
   const project = params.id && findProject(params.id)
   if (!project) throw new Response('There is no project with that ID.', { status: 404 })
 
@@ -28,12 +24,12 @@ export function loader({ params, request }: LoaderArgs) {
  * `read` waits for the summary, so this route shows its `Pending` view until the summary arrives. The activity isn't
  * read here, so it doesn't hold the page back.
  */
-export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>) {
+export function select(_state: unknown, { loaderData, read }: Route.SelectArgs) {
   return { project: loaderData.project, summary: read(loaderData.summary) }
 }
 
 /** Shown in place of the page until `select` has everything it reads. */
-export function Pending({ params }: PendingProps) {
+export function Pending({ params }: Route.PendingProps) {
   return <p role="status">Loading the {params.id} summary…</p>
 }
 
@@ -41,7 +37,7 @@ export function Pending({ params }: PendingProps) {
  * Shown when the loader or the summary fails. The details of a server error stay on the server, so this view says what
  * failed in its own words. `retry` runs the loader again.
  */
-export function ErrorBoundary({ params, retry }: ErrorBoundaryProps) {
+export function ErrorBoundary({ params, retry }: Route.ErrorBoundaryProps) {
   return (
     <section role="alert">
       <p>The {params.id} project couldn't be loaded.</p>
@@ -63,7 +59,7 @@ function Activity({ activity }: { activity: Promise<ActivityEntry[]> }) {
   )
 }
 
-export default function Project({ data, loaderData }: RouteProps<Module>) {
+export default function Project({ data, loaderData }: Route.Props) {
   const { project, summary } = data
 
   return (

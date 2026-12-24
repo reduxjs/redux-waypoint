@@ -12,18 +12,15 @@ result to the component.
 **Rendering the component is enough to load it.** A parent can reveal a new component in response to
 a click, without navigating, changing the URL, or reloading the rest of the page.
 
-```tsx title="components/LocalTime.tsx" group="clock"
-import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
+```tsx title="components/LocalTime.tsx" group="clock" component
+export type Inputs = { zone: string }
 
-type Inputs = { zone: string }
-type Module = typeof import('./LocalTime')
-
-export function loader({ props }: ComponentLoaderArgs<Inputs>) {
+export function loader({ props }: Component.LoaderArgs) {
   const time = new Date().toLocaleTimeString('en-US', { timeZone: props.zone })
   return { time }
 }
 
-export default function LocalTime({ zone, data }: ComponentProps<Module, Inputs>) {
+export default function LocalTime({ zone, data }: Component.Props) {
   return (
     <p>
       {zone}: {data.time}
@@ -53,10 +50,8 @@ If TypeScript asks the parent for `data` or `loaderData`, set
 Add this optional `Pending` export to `components/LocalTime.tsx` alongside the loader and the
 default component. Like the view, it receives `zone` directly.
 
-```tsx
-import type { PendingProps } from '@reduxjs/waypoint'
-
-export function Pending({ zone }: PendingProps<{ zone: string }>) {
+```tsx title="components/LocalTime.tsx" group="clock" append
+export function Pending({ zone }: Component.PendingProps) {
   return <p role="status">Checking the time in {zone}…</p>
 }
 ```
@@ -116,8 +111,13 @@ values.
 | `Pending`       | Renders while the component waits.                 |
 | `ErrorBoundary` | Renders if loading or selecting data fails.        |
 
-A file with just a default component stays an ordinary React component. A managed component with
-only a selector can read existing state in the browser without a loader request.
+A file with just a default component stays an ordinary React component. When you save
+`LocalTime.tsx` with its loader, the dev server adds the component to
+[`waypoint.d.ts`](./typescript.md#generate-the-application-types). Now `Component.Props` includes
+`data.time`.
+
+A managed component with only a selector can read existing state in the browser without a loader
+request.
 
 If you've used Server Components in Next.js, the idea of keeping server work close to the UI may
 feel familiar. Here the Vite plugin separates the loader and its server dependencies from the
@@ -126,14 +126,12 @@ browser. A [React Server Component](./react-server-components.md) itself runs on
 
 ## Which props should I declare?
 
-Use an ordinary type or interface for the fields the parent supplies. Pass it to both
-`ComponentLoaderArgs<Inputs>` and `ComponentProps<Module, Inputs>`. The module type is a reference
-to the file's own exports. It lets TypeScript infer what the loader returned.
+Export a type or interface named `Inputs` for the fields the parent supplies. Here, `Inputs` has one
+field, `zone`. Omit the export if the parent supplies no fields.
 
-- In JSX, the [Waypoint JSX types](./typescript.md) require `zone` and check that it's a string. Use
-  `{}` for a component with no caller inputs.
-- In the loader, `props` contains the inputs. `params` and `search` are separate arguments for the
-  current URL. You also get `request`, `context`, and `store`.
+- In JSX, the [Waypoint JSX types](./typescript.md) require `zone` and check that it's a string.
+- In the loader and selector, `props` contains the inputs. `params` and `search` are separate
+  arguments for the current URL. The loader also gets `request`, `context`, and `store`.
 - In the view, caller fields are top-level props alongside `params`, `search`, `loaderData`, and
   `data`. Keep these four names and `retry` out of `Inputs`.
 - `loaderData` holds the original record. Without a selector, `data` has those same fields with
@@ -144,16 +142,14 @@ to the file's own exports. It lets TypeScript infer what the loader returned.
 
 TypeScript checks calls from your code. A browser can also request a component directly and choose
 both the props and the page URL. For example, to support only two time zones, check the received
-value before using it.
+value before using it. Here we use an interface for the same inputs and replace the loader.
 
-```ts
-import type { ComponentLoaderArgs } from '@reduxjs/waypoint'
-
-interface Inputs {
+```tsx title="components/LocalTime.tsx" component
+export interface Inputs {
   zone: string
 }
 
-export function loader({ props, search }: ComponentLoaderArgs<Inputs>) {
+export function loader({ props, search }: Component.LoaderArgs) {
   const { zone } = props
   if (zone !== 'Europe/Paris' && zone !== 'Asia/Tokyo') {
     throw new Error('Unsupported time zone')
@@ -177,15 +173,13 @@ ID.
 Declare `children` separately as a `ReactNode`. Here's a version of `LocalTime` that accepts a
 caption.
 
-```tsx title="components/LocalTime.tsx" group="caption"
-import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
+```tsx title="components/LocalTime.tsx" group="caption" component
 import type { ReactNode } from 'react'
 
-type Inputs = { zone: string }
-type Module = typeof import('./LocalTime')
-type Props = ComponentProps<Module, Inputs> & { children: ReactNode }
+export type Inputs = { zone: string }
+type Props = Component.Props & { children: ReactNode }
 
-export function loader({ props }: ComponentLoaderArgs<Inputs>) {
+export function loader({ props }: Component.LoaderArgs) {
   return { time: new Date().toLocaleTimeString('en-US', { timeZone: props.zone }) }
 }
 
@@ -236,23 +230,20 @@ A loader result alone needs no custom store or selector. If you already keep a d
 [Redux](./redux.md), you can combine it with the loader result and the caller's props. This version
 of the module loads a timestamp and formats it according to a shared preference.
 
-```tsx title="components/LocalTime.tsx"
-import type { ComponentProps, SelectArgs } from '@reduxjs/waypoint'
-
-type Inputs = { zone: string }
-type Module = typeof import('./LocalTime')
+```tsx title="components/LocalTime.tsx" component
+export type Inputs = { zone: string }
 type State = { preferences: { hour12: boolean } }
 
 export function loader() {
   return { timestamp: Date.now() }
 }
 
-export function select(state: State, { loaderData, props }: SelectArgs<Module, Inputs>) {
+export function select(state: State, { loaderData, props }: Component.SelectArgs) {
   const options = { timeZone: props.zone, hour12: state.preferences.hour12 }
   return { time: new Date(loaderData.timestamp).toLocaleTimeString('en-US', options) }
 }
 
-export default function LocalTime({ data }: ComponentProps<Module, Inputs>) {
+export default function LocalTime({ data }: Component.Props) {
   return <p>{data.time}</p>
 }
 ```
@@ -267,10 +258,8 @@ the server and in the browser.
 Like `Pending`, an `ErrorBoundary` in the component module receives the caller fields directly and
 the URL inputs. Neither needs the loader result.
 
-```tsx
-import type { ErrorBoundaryProps } from '@reduxjs/waypoint'
-
-export function ErrorBoundary({ zone, error, retry }: ErrorBoundaryProps<{ zone: string }>) {
+```tsx title="components/LocalTime.tsx" group="clock" append
+export function ErrorBoundary({ zone, error, retry }: Component.ErrorBoundaryProps) {
   return (
     <p role="alert">
       {zone}: {error.message}

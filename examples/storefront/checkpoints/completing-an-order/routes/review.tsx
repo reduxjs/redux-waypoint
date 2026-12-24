@@ -1,4 +1,4 @@
-import { action, Form, Link, type LoaderArgs, redirect, response, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, Link, redirect, response } from '@reduxjs/waypoint'
 import { useFormStatus } from 'react-dom'
 
 import { readCart } from '../cart.server'
@@ -6,9 +6,7 @@ import OrderSummary from '../components/OrderSummary'
 import { saveOrder } from '../orders.server'
 import { shopper, signedIn } from '../session.server'
 
-type Module = typeof import('./review')
-
-export async function loader({ context }: LoaderArgs) {
+export async function loader({ context }: Route.LoaderArgs) {
   const { shipping, cart } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')
@@ -47,7 +45,7 @@ function OrderButton() {
   return <button disabled={pending}>{pending ? 'Placing order…' : 'Pay with WayPal'}</button>
 }
 
-export default function Review({ data, actions }: RouteProps<Module>) {
+export default function Review({ data, actions }: Route.Props) {
   const address = data.shipping
   return (
     <main className="page narrow">

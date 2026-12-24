@@ -35,6 +35,10 @@ and build output. All copies share the packages installed in `waypoint-outfitter
   You'll connect them to routes as you go.
 - [`middleware.server.ts`](./middleware.server.ts) sets the document language for screen readers.
 
+The copy command generates `waypoint.d.ts` for the chapter you chose, so you can check the types
+right away. While `pnpm dev` is running, Waypoint keeps that file up to date. If you add routes
+or managed components with the server off, run `pnpm typegen` in your copy to update it.
+
 From your copy, check the types with `pnpm typecheck`. To try a production build, stop the development
 server, run `pnpm build`, then run `pnpm start`.
 

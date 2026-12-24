@@ -37,14 +37,14 @@ Pass mutable response headers to `set` or `clear`. Each call appends a separate 
 Add this loader to your settings route to pass those headers to `response` alongside the layout
 preference.
 
-```tsx title="settings.tsx" group="cookies"
-import { createCookie, response, type LoaderArgs } from '@reduxjs/waypoint'
+```tsx title="settings.tsx" group="cookies" route
+import { createCookie, response } from '@reduxjs/waypoint'
 
 import { preferences, readLayout } from './preferences.server'
 
 const oldLayout = createCookie('layout')
 
-export function loader({ request }: LoaderArgs) {
+export function loader({ request }: Route.LoaderArgs) {
   const layout = readLayout(request)
   const headers = new Headers({ 'Cache-Control': 'no-store' })
 

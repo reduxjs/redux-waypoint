@@ -1,19 +1,17 @@
-import { Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 
 import OrderSummary from '../components/OrderSummary'
 import { ordersFor } from '../orders.server'
 import { signedIn } from '../session.server'
 
-type Module = typeof import('./order')
-
-export function loader({ context, params }: LoaderArgs) {
+export function loader({ context, params }: Route.LoaderArgs) {
   const customer = context.get(signedIn)
   const order = ordersFor(customer.id).find((item) => item.id === params.orderId)
   if (!order) return response({ order: null }, { status: 'not_found' })
   return { order }
 }
 
-export default function Confirmation({ data }: RouteProps<Module>) {
+export default function Confirmation({ data }: Route.Props) {
   const { order } = data
   return (
     <main className="page narrow">

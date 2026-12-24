@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 
 const styles = `
@@ -15,7 +13,7 @@ const styles = `
 `
 
 /** The root layout wraps every page and stays mounted while visitors move between them. */
-export default function Root({ children }: RouteProps<typeof import('./root')>) {
+export default function Root({ children }: Route.Props) {
   return (
     <>
       <title>Contacts · Redux Waypoint</title>

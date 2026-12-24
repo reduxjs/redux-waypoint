@@ -117,11 +117,10 @@ row. Remove the flask and go back to its page. You can add one again.
 What if the product lookup itself throws? We don't have a product to render, and we don't even know
 whether the ID exists. Showing “Product not found” would be misleading.
 
-Add `type ErrorBoundaryProps` to the Waypoint import in `routes/product.tsx` and insert this export
-before the price formatter.
+In `routes/product.tsx`, insert this export before the price formatter.
 
 ```tsx title="routes/product.tsx" checkpoint="handling-errors"
-export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+export function ErrorBoundary({ retry }: Route.ErrorBoundaryProps) {
   return (
     <main className="page" role="alert">
       <h1>We couldn't load this product.</h1>

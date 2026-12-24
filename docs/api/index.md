@@ -39,12 +39,13 @@ hooks, and types used by a Waypoint application.
 The default export of a [route module](../guides/routing.md) is the page or layout component. It can
 also export [`loader`, `select`](../guides/data.md),
 [`Pending`, `ErrorBoundary`](../guides/pending-and-errors.md), and `middleware`. Routes with a
-client view can export `actions`. Use [`RouteProps`](../guides/type-inference.md) to infer the
-component's props.
+client view can export `actions`. Use [`Route.Props`](../guides/type-inference.md) to infer the
+component's props. An optional [`routeId`](../guides/parent-route-data.md) lets descendants read the
+route's data by name.
 
 A [managed component](../guides/components.md) pairs its default export with one or more of
-`loader`, `select`, `Pending`, and `ErrorBoundary`. Use `ComponentProps` to describe its caller
-inputs and infer the data Waypoint supplies.
+`loader`, `select`, `Pending`, and `ErrorBoundary`. Export `Inputs` to describe what callers pass in
+JSX. `Component.Props` includes those fields and the data Waypoint supplies.
 
 ## Build and server packages
 

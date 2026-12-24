@@ -1,7 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
-type Module = typeof import('./books')
-
 export type Book = { id: number; title: string }
 
 declare function getBooks(): Promise<Book[]>
@@ -11,7 +7,9 @@ export async function loader() {
   return { books: await getBooks() }
 }
 
-export default function Books({ data }: RouteProps<Module>) {
+export default function Books({
+  data,
+}: Route.Props<typeof loader>) {
   return (
     <ul>
       {data.books.map((book) => (

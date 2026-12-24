@@ -17,8 +17,8 @@ follow a link.
 ## Start with the homepage
 
 Continue in `.work/my-shop` from [Chapter 1](./getting-started.md), or
-[make a fresh copy](./getting-started.md#start-the-storefront) of `starter`. If Vite is running,
-leave it open. Waypoint will pick up the new routes when you save `routes.ts`.
+[make a fresh copy](./getting-started.md#start-the-storefront) of `starter`. If Vite isn't already
+running in your copy, start it with `pnpm dev`.
 
 ## Give the catalog a page
 
@@ -56,14 +56,12 @@ declare module '*.css'
 ```
 -->
 
-```tsx title="routes/layout.tsx" group="shop"
-import { Link, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/layout.tsx" group="shop" route
+import { Link } from '@reduxjs/waypoint'
 
 import '../storefront.css'
 
-type Module = typeof import('./layout')
-
-export default function Layout({ children }: RouteProps<Module>) {
+export default function Layout({ children }: Route.Props) {
   return (
     <>
       <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -92,11 +90,8 @@ Waypoint does that part for us. We'll tell it which pages belong inside `Layout`
 the homepage matches, `children` is the homepage. When the catalog matches, it's the catalog. We
 choose where to render it, in this case right after the header.
 
-The line `type Module = typeof import('./layout')` might look like we're importing this file into
-itself. It's a TypeScript reference to the file's exports, so it doesn't run any code.
-`RouteProps<Module>` uses that information to describe the props Waypoint supplies. So far all we're
-using is `children`. In the next chapter we'll see why the module type is especially handy when a
-page needs data.
+`Route.Props` describes the props Waypoint supplies. For now we're only using `children`. In the
+next chapter we'll see what happens to `Route.Props` when a page loads data.
 
 ## Link to the catalog from home
 
@@ -152,7 +147,8 @@ You can read the two paths straight out of the configuration. At `/` we get `Lay
 
 ## Follow a link, then refresh
 
-Run `pnpm typecheck` in your working copy. If Vite isn't running, start it with `pnpm dev`.
+Take another look at `waypoint.d.ts`. When you saved `routes.ts`, Waypoint added `routes/layout.tsx`
+and `routes/products.tsx` alongside `routes/home.tsx`.
 
 Open the homepage and choose **Browse gear**. Look at the address bar and the tab title. Try
 **Home**, then **Catalog**, then the browser's Back and Forward buttons. Finally, refresh the

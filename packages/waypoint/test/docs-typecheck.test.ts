@@ -44,6 +44,12 @@ test('maps errors from browser, server and supporting files to their original Ma
   expect(errors).toContain('errors.md:21:10 (example.ts): error TS2305')
   expect(errors).toContain('errors.md:26:17 (support.ts): error TS2304')
   expect(errors).not.toContain('.artifacts')
+
+  // Both settings routes have the same filename. Neither the action nor the route ID should leak into the second.
+  expect(errors).toContain('authoring.md:20:28 (settings.tsx): error TS2344')
+  expect(errors).toContain('authoring.md:23:16 (settings.tsx): error TS2345')
+  expect(errors).toContain("authoring.md:24:19 (settings.tsx): error TS2339: Property 'email'")
+  expect(errors).toContain("authoring.md:47:20 (example.tsx): error TS2322: Type 'number'")
 })
 
 test('succeeds without a docs directory or checkable fences', () => {
@@ -65,6 +71,10 @@ test.each([
   'checkpoint=starter',
   'checkpoint=starter title="routes.ts" group=shop',
   'checkpoint=../outside title="routes.ts"',
+  'append',
+  'route component',
+  'route checkpoint=starter title="home.ts"',
+  'group=cart title="item.ts" append',
   'group',
   'group=""',
   'group=one group=two',

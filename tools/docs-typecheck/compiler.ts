@@ -1,10 +1,20 @@
+import type { ApplicationModule } from '../../packages/waypoint-vite/src/application-discovery.ts'
 import type { Example, ExampleFile } from './examples.ts'
 
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { normalizePath, runnerImport } from 'vite'
 
 import { createCopy, overlaysThrough } from '../../examples/storefront/checkpoints/create.ts'
+import { generateDeclarations } from '../../packages/waypoint-vite/src/declarations.ts'
+
+// Load the plugin's source inspector with Vite so its extensionless imports work in the Node CLI.
+// Only the inspector runs. Examples can contain incomplete routes and must never execute their Vite configs.
+const inspector = normalizePath(join(import.meta.dirname, '../../packages/waypoint-vite/src/module-source.ts'))
+const { module: inspectorModule } = await runnerImport<
+  typeof import('../../packages/waypoint-vite/src/module-source.ts')
+>(inspector, { configFile: false })
 
 const tsc = join(import.meta.dirname, 'node_modules/typescript/bin/tsc')
 
@@ -37,8 +47,9 @@ function writeProject(directory: string, files: Example) {
 
   const node: string[] = []
   const browser: string[] = []
+  const modules: ApplicationModule[] = []
 
-  for (const { name, code } of files) {
+  for (const { name, code, kind } of files) {
     const path = join(directory, name)
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, code)
@@ -48,7 +59,19 @@ function writeProject(directory: string, files: Example) {
       node.push(name)
     } else {
       browser.push(name)
+
+      if (kind === 'route') {
+        modules.push({ kind, file: path, mounts: [], routeId: inspectorModule.readRouteId(path) })
+      } else if (kind === 'component') {
+        const { hasInputs, reexportsInputs } = inspectorModule.inspectComponent(path)
+        modules.push({ kind, file: path, hasInputs, reexportsInputs })
+      }
     }
+  }
+
+  if (modules.length) {
+    writeFileSync(join(directory, 'waypoint.d.ts'), generateDeclarations(directory, modules))
+    browser.push('waypoint.d.ts')
   }
 
   // A standalone snippet can use top-level await and a grouped helper must export anything it wants to share.

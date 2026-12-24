@@ -32,7 +32,7 @@ Before rendering a page, Waypoint waits for **every matched route loader to retu
 status codes and headers. Even a route with a `Pending` view can't start the response during that
 `await`. To let other parts of the page render sooner, return the promise in a field.
 
-```tsx group="activity" title="recent.tsx"
+```tsx group="activity" title="recent.tsx" route
 import { listActivity } from './activity.server'
 
 export function loader() {
@@ -53,12 +53,8 @@ layout can appear with `Pending` in the route's place. `data.activity` will be t
 A selector can choose which values the whole view needs. Here `read` waits for the activity so the
 selector can compute its length. Add this function to the route module.
 
-```ts group="activity"
-import type { SelectArgs } from '@reduxjs/waypoint'
-
-type Module = typeof import('./recent')
-
-export function select(_state: unknown, { loaderData, read }: SelectArgs<Module>) {
+```tsx group="activity" title="recent.tsx" append
+export function select(_state: unknown, { loaderData, read }: Route.SelectArgs) {
   return { count: read(loaderData.activity).length }
 }
 ```
@@ -72,12 +68,9 @@ Returning the promise directly as a field of `data` also makes the view wait for
 To show a heading immediately, **leave the promise out of the selector result**. Read it in a child
 with React's `use`. Here's the whole route with the smaller boundary.
 
-```tsx group="activity" title="feed.tsx"
-import type { RouteProps } from '@reduxjs/waypoint'
+```tsx group="activity" title="feed.tsx" route
 import { Suspense, use } from 'react'
 import { listActivity } from './activity.server'
-
-type Module = typeof import('./feed')
 
 export function loader() {
   return { activity: listActivity() }
@@ -87,7 +80,7 @@ export function select() {
   return {}
 }
 
-export default function Feed({ loaderData }: RouteProps<Module>) {
+export default function Feed({ loaderData }: Route.Props) {
   return (
     <section>
       <h1>Recent updates</h1>

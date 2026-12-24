@@ -2,7 +2,7 @@
   "extends": "@reduxjs/waypoint/tsconfig.json",
   "compilerOptions": {
     "jsxImportSource": "@reduxjs/waypoint",
-    "types": ["vite/client"],
+    "types": ["@reduxjs/waypoint/authoring", "vite/client"],
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true
   },

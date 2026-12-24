@@ -15,8 +15,8 @@ Let's give the reviews a little extra time to load. We'll see what Waypoint wait
 rendering a route and how to let React handle the wait for just one part of the page.
 
 Continue from `handling-errors` or run `node checkpoints/create.ts handling-errors streaming` at the
-project root and open `.work/streaming`. Make sure you've removed the temporary error from the
-product loader.
+project root and run `pnpm dev` in `.work/streaming`. Make sure you've removed the temporary error
+from the product loader.
 
 ## Give reviews their own loading time
 
@@ -50,7 +50,7 @@ In `routes/product.tsx`, import `loadReviews` from `../reviews.server` and repla
 the existing `actions` and `ErrorBoundary` exports.
 
 ```tsx title="routes/product.tsx" checkpoint="progressive-rendering"
-export async function loader({ params }: LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
@@ -123,8 +123,8 @@ with the reviews. The surrounding product page is already there.
 
 ### Watch the two parts arrive
 
-Run `pnpm dev` and open `/products/switchback-22`. Watch the area below the pack. You should see the
-price while the loading message is still visible, then reviews from Mina and Cal.
+Open `/products/switchback-22`. Watch the area below the pack. You should see the price while the
+loading message is still visible, then reviews from Mina and Cal.
 
 What if the parent needed the reviews too? In `ProductPage`, temporarily add
 `if (data.deferred) use(data.deferred.feedback)` just after the missing-product check. Reload. Now

@@ -21,8 +21,9 @@ should see “Water the plants (done)”.
 There's no button on the list page itself. As we build it, see if you can work out how it'll pick up
 the change.
 
-Open `waypoint-todos` in your editor. If the server is running, stop it with Ctrl+C. We'll keep the
-packages and TypeScript configuration from Installation. Each named code block shows the whole file.
+Open `waypoint-todos` in your editor and keep `pnpm dev` running as you work. If you tried the
+production build in Installation, stop `pnpm start` with Ctrl+C and run `pnpm dev` again. Each named
+code block shows the whole file.
 
 ## Route configuration
 
@@ -30,16 +31,7 @@ We'll keep the list at `/` and give each todo an address based on its ID. Since 
 `/todos/1` and `/todos/2` will look alike, we'd like to use the same component for both. A **route
 parameter** lets us write `todos/:id` once and use `id` to look up whichever todo you asked for.
 
-Replace `routes.ts`. We've added `route` to the import and one entry for the detail page.
-
-```ts title="routes.ts" group="browse"
-import { defineRoutes, index, route } from '@reduxjs/waypoint'
-
-export const routes = defineRoutes([
-  index('./routes/home.tsx'), // /
-  route('todos/:id', './routes/todo.tsx'), // /todos/1, /todos/2, ...
-])
-```
+We'll add the new entry to `routes.ts` once we have a page for it.
 
 ## Storing todos on the server
 
@@ -70,17 +62,15 @@ it matches that URL on the server. We just need to tell it how to get them. That
 
 Replace `routes/home.tsx` with the following.
 
-```tsx title="routes/home.tsx" group="browse"
-import { Link, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/home.tsx" group="browse" route
+import { Link } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
-
-type Module = typeof import('./home')
 
 export function loader() {
   return { todos: structuredClone(todos) }
 }
 
-export default function Home({ data }: RouteProps<Module>) {
+export default function Home({ data }: Route.Props) {
   return (
     <main>
       <h1>Todos</h1>
@@ -105,9 +95,8 @@ the list ends up in `data.todos`. The browser gets the copy, and Waypoint's Vite
 loader and `todos.server.ts` on the server.
 
 Try hovering over `todo` inside `map`. TypeScript knows that `done` is a boolean, even though we
-haven't written a `Todo` type anywhere. The line `typeof import('./home')` is a type reference to
-this very file. `RouteProps<Module>` can look at what our loader returns and work out the type of
-`data.todos` from there.
+haven't written a `Todo` type anywhere. `Route.Props` gets the type of `data.todos` from the loader
+in this file.
 
 In the first `Link`, `todo.id` is `'1'`. Waypoint fills in `:id` to make a link to `/todos/1`. Let's
 get that value back out of the URL on the other page.
@@ -115,23 +104,20 @@ get that value back out of the URL on the other page.
 ## The detail page
 
 Create `routes/todo.tsx`. This time the loader needs an argument. Waypoint passes it an object that
-includes `params`, and the `LoaderArgs` type describes that object.
+includes `params`, and the `Route.LoaderArgs` type describes that object.
 
-```tsx title="routes/todo.tsx" group="browse"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/todo.tsx" group="browse" route
 import { Link, response } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
 
-type Module = typeof import('./todo')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const todo = todos.find((item) => item.id === params.id)
   if (!todo) return response({ todo: null }, { status: 'not_found' })
 
   return { todo: { ...todo } }
 }
 
-export default function Todo({ data }: RouteProps<Module>) {
+export default function Todo({ data }: Route.Props) {
   const { todo } = data
   if (!todo) return <h1>Todo not found</h1>
 
@@ -145,22 +131,27 @@ export default function Todo({ data }: RouteProps<Module>) {
 }
 ```
 
-For `/todos/1`, Waypoint passes us `params.id` as the string `'1'`. That's why we used strings for
-the IDs in our array. If `find` comes up empty, `response` lets us give the browser a 404 status
+Now replace `routes.ts`. We've added `route` to the import and one entry for the detail page.
+
+```ts title="routes.ts" group="browse"
+import { defineRoutes, index, route } from '@reduxjs/waypoint'
+
+export const routes = defineRoutes([
+  index('./routes/home.tsx'), // /
+  route('todos/:id', './routes/todo.tsx'), // /todos/1, /todos/2, ...
+])
+```
+
+When you save `routes.ts`, Waypoint picks up the new page and adds its types to `waypoint.d.ts`. For
+`/todos/1`, Waypoint passes us `params.id` as the string `'1'`. That's why we used strings for the
+IDs in our array. If `find` comes up empty, `response` lets us give the browser a 404 status
 (`'not_found'`) and still render `Todo` with `todo: null`. TypeScript knows that's a possibility, so
 we check for it before reading `todo.title`.
 
-We've got both pages now. Run these commands from `waypoint-todos`.
-
-```sh
-pnpm typecheck
-pnpm dev
-```
-
-Open the URL Vite prints. Both titles should be links. Click **Water the plants** and you should see
-“Still to do” at `/todos/1`. Once React is running in the browser, `Link` asks the server for the
-next page without loading a whole new document. Follow **All todos**, then choose **Pick up milk**.
-The same component now shows a different title at `/todos/2`.
+Open the homepage in your browser. Both titles should be links. Click **Water the plants** and you
+should see “Still to do” at `/todos/1`. Once React is running in the browser, `Link` asks the server
+for the next page without loading a whole new document. Follow **All todos**, then choose **Pick up
+milk**. The same component now shows a different title at `/todos/2`.
 
 Try changing the address to `/todos/99`. You'll see “Todo not found”. Change the ID back to `1` and
 press Enter. This time you went straight to the detail page without following a link. The loader
@@ -188,14 +179,11 @@ export const todos = [
 ```
 -->
 
-```tsx title="routes/todo.tsx" group="update"
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
+```tsx title="routes/todo.tsx" group="update" route
 import { action, Link, response, useAction } from '@reduxjs/waypoint'
 import { todos } from '../todos.server'
 
-type Module = typeof import('./todo')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const todo = todos.find((item) => item.id === params.id)
   if (!todo) return response({ todo: null }, { status: 'not_found' })
 
@@ -216,7 +204,7 @@ export const actions = {
   }),
 }
 
-export default function Todo({ data, actions }: RouteProps<Module>) {
+export default function Todo({ data, actions }: Route.Props) {
   const { submit, pending, result } = useAction(actions.setDone)
   const { todo } = data
   if (!todo) return <h1>Todo not found</h1>

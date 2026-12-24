@@ -14,8 +14,8 @@ receipt, the cart should be empty.
 Let's decide which information to save when Robin clicks the button, give the receipt its own URL
 and make sure only the customer who placed the order can open it.
 
-Continue from Chapter 11, or run `node checkpoints/create.ts forms-and-validation orders` and open
-`.work/orders`. Stop the dev server while we change the routes.
+Continue from Chapter 11, or run `node checkpoints/create.ts forms-and-validation orders` and run
+`pnpm dev` in `.work/orders`.
 
 ## Show the final total
 
@@ -27,7 +27,7 @@ we displayed on the cart page in Chapter 6. We can pass that same result straigh
 In `routes/review.tsx`, import `readCart` from `../cart.server` and replace the loader.
 
 ```tsx title="routes/review.tsx" checkpoint="completing-an-order"
-export async function loader({ context }: LoaderArgs) {
+export async function loader({ context }: Route.LoaderArgs) {
   const { shipping, cart } = context.get(shopper)
   if (!cart.size) return redirect('/cart')
   if (!shipping) return redirect('/checkout')
@@ -139,36 +139,23 @@ We've used a dynamic route for a product before. A receipt works much the same w
 important difference. Anyone can look up a tent. Knowing an order ID shouldn't let someone see what
 another customer bought.
 
-In `routes.ts`, add the order route after `review` inside the customer layout.
-
-```ts title="routes.ts" checkpoint="completing-an-order"
-layout('./routes/customer.tsx', [
-  route('account', './routes/account.tsx'),
-  route('checkout', './routes/checkout.tsx'),
-  route('review', './routes/review.tsx'),
-  route('orders/:orderId', './routes/order.tsx'),
-]),
-```
-
 Create `routes/order.tsx`.
 
 ```tsx title="routes/order.tsx" checkpoint="completing-an-order"
-import { Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 
 import OrderSummary from '../components/OrderSummary'
 import { ordersFor } from '../orders.server'
 import { signedIn } from '../session.server'
 
-type Module = typeof import('./order')
-
-export function loader({ context, params }: LoaderArgs) {
+export function loader({ context, params }: Route.LoaderArgs) {
   const customer = context.get(signedIn)
   const order = ordersFor(customer.id).find((item) => item.id === params.orderId)
   if (!order) return response({ order: null }, { status: 'not_found' })
   return { order }
 }
 
-export default function Confirmation({ data }: RouteProps<Module>) {
+export default function Confirmation({ data }: Route.Props) {
   const { order } = data
   return (
     <main className="page narrow">
@@ -189,6 +176,17 @@ export default function Confirmation({ data }: RouteProps<Module>) {
 }
 ```
 
+In `routes.ts`, add the order route after `review` inside the customer layout.
+
+```ts title="routes.ts" checkpoint="completing-an-order"
+layout('./routes/customer.tsx', [
+  route('account', './routes/account.tsx'),
+  route('checkout', './routes/checkout.tsx'),
+  route('review', './routes/review.tsx'),
+  route('orders/:orderId', './routes/order.tsx'),
+]),
+```
+
 The middleware checks that we have a customer. The loader takes care of ownership by searching only
 that customer's orders. Someone else's order ID gets the same 404 as an ID that doesn't exist.
 
@@ -199,7 +197,7 @@ need enough information to build a list of links. There's no reason to send a wh
 shipping addresses to the browser.
 
 ```tsx title="routes/account.tsx" checkpoint="completing-an-order"
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const customer = context.get(signedIn)
   const orders = ordersFor(customer.id).map(({ id, subtotal }) => ({ id, subtotal }))
   return { name: customer.name, orders }
@@ -211,7 +209,7 @@ customers and shortened each order number for display. Follow the `params` prop 
 in the URL.
 
 ```tsx title="routes/account.tsx" checkpoint="completing-an-order"
-export default function Account({ data, actions }: RouteProps<Module>) {
+export default function Account({ data, actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Account | Waypoint Outfitters</title>
@@ -239,8 +237,8 @@ export default function Account({ data, actions }: RouteProps<Module>) {
 
 ## Try placing the same order twice
 
-Run `pnpm dev`, put a tent in your cart and go through checkout with a fictional address. When you
-reach `/review`, open the same URL in a second tab. Leave that tab alone for a moment.
+Put a tent in your cart and go through checkout with a fictional address. When you reach `/review`,
+open the same URL in a second tab. Leave that tab alone for a moment.
 
 In the first tab, click **Pay with WayPal**. Check the order number and the cart count, then
 refresh. Did you just buy another tent?

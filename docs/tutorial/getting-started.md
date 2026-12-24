@@ -89,6 +89,9 @@ We've provided the parts of an outdoor store that would take time away from lear
   the server without setting up a database.
 - `public/` contains the illustrations and logo. `storefront.css` already has the styles for the
   pages we'll build, so keep the class names you see in the examples.
+- The copy command generates `waypoint.d.ts` for each checkpoint, so we could check the types before
+  starting Vite. Open it and look for `routes/home.tsx`. In the next chapter we'll add two more
+  files to that list.
 - `tsconfig.json` checks the React code with browser types. It references `tsconfig.node.json`,
   which checks server code and configuration files with Node.js types. `pnpm typecheck` checks both
   projects.
@@ -119,7 +122,8 @@ time. The command will refuse to overwrite an existing copy.
 ### Which directory should I use?
 
 Run copy commands from `waypoint-outfitters`. Run `pnpm dev` and `pnpm typecheck` from the copy
-you're editing. From here on, a path like `routes.ts` means the file in that copy.
+you're editing. Leave the dev server running as you work. If you switch to a fresh copy, start
+`pnpm dev` there. From here on, a path like `routes.ts` means the file in that copy.
 
 You can keep working in `my-shop` all the way through the tutorial. When we show part of a longer
 file, we'll tell you what to change and what to keep. The folders under `checkpoints/` contain just

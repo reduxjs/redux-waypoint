@@ -1,5 +1,3 @@
-import type { LoaderArgs, RouteProps, SelectArgs } from '@reduxjs/waypoint'
-
 import type { AppState } from '../store'
 
 import { Link, response } from '@reduxjs/waypoint'
@@ -8,9 +6,9 @@ import { useDispatch } from 'react-redux'
 import { getProject, projectSlug } from '../projects.server'
 import { toggleStar } from '../store'
 
-type Module = typeof import('./project')
+export const routeId = 'project'
 
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const project = getProject(projectSlug(params.projectId))
   if (!project) return response({ project: null }, { status: 404 })
 
@@ -21,12 +19,12 @@ export function loader({ params }: LoaderArgs) {
  * The selector combines the loader's project with the browser's Redux state. It runs again when the star changes, and
  * every page inside this layout that reads the project's `data` sees the new value.
  */
-export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+export function select(state: AppState, { loaderData }: Route.SelectArgs) {
   const { project } = loaderData
   return { ...project, starred: !!project && state.starred.includes(project.slug) }
 }
 
-export default function Project({ data, loaderData, params, children }: RouteProps<Module>) {
+export default function Project({ data, loaderData, params, children }: Route.Props) {
   const dispatch = useDispatch()
 
   if (!loaderData.project) {

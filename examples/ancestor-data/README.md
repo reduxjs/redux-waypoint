@@ -1,3 +1,6 @@
 # Nested project workspace
 
-A project overview and task list share the enclosing route’s project data. Starring the project updates both views through Redux.
+The [project layout](./routes/project.tsx) exports `routeId = 'project'`. The overview calls
+`useRouteData('project')` to display the layout's selection. The task list calls `routeData('project')`
+in its selector to combine the project's loader result with its own tasks. Starring the project
+updates both views through Redux.

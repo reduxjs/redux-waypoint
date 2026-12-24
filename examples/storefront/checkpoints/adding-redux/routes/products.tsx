@@ -1,13 +1,11 @@
 import type { AppState } from '../store'
 
-import { Form, Link, type LoaderArgs, type RouteProps, type SelectArgs } from '@reduxjs/waypoint'
+import { Form, Link } from '@reduxjs/waypoint'
 
 import { listProducts } from '../catalog.server'
 import ProductCard from '../components/ProductCard'
 
-type Module = typeof import('./products')
-
-export async function loader({ search }: LoaderArgs) {
+export async function loader({ search }: Route.LoaderArgs) {
   const all = await listProducts()
   const categories = [...new Set(all.map((product) => product.category))]
   const q = typeof search.q === 'string' ? search.q.trim() : ''
@@ -22,7 +20,7 @@ export async function loader({ search }: LoaderArgs) {
   return { products, categories, q, category, sort }
 }
 
-export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
+export function select(state: AppState, { loaderData }: Route.SelectArgs) {
   const recent = state.recent.flatMap((id) => {
     const product = loaderData.products.find((item) => item.id === id)
     return product ? [product] : []
@@ -30,7 +28,7 @@ export function select(state: AppState, { loaderData }: SelectArgs<Module>) {
   return { ...loaderData, recent }
 }
 
-export default function Products({ data }: RouteProps<Module>) {
+export default function Products({ data }: Route.Props) {
   const { q, category, sort } = data
   return (
     <main className="catalog">

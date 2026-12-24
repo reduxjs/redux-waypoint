@@ -15,18 +15,18 @@ export declare function findBook(id: string): Promise<{ title: string; authors: 
 ```
 -->
 
-```tsx title="book.tsx" group="books"
-import { response, type LoaderArgs, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="book.tsx" group="books" route
+import { response } from '@reduxjs/waypoint'
 import { findBook } from './library.server'
 
-export async function loader({ params }: LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const book = params.id && (await findBook(params.id))
   if (!book) return response({ book: null }, { status: 404 })
 
   return { book }
 }
 
-export default function Book({ data }: RouteProps<typeof import('./book')>) {
+export default function Book({ data }: Route.Props) {
   if (!data.book) return <p>Book unavailable.</p>
   return <h1>{data.book.title}</h1>
 }
@@ -57,12 +57,8 @@ server before returning them.
 Export a synchronous `select` function to change what the component gets in `data`. For example, add
 this export to `book.tsx` to format the author list for the view.
 
-```ts group="books"
-import type { SelectArgs } from '@reduxjs/waypoint'
-
-type Module = typeof import('./book')
-
-export function select(_state: unknown, { loaderData }: SelectArgs<Module>) {
+```tsx group="books" title="book.tsx" append
+export function select(_state: unknown, { loaderData }: Route.SelectArgs) {
   const { book } = loaderData
   return { book, byline: book?.authors.join(', ') ?? '' }
 }
@@ -79,10 +75,8 @@ have.
 
 ## What happens to promises?
 
-```ts
-import type { LoaderArgs } from '@reduxjs/waypoint'
-
-export function loader({ request }: LoaderArgs) {
+```ts route
+export function loader({ request }: Route.LoaderArgs) {
   const status = fetch('https://example.org/status', { signal: request.signal }).then(
     (reply) => reply.status,
   )

@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link, useNavigation } from '@reduxjs/waypoint'
 
 const styles = `
@@ -15,7 +13,7 @@ const styles = `
  * The dashboard layout stays mounted and interactive while a project page streams in below it. Its links work even
  * while a project's data is still on its way.
  */
-export default function Dashboard({ children }: RouteProps<typeof import('./dashboard')>) {
+export default function Dashboard({ children }: Route.Props) {
   const navigation = useNavigation()
 
   return (

@@ -146,7 +146,7 @@ export declare function listIssues(): Promise<{ title: string; assignedToMe: boo
 ```
 -->
 
-```tsx group="issues" title="issues.tsx"
+```tsx group="issues" title="issues.tsx" route
 import { listIssues } from './issues.server'
 
 export async function loader() {
@@ -158,13 +158,10 @@ A **selector** is an optional, synchronous function that determines which data t
 displays. Waypoint passes `select` the current [Redux state](#redux-and-rtk-query) and an object
 containing `loaderData`, `params`, and `search`.
 
-```ts group="issues"
-import type { SelectArgs } from '@reduxjs/waypoint'
-
-type Inputs = SelectArgs<typeof import('./issues')>
+```tsx group="issues" title="issues.tsx" append
 type State = { onlyMine: boolean }
 
-export function select(state: State, { loaderData }: Inputs) {
+export function select(state: State, { loaderData }: Route.SelectArgs) {
   const { issues } = loaderData
   if (!state.onlyMine) return { issues }
 
@@ -197,9 +194,9 @@ information again in a child route.
   available inside a route's `select`. It returns the ancestor's `params`, `search`, and
   `loaderData`. The child selector can derive its own `data` from those values.
 
-Both lookups take the ancestor's module type and full path pattern. For a parent defined in
-`project.tsx`, you can use `type Project = typeof import('./project')` and call
-`useRouteData<Project>('/projects/:projectId')` or `routeData<Project>('/projects/:projectId')`.
+Give the parent a name with `export const routeId = 'project'` in its route module. Then call
+`useRouteData('project')` or `routeData('project')` in a child. Both calls infer the parent's types
+from [the generated declarations](../guides/typescript.md).
 
 ## Actions and forms
 
@@ -312,17 +309,14 @@ export declare function readActivity(): Promise<string[]>
 ```
 -->
 
-```tsx group="streaming" title="dashboard.tsx"
-import type { SelectArgs } from '@reduxjs/waypoint'
+```tsx group="streaming" title="dashboard.tsx" route
 import { readActivity, readSummary } from './reports.server'
 
 export function loader() {
   return { summary: readSummary(), activity: readActivity() }
 }
 
-type Inputs = SelectArgs<typeof import('./dashboard')>
-
-export function select(_state: unknown, { loaderData, read }: Inputs) {
+export function select(_state: unknown, { loaderData, read }: Route.SelectArgs) {
   return { summary: read(loaderData.summary) }
 }
 ```
@@ -331,13 +325,10 @@ The selector's `read(loaderData.summary)` waits for the summary. Once it resolve
 contains the value. Leaving `activity` out of the selector's result lets the route render while
 `loaderData.activity` is still pending.
 
-```tsx group="streaming"
-import type { RouteProps } from '@reduxjs/waypoint'
+```tsx group="streaming" title="dashboard.tsx" append
 import { Suspense, use } from 'react'
 
-type Props = RouteProps<typeof import('./dashboard')>
-
-export default function Dashboard({ data, loaderData }: Props) {
+export default function Dashboard({ data, loaderData }: Route.Props) {
   return (
     <section>
       <h2>{data.summary.openTasks} open tasks</h2>
@@ -366,10 +357,8 @@ Routes and managed components can export fallback views for loading and errors.
 - `ErrorBoundary` renders if the loader or selector fails. Waypoint supplies a message in
   `error.message` and keeps the original server error on the server.
 
-```tsx
-import type { ErrorBoundaryProps } from '@reduxjs/waypoint'
-
-export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+```tsx route
+export function ErrorBoundary({ error, retry }: Route.ErrorBoundaryProps) {
   return (
     <div role="alert">
       {error.message}
@@ -459,12 +448,12 @@ same arguments can [reuse the cached result](../guides/rtk-query.md#reuse-the-br
 Waypoint infers component props from module exports. For example, changing a loader's return type
 changes the type of `data` in a route without a selector.
 
-- `RouteProps<typeof import('./project')>` uses the exports of `project.tsx` to infer the
-  component's `data` and the arguments it can pass to each action.
-- `ComponentProps` infers a managed component's data and lets you specify the props its caller
-  supplies in JSX.
-- `LoaderArgs` describes the arguments to a route loader. `ComponentLoaderArgs` includes the
-  caller's props for a managed component loader. See
+- `Route.Props` describes what the page receives. `Route.SelectArgs` gives a selector the original
+  loader result. Use `Route.Action<'rename'>` when passing one action to a child.
+- `Component.Props` includes the fields you declare in an exported `Inputs` type or interface. Those
+  are the props you pass in JSX.
+- `Route.LoaderArgs` describes the arguments to a route loader. `Component.LoaderArgs` also includes
+  the caller's inputs in `props`. See
   [typing loader arguments](../guides/type-inference.md#type-loader-arguments).
 
 A link template like `/books/:id` requires an `id` in `params`. With optional

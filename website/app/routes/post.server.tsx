@@ -1,21 +1,17 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { Link, response } from '@reduxjs/waypoint'
 
 import { publishedPosts } from '../blog/posts.server'
 import Metadata from '../components/Metadata.server'
 import PublicationDate from '../components/PublicationDate.server'
 
-type Module = typeof import('./post.server')
-
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const post = publishedPosts().find(({ slug }) => slug === params.slug)
   if (!post) return response({ post: null }, { status: 404 })
 
   return { post }
 }
 
-export default function BlogPost({ data }: RouteProps<Module>) {
+export default function BlogPost({ data }: Route.Props) {
   const { post } = data
   if (!post) {
     return (

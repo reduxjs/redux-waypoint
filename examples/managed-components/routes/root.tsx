@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 const styles = `
   body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1rem; }
@@ -12,7 +10,7 @@ const styles = `
 `
 
 /** The root layout wraps the page. */
-export default function Root({ children }: RouteProps<typeof import('./root')>) {
+export default function Root({ children }: Route.Props) {
   return (
     <>
       <title>Compare products · Redux Waypoint</title>

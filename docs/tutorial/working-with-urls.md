@@ -14,24 +14,24 @@ We want a shopper to be able to narrow down the list, sort it, and bookmark the 
 the URL to remember those choices. Along the way we'll see how a form and a link can both take us to
 a new view of the same page.
 
-Continue from `dynamic-routes` or run `node checkpoints/create.ts dynamic-routes browsing` and open
-`.work/browsing`. We'll only change `routes/products.tsx`.
+Continue from `dynamic-routes`. For a fresh copy, run
+`node checkpoints/create.ts dynamic-routes browsing` and start `pnpm dev` in `.work/browsing`. We'll
+only change `routes/products.tsx`.
 
 ## Read the search parameters
 
-Run `pnpm dev` and open `/products?category=Tents&sort=price`. The address looks promising, but
-you're still looking at the whole catalog.
+Open `/products?category=Tents&sort=price`. The address looks promising, but you're still looking at
+the whole catalog.
 
 In Chapter 4 we used a path parameter to identify a particular product. Here the path still matches
 the catalog route. The part after `?` is the query string, and Waypoint gives the loader its decoded
 values in `search`. We haven't done anything with them yet.
 
-Add `type LoaderArgs` to the Waypoint import and replace the loader. Keep the `Module` type and the
-price formatter.
+Replace the loader in `routes/products.tsx`. Keep the price formatter.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/products.tsx" checkpoint="working-with-urls"
-export async function loader({ search }: LoaderArgs) {
+export async function loader({ search }: Route.LoaderArgs) {
   const all = await listProducts()
   const categories = [...new Set(all.map((product) => product.category))]
   const q = typeof search.q === 'string' ? search.q.trim() : ''

@@ -17,7 +17,7 @@ account page and decide who can open it.
 
 Continue with your copy from Chapter 9, or run
 `node checkpoints/create.ts reusable-components accounts` at the project root and open
-`.work/accounts`. Run `pnpm dev` if you'd like to try the experiment above.
+`.work/accounts`. If you're using a fresh copy, run `pnpm dev` there before trying the experiment.
 
 ## Follow the cookie
 
@@ -88,15 +88,13 @@ We could spend an entire tutorial on verifying someone's identity. We'll use the
 function to skip that part. It creates a demo customer named Robin on the server. Two shoppers may
 see the same name, but they get different customer IDs.
 
-Stop the dev server while we add the new routes. Create `routes/sign-in.tsx`.
+Create `routes/sign-in.tsx`.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/sign-in.tsx" checkpoint="authentication-and-sessions"
-import { action, Form, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, redirect } from '@reduxjs/waypoint'
 
 import { shopper, signIn } from '../session.server'
-
-type Module = typeof import('./sign-in')
 
 export const actions = {
   enter: action({
@@ -107,7 +105,7 @@ export const actions = {
   }),
 }
 
-export default function SignIn({ actions }: RouteProps<Module>) {
+export default function SignIn({ actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Sign in | Waypoint Outfitters</title>
@@ -138,8 +136,7 @@ What if someone types `/account` into the address bar without signing in? We cou
 in the account loader, but we'll also need to check it when someone submits an action on that page.
 And pretty soon we'll want the same rule at checkout.
 
-This is a good use for another layout. In `routes.ts`, add these entries after the cart inside the
-storefront layout.
+This is a good use for another layout. Here's how we'll group the pages in `routes.ts`.
 
 ```ts title="routes.ts" checkpoint="authentication-and-sessions"
 route('sign-in', './routes/sign-in.tsx'),
@@ -147,18 +144,17 @@ layout('./routes/customer.tsx', [route('account', './routes/account.tsx')]),
 ```
 
 The sign-in page stays public. Anything we put inside the new layout will share its middleware. Like
-the layout we used for the header, it adds nothing to the URL.
+the layout we used for the header, it adds nothing to the URL. Let's create the two files before we
+add these entries.
 
 Create `routes/customer.tsx`.
 
 ```tsx title="routes/customer.tsx" checkpoint="authentication-and-sessions"
-import { redirect, type RequestMiddleware, type RouteProps } from '@reduxjs/waypoint'
+import { redirect } from '@reduxjs/waypoint'
 
 import { shopper, signedIn } from '../session.server'
 
-type Module = typeof import('./customer')
-
-const requireCustomer: RequestMiddleware = ({ context }) => {
+const requireCustomer: Route.Middleware = ({ context }) => {
   const customer = context.get(shopper).customer
   if (!customer) return redirect('/sign-in')
 
@@ -167,7 +163,7 @@ const requireCustomer: RequestMiddleware = ({ context }) => {
 
 export const middleware = [requireCustomer]
 
-export default function CustomerLayout({ children }: RouteProps<Module>) {
+export default function CustomerLayout({ children }: Route.Props) {
   return children
 }
 ```
@@ -185,13 +181,11 @@ Create `routes/account.tsx`. Notice how the loader can rely on `signedIn`. Even 
 the sign-out form directly, the same middleware runs before `leave`.
 
 ```tsx title="routes/account.tsx" checkpoint="authentication-and-sessions"
-import { action, Form, Link, type LoaderArgs, redirect, type RouteProps } from '@reduxjs/waypoint'
+import { action, Form, Link, redirect } from '@reduxjs/waypoint'
 
 import { shopper, signedIn, signOut } from '../session.server'
 
-type Module = typeof import('./account')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const customer = context.get(signedIn)
   return { name: customer.name }
 }
@@ -205,7 +199,7 @@ export const actions = {
   }),
 }
 
-export default function Account({ data, actions }: RouteProps<Module>) {
+export default function Account({ data, actions }: Route.Props) {
   return (
     <main className="page narrow">
       <title>Account | Waypoint Outfitters</title>
@@ -224,6 +218,9 @@ export default function Account({ data, actions }: RouteProps<Module>) {
 }
 ```
 
+Now add the sign-in route and customer layout to `routes.ts` after the cart, inside the storefront
+layout.
+
 ## Show the account in the header
 
 We'd like Robin to be able to reach this page from anywhere in the store. The header also appears on
@@ -233,7 +230,7 @@ public pages, where the customer might be signed out. Can you see why the layout
 In `routes/layout.tsx`, replace the loader with this one.
 
 ```tsx title="routes/layout.tsx" checkpoint="authentication-and-sessions"
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart), name: session.customer?.name ?? null }
 }
@@ -253,8 +250,8 @@ Replace the `nav` in that file, keeping the wordmark above it.
 
 ## Test account access before and after sign-in
 
-Run `pnpm dev` again and add a pack to your cart. While you're signed out, type `/account` in the
-address bar. You should end up at `/sign-in`.
+Add a pack to your cart. While you're signed out, type `/account` in the address bar. You should end
+up at `/sign-in`.
 
 With the cookie visible in developer tools, click **Continue as Robin**. Look at the ID again. It
 changed, and yet the header on the account page still says **Cart (1)**. Now sign out. That ends

@@ -7,7 +7,7 @@
 | [`file-routing`](file-routing)             | Book catalog             | Routes discovered from files, shared layouts, dynamic parameters and validated search  |
 | [`rsc`](rsc)                               | Article reader           | Server-only components composed with interactive client components                     |
 | [`streaming`](streaming)                   | Project dashboard        | Deferred loader data, `Pending`, `ErrorBoundary`, `read()` and native Suspense         |
-| [`ancestor-data`](ancestor-data)           | Nested project workspace | Reading a parent route's inputs and data with `useRouteData` and `routeData`           |
+| [`ancestor-data`](ancestor-data)           | Nested project workspace | Reading a named parent route's data with `useRouteData` and `routeData`                |
 | [`managed-components`](managed-components) | Product comparison       | Components with their own loaders, typed props and independent loading                 |
 | [`middleware`](middleware)                 | Private notebook         | Application and route middleware, request context, authorization and redirects         |
 | [`forms`](forms)                           | Contact editor           | Typed actions, validation, preserved fields, pending state and progressive enhancement |

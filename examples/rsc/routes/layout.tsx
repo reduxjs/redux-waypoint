@@ -1,5 +1,3 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 import { useState } from 'react'
 
@@ -17,7 +15,7 @@ const textSizes = [80, 100, 120, 140]
  * The root layout is a client component. Its text size lives in React state in the browser, and it stays mounted, so
  * the size carries over from article to article. The pages inside it arrive from the server as `children`.
  */
-export default function Reader({ children }: RouteProps<typeof import('./layout')>) {
+export default function Reader({ children }: Route.Props) {
   const [size, setSize] = useState(100)
   const step = textSizes.indexOf(size)
 

@@ -42,6 +42,7 @@ export function storefrontArchive(root: string) {
   for (const path of starterFiles) addSource(path)
   for (const chapter of checkpoints.slice(1)) addSource('checkpoints/' + chapter.name)
   addSource('checkpoints/create.ts')
+  addSource('waypoint.d.ts')
 
   files['README.md'] = readFileSync(join(root, 'README.md'))
   files['LICENSE'] = readFileSync(join(root, '../../LICENSE'))

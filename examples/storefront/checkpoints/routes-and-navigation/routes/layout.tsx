@@ -1,10 +1,8 @@
-import { Link, type RouteProps } from '@reduxjs/waypoint'
+import { Link } from '@reduxjs/waypoint'
 
 import '../storefront.css'
 
-type Module = typeof import('./layout')
-
-export default function Layout({ children }: RouteProps<Module>) {
+export default function Layout({ children }: Route.Props) {
   return (
     <>
       <meta name="viewport" content="width=device-width, initial-scale=1" />

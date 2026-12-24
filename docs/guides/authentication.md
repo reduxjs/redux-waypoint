@@ -60,11 +60,11 @@ export const routes = defineRoutes([
 ])
 ```
 
-```tsx title="private.tsx" group="session"
-import { redirect, type RequestMiddleware, type RouteProps } from '@reduxjs/waypoint'
+```tsx title="private.tsx" group="session" route
+import { redirect } from '@reduxjs/waypoint'
 import { viewer } from './session.server'
 
-export const middleware: RequestMiddleware[] = [
+export const middleware: Route.Middleware[] = [
   async ({ context }, next) => {
     if (!context.get(viewer)) return redirect('/sign-in')
 
@@ -73,7 +73,7 @@ export const middleware: RequestMiddleware[] = [
   },
 ]
 
-export default function Private({ children }: RouteProps<typeof import('./private')>) {
+export default function Private({ children }: Route.Props) {
   return <main>{children}</main>
 }
 ```
@@ -87,21 +87,14 @@ wouldn't prevent those requests either.
 Being signed in doesn't grant access to every report. Check the requested ID and the permission
 required for the operation. Here `canRead` asks your authorization service before the lookup.
 
-```tsx title="report.tsx" group="session"
-import {
-  createContextKey,
-  type LoaderArgs,
-  type RequestMiddleware,
-  type RouteProps,
-} from '@reduxjs/waypoint'
+```tsx title="report.tsx" group="session" route
+import { createContextKey } from '@reduxjs/waypoint'
 import { canRead, readReport } from './identity.server'
 import { viewer } from './session.server'
 
-type Module = typeof import('./report')
-
 const reportId = createContextKey<string>('authorized report')
 
-export const middleware: RequestMiddleware<Module>[] = [
+export const middleware: Route.Middleware[] = [
   async ({ params, context }) => {
     const user = context.get(viewer)
     if (!user || !params.id || !(await canRead(user.id, params.id))) {
@@ -112,11 +105,11 @@ export const middleware: RequestMiddleware<Module>[] = [
   },
 ]
 
-export async function loader({ context }: LoaderArgs) {
+export async function loader({ context }: Route.LoaderArgs) {
   return { report: await readReport(context.get(reportId)) }
 }
 
-export default function ReportPage({ data }: RouteProps<Module>) {
+export default function ReportPage({ data }: Route.Props) {
   return <h1>{data.report.title}</h1>
 }
 ```
@@ -129,15 +122,13 @@ A [managed component](./components.md) can be requested independently at a URL c
 browser. Check access to the component's own inputs in its loader. For example, use the
 application's `viewer` key and verify the supplied report ID there too.
 
-```tsx title="components/Report.tsx" group="session"
-import type { ComponentLoaderArgs, ComponentProps } from '@reduxjs/waypoint'
+```tsx title="components/Report.tsx" group="session" component
 import { canRead, readReport } from '../identity.server'
 import { viewer } from '../session.server'
 
-type Inputs = { id: string }
-type Module = typeof import('./Report')
+export type Inputs = { id: string }
 
-export async function loader({ props, context }: ComponentLoaderArgs<Inputs>) {
+export async function loader({ props, context }: Component.LoaderArgs) {
   const user = context.get(viewer)
   if (!user || typeof props.id !== 'string' || !(await canRead(user.id, props.id))) {
     throw new Error('Report unavailable')
@@ -146,7 +137,7 @@ export async function loader({ props, context }: ComponentLoaderArgs<Inputs>) {
   return { report: await readReport(props.id) }
 }
 
-export default function Report({ data }: ComponentProps<Module, Inputs>) {
+export default function Report({ data }: Component.Props) {
   return <h2>{data.report.title}</h2>
 }
 ```

@@ -1,12 +1,4 @@
-import {
-  action,
-  type ErrorBoundaryProps,
-  Link,
-  type LoaderArgs,
-  response,
-  type RouteProps,
-  useAction,
-} from '@reduxjs/waypoint'
+import { action, Link, response, useAction } from '@reduxjs/waypoint'
 import { Suspense, use, useEffect } from 'react'
 import { useDispatch } from 'react-redux'
 
@@ -16,9 +8,7 @@ import { loadReviews } from '../reviews.server'
 import { shopper } from '../session.server'
 import { viewed } from '../store'
 
-type Module = typeof import('./product')
-
-export async function loader({ params }: LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
@@ -71,7 +61,7 @@ export const actions = {
   }),
 }
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+export function ErrorBoundary({ retry }: Route.ErrorBoundaryProps) {
   return (
     <main className="page" role="alert">
       <h1>We couldn't load this product.</h1>
@@ -85,7 +75,7 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function ProductPage({ data, actions }: RouteProps<Module>) {
+export default function ProductPage({ data, actions }: Route.Props) {
   const dispatch = useDispatch()
   const id = data.product?.id
 

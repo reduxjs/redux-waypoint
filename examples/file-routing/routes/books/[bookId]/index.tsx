@@ -1,13 +1,9 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { Link, response } from '@reduxjs/waypoint'
 
 import { findBook } from '../../../books.server'
 
-type Module = typeof import('./index')
-
 /** An unknown book still renders this page inside both layouts, with a 404 status for browsers and crawlers. */
-export function loader({ params }: LoaderArgs) {
+export function loader({ params }: Route.LoaderArgs) {
   const { bookId } = params
   if (!bookId || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(bookId)) {
     return new Response('Invalid book ID', { status: 400 })
@@ -19,7 +15,7 @@ export function loader({ params }: LoaderArgs) {
   return { book }
 }
 
-export default function Book({ data }: RouteProps<Module>) {
+export default function Book({ data }: Route.Props) {
   if (!data.book) {
     return (
       <>

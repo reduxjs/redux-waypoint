@@ -18,8 +18,8 @@ the cart.
 We'll use a route **action** to make a change on the server, `useAction` to show what a button is
 doing, and a loader on the layout to keep the count up to date.
 
-Continue from `working-with-urls`, or run `node checkpoints/create.ts working-with-urls basket` and
-open `.work/basket`. Stop Vite while we add the cart route.
+Continue from `working-with-urls`. For a fresh copy, run
+`node checkpoints/create.ts working-with-urls basket` and start `pnpm dev` in `.work/basket`.
 
 ## Give each shopper a cart
 
@@ -52,11 +52,11 @@ the loaders and actions for that request. Anywhere we have the request's `contex
 The header needs a number, even on a page like the homepage that doesn't load any data of its own. A
 layout can export a loader just like any other route.
 
-Open `routes/layout.tsx`. Add `type LoaderArgs` to the Waypoint import. Import `countItems` from
-`../cart.server` and `shopper` from `../session.server`. Add this loader after `type Module`.
+Open `routes/layout.tsx`. Import `countItems` from `../cart.server` and `shopper` from
+`../session.server`. Add this loader after the imports.
 
 ```tsx title="routes/layout.tsx" checkpoint="updating-data"
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   const session = context.get(shopper)
   return { count: countItems(session.cart) }
 }
@@ -149,26 +149,18 @@ during the next submission, so we hide the old message while the button says “
 
 ## Edit the cart
 
-Now let's give the shopper a place to see what they've added. In `routes.ts`, add this child after
-the product detail route.
-
-```ts title="routes.ts" checkpoint="updating-data"
-route('cart', './routes/cart.tsx'),
-```
-
-Create `routes/cart.tsx`. Start with the imports, a type for the page's props, and the loader.
+Now let's give the shopper a place to see what they've added. Create `routes/cart.tsx`. Start with
+the imports and the loader.
 
 <!-- oxfmt-ignore -->
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
-import { action, Link, type LoaderArgs, response, type RouteProps, useAction } from '@reduxjs/waypoint'
+import { action, Link, response, useAction } from '@reduxjs/waypoint'
 
 import { readCart } from '../cart.server'
 import { findProduct } from '../catalog.server'
 import { shopper } from '../session.server'
 
-type CartProps = RouteProps<typeof import('./cart')>
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   return readCart(context.get(shopper).cart)
 }
 ```
@@ -229,8 +221,8 @@ Add the formatter, the row's props and `CartRow` below the action.
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 type RowProps = {
-  item: CartProps['data']['items'][number]
-  update: CartProps['actions']['update']
+  item: Route.Props['data']['items'][number]
+  update: Route.Action<'update'>
 }
 
 function CartRow({ item, update }: RowProps) {
@@ -272,14 +264,14 @@ function CartRow({ item, update }: RowProps) {
 }
 ```
 
-`CartProps` lets us get the type of one item from the loader's array and the type of `update` from
-the route's actions. That way the row stays in sync with both exports.
+`Route.Props['data']['items'][number]` gives us the type of one item in the loader's array.
+`Route.Action<'update'>` gives us the function the page passes to each row.
 
 Finish the file with the page component. Give each row the product ID as its key so its submission
 state stays with that product when another row disappears.
 
 ```tsx title="routes/cart.tsx" checkpoint="updating-data"
-export default function Cart({ data, actions }: CartProps) {
+export default function Cart({ data, actions }: Route.Props) {
   return (
     <main className="page">
       <title>Cart | Waypoint Outfitters</title>
@@ -295,10 +287,19 @@ export default function Cart({ data, actions }: CartProps) {
 }
 ```
 
+In `routes.ts`, add this child after the product detail route.
+
+```ts title="routes.ts" checkpoint="updating-data"
+route('cart', './routes/cart.tsx'),
+```
+
+Save `routes.ts` and hover over `update` in `CartRow`. TypeScript knows from the handler that
+`quantity` has to be a number.
+
 ## Watch the header
 
-Run `pnpm typecheck` and `pnpm dev`. Open the Switchback 22L Daypack and add one to the cart. Open
-**Cart (1)**. Now, before clicking **+**, keep an eye on the number in the header.
+Open the Switchback 22L Daypack and add one to the cart. Open **Cart (1)**. Now, before clicking
+**+**, keep an eye on the number in the header.
 
 The quantity in the row changes to two, the subtotal changes to $158.00, and the header says **Cart
 (2)**. How did a button in `CartRow` manage to update `Layout`? We never passed it a callback for

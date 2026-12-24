@@ -48,9 +48,9 @@ function highlight(code: string, lang: 'tsx' | 'json', expressions: Record<strin
   })
 }
 
-// Keep the route type in the checked module and show just the prop in the walkthrough.
+// The standalone samples use local types. Show the annotation readers use in a route.
 const routes = {
-  books: highlight(excerpt(books).replace(': RouteProps<Module>', ''), 'tsx', {
+  books: highlight(excerpt(books).replace('Route.Props<typeof loader>', 'Route.Props'), 'tsx', {
     loader: 'loader()',
     wait: 'await getBooks()',
     result: 'return',
@@ -58,7 +58,7 @@ const routes = {
     map: 'data.books.map',
     title: 'book.title',
   }),
-  unread: highlight(excerpt(unread).replace(': Props', ''), 'tsx', {
+  unread: highlight(excerpt(unread).replace(': Props', ': Route.Props'), 'tsx', {
     loader: 'loader()',
     wait: 'getUnreadBooks()',
     action: 'markRead: action',
@@ -102,14 +102,14 @@ const lookup = highlight(excerpt(server).replace('export ', '').replaceAll(': nu
   sleep: 'await sleep(delay)',
   result: 'reviews.get(bookId)',
 })
-const load = highlight(loader.trim().replace(': ComponentLoaderArgs<Inputs>', ''), 'tsx', {
+const load = highlight(loader.trim(), 'tsx', {
   loader: 'loader(',
   lookup: 'getReviews(bookId, delay)',
 })
 const usage = highlight(excerpt(experiment).replace('return ', '').replace(' run={run} key={run}', ''), 'tsx', {
   usage: 'Reviews bookId={book.id} delay={delay}',
 })
-const view = highlight(views.replace(': Props', ''), 'tsx', {
+const view = highlight(views, 'tsx', {
   fallback: 'Pending()',
   pending: 'ReviewsSkeleton',
   reviews: 'data.reviews',

@@ -25,6 +25,7 @@ export default defineConfig({
       title: siteName,
       head: [{ tag: 'meta', attrs: { property: 'og:locale', content: 'en_US' } }],
       logo: { src: './public/favicon.svg', alt: '🧭' },
+      components: { SiteTitle: './src/SiteTitle.astro' },
       routeMiddleware: './src/route-middleware.ts',
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
       markdown: { processedDirs: ['../../docs'] },

@@ -1,12 +1,8 @@
-import type { RouteProps } from '@reduxjs/waypoint'
-
 import { Link } from '@reduxjs/waypoint'
 
 import { publishedPosts } from '../blog/posts.server'
 import Metadata from '../components/Metadata.server'
 import PublicationDate from '../components/PublicationDate.server'
-
-type Module = typeof import('./blog.server')
 
 export function loader() {
   const posts = publishedPosts().map(({ slug, title, publishedAt, description }) => ({
@@ -19,7 +15,7 @@ export function loader() {
   return { posts }
 }
 
-export default function Blog({ data }: RouteProps<Module>) {
+export default function Blog({ data }: Route.Props) {
   return (
     <>
       <Metadata

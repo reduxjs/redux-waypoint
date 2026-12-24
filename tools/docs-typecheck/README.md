@@ -37,7 +37,7 @@ Use `title` to name a file. Use a relative path with forward slashes, a matching
   `vite.config.ts` also use this environment.
 
 Both projects set `jsxImportSource` to `@reduxjs/waypoint`. When rendering a managed component, pass the inputs
-declared in `ComponentProps`. Waypoint supplies `params`, `search`, `data` and `loaderData`.
+declared in the exported `Inputs` type or interface. Waypoint supplies `params`, `search`, `data` and `loaderData`.
 
 ### Related files and hidden setup
 
@@ -52,7 +52,7 @@ export declare function listProducts(): Promise<{ id: string; name: string }[]>
 ```
 -->
 
-```ts group="products" title="products.server.ts"
+```tsx title="products.tsx" group="products" route
 import { listProducts } from './catalog.server'
 
 export async function loader() {
@@ -60,12 +60,10 @@ export async function loader() {
 }
 ```
 
-```tsx title="products.tsx" group="products"
-import type { RouteProps } from '@reduxjs/waypoint'
+Add the view to the same file.
 
-import type * as ProductsRoute from './products.server'
-
-export default function Products({ data }: RouteProps<typeof ProductsRoute>) {
+```tsx title="products.tsx" group="products" append
+export default function Products({ data }: Route.Props) {
   return (
     <ul>
       {data.products.map((product) => (
@@ -76,6 +74,14 @@ export default function Products({ data }: RouteProps<typeof ProductsRoute>) {
 }
 ```
 ````
+
+Mark a route with `route` or a managed component with `component`. The checker uses Waypoint's
+source inspector and declaration generator to write one `waypoint.d.ts` in that example's project.
+These flags stand in for the app's route manifest and component directory so even a partial module
+can use the types of its exports. Leave them off to exercise the preset's fallback types.
+
+Use `append` with the same group and filename for additions to an earlier module. Set the module
+kind on the first fence only. Diagnostics still refer to the line in the original fence.
 
 Use `export declare` in a `.ts` file for a checked signature without an implementation. A supporting `.d.ts` file
 can also supply ambient declarations within its group and environment. The app presets enable `skipLibCheck`, so
@@ -119,5 +125,5 @@ references and package resolution without a website build or an unstable compile
 For a change inside a longer file, use a named fence with `checkpoint="dynamic-routes"` in place of
 `group`. Use the chapter's checkpoint slug and a title like `routes/product.tsx`. Each excerpt must
 match consecutive lines in that file, ignoring indentation. The checker materializes the checkpoint
-and compiles its full TypeScript projects, including the real catalog, alongside the other examples.
+with its own CLI-generated declarations and compiles its full TypeScript projects, including the real catalog, alongside the other examples.
 A source mismatch points to the fence. Compiler line numbers refer to the full checkpoint file.

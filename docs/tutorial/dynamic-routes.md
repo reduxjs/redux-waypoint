@@ -16,12 +16,12 @@ page should work the same way for each of them, we'll write one route that match
 use part of the path to decide which record to load.
 
 Start with `loading-data`. For a fresh copy, run `node checkpoints/create.ts loading-data details`
-at the project root and open `.work/details`. This time we'll add a route before we create its page.
-Stop Vite with Ctrl+C so it won't try to load the missing file.
+at the project root, then run `pnpm dev` in `.work/details`.
 
 ## Add a route parameter for the product ID
 
-In `routes.ts`, add this entry after the catalog route, inside the same layout.
+Here's the entry we'll add after the catalog route in `routes.ts`. We'll save it once we've created
+the page it points to.
 
 ```ts title="routes.ts" checkpoint="dynamic-routes"
 route('products/:productId', './routes/product.tsx'),
@@ -48,13 +48,11 @@ third one see?
 Create `routes/product.tsx`. Notice the singular filename. `products.tsx` still handles the list.
 
 ```tsx title="routes/product.tsx" checkpoint="dynamic-routes"
-import { Link, type LoaderArgs, response, type RouteProps } from '@reduxjs/waypoint'
+import { Link, response } from '@reduxjs/waypoint'
 
 import { findProduct } from '../catalog.server'
 
-type Module = typeof import('./product')
-
-export async function loader({ params }: LoaderArgs) {
+export async function loader({ params }: Route.LoaderArgs) {
   const product = params.productId && (await findProduct(params.productId))
   if (!product) return response({ product: null }, { status: 'not_found' })
 
@@ -63,7 +61,7 @@ export async function loader({ params }: LoaderArgs) {
 
 const price = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export default function ProductPage({ data }: RouteProps<Module>) {
+export default function ProductPage({ data }: Route.Props) {
   const { product } = data
   if (!product) {
     return (
@@ -94,23 +92,22 @@ export default function ProductPage({ data }: RouteProps<Module>) {
 }
 ```
 
-`LoaderArgs` describes the information Waypoint gives the loader. `RouteProps<Module>` describes
-what the view receives after the loader runs.
+Now add the entry above to `routes.ts`, inside the same layout as the catalog. Save the file and
+hover over `data.product` in `ProductPage`.
 
 For a missing product, we'd like to keep the header and give the shopper a way back to the catalog.
 `response` lets us return a record for the page to render and set the HTTP status of the document.
 Here `'not_found'` gives us a 404. TypeScript includes `null` in the type of `data.product`, which
 is why we handle that case before reading the name or price.
 
-Start Vite with `pnpm dev` and open `/products/alder-2`. Try the other two addresses in the table.
-On the last one, refresh with the Network panel open. You should see both a 404 document response
-and our own product-not-found page.
+Open `/products/alder-2`. Try the other two addresses in the table. On the last one, refresh with
+the Network panel open. You should see both a 404 document response and our own product-not-found
+page.
 
 ## Link to the product
 
-Let's make those URLs easier to visit. In `routes/products.tsx`, change the type-only import to
-`import { Link, type RouteProps } from '@reduxjs/waypoint'`. Replace the `h2` inside the list with
-this one.
+Let's make those URLs easier to visit. In `routes/products.tsx`, add
+`import { Link } from '@reduxjs/waypoint'`. Replace the `h2` inside the list with this one.
 
 ```tsx title="routes/products.tsx" checkpoint="dynamic-routes"
 <h2>

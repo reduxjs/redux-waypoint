@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
+import waypoint from '../packages/waypoint/package.json' with { type: 'json' }
 import { withExpectedServerErrors } from './fixture-server-errors.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
@@ -57,7 +58,7 @@ function checkExamples(html: string) {
     )
     assert.ok(source && result, id)
     assert.match(source, /data\.books\.map/)
-    assert.doesNotMatch(source, /RouteProps|: Props/)
+    assert.match(source, /: Route\.Props/)
     assert.deepEqual(JSON.parse(result), { books })
 
     const titles = [...section.matchAll(/<span class="book">([\s\S]*?)<\/span>/g)].map(([row]) =>
@@ -98,7 +99,10 @@ function checkExamples(html: string) {
   assert.match(text, /return \{ reviews: getReviews\(bookId, delay\) \}/)
   assert.match(text, /export function Pending\(\)/)
   assert.match(text, /reviews=\{data.reviews\}/)
-  assert.doesNotMatch(text, /ComponentLoaderArgs|ReviewsSlot|: Props/)
+  assert.match(text, /export type Inputs = \{ bookId: number/)
+  assert.match(text, /Component\.LoaderArgs/)
+  assert.match(text, /Component\.Props/)
+  assert.doesNotMatch(text, /ReviewsSlot/)
   assert.match(rendering, /<h3>Chasm City<\/h3>/)
   assert.match(rendering, /Alastair Reynolds/)
   assert.match(rendering, /Save to list/)
@@ -200,6 +204,17 @@ test('the docs sitemap lists canonical pages with distinct descriptions', async 
     assert.ok(!descriptions.has(description), `Duplicate description on ${url}`)
     descriptions.add(description)
   }
+})
+
+test('the docs header links the Waypoint version to its GitHub release', async () => {
+  const page = await readFile(new URL('getting-started/introduction/index.html', docs), 'utf8')
+  const header = page.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1]
+  assert.ok(header)
+
+  const tag = `v${waypoint.version}`
+  const release = header.match(/<a\b[^>]*href="([^"]+\/releases\/tag\/[^"]+)"[^>]*>([^<]+)<\/a>/)
+  assert.equal(release?.[1], `https://github.com/reduxjs/redux-waypoint/releases/tag/${tag}`)
+  assert.equal(release?.[2]?.trim(), tag)
 })
 
 test('the homepage serves its content and theme, and the docs link back to it', async () => {

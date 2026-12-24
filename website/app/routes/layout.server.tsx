@@ -1,17 +1,13 @@
-import type { LoaderArgs, RouteProps } from '@reduxjs/waypoint'
-
 import { documentAttributes } from '@reduxjs/waypoint'
 
 import { Footer, Header } from '../components/Navigation.server'
 import '../site.css'
 
-type Module = typeof import('./layout.server')
-
-export function loader({ context }: LoaderArgs) {
+export function loader({ context }: Route.LoaderArgs) {
   return { theme: String(context.get(documentAttributes).html?.['data-theme'] ?? 'system') }
 }
 
-export default function Layout({ children, data }: RouteProps<Module>) {
+export default function Layout({ children, data }: Route.Props) {
   return (
     <>
       <meta name="viewport" content="width=device-width, initial-scale=1" />
