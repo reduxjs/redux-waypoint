@@ -33,9 +33,10 @@ export class StateUpdates {
   ) {}
 
   /** Remember the first snapshot. For later snapshots, send the slices and settled cache entries that changed. */
-  capture(state = this.store.getState()) {
+  capture() {
     if (!this.controller) return
 
+    const state = this.store.getState()
     const previous = this.previous
     this.previous = state
     if (!previous || previous === state) return

@@ -131,16 +131,16 @@ export class DocumentSlots implements ServerSlots {
    * dispatch between route renders, so subscribe to the store when the app uses them.
    */
   private captureState() {
-    const state = this.store.getState()
     // dehydrate reads the live store. Capture the entries now, before another dispatch can reach the next frame.
     if (!this.captured) {
       this.captured = true
+      const state = this.store.getState()
       const { slices, queries } = stateChanges(this.beforeLoaders, this.store)
       const waypoint = { ...state.waypoint, serverSlices: Object.keys(slices) }
       this.initialState.resolve({ state: { ...withoutQuerySlices(state), waypoint }, ...(queries && { queries }) })
     }
-    this.updates.capture(state)
 
+    this.updates.capture()
     if (this.components) this.updates.follow()
   }
 }
