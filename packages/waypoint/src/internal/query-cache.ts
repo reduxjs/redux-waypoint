@@ -1,5 +1,13 @@
-import type { Middleware, Reducer, ReducersMapObject, Store, UnknownAction } from '@reduxjs/toolkit'
-import type { CombinedState, EndpointDefinitions, UpsertEntriesOptions } from '@reduxjs/toolkit/query'
+import type {
+  Middleware,
+  Reducer,
+  ReducersMapObject,
+  Store,
+  ThunkAction,
+  ThunkDispatch,
+  UnknownAction,
+} from '@reduxjs/toolkit'
+import type { ApiUtil, CombinedState, DehydratedQueryEntry, EndpointDefinitions } from '@reduxjs/toolkit/query'
 
 import type { DocumentState, DocumentStore } from '../store'
 
@@ -17,27 +25,18 @@ export interface QueryApi<ReducerPath extends string = string> {
     readonly [endpointName: string]: {
       initiate(arg: unknown, options: object): unknown
       matchRejected(action: unknown): boolean
+      /** Query and infinite query endpoints have this method. Mutations do not. */
+      getRunningQuery?(arg: unknown): ThunkAction<Promise<unknown> | undefined, DocumentState, unknown, UnknownAction>
     }
   }
-  readonly util: {
-    upsertQueryEntries(entries: readonly QueryUpsert[], options: UpsertEntriesOptions): UnknownAction
-    resetApiState(): UnknownAction
-  }
+  readonly util: Pick<ApiUtil<{}, ReducerPath, string>, 'hydrate' | 'dehydrate' | 'resetApiState'>
 }
 
-type QueryUpsert = { endpointName: string; arg: unknown; value: unknown }
+/** Registered APIs require thunk middleware, even though DocumentStore only describes plain Redux dispatch. */
+type QueryDispatch = ThunkDispatch<DocumentState, unknown, UnknownAction>
 
-/** A settled cache entry as the server delivers it. `data` and `error` are the server's own values. */
-export type DeliveredQuery =
-  | { status: 'fulfilled'; endpointName: string; arg: unknown; data: unknown }
-  | {
-      status: 'rejected'
-      endpointName: string
-      arg: unknown
-      error: unknown
-      requestId: string
-      startedTimeStamp: number
-    }
+/** Pending queries stay on the server until a later frame delivers their result. */
+export type DeliveredQuery = Exclude<DehydratedQueryEntry, { status: 'pending' }>
 
 /** Settled cache entries by API reducer path, then by query cache key. */
 export type QueryChanges = Record<string, Record<string, DeliveredQuery>>
@@ -159,91 +158,45 @@ export function withoutQuerySlices(state: DocumentState): DocumentState {
 }
 
 /**
- * Pick the public fields of a settled entry. Pending entries are never delivered, because RTK Query fetches again
- * when it finds one without a running request.
+ * Each frame delivers the queries that settled or changed by its render checkpoint. Sending pending promises too
+ * would give the same result a second path into the browser outside the delivery's ordering and abort checks.
+ * RTK Query omits cache keys from the payload. Keep them in filter order for custom serializeQueryArgs.
  */
-function deliveredQuery(entry: QueryEntry): DeliveredQuery | undefined {
-  if (entry?.status === 'fulfilled') {
-    return { status: 'fulfilled', endpointName: entry.endpointName, arg: entry.originalArgs, data: entry.data }
-  }
-
-  if (entry?.status === 'rejected') {
-    const { endpointName, originalArgs, error, requestId, startedTimeStamp } = entry
-    return { status: 'rejected', endpointName, arg: originalArgs, error, requestId, startedTimeStamp }
-  }
-}
-
-/**
- * Compare each API slice's cache entries by identity, and return the settled entries that changed. RTK Query's
- * subscriptions, configuration, tags and request bookkeeping stay with each store.
- */
-export function changedQueries(previous: Record<string, unknown>, state: Record<string, unknown>) {
+export function changedQueries(previous: Record<string, unknown>, store: DocumentStore) {
+  const state: Record<string, unknown> = store.getState()
+  const dispatch = store.dispatch as QueryDispatch
   let changes: QueryChanges | undefined
 
-  for (const [reducerPath, slice] of Object.entries(state)) {
-    if (!isQuerySlice(reducerPath, slice) || previous[reducerPath] === slice) continue
-
+  for (const api of queryApisOf(store)) {
+    const { reducerPath } = api
+    const slice = state[reducerPath]
     const before = previous[reducerPath]
+    if (before === slice || !isQuerySlice(reducerPath, slice)) continue
     const previousQueries = isQuerySlice(reducerPath, before) ? before.queries : {}
+    if (previousQueries === slice.queries) continue
 
-    for (const [queryCacheKey, entry] of Object.entries(slice.queries)) {
-      if (entry === previousQueries[queryCacheKey]) continue
+    const keys: string[] = []
+    const payload = dispatch(
+      api.util.dehydrate({
+        shouldDehydrateQuery({ queryCacheKey }) {
+          if (slice.queries[queryCacheKey] === previousQueries[queryCacheKey]) return false
+          keys.push(queryCacheKey)
+          return true
+        },
+        // The request store already masks thrown errors. Preserve errors the app deliberately returned.
+        redactError: (error) => error,
+      }),
+    )
 
-      const delivered = deliveredQuery(entry)
-      if (!delivered) continue
-
+    for (const [index, entry] of payload.queries.entries()) {
+      if (entry.status === 'pending') continue
       changes ??= {}
       changes[reducerPath] ??= {}
-      changes[reducerPath][queryCacheKey] = delivered
+      changes[reducerPath][keys[index]!] = entry
     }
   }
 
   return changes
-}
-
-type RejectedQuery = Extract<DeliveredQuery, { status: 'rejected' }>
-
-/**
- * Record a delivered failure as RTK Query records a failed request. An absent entry gets the shape RTK Query restores
- * from preloaded state. A settled entry keeps its data and tags, as after a failed refetch.
- */
-function rejectedEntry(current: QueryEntry, { endpointName, arg, requestId, startedTimeStamp, error }: RejectedQuery) {
-  if (!current || current.status === 'uninitialized') {
-    return { status: 'rejected', endpointName, originalArgs: arg, requestId, startedTimeStamp, error }
-  }
-
-  return { ...current, status: 'rejected', error }
-}
-
-/**
- * Write delivered failures into the browser's API slices. No RTK Query utility writes a rejected entry, so this is the
- * one place Waypoint writes cache entries itself, using only their public fields. A pending entry is left to the
- * browser request that is running.
- */
-export function writeRejectedQueries<State extends Record<string, unknown>>(
-  state: State,
-  queries: QueryChanges | undefined,
-): State {
-  let next = state
-
-  for (const [reducerPath, delivered] of Object.entries(queries ?? {})) {
-    const slice = state[reducerPath]
-    if (!isQuerySlice(reducerPath, slice)) continue
-
-    const rejected: Record<string, unknown> = {}
-    for (const [queryCacheKey, entry] of Object.entries(delivered)) {
-      const current = slice.queries[queryCacheKey]
-      if (entry.status === 'rejected' && current?.status !== 'pending') {
-        rejected[queryCacheKey] = rejectedEntry(current, entry)
-      }
-    }
-
-    if (Object.keys(rejected).length) {
-      next = { ...next, [reducerPath]: { ...slice, queries: { ...slice.queries, ...rejected } } }
-    }
-  }
-
-  return next
 }
 
 /** One cache entry across APIs, by reducer path and query cache key. */
@@ -252,24 +205,18 @@ function entryId(reducerPath: string, queryCacheKey: string) {
 }
 
 /**
- * The newest response that delivered each cache entry for the shown delivery. The delivery's own response is 0, and
- * its component requests count up from 1 in the order the browser sends them.
+ * Only independent component requests can supersede the page's own frames. They count up from 1 in request order.
  */
 const newestResponses = new WeakMap<Store, Map<string, number>>()
 
 /** A delivery that starts or refreshes a page is the first response for it, so the order starts over. */
 export function startResponseOrder(store: Store) {
-  newestResponses.set(store, new Map())
+  newestResponses.delete(store)
 }
 
 /**
- * Keep the delivered entries that no later response has delivered, and record this response as theirs. Returns the
- * same object when it keeps every entry, and `undefined` when it keeps none.
- *
- * Server responses for one delivery are ordered by when the browser sent their requests. An entry that a later
- * response delivered keeps its result when an earlier response delivers it again. The browser's own RTK Query requests
- * are not part of this order. RTK Query doesn't expose the order in which a store starts its requests, so a delivered
- * result applies when it arrives, as `upsertDeliveredQueries` describes.
+ * Drop entries from an older response, but allow later frames of the same response to update their own entries.
+ * A page (response 0) needs no bookkeeping until a component response has delivered queries.
  */
 export function claimDeliveredQueries(
   store: Store,
@@ -279,7 +226,12 @@ export function claimDeliveredQueries(
   if (!queries) return undefined
 
   let newest = newestResponses.get(store)
-  if (!newest) newestResponses.set(store, (newest = new Map()))
+  if (!newest) {
+    if (response === 0) return queries
+
+    newest = new Map()
+    newestResponses.set(store, newest)
+  }
 
   let claimed: QueryChanges | undefined
   let droppedAny = false
@@ -291,7 +243,7 @@ export function claimDeliveredQueries(
         continue
       }
 
-      newest.set(id, response)
+      if (response > 0) newest.set(id, response)
       claimed ??= {}
       claimed[reducerPath] ??= {}
       claimed[reducerPath][queryCacheKey] = entry
@@ -301,56 +253,62 @@ export function claimDeliveredQueries(
   return droppedAny ? claimed : queries
 }
 
+const hydrationOptions = {
+  runLifecycles: true,
+  // The page subscribes synchronously. Let keepUnusedDataFor control eviction without a 30-second minimum.
+  retainFor: 0,
+  shouldReplaceEntry: () => true,
+  ignoreEarlierFetches: true,
+}
+
 /**
- * Apply delivered results through each API's public upsert, so RTK Query computes their tags and starts their cache
- * lifecycles. Callers first drop the entries that a later response delivered (see `claimDeliveredQueries`).
- *
- * Against the browser's own requests, a delivered result applies when it arrives. It wins over browser requests already
- * running for its key, and a request the browser starts afterward wins over it. An upsert records when a result
- * arrives, not when its server request was sent, so a browser request that starts and finishes while a server request
- * is in flight is replaced by that response's result. A running request keeps its request state, so the entry is still
- * fetching until that request settles. If that request fails, RTK Query records its error next to the delivered data.
+ * Waypoint orders server responses before hydration. An accepted result wins over browser data at delivery time,
+ * even for a patch with the same timestamp or a server clock behind the browser's. A browser request already in
+ * flight still settles its status and error. A later refetch can replace the delivered data.
  */
-export function upsertDeliveredQueries(store: DocumentStore, queries: QueryChanges) {
-  const state: Record<string, unknown> = store.getState()
+export function hydrateDeliveredQueries(store: DocumentStore, queries: QueryChanges) {
+  const dispatch = store.dispatch as QueryDispatch
 
   for (const api of queryApisOf(store)) {
-    const delivered = queries[api.reducerPath]
+    const { reducerPath } = api
+    const delivered = queries[reducerPath]
     if (!delivered) continue
 
-    const slice = state[api.reducerPath]
-    const browserQueries = isQuerySlice(api.reducerPath, slice) ? slice.queries : {}
     const missingEndpoints = new Set<string>()
-    const idle: QueryUpsert[] = []
-    const running: QueryUpsert[] = []
+    const idle: DeliveredQuery[] = []
+    const running: DeliveredQuery[] = []
 
-    for (const [queryCacheKey, entry] of Object.entries(delivered)) {
-      // The hydration reducer writes failures, which need no endpoint.
-      if (entry.status !== 'fulfilled') continue
-
-      if (!Object.hasOwn(api.endpoints, entry.endpointName)) {
+    for (const entry of Object.values(delivered)) {
+      const endpoint = api.endpoints[entry.endpointName]
+      if (!endpoint?.getRunningQuery) {
         missingEndpoints.add(entry.endpointName)
         continue
       }
 
-      const upsert = { endpointName: entry.endpointName, arg: entry.arg, value: entry.data }
-      if (browserQueries[queryCacheKey]?.status === 'pending') running.push(upsert)
-      else idle.push(upsert)
+      // A restored entry can still say "pending" even though no request is running in this store.
+      if (dispatch(endpoint.getRunningQuery(entry.originalArgs))) running.push(entry)
+      else idle.push(entry)
     }
 
-    // RTK Query skips unknown endpoints too, but it warns only in development builds.
     if (missingEndpoints.size) {
       const names = Array.from(missingEndpoints, (name) => `"${name}"`).join(', ')
       console.error(
-        `RTK Query endpoints ${names} are not defined on the browser API "${api.reducerPath}", so Waypoint skipped ` +
+        `RTK Query endpoints ${names} are not defined on the browser API "${reducerPath}", so Waypoint skipped ` +
           'their delivered cache entries. Define or inject endpoints that loaders use in a module the store imports.',
       )
     }
 
-    if (idle.length) store.dispatch(api.util.upsertQueryEntries(idle, { ignoreEarlierFetches: true }))
-    if (running.length) {
-      store.dispatch(api.util.upsertQueryEntries(running, { ignoreEarlierFetches: true, keepRequestState: true }))
+    function hydrate(entries: DeliveredQuery[], keepRequestState: boolean) {
+      if (!entries.length) return
+
+      const payload = { version: 1, reducerPath, queries: entries } as const
+      dispatch(api.util.hydrate(payload, { ...hydrationOptions, keepRequestState }))
     }
+
+    // Settled entries also have request IDs. Keeping their status would hide a failure or leave an old error
+    // in place after a success. Only a request that is still running should keep control of its status.
+    hydrate(idle, false)
+    hydrate(running, true)
   }
 }
 
@@ -363,15 +321,15 @@ type PageQueries = Map<string, QuerySubscription>
 const shownPages = new WeakMap<Store, PageQueries>()
 
 /**
- * Retention only adds lifetime. These options override an API's `refetchOnMountOrArgChange`, and they leave refetching
- * on focus and reconnect to the query hooks that ask for it.
+ * Override the API's refetchOnMountOrArgChange and leave focus and reconnect to the hooks that ask for them.
+ * RTK Query still honors an endpoint's own forceRefetch callback when adding a subscription.
  */
 const retentionOptions = {
   forceRefetch: false,
   subscriptionOptions: { refetchOnFocus: false, refetchOnReconnect: false },
 }
 
-/** Subscribing never starts a request for these entries: it joins a running request or reuses a result. */
+/** A subscription can join a request or reuse a result. Subscribing to a failure alone would trigger a retry. */
 function isRetainable(entry: QueryEntry) {
   return entry?.status === 'pending' || entry?.fulfilledTimeStamp !== undefined
 }
@@ -399,9 +357,9 @@ export function retainDeliveredQueries(store: DocumentStore, queries: QueryChang
     const slice = state[api.reducerPath]
     if (!delivered || !isQuerySlice(api.reducerPath, slice)) continue
 
-    for (const [queryCacheKey, { endpointName, arg }] of Object.entries(delivered)) {
-      const endpoint = Object.hasOwn(api.endpoints, endpointName) ? api.endpoints[endpointName] : undefined
-      if (!endpoint || !isRetainable(slice.queries[queryCacheKey])) continue
+    for (const [queryCacheKey, { endpointName, originalArgs }] of Object.entries(delivered)) {
+      const endpoint = api.endpoints[endpointName]
+      if (!endpoint?.getRunningQuery || !isRetainable(slice.queries[queryCacheKey])) continue
 
       // RTK Query drops every subscriber when an entry is removed, so a stored subscription may have ended.
       const id = entryId(api.reducerPath, queryCacheKey)
@@ -414,7 +372,7 @@ export function retainDeliveredQueries(store: DocumentStore, queries: QueryChang
         continue
       }
 
-      page.set(id, subscribe(endpoint.initiate(arg, retentionOptions)))
+      page.set(id, subscribe(endpoint.initiate(originalArgs, retentionOptions)))
     }
   }
 

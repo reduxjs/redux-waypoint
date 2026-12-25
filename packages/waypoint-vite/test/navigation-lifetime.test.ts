@@ -220,8 +220,9 @@ test('a render failure after the store accepts a navigation applies each early u
   expect(store.getState().waypoint).not.toHaveProperty('delivery')
 })
 
-test('a superseded response cannot install its component or update readers with a newer destination', async () => {
-  const { controller, show, shown } = browser()
+test('a superseded response cannot install its component, updates or queries over a newer destination', async () => {
+  const store = createQueryStore(home)
+  const { controller, show, shown } = browser(store)
   const earlier = deferred<Destination>()
   const later = deferred<Destination>()
   vi.mocked(fetchDestination).mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise)
@@ -232,6 +233,7 @@ test('a superseded response cannot install its component or update readers with 
   const latestRequest = vi.mocked(fetchDestination).mock.lastCall![1]
   const latest = destination(new URL('/latest', next), {
     signal: latestRequest,
+    changes: openTasks('alpha', 2),
     components: new ReadableStream({
       start(frames) {
         frames.enqueue({ key: 'component', content: 'Latest component' })
@@ -246,10 +248,12 @@ test('a superseded response cannot install its component or update readers with 
   expect(show).toHaveBeenCalledExactlyOnceWith(latest.delivery, controller.currentVisit())
   expect(show.mock.lastCall![0].frames?.read('component', false)).toBe('Latest component')
 
-  earlier.resolve(destination(next, { signal: oldRequest }))
+  earlier.resolve(destination(next, { signal: oldRequest, changes: openTasks('alpha', 1) }))
   await earlier.promise
 
   expect(show).toHaveBeenCalledTimes(1)
+  expect(projectsApi.endpoints.getOpenTasks.select('alpha')(store.getState()).data).toBe(2)
+  expect(store.dispatch(projectsApi.util.getMiddlewareState())?.getSubscriptionCount('getOpenTasks("alpha")')).toBe(1)
 })
 
 test('a fragment on a pending traversal destination still needs its page', async () => {
@@ -720,7 +724,9 @@ function openTasks(id: string, count: number): StateChanges {
   const key = `getOpenTasks(${JSON.stringify(id)})`
   return {
     slices: {},
-    queries: { projectsApi: { [key]: { status: 'fulfilled', endpointName: 'getOpenTasks', arg: id, data: count } } },
+    queries: {
+      projectsApi: { [key]: { status: 'fulfilled', endpointName: 'getOpenTasks', originalArgs: id, data: count } },
+    },
   }
 }
 

@@ -211,8 +211,8 @@ catalogs:
       specifier: ^0.3.31
       version: 0.3.31
     '@reduxjs/toolkit':
-      specifier: 2.16.0
-      version: 2.16.0
+      specifier: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz
+      version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz
     '@types/node':
       specifier: 24.19.2
       version: 24.19.2
@@ -367,7 +367,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -410,7 +410,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -453,7 +453,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -496,7 +496,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -539,7 +539,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -585,7 +585,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -628,7 +628,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -671,7 +671,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -714,7 +714,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -757,7 +757,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -800,7 +800,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -872,7 +872,7 @@ importers:
     devDependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -949,7 +949,7 @@ importers:
     devDependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../waypoint
@@ -994,7 +994,7 @@ importers:
     devDependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -1045,7 +1045,7 @@ importers:
     dependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'
-        version: 2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
+        version: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@reduxjs/waypoint':
         specifier: workspace:*
         version: link:../../packages/waypoint
@@ -2352,8 +2352,9 @@ packages:
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
 
-  '@reduxjs/toolkit@2.16.0':
-    resolution: {integrity: sha512-MZAZNNvsNJrMttw/+rfBhay3+/zxPZNmuK/lFmahE+SAJTemxW643i+USptYg69guUohrtUu/4/XXbocOxVFIA==}
+  '@reduxjs/toolkit@https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz':
+    resolution: {integrity: sha512-B2K/7aALlOipLegHXu/OPtEntONTxLMieNCRlthHMPB0GfpUrDAjon9qvTZcOcZqe6/Y4vCGxEoLEa3wnke0ZQ==, tarball: https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz}
+    version: 2.17.0
     peerDependencies:
       '@types/react': '*'
       react: ^16.9.0 || ^17.0.0 || ^18 || ^19
@@ -3558,8 +3559,8 @@ packages:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
     engines: {node: '>=0.10.0'}
 
-  immer@11.2.14:
-    resolution: {integrity: sha512-Xujh/D+NWN1mM/eJb30ASOOTrI74DA6BV+SdkvfeIvHt8Pk70h0lP5l4LRIvBcEujxbw7LbVTFvcxgGg6pgvKA==}
+  immer@11.2.26:
+    resolution: {integrity: sha512-NHZ1azJ8XTJY0eShnZuSFlvWY+jwtmpx1J69sXHssT9Fl9teTT1en/Majtd/2Ya6JlQwdlwBgKXECybMjgPdqw==}
 
   import-without-cache@0.4.1:
     resolution: {integrity: sha512-vXoV9PjKHEednCUu01e98TkImxy67e3BJXbTIOmIq4Hyzw3IAwYRcuPkfeTzJzwyyts4kjuA73x+pWJLc4f86A==}
@@ -4287,8 +4288,8 @@ packages:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
     engines: {node: '>=0.10.0'}
 
-  reselect@5.3.0:
-    resolution: {integrity: sha512-XGoLeRAVzUTcJ1qkxPQhDJyIZ5d6zzZD9nT7AEZOaaU9UbWclhycElmhO+VD5bFeLuzhPBaOV2oXC8uG35ZSpg==}
+  reselect@5.4.0:
+    resolution: {integrity: sha512-ctMQkknXkJENJBshtyFPQ649/icfW2AwdPI5yKPUaRXeCgjm0a+TSfVv+KCin5BrvMp6j58VCnfU4gDXiFEQEQ==}
 
   resolve-pkg-maps@1.0.0:
     resolution: {integrity: sha512-seS2Tj26TBVOC2NIc2rOe2y2ZO7efxITtLZcGSOnHHNOQ7CkiUBfw0Iw2ck6xkIhPwLhKNLS8BO+hEpngQlqzw==}
@@ -5972,14 +5973,14 @@ snapshots:
     dependencies:
       quansync: 1.0.0
 
-  '@reduxjs/toolkit@2.16.0(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)':
+  '@reduxjs/toolkit@https://pkg.pr.new/@reduxjs/toolkit@6cef772.tgz(@types/react@19.3.3)(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@standard-schema/utils': 0.3.0
-      immer: 11.2.14
+      immer: 11.2.26
       redux: 5.0.1
       redux-thunk: 3.1.0(redux@5.0.1)
-      reselect: 5.3.0
+      reselect: 5.4.0
     optionalDependencies:
       '@types/react': 19.3.3
       react: 19.3.1
@@ -7126,7 +7127,7 @@ snapshots:
       safer-buffer: 2.1.2
     optional: true
 
-  immer@11.2.14: {}
+  immer@11.2.26: {}
 
   import-without-cache@0.4.1: {}
 
@@ -8200,7 +8201,7 @@ snapshots:
 
   require-directory@2.1.1: {}
 
-  reselect@5.3.0: {}
+  reselect@5.4.0: {}
 
   resolve-pkg-maps@1.0.0: {}
 
