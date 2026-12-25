@@ -131,16 +131,18 @@ try {
     dependencies[name] = installed.version
   }
 
-  // The PR build reports the same package version as stable RTK, which lacks the hydration utilities.
-  dependencies['@reduxjs/toolkit'] = 'https://pkg.pr.new/@reduxjs/toolkit@bcd7489'
+  // Preview builds report the version of the last stable release. Use the exact source the workspace installed.
+  const pnpm = process.env.npm_execpath
+  assert.ok(pnpm, 'Run this test through pnpm pack:check')
+  dependencies['@reduxjs/toolkit'] = execFileSync(pnpm, ['config', 'get', 'catalog["@reduxjs/toolkit"]'], {
+    encoding: 'utf8',
+  }).trim()
 
   const reader = new URL('../../../examples/rsc/', import.meta.url)
   const typescript = JSON.parse(await readFile(new URL('node_modules/typescript/package.json', reader), 'utf8'))
   dependencies.typescript = typescript.version
 
   await writeFile(join(app, 'package.json'), JSON.stringify({ private: true, dependencies }))
-  const pnpm = process.env.npm_execpath
-  assert.ok(pnpm, 'Run this test through pnpm pack:check')
   execFileSync(pnpm, ['install', '--prefer-offline', '--strict-peer-dependencies', '--loglevel', 'warn'], {
     cwd: app,
     stdio: 'inherit',

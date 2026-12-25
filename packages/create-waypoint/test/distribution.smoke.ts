@@ -102,6 +102,8 @@ for (const manager of ['npm', 'pnpm']) {
       ...environment,
       npm_config_userconfig: config,
       npm_config_cache: join(cwd, 'npm-cache'),
+      // npm 12 requires an opt-in for the template's direct Toolkit preview tarball until 2.18 ships.
+      npm_config_allow_remote: 'root',
       XDG_CACHE_HOME: join(cwd, 'cache'),
       pnpm_config_store_dir: join(cwd, 'store'),
       npm_config_yes: 'true',
