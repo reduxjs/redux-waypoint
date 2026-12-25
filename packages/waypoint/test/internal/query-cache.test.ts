@@ -7,6 +7,7 @@ import { isRejected } from '@reduxjs/toolkit'
 import { createApi, fakeBaseQuery, setupListeners } from '@reduxjs/toolkit/query'
 import { setImmediate, setTimeout as delay } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { z } from 'zod'
 
 import {
   deliverChanges,
@@ -322,6 +323,43 @@ test('custom cache keys stay associated with their own results when a frame omit
   expect(browser.dispatch(api.util.getMiddlewareState())?.getSubscriptionCount('project:2')).toBe(1)
 })
 
+test('streamed pages sharing a custom cache key arrive already merged', async () => {
+  const readPage = vi.fn((page: number) => ({ data: [page] }))
+  const api = createApi({
+    baseQuery: fakeBaseQuery(),
+    endpoints: (build) => ({
+      list: build.query<number[], number>({
+        queryFn: readPage,
+        serializeQueryArgs: ({ endpointName }) => endpointName,
+        forceRefetch: ({ currentArg, previousArg }) => currentArg !== previousArg,
+        merge(items, page) {
+          items.push(...page)
+        },
+      }),
+    }),
+  })
+  const createStore = defineStore({ apis: [api] })
+  const server = createStore(route)
+  const browser = createStore(route)
+  const { initiate, select } = api.endpoints.list
+  await browser.dispatch(initiate(9))
+
+  const before = server.getState()
+  await server.dispatch(initiate(1))
+  const delivery = startDelivery(route, stateChanges(before, server))
+  deliverChanges(browser, delivery)
+  expect(select(1)(browser.getState()).data).toEqual([1])
+
+  const firstPage = server.getState()
+  await server.dispatch(initiate(2))
+  deliverChanges(browser, updateDelivery(delivery.meta, stateChanges(firstPage, server)))
+
+  // Replaying merge in the browser would append the first page twice.
+  expect(select(2)(browser.getState()).data).toEqual([1, 2])
+  expect(readPage).toHaveBeenCalledTimes(3)
+  expect(browser.dispatch(api.util.getMiddlewareState())?.getSubscriptionCount('list')).toBe(2)
+})
+
 test('RTK Query bookkeeping is never delivered', async () => {
   vi.useFakeTimers()
 
@@ -407,8 +445,32 @@ test('an accepted response replaces a browser result even when the server clock 
   expect(browser.summary('alpha')).toMatchObject({ data: { openTasks: 5 }, fulfilledTimeStamp: 1 })
 })
 
-// reduxjs/redux-toolkit#5702 checks for a newer browser request while validation runs, but two hydrations
-// can share that request. Remove .fails when a later frame supersedes an earlier validation for the same key.
+test('a browser schema failure goes through RTK Query and a later refresh clears the error', async () => {
+  const browser = createProjectService()
+  const onSchemaFailure = vi.fn()
+  browser.api.enhanceEndpoints({
+    endpoints: {
+      getSummary: {
+        responseSchema: z.object({ id: z.string(), openTasks: z.number().nonnegative() }),
+        onSchemaFailure,
+        catchSchemaFailure: () => ({ status: 422 }),
+      },
+    },
+  })
+
+  navigate(browser, await serverChanges({ alpha: { openTasks: -1 } }))
+  await browser.store.dispatch(browser.api.endpoints.getSummary.getRunningQuery('alpha'))
+  expect(onSchemaFailure).toHaveBeenCalledOnce()
+  expect(browser.summary('alpha')).toMatchObject({ status: 'rejected', error: { status: 422 } })
+
+  refresh(browser, await serverChanges({ alpha: { openTasks: 2 } }))
+  expect(browser.summary('alpha')).toMatchObject({ status: 'fulfilled', data: { openTasks: 2 } })
+  expect(browser.summary('alpha').error).toBeUndefined()
+  expect(browser.requests).toHaveLength(0)
+})
+
+// RTK Query's writeWhenSettled compares startedSeq, which both hydrations share until a new request starts.
+// Remove .fails when a later hydration supersedes an earlier validation for the same key.
 test.fails('a slow responseSchema cannot roll back a newer frame during a browser request', async () => {
   const browser = createProjectService()
   const firstValidation = deferred<void>()
@@ -580,6 +642,25 @@ test('a delivered failure leaves an entry alone while a browser request for it i
   expect(browser.store.getState().projectsApi.queries['getSummary("alpha")']).toBe(running)
 })
 
+test('a restored pending entry without a live request accepts a delivered failure without fetching', async () => {
+  const source = createProjectService()
+  const request = source.subscribe('alpha')
+  const snapshot = source.store.getState()
+  request.abort()
+  await request
+
+  // A persisted API slice can carry the pending status into a different store, but not the request.
+  const { api, requests } = createProjectService()
+  const restored = defineStore({ apis: [api] })(route, snapshot)
+  deliverChanges(restored, startDelivery(route, await serverChanges({ alpha: { status: 503 } })))
+
+  expect(api.endpoints.getSummary.select('alpha')(restored.getState())).toMatchObject({
+    status: 'rejected',
+    error: { status: 503 },
+  })
+  expect(requests).toHaveLength(0)
+})
+
 test('a delivered failure starts a cache lifecycle once, even when a retry later succeeds', async () => {
   const browser = createProjectService()
   navigate(browser, await serverChanges({ beta: { status: 503 } }))
@@ -596,6 +677,32 @@ test('a delivered failure starts a cache lifecycle once, even when a retry later
   navigate(browser, await serverChanges({ beta: { openTasks: 6 } }))
 
   expect(browser.lifecycles).toEqual(['beta', 'gamma'])
+})
+
+test('a delivered failure replaces success tags and a component recovery removes the error tag', async () => {
+  const browser = createProjectService()
+  browser.api.enhanceEndpoints({
+    endpoints: {
+      getSummary: {
+        providesTags: (_data, error, id) => [{ type: 'Summary', id: error ? 'failed' : id }],
+      },
+    },
+  })
+  const tagged = (id: string) =>
+    browser.api.util.selectInvalidatedBy(browser.store.getState(), [{ type: 'Summary', id }])
+
+  navigate(browser, await serverChanges({ alpha: { openTasks: 1 } }))
+  expect(tagged('alpha')).toHaveLength(1)
+
+  refresh(browser, await serverChanges({ alpha: { status: 503 } }))
+  expect(tagged('alpha')).toEqual([])
+  expect(tagged('failed')).toHaveLength(1)
+
+  deliverQueries(browser.store, (await serverChanges({ alpha: { openTasks: 2 } })).queries, 1)
+  expect(tagged('alpha')).toHaveLength(1)
+  expect(tagged('failed')).toEqual([])
+  expect(browser.subscriptions('alpha')).toBe(1)
+  expect(browser.lifecycles).toEqual(['alpha'])
 })
 
 test('an update frame from a replaced delivery hydrates no entries and retains nothing', async () => {
@@ -723,6 +830,38 @@ describe('page retention', () => {
       return () => {}
     })
   }
+
+  test('a short endpoint lifetime applies as soon as the page releases its last subscription', async () => {
+    const browser = createProjectService()
+    const removed = vi.fn()
+    const started = vi.fn()
+    browser.api.enhanceEndpoints({
+      endpoints: {
+        getSummary: {
+          keepUnusedDataFor: 1,
+          onQueryStarted: started,
+          async onCacheEntryAdded(id, { cacheEntryRemoved }) {
+            await cacheEntryRemoved
+            removed(id)
+          },
+        },
+      },
+    })
+
+    navigate(browser, await serverChanges({ alpha: { openTasks: 1 } }))
+    refresh(browser, await serverChanges({ alpha: { openTasks: 2 } }))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(browser.summary('alpha').data?.openTasks).toBe(2)
+    expect(started).not.toHaveBeenCalled()
+    expect(removed).not.toHaveBeenCalled()
+
+    navigate(browser, { slices: {} })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(browser.summary('alpha').data?.openTasks).toBe(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(browser.summary('alpha').status).toBe('uninitialized')
+    expect(removed).toHaveBeenCalledExactlyOnceWith('alpha')
+  })
 
   test('RTK Query indexes and expires a selector-only failure without retrying it', async () => {
     const browser = createProjectService()
