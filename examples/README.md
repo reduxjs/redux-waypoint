@@ -1,8 +1,24 @@
 # Redux Waypoint examples 🧭
 
+Run an example in a new project with npm or pnpm. Replace `basic` with any directory name in the table.
+
+```sh
+pnpm create @reduxjs/waypoint@latest my-app --template basic
+cd my-app
+pnpm dev
+```
+
+```sh
+npm create @reduxjs/waypoint@latest my-app -- --template basic
+cd my-app
+npm run dev
+```
+
+The CLI creates the Storefront starter. For all 14 checkpoints, [download the tutorial project](storefront/README.md#download-starter-project).
+
 | Example                                    | Application              | What it shows                                                                          |
 | ------------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
-| [`storefront`](storefront)                 | Waypoint Outfitters      | 14 tutorial checkpoints from a homepage to checkout, order history and Redux           |
+| [`storefront`](storefront)                 | Waypoint Outfitters      | Storefront starter with a homepage, product catalog data and illustrations             |
 | [`basic`](basic)                           | Todo list                | Config-based routes, loaders, actions, `select`, Redux state and navigation            |
 | [`file-routing`](file-routing)             | Book catalog             | Routes discovered from files, shared layouts, dynamic parameters and validated search  |
 | [`rsc`](rsc)                               | Article reader           | Server-only components composed with interactive client components                     |

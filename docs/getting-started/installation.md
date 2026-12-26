@@ -1,20 +1,70 @@
 ---
 title: Installation
 description: >-
-  Create a Redux Waypoint project with React, TypeScript, and Vite. Install the packages, configure
-  the plugin, and serve your first route.
+  Create a Redux Waypoint app with npm or pnpm. Start with one page for the Quick Start or try a
+  runnable example.
 sidebar:
   order: 2
 ---
 
-Create a Redux Waypoint app with React, TypeScript, and Vite.
+Use `@reduxjs/create-waypoint` to set up a React and TypeScript app with Vite. We'll call it
+`waypoint-todos` so you can follow along with the [Quick Start](./quick-start.md).
 
 ## System requirements
 
 - [Node.js](https://nodejs.org/en/download) 24.20.0 or later in the 24.x series, or 26.0.0 or later
-- [pnpm](https://pnpm.io/installation) 12
+- npm (included with Node.js) or [pnpm](https://pnpm.io/installation) 12
 
 ## Create a project
+
+Run the commands for your package manager. Choose **Minimal** when prompted and accept the default
+to install dependencies. You can also let the CLI initialize a Git repository.
+
+```sh title="pnpm"
+pnpm create @reduxjs/waypoint@latest waypoint-todos
+cd waypoint-todos
+pnpm dev
+```
+
+```sh title="npm"
+npm create @reduxjs/waypoint@latest waypoint-todos
+cd waypoint-todos
+npm run dev
+```
+
+Open the URL Vite prints, usually `http://localhost:5173/`. You should see **Hello, Waypoint!**
+
+Try changing the heading in `routes/home.tsx` and saving the file. The page should update in your
+browser. You're ready for the [Quick Start](./quick-start.md).
+
+If you'd like to explore a working app instead, choose **Start from an example**. You can pick any
+of the [runnable examples](../examples/index.md), including the todo list and the book catalog.
+
+## CLI options
+
+You can skip a question by supplying the answer on the command line. For example, add `--yes` to
+accept all the defaults. With npm, put CLI options after `--`.
+
+```sh
+npm create @reduxjs/waypoint@latest waypoint-todos -- --yes
+```
+
+| Argument                | What it does                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `[directory]`           | Create the app here. Use `.` for the current directory. The directory must be empty apart from an optional `.git`. |
+| `-t, --template <name>` | Choose `minimal` or an [example](../examples/index.md) by directory name.                                          |
+| `-y, --yes`             | Accept defaults for unanswered questions, including `my-app` and `minimal`.                                        |
+| `--no-install`          | Skip installing dependencies. Run `pnpm install` or `npm install` in the project later.                            |
+| `--no-git`              | Skip Git initialization. The CLI already skips it inside a repository.                                             |
+| `--help`                | Show the options and available template names.                                                                     |
+| `--version`             | Print the CLI version.                                                                                             |
+
+## Manual Installation
+
+If you'd like to set up the Minimal app yourself, follow these steps in a new directory. We'll use
+pnpm for the manual steps.
+
+### Create the project directory
 
 ```sh
 mkdir waypoint-todos
@@ -38,7 +88,7 @@ Create `package.json` in the project root (`waypoint-todos`).
 }
 ```
 
-## Install dependencies
+### Install dependencies
 
 Run the following commands from the project root.
 
@@ -50,7 +100,7 @@ pnpm add -D typescript@7 @types/node@24
 pnpm add -D @types/react@19 @types/react-dom@19
 ```
 
-## Configure Vite
+### Configure Vite
 
 Create `vite.config.ts` in the project root. The Waypoint plugin configures `@vitejs/plugin-rsc` and
 builds the server and browser code for your routes.
@@ -64,7 +114,7 @@ export default defineConfig({
 })
 ```
 
-## Create a home page
+### Create a home page
 
 Create `routes.ts` next to `vite.config.ts`. Waypoint automatically reads the `routes` export from
 this file.
@@ -83,7 +133,7 @@ export default function Home() {
 }
 ```
 
-## Configure TypeScript
+### Configure TypeScript
 
 Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoint's
 [browser and server presets](../guides/typescript.md#server-and-browser-types).
@@ -106,7 +156,7 @@ Create `tsconfig.json` and `tsconfig.node.json` in the project root using Waypoi
 }
 ```
 
-## Run the development server
+### Run the development server
 
 Start Vite from `waypoint-todos`.
 
@@ -128,10 +178,16 @@ Continue to the [Quick Start](./quick-start.md) to build a todo list in this pro
 Stop the development server with Ctrl+C. Check the types, build the app, and start the standalone
 Node.js server.
 
-```sh
+```sh title="pnpm"
 pnpm typecheck
 pnpm build
 pnpm start
+```
+
+```sh title="npm"
+npm run typecheck
+npm run build
+npm start
 ```
 
 Open `http://127.0.0.1:3000/`. For deployment, keep the entire `dist/` directory together. See

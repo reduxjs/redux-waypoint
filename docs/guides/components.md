@@ -290,3 +290,7 @@ A component loader returns a plain record. Put [actions](./actions.md) and route
 
 For a runnable example, try adding and removing cards in the
 [product comparison](../../examples/managed-components/README.md).
+
+```sh
+pnpm create @reduxjs/waypoint@latest my-app --template managed-components
+```

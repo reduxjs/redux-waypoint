@@ -9,8 +9,8 @@ sidebar:
 
 In this Quick Start, we'll build a two-page todo app with Redux Waypoint and see how a click in a
 React component changes data on the server. You'll need some familiarity with React and TypeScript,
-and about 5 to 10 minutes. If you're starting from scratch, follow [Installation](./installation.md)
-first.
+and about 5 to 10 minutes. Follow [Installation](./installation.md) and choose **Minimal**. We'll
+build the todo app ourselves, starting with the “Hello, Waypoint!” page.
 
 ## The todo app
 
@@ -21,9 +21,9 @@ should see “Water the plants (done)”.
 There's no button on the list page itself. As we build it, see if you can work out how it'll pick up
 the change.
 
-Open `waypoint-todos` in your editor and keep `pnpm dev` running as you work. If you tried the
-production build in Installation, stop `pnpm start` with Ctrl+C and run `pnpm dev` again. Each named
-code block shows the whole file.
+Open `waypoint-todos` in your editor and keep the development server running as you work. If you
+tried the production build in Installation, stop it with Ctrl+C and run `pnpm dev` or `npm run dev`
+again. Each named code block shows the whole file.
 
 ## Route configuration
 
@@ -279,4 +279,17 @@ screen.
 
 If you'd like to keep working with todos, the
 [runnable todo example](../../examples/basic/README.md) adds a preference for hiding completed items
-and a [form for adding new ones](../guides/forms-and-validation.md).
+and a [form for adding new ones](../guides/forms-and-validation.md). Create a separate copy next to
+`waypoint-todos` so you can compare it with your work.
+
+```sh title="pnpm"
+pnpm create @reduxjs/waypoint@latest todo-example --template basic
+cd todo-example
+pnpm dev
+```
+
+```sh title="npm"
+npm create @reduxjs/waypoint@latest todo-example -- --template basic
+cd todo-example
+npm run dev
+```
