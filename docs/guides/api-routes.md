@@ -173,4 +173,4 @@ body. Other methods receive 405 Method Not Allowed.
 
 If only the page needs the data, call your server function in the [page loader](./data.md) to avoid
 another HTTP request. Use an [action](./actions.md) for changes and
-[application middleware](./server.md) for work that needs to happen before route matching.
+[application middleware](./server.md) for work that applies to every request.

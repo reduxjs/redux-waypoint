@@ -17,13 +17,19 @@ export const middleware: RequestMiddleware<Module>[] = [
   },
 ]
 
-export function loader({ context }: LoaderArgs) {
-  requests++
-  visits.pages++
-  return { number: context.get(localKey), requests }
+function makeLoader() {
+  return ({ context }: LoaderArgs) => {
+    requests++
+    visits.pages++
+    return { number: context.get(localKey), requests }
+  }
 }
 
+export const loader = makeLoader()
+
 export default function Layout({ data, children }: RouteProps<Module>) {
+  // Even a write from the view must not pull the heading into the middleware module.
+  requests += 1
   return (
     <main>
       <h1>{`${heading} ${data.number} of ${data.requests}`}</h1>

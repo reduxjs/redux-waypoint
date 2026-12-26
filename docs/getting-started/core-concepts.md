@@ -381,7 +381,7 @@ data. Check that it's available before rendering a retry control. See
 **Middleware** runs on the server before loaders and actions. Use it to check access before any of
 the matched routes start loading data.
 
-- **Application middleware** runs before Waypoint matches the URL.
+- **Application middleware** runs first on every request, even if no route matches.
 - **Route middleware** runs for the matched routes in order from parent to child. It can read the
   route's `params` and `search`.
 

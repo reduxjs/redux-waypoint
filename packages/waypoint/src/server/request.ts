@@ -252,6 +252,7 @@ async function handleRequest(
   const pass = startPass(work, work.request, 'streaming')
 
   // In mixed apps, even an early middleware response must follow the right redirect and caching rules.
+  // Page-only apps defer matching (undefined). A null match already tells us there is no route.
   const matched = app.api && app.matchRoutes(url.pathname)
   if (matched && app.api) {
     const loader = app.api.loaders.get(matched.chain.at(-1)!.file)

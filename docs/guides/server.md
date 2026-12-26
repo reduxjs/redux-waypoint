@@ -50,8 +50,8 @@ continues automatically. No explicit `next()` is needed for a check like this.
 
 ## What order does middleware run in?
 
-1. Application middleware runs in array order before route matching and request body validation. It
-   has `request` and `context`. Use `new URL(request.url)` if you need the path here.
+1. Application middleware runs first, in array order, even for an unmatched URL. It receives
+   `request` and `context`. Use `new URL(request.url)` if you need the path here.
 2. After matching, route middleware runs from the outermost layout down to the leaf, in array order
    within each module. A repeated module file runs its middleware once per pass.
 3. Waypoint makes context read-only and starts the requested work. For a page, the matched loaders

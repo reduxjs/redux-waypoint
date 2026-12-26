@@ -18,9 +18,9 @@ export type WaypointOptions = {
   /**
    * Name the .server module exporting application middleware. When omitted, use middleware.server.ts or
    * middleware.server.js at the Vite root if present. Middleware runs for every method before Waypoint reads
-   * the body, validates its protocol or matches routes. An endpoint that answers directly owns its authorization and
-   * cross-origin policy. Call next() with the body unread to continue into Waypoint. Optionally export
-   * `reportError: RequestErrorReporter` to receive server failures with the request, phase and available file name.
+   * the body, validates its protocol or runs route middleware. Middleware that answers directly owns
+   * its authorization and cross-origin policy. Call next() with the body unread to continue into Waypoint.
+   * Optionally export `reportError: RequestErrorReporter` to receive failures with the request, phase and file name.
    */
   middleware?: string
 } & (

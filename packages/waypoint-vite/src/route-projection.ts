@@ -7,6 +7,12 @@ import { exportName } from './route-bindings'
 
 export type ProjectedModule = { code: string; map: SourceMap }
 
+export type ProjectionOptions = {
+  middlewareOnly?: boolean
+  /** Insert a property receiver before writes to shared locals owned by another projection. */
+  writes?: { receiver: string; positions: number[] }
+}
+
 type Span = { start: number; end: number }
 
 /**
@@ -80,7 +86,7 @@ export function emitProjection(
   file: string,
   retainedNodes: Set<ESTree.Node>,
   exportedNames: Set<string>,
-  middlewareOnly = false,
+  { middlewareOnly, writes }: ProjectionOptions = {},
 ): ProjectedModule {
   const output = new MagicString(code)
   const exportedVariables: string[] = []
@@ -134,6 +140,10 @@ export function emitProjection(
       if (!retainedNodes.has(declaration)) output.remove(statement.start, statement.end)
       else if (isNamed && !exportedNames.has(declaration.id!.name)) output.remove(statement.start, declaration.start)
     }
+  }
+
+  if (writes) {
+    for (const start of writes.positions) output.prependLeft(start, writes.receiver + '.')
   }
 
   if (exportedVariables.length) output.append(`\nexport { ${exportedVariables.join(', ')} };\n`)

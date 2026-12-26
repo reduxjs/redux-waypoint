@@ -333,7 +333,7 @@ function routeExports(readModules: ReadBuildModules): Plugin {
 
       const analysis = parseRoute(code, file, unsupported)
       if (ancestor && isServerModule(file)) {
-        return analysis.projectAncestor(isMiddleware ? 'middleware' : 'page', true)
+        return analysis.projectAncestor(isMiddleware ? 'middleware' : 'page')
       }
 
       function invalidExport(name: string, reason: string): never {
@@ -365,7 +365,7 @@ function routeExports(readModules: ReadBuildModules): Plugin {
         )
       }
 
-      if (isMiddleware) return analysis.projectAncestor('middleware', false)
+      if (isMiddleware) return analysis.projectAncestor('middleware')
 
       if (isClientView) {
         const view = analysis.project('view', resolvedSources)
@@ -396,7 +396,7 @@ function routeExports(readModules: ReadBuildModules): Plugin {
       if (!isRsc) return { code: exportView(analysis.viewExports, file), map: { mappings: '' } }
 
       // RSC can call the data functions directly. Its view exports are client references.
-      const data = ancestor ? analysis.projectAncestor('page', false) : analysis.project('data')
+      const data = ancestor ? analysis.projectAncestor('page') : analysis.project('data')
 
       return { code: data.code + '\n' + exportView(analysis.referenceExports, file), map: data.map }
     },

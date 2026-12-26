@@ -3,12 +3,20 @@ import type { InlineConfig, ViteDevServer } from 'vite'
 import { appendFile, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBuilder, createLogger, createServer, normalizePath, preview, resolveConfig } from 'vite'
+import {
+  createBuilder,
+  createLogger,
+  createServer,
+  isRunnableDevEnvironment,
+  normalizePath,
+  preview,
+  resolveConfig,
+} from 'vite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
-import * as entries from '../src/application-entries'
+import * as application from '../src/application-entries'
 import * as declarations from '../src/declaration-file'
 import * as routeConfig from '../src/route-config'
 import { typegen } from '../src/typegen'
@@ -178,6 +186,14 @@ test('changing an explicit route between a page and an API also changes its clie
   expect(await read()).not.toContain('W.RouteProps')
   await expect(client()).rejects.toThrow(/Server-only API/)
 
+  const rsc = server.environments.rsc
+  if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+  const { default: handle } = await rsc.runner.import<{ default(request: Request): Promise<Response> }>(
+    application.entries.rsc,
+  )
+  const response = await handle(new Request('http://localhost/'))
+  expect(await response.json()).toEqual({ title: 'Projects' })
+
   await editBindings(server, () => writeFile(file, page))
   expect(await read()).toBe(before)
   expect((await client())?.code).toContain('default')
@@ -259,7 +275,7 @@ test('a slow write cannot overwrite the declarations for a later Inputs edit', a
     await appendFile(card, reexport)
     await expect.poll(() => publish.mock.calls.length, { timeout: 5000 }).toBe(1)
 
-    const scans = vi.spyOn(entries, 'generateEntries')
+    const scans = vi.spyOn(application, 'generateEntries')
     await appendFile(summary, reexport)
     await expect.poll(() => scans.mock.calls.length, { timeout: 5000 }).toBeGreaterThan(0)
   } finally {

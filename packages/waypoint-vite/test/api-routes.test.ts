@@ -43,7 +43,7 @@ async function checkApplication(handle: Handler) {
   expect(html).toContain('<p>Summary</p>')
 
   const again = await handle(new Request(url + '/43', { headers: { ...headers, 'X-Waypoint-Revalidate': '1' } }))
-  expect(await again.json()).toMatchObject({ number: 4, visits: { views: 1, pages: 1, components: 1 } })
+  expect(await again.json()).toMatchObject({ number: 5, visits: { views: 1, pages: 1, components: 1 } })
 
   const redirect = await handle(new Request(url + '/latest', { headers: { Accept: 'text/x-component' } }))
   expect(redirect.status).toBe(307)
