@@ -107,12 +107,15 @@ function isPageStatus(status: number) {
 }
 
 /**
- * Return a route loader's record with the HTTP status and headers of the page it renders. The status can be a
- * number or its name, such as `404` or `'not_found'`. The route renders as usual with the record, even for a 4xx
- * or 5xx status, so it can show its own not-found view inside its layouts. The record keeps the loader's typing,
- * shallow Promise resolution and deferred fields. The status and headers stay out of Flight data and Redux state.
+ * Return a route loader's record with HTTP status and headers. Use a status number or its name, such as `404`
+ * or `'not_found'`. An API route sends the record as JSON with these options. Return a fully resolved record,
+ * or use `Response.json()` directly to send other values such as arrays with custom headers.
  *
- * Headers and status can't change once the response starts, so the response waits for every matched route loader's
+ * A page renders as usual with the record, even for a 4xx or 5xx status, so it can show its own not-found view
+ * inside its layouts. The record keeps the loader's typing, shallow Promise resolution and deferred fields.
+ * The status and headers stay out of Flight data and Redux state.
+ *
+ * Headers and status can't change once the response starts, so a page waits for every matched route loader's
  * top-level result. A streamed page doesn't wait for the deferred fields inside it. The deepest route's status wins.
  * Headers merge from the root route to the deepest one: the deepest value of a header wins, `Set-Cookie` values
  * accumulate and `Vary` keeps every value. Only Waypoint sets the headers that describe the page's body, such as

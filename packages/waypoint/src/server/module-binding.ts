@@ -33,7 +33,11 @@ export type BoundModule = {
 }
 
 /** Look up each route's module once and check that it exports a default component, middleware and actions. */
-export function bindModules(routes: readonly RouteNode[], modules: ModuleTable): ReadonlyMap<string, BoundModule> {
+export function bindModules(
+  routes: readonly RouteNode[],
+  modules: ModuleTable,
+  apiMiddleware?: ReadonlyMap<string, readonly RequestMiddleware<unknown>[]>,
+): ReadonlyMap<string, BoundModule> {
   const bindings = new Map<string, BoundModule>()
 
   for (const { file } of routes) {
@@ -46,13 +50,15 @@ export function bindModules(routes: readonly RouteNode[], modules: ModuleTable):
 
     // A declared export that evaluates to undefined, like a forward of a missing binding, fails instead of running no
     // middleware. Requests run the checked copies.
-    const hasMiddleware = Object.hasOwn(module, 'middleware')
+    // API ancestors already have a checked copy. Use it even if the original array changed before the first page.
+    const shared = apiMiddleware?.get(file)
+    const hasMiddleware = shared !== undefined || Object.hasOwn(module, 'middleware')
     const hasActions = Object.hasOwn(module, 'actions')
     const bound =
       hasMiddleware || hasActions
         ? {
             ...module,
-            ...(hasMiddleware && { middleware: readMiddleware(module.middleware, moduleLabel) }),
+            ...(hasMiddleware && { middleware: shared ?? readMiddleware(module.middleware, moduleLabel) }),
             ...(hasActions && { actions: readActions(module.actions, moduleLabel) }),
           }
         : module

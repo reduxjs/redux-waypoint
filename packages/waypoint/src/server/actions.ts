@@ -91,7 +91,7 @@ export async function collectActionOwnerIds(
   routes: readonly RouteNode[],
   bindings: ReadonlyMap<string, BoundModule>,
 ): Promise<ReadonlyMap<number, string>> {
-  const routesWithActions = routes.filter((node) => bindings.get(node.file)!.actions?.size)
+  const routesWithActions = routes.filter((node) => bindings.get(node.file)?.actions?.size)
 
   return new Map(
     await Promise.all(routesWithActions.map(async (node) => [node.id, await actionOwnerId(routes, node)] as const)),

@@ -1,10 +1,13 @@
 import type { RequestErrorReporter, RequestMiddleware } from '../modules/module-types'
 import type { DocumentRendering, RequestContext } from '../request-context'
+import type { RouteMatch } from '../routing/match-routes'
 import type { RouteNode } from '../routing/route-tree'
 import type { RouteState } from '../store'
 import type { ActionRequest, FormSubmission } from './actions'
+import type { ApiBindings, ApiLoader, ApiOptions } from './api-routes'
 import type { ComponentCall } from './component-requests'
 import type { MatchedRoute } from './matched-route'
+import type { MiddlewareStep } from './middleware'
 import type { BoundModule, DocumentStore, ModuleTable } from './module-binding'
 import type { ActiveRequest } from './request-lifetime'
 import type { ComponentEndpoint, PageApplication, RenderDocument } from './request-page'
@@ -14,6 +17,7 @@ import { componentHeader } from '../modules/component-protocol'
 import { createRequestContext, documentAttributes, documentNonce, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { collectActionOwnerIds, readActionRequest, runAction, withSeeOther, withVisibleRedirect } from './actions'
+import { bindApiRoutes, runApiLoader } from './api-routes'
 import { readComponentCall } from './component-requests'
 import { requestReporter } from './error-reporting'
 import { resolveMatchedRoute } from './matched-route'
@@ -30,25 +34,33 @@ export type { ComponentDocument, ComponentEndpoint, MatchedDocument, RenderDocum
 
 type StoreFactory = (route: RouteState, snapshot?: undefined, context?: RequestContext) => DocumentStore
 
-interface Application extends PageApplication {
-  bindings: ReadonlyMap<string, BoundModule>
+interface Application {
   matchRoutes: ReturnType<typeof createRouteMatcher>
+  api: ApiBindings | undefined
+  pages: Pages | (() => Promise<Pages>)
+  createStore: StoreFactory
+  middleware: readonly RequestMiddleware[]
+  pageResponse: RequestOptions['pageResponse']
+}
+
+interface Pages extends PageApplication {
+  bindings: ReadonlyMap<string, BoundModule>
   createStore: StoreFactory
   middleware: readonly RequestMiddleware[]
   components: ComponentEndpoint | undefined
   allowedMethods: readonly string[]
 }
 
-type Pass = { request: Request; context: ReturnType<typeof createRequestContext> }
+type Pass = { work: ActiveRequest; request: Request; context: ReturnType<typeof createRequestContext> }
 
-function startPass(request: Request, rendering: DocumentRendering, nonce?: string): Pass {
+function startPass(work: ActiveRequest, request: Request, rendering: DocumentRendering, nonce?: string): Pass {
   const context = createRequestContext()
 
   context.middleware.set(documentRendering, rendering)
   context.middleware.set(documentAttributes, {})
   context.middleware.set(documentNonce, nonce)
 
-  return { request, context }
+  return { work, request, context }
 }
 
 /**
@@ -76,11 +88,15 @@ type Call =
   | { kind: 'action'; actionRequest: ActionRequest }
   | { kind: 'component'; component: ComponentCall; endpoint: ComponentEndpoint }
 
-function runApplicationMiddleware(app: Application, work: ActiveRequest, pass: Pass, next: () => Promise<Response>) {
-  const args = { request: pass.request, context: pass.context.middleware }
-  const steps = app.middleware.map((middleware) => bindMiddleware(middleware, args))
-
+function runSteps(
+  pass: Pass,
+  steps: readonly MiddlewareStep[],
+  next: () => Response | Promise<Response>,
+  failure?: () => Response,
+) {
+  const { work } = pass
   return runMiddleware(steps, next, {
+    failure,
     disconnectSignal: work.disconnectSignal,
     passSignal: pass.request.signal,
     report: work.report,
@@ -88,14 +104,20 @@ function runApplicationMiddleware(app: Application, work: ActiveRequest, pass: P
   })
 }
 
-/** Each matched file runs its middleware once, including on the GET that redisplays an invalid form. */
-async function serveMatchedRoute(
-  app: Application,
-  work: ActiveRequest,
+function runApplicationMiddleware(
+  middleware: readonly RequestMiddleware[],
   pass: Pass,
-  route: MatchedRoute,
-  call: Call,
-): Promise<Response> {
+  next: () => Response | Promise<Response>,
+  failure?: () => Response,
+) {
+  const args = { request: pass.request, context: pass.context.middleware }
+  const steps = middleware.map((run) => bindMiddleware(run, args))
+  return runSteps(pass, steps, next, failure)
+}
+
+/** Each matched file runs its middleware once, including on the GET that redisplays an invalid form. */
+async function serveMatchedRoute(app: Pages, pass: Pass, route: MatchedRoute, call: Call): Promise<Response> {
+  const { work } = pass
   const args = { request: pass.request, context: pass.context.middleware, ...route.rawInputs }
   const steps = route.firstOccurrences.flatMap(({ module }) => {
     const middleware = module.binding.middleware ?? []
@@ -103,12 +125,7 @@ async function serveMatchedRoute(
     return middleware.map((run) => bindMiddleware(run, args, module.file))
   })
 
-  return runMiddleware(steps, afterMiddleware, {
-    disconnectSignal: work.disconnectSignal,
-    passSignal: pass.request.signal,
-    report: work.report,
-    applyCachePolicy: work.applyCachePolicy,
-  })
+  return runSteps(pass, steps, afterMiddleware)
 
   async function afterMiddleware() {
     // Middleware may have finished a replacement response while this pass waited to continue.
@@ -134,9 +151,9 @@ async function serveMatchedRoute(
       if (work.request.signal.aborted) return statusDocument(500)
 
       // The GET reuses the match and nonce, but establishes its own authorization and context.
-      const pagePass = startPass(asPageRequest(work.request), 'complete', context.get(documentNonce))
-      return runApplicationMiddleware(app, work, pagePass, () =>
-        serveMatchedRoute(app, work, pagePass, route, { kind: 'page', submission: outcome.invalidSubmission }),
+      const pagePass = startPass(work, asPageRequest(work.request), 'complete', context.get(documentNonce))
+      return runApplicationMiddleware(app.middleware, pagePass, () =>
+        serveMatchedRoute(app, pagePass, route, { kind: 'page', submission: outcome.invalidSubmission }),
       )
     }
 
@@ -163,7 +180,66 @@ function responseForCaller(response: Response, caller: Caller) {
   }
 }
 
-/** Application middleware sees the untouched request. Only its continuation validates the call and matches the route. */
+function readRouteSearch(url: URL, match: RouteMatch) {
+  try {
+    return readSearch(url.search)
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error
+
+    if (process.env.NODE_ENV === 'development') {
+      const pattern = match.chain.at(-1)!.pattern
+      console.warn(`[Waypoint] Route "${pattern}" rejected a request (400). Malformed query encoding.`)
+    }
+  }
+}
+
+/** API calls run all matched middleware, then only the leaf loader. They never negotiate a page representation. */
+async function serveApiRoute(
+  app: Application,
+  pass: Pass,
+  url: URL,
+  match: RouteMatch,
+  { loader, middleware }: { loader: ApiLoader; middleware: ApiBindings['middleware'] },
+) {
+  const { work, request, context } = pass
+  const leaf = match.chain.at(-1)!
+
+  function failure() {
+    work.requireNoStore()
+    return new Response(null, { status: 500 })
+  }
+
+  function afterApplication() {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
+    }
+
+    const search = readRouteSearch(url, match)
+    if (!search) return new Response(null, { status: 400 })
+
+    const inputs = { params: match.params, search }
+    const args = { request, context: context.middleware, ...inputs }
+    const files = new Set(match.chain.map((node) => node.file))
+    const steps = [...files].flatMap((file) =>
+      (middleware.get(file) ?? []).map((run) => bindMiddleware(run, args, file)),
+    )
+
+    function afterMiddleware() {
+      if (request.signal.aborted) return failure()
+
+      context.seal()
+      const state = { pathname: url.pathname, pattern: leaf.pattern }
+      const active = work.startPage(request, context.loaders, () => app.createStore(state, undefined, context.loaders))
+      return runApiLoader(leaf.file, loader, inputs, active, failure)
+    }
+
+    return runSteps(pass, steps, afterMiddleware, failure)
+  }
+
+  const response = await runApplicationMiddleware(app.middleware, pass, afterApplication, failure)
+  return work.deliver(response)
+}
+
 async function handleRequest(
   incoming: Request,
   app: Application,
@@ -173,6 +249,15 @@ async function handleRequest(
 
   const url = new URL(incoming.url)
   const work = startRequest(incoming, requestReporter(incoming, reportError))
+  const pass = startPass(work, work.request, 'streaming')
+
+  // In mixed apps, even an early middleware response must follow the right redirect and caching rules.
+  const matched = app.api && app.matchRoutes(url.pathname)
+  if (matched && app.api) {
+    const loader = app.api.loaders.get(matched.chain.at(-1)!.file)
+    if (loader) return serveApiRoute(app, pass, url, matched, { loader, middleware: app.api.middleware })
+  }
+
   const componentRequested = incoming.headers.has(componentHeader)
   let caller: Caller = 'http'
   if (componentRequested && incoming.method === 'GET') {
@@ -182,23 +267,23 @@ async function handleRequest(
     caller = 'waypoint-fetch'
   }
 
-  const pass = startPass(work.request, 'streaming')
-  const response = await runApplicationMiddleware(app, work, pass, async () => {
+  const response = await runApplicationMiddleware(app.middleware, pass, async () => {
     const { request } = pass
-    if (!app.allowedMethods.includes(request.method)) {
-      return new Response(null, { status: 405, headers: { Allow: app.allowedMethods.join(', ') } })
+    const pages = typeof app.pages === 'function' ? await app.pages() : app.pages
+    if (!pages.allowedMethods.includes(request.method)) {
+      return new Response(null, { status: 405, headers: { Allow: pages.allowedMethods.join(', ') } })
     }
 
     if (componentRequested) {
-      if (!app.components) return statusDocument(404)
+      if (!pages.components) return statusDocument(404)
 
-      const component = readComponentCall(incoming, app.components.loadable)
+      const component = readComponentCall(incoming, pages.components.loadable)
       if (component instanceof Response) return component
 
-      return matchAndServe({ kind: 'component', component, endpoint: app.components }, pass)
+      return matchAndServe(pages, { kind: 'component', component, endpoint: pages.components }, pass)
     }
 
-    if (request.method !== 'POST') return matchAndServe({ kind: 'page' }, pass)
+    if (request.method !== 'POST') return matchAndServe(pages, { kind: 'page' }, pass)
 
     // Check the original protocol headers even if middleware changed its own request headers.
     const actionRequest = await readActionRequest(incoming, request)
@@ -214,83 +299,96 @@ async function handleRequest(
       referrer: request.referrer,
       referrerPolicy: request.referrerPolicy,
     })
-    return matchAndServe({ kind: 'action', actionRequest }, { ...pass, request: submission })
+    return matchAndServe(pages, { kind: 'action', actionRequest }, { ...pass, request: submission })
   })
 
-  return work.deliver(responseForCaller(response, caller))
+  const answer = work.deliver(responseForCaller(response, caller))
+  return app.pageResponse ? app.pageResponse(incoming, answer) : answer
 
-  async function matchAndServe(call: Call, routePass: Pass) {
+  async function matchAndServe(pages: Pages, call: Call, routePass: Pass) {
     work.disconnectSignal.throwIfAborted()
-
-    const match = app.matchRoutes(url.pathname)
+    const match = matched === undefined ? app.matchRoutes(url.pathname) : matched
     if (!match) return statusDocument(404)
 
-    let search
-    try {
-      search = readSearch(url.search)
-    } catch (error) {
-      if (!(error instanceof URIError)) throw error
+    const search = readRouteSearch(url, match)
+    if (!search) return statusDocument(400)
 
-      if (process.env.NODE_ENV === 'development') {
-        const pattern = match.chain.at(-1)!.pattern
-        console.warn(`[Waypoint] Route "${pattern}" rejected a request (400). Malformed query encoding.`)
-      }
-      return statusDocument(400)
-    }
-
-    const route = resolveMatchedRoute(match, url.pathname, search, app.bindings)
-    return serveMatchedRoute(app, work, routePass, route, call)
+    const route = resolveMatchedRoute(match, url.pathname, search, pages.bindings)
+    return serveMatchedRoute(pages, routePass, route, call)
   }
 }
 
-interface RequestHandlerOptions {
+interface RequestOptions {
   routes: readonly RouteNode[]
-  modules: ModuleTable
   createStore: StoreFactory
-  render: RenderDocument
   middleware?: readonly RequestMiddleware[] | undefined
+  reportError?: RequestErrorReporter | undefined
+  /** The renderer can distinguish page representations even for a response supplied by middleware. */
+  pageResponse?: (request: Request, response: Response) => Response
+}
+
+export interface PageHandlerOptions {
+  modules: ModuleTable
+  render: RenderDocument
   components?: ComponentEndpoint | undefined
   /** Route files whose selectors also run in the browser. */
   browserFiles?: ReadonlySet<string> | undefined
-  reportError?: RequestErrorReporter | undefined
 }
 
+type RequestHandlerOptions = RequestOptions &
+  (PageHandlerOptions | { api: ApiOptions; loadPages(): Promise<PageHandlerOptions> })
+
 /**
- * Serve GET and HEAD requests with a page, and POST requests with an action. A GET that names a managed component
- * loads only that component, under the page's route. Application middleware runs first, then route matching and query
- * decoding, then the middleware of each matched route. The store and loaders, the action, or the component start
- * only after every middleware continues. Renderers share module execution, failure ownership and request cleanup.
+ * Application middleware runs before method validation, query decoding and route middleware. Only once all
+ * middleware continues can a store, loader, action or component start. An API call skips the page modules entirely.
  */
-export function createRequestHandler({
-  routes,
-  modules,
-  createStore,
-  render,
-  middleware: applicationMiddleware = [],
-  components,
-  browserFiles = new Set<string>(),
-  reportError,
-}: RequestHandlerOptions) {
+export function createRequestHandler(options: RequestHandlerOptions) {
+  const { routes, createStore, middleware: applicationMiddleware = [], reportError, pageResponse } = options
   if (reportError !== undefined && typeof reportError !== 'function')
     throw new TypeError('The application reportError export must be a function.')
 
   const matchRoutes = createRouteMatcher(routes)
-  const bindings = bindModules(routes, modules)
   const middleware = readMiddleware(applicationMiddleware, 'The application middleware module')
+  const api = 'api' in options ? bindApiRoutes(options.api) : undefined
+  const pageRoutes = api ? routes.filter(({ file }) => !api.loaders.has(file)) : routes
 
-  const acceptsActions = [...bindings.values()].some((module) => module.actions?.size)
-  const allowedMethods = acceptsActions ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']
+  function bindPages({ modules, render, components, browserFiles = new Set<string>() }: PageHandlerOptions): Pages {
+    const bindings = bindModules(pageRoutes, modules, api?.middleware)
+    const acceptsActions = [...bindings.values()].some((module) => module.actions?.size)
+    const allowedMethods = acceptsActions ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']
+
+    return {
+      bindings,
+      middleware,
+      render,
+      createStore,
+      browserFiles,
+      components,
+      allowedMethods,
+      actionOwnerIds: collectActionOwnerIds(routes, bindings),
+    }
+  }
+
+  // Concurrent requests share one page import. Later requests take the same synchronous path as page-only apps.
+  function deferPages(load: () => Promise<PageHandlerOptions>) {
+    let loading: Promise<Pages> | undefined
+    return () => {
+      loading ??= load().then((options) => {
+        app.pages = bindPages(options)
+        return app.pages
+      })
+
+      return loading
+    }
+  }
 
   const app: Application = {
     matchRoutes,
-    bindings,
     middleware,
-    render,
     createStore,
-    browserFiles,
-    components,
-    allowedMethods,
-    actionOwnerIds: collectActionOwnerIds(routes, bindings),
+    pageResponse,
+    api,
+    pages: 'loadPages' in options ? deferPages(options.loadPages) : bindPages(options),
   }
 
   return (incoming: Request) => handleRequest(incoming, app, reportError)

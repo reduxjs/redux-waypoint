@@ -77,7 +77,10 @@ type HandlerArgs<AppStore> = UrlInputs & ServerArgs<RequestContext> & { store: A
  * Route loaders receive decoded URL values. Narrow and parse `params` and `search` in the application.
  * Use `LoaderArgs<AppStore>` to access the application's reducers and dispatch extensions.
  *
- * The matched route loaders start together, and the page responds once all of their top-level results settle, so
+ * An API route runs only its own loader. Return a native Response or fully resolved data for `Response.json()`.
+ * Waypoint awaits the loader's result and leaves the fields inside it as supplied.
+ *
+ * On a page, the matched loaders start together. The page responds once all of their top-level results settle, so
  * work that a route loader awaits delays the response. A Promise in a field of the returned record is deferred: its
  * value streams to the browser when it settles, and only a complete document (see `documentRendering`) waits for it. A
  * HEAD request runs the route loaders too, and answers with the status and headers they choose without rendering.
@@ -247,7 +250,7 @@ type MiddlewareFunction<Inputs> = (
  * Server request middleware for the application middleware module or a route module's `middleware` export. It is
  * distinct from Redux store middleware. Waypoint reads each `middleware` array once, when the server loads its module.
  *
- * A request runs the application middleware, matches the URL and decodes its inputs, then runs the middleware of
+ * A request runs the application middleware, decodes the URL inputs, then runs the middleware of
  * each matched route file from root to leaf. Authorize before calling `next()`: the store and the matched loaders
  * start together inside it. An action's POST runs the same middleware.
  *
