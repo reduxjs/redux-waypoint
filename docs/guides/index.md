@@ -17,6 +17,7 @@ For data tied to a URL, start with [Loaders and Selectors](./data.md).
 | --------------------------------------------------------- | ----------------------------------------------------------- |
 | [Routing](./routing.md)                                   | Map URLs to pages and nest them in shared layouts           |
 | [File-Based Routing](./file-based-routing.md)             | Define routes with directories and filenames                |
+| [API Routes](./api-routes.md)                             | Serve JSON, feeds, and downloads directly from a loader     |
 | [Navigation and Links](./navigation.md)                   | Link to another page, update history, and control scrolling |
 | [Route Parameters and Search Parameters](./parameters.md) | Check URL inputs and submit a search                        |
 

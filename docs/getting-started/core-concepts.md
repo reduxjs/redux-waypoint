@@ -10,6 +10,7 @@ sidebar:
 | Concept                                       | What it does                                        |
 | --------------------------------------------- | --------------------------------------------------- |
 | [Route](#routes-and-matches)                  | Pairs a URL pattern with the file that handles it.  |
+| [API route](../guides/api-routes.md)          | Serves JSON or a file directly from a loader.       |
 | [Layout](#nested-routes-and-layouts)          | Shares part of the UI across pages.                 |
 | [Navigation](#navigation)                     | Takes you to another URL.                           |
 | [Loader](#loaders-and-selectors)              | Reads data on the server for a page or component.   |
@@ -56,8 +57,8 @@ Your app
 ### Nested routes and layouts
 
 A **nested route** is a child of another route. Its path is relative to its parent's path. When the
-child matches, Waypoint renders both components and passes the child to the parent as the `children`
-prop.
+child page matches, Waypoint renders both components and passes the child to the parent as the
+`children` prop.
 
 ```ts title="routes.ts"
 import { defineRoutes, index, route } from '@reduxjs/waypoint'
@@ -85,8 +86,8 @@ project root. If neither file exists, Waypoint uses
 
 ### Route modules
 
-A **route module** is the file that defines a page or layout. Its default export is the React
-component Waypoint renders. The named exports are optional.
+A **route module** is the file that handles a route. For a page or layout, its default export is the
+React component Waypoint renders. The following named exports are optional.
 
 - [`middleware`](#middleware-and-request-context) runs on the server before the route's loaders or
   actions.
@@ -99,6 +100,9 @@ component Waypoint renders. The named exports are optional.
 Waypoint's Vite plugin keeps loaders and action handlers on the server, even when you define them in
 the same file as an interactive component. A client component receives the loader's data, including
 any fields it leaves out of the JSX. Only return fields you're willing to send to the browser.
+
+An [**API route**](../guides/api-routes.md) exports a loader and no default component. Waypoint runs
+the matched middleware, calls just that loader, and sends its result directly to the caller.
 
 ## Navigation
 
@@ -135,8 +139,8 @@ Waypoint provides two hooks for navigation.
 
 ## Loaders and selectors
 
-A [**loader**](../guides/data.md) reads data on the server and returns an object with named fields.
-Waypoint starts the loaders for all matched routes in parallel. Each route loader can read `params`,
+A [**loader**](../guides/data.md) reads data on the server. For a page, Waypoint starts the matched
+loaders in parallel and passes their records to the views. A route loader can read `params`,
 `search`, the incoming request, [request context](#middleware-and-request-context), and the Redux
 store.
 

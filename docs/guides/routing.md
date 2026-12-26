@@ -5,8 +5,8 @@ description: >-
   layouts, and define index routes.
 ---
 
-Routes tell Waypoint which React components to render for a URL. Define them together in
-`routes.ts`. The path you give a route and the location of its component file are independent.
+Routes tell Waypoint which module handles a URL. Define them together in `routes.ts`. The path you
+give a route and the location of its file are independent.
 
 ## Configure routes
 
@@ -21,7 +21,8 @@ export const routes = defineRoutes([
 ```
 
 The index renders at `/`. The second route matches `/about`, and the third matches paths like
-`/books/42`. Each file is a **route module**. Its default export is the component to render.
+`/books/42`. Each file is a **route module**. For a page, its default export is the component to
+render.
 
 ```tsx title="routes/book.tsx" route
 export default function Book({ params }: Route.Props) {
@@ -31,7 +32,8 @@ export default function Book({ params }: Route.Props) {
 
 You can add a [loader](./data.md), [actions](./actions.md), or [middleware](./server.md) to the same
 module. Only files in the route configuration get URLs, so other components can live alongside the
-routes that use them.
+routes that use them. To serve JSON or a file at a URL, define an [API route](./api-routes.md) with
+a loader and no default component.
 
 The [generated types](./typescript.md) connect `Route.Props` to this module's exports. If another
 route needs to [read this route's data](./parent-route-data.md), you can also export a `routeId`

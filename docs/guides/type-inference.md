@@ -21,7 +21,7 @@ The loader returns an object with a `name` field. In this file, `Route.Props` us
 for `data`. Try renaming the field to `greeting` in the loader. Your editor will point to
 `data.name` in the view as soon as you make the change.
 
-You can write `Route.Props` in every route because the Vite plugin keeps
+You can write `Route.Props` in every page or layout because the Vite plugin keeps
 [`waypoint.d.ts`](./typescript.md#generate-the-application-types) up to date as you add routes. It
 connects each module's types to its own exports. You don't need to import `Route` or declare a
 second copy of your data.
@@ -30,7 +30,7 @@ second copy of your data.
 
 | Server function           | Default store          | Application store                        |
 | ------------------------- | ---------------------- | ---------------------------------------- |
-| Route loader              | `Route.LoaderArgs`     | `Route.LoaderArgs<AppStore>`             |
+| Page or API route loader  | `Route.LoaderArgs`     | `Route.LoaderArgs<AppStore>`             |
 | Managed component loader  | `Component.LoaderArgs` | `Component.LoaderArgs<Inputs, AppStore>` |
 | Action's second parameter | `Route.ActionArgs`     | `Route.ActionArgs<AppStore>`             |
 

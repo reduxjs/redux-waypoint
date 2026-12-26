@@ -55,8 +55,9 @@ continues automatically. No explicit `next()` is needed for a check like this.
 2. After matching, route middleware runs from the outermost layout down to the leaf, in array order
    within each module. A repeated module file runs its middleware once per pass.
 3. Waypoint makes context read-only and starts the requested work. For a page, the matched loaders
-   start together. An action POST calls the targeted handler. An independent
-   [component request](./components.md) runs the requested component loader.
+   start together. For an [API route](./api-routes.md), only its own loader runs. An action POST
+   calls the targeted handler. An independent [component request](./components.md) runs the
+   requested component loader.
 4. Code after `await next()` runs in reverse order, finishing with the outermost middleware. Outer
    middleware can also modify a response returned early by an inner check.
 

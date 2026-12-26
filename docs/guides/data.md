@@ -5,9 +5,10 @@ description: >-
   React views receive.
 ---
 
-A loader reads data on the server for a route or [managed component](./components.md). Return a
-plain object with a field for each value you need. Waypoint passes the data to the default
-component, including on the first visit.
+A loader reads data on the server for a page or [managed component](./components.md). Return a plain
+object with a field for each value you need. Waypoint passes the data to the default component,
+including on the first visit. To send JSON directly to a caller, use an
+[API route](./api-routes.md).
 
 <!-- typecheck
 ```ts group="books" title="library.server.ts"
