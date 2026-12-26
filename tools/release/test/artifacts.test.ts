@@ -1,30 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, onTestFinished, test } from 'vitest'
 
+import { bundledTemplateFiles, templateSources } from '../../../packages/create-waypoint/template-sources'
 import { inspectArtifacts } from '../artifacts'
 import { readPackages, updateVersion } from '../versions'
 
 const repository = 'reduxjs/redux-waypoint'
 const version = '0.10.0'
-const template = 'templates/minimal/package.json'
-const cliFiles = [
-  'LICENSE',
-  'README.md',
-  ...[
-    '_gitignore',
-    'package.json',
-    'routes.ts',
-    'routes/home.tsx',
-    'tsconfig.json',
-    'tsconfig.node.json',
-    'vite.config.ts',
-    'waypoint.d.ts',
-  ].map((file) => 'dist/templates/minimal/' + file),
-]
+const templates = templateSources()
+const cliFiles = ['LICENSE', 'README.md', ...bundledTemplateFiles(templates)]
 const files = ['LICENSE', 'README.md', 'dist/index.mjs', 'dist/index.d.mts']
 
 /** Use the repository's metadata and package relationships, with small, offline tarballs. */
@@ -43,14 +31,11 @@ function workspace() {
     writeFileSync(pkg.path, updateVersion(pkg, version))
   }
 
-  const source = 'packages/create-waypoint/' + template
-  cpSync(join(original, source), source)
-
   function pack(
     name: string,
     overrides: Record<string, unknown> = {},
     entries = name === 'create-waypoint' ? cliFiles : files,
-    templateVersion = version,
+    templateVersions: Record<string, string> = {},
   ) {
     const root = `packages/${name}`
     const cwd = `${root}/.artifacts`
@@ -81,8 +66,11 @@ function workspace() {
     const json = resolveVersions(manifest, version)
     writeFileSync(`${cwd}/package/package.json`, JSON.stringify({ ...JSON.parse(json), ...overrides }))
     if (name === 'create-waypoint') {
-      const app = JSON.parse(readFileSync(source, 'utf8'))
-      writeFileSync(`${cwd}/package/dist/${template}`, resolveVersions(app, templateVersion))
+      for (const template of templates) {
+        const app = JSON.parse(readFileSync(join(template.directory, 'package.json'), 'utf8'))
+        const path = `${cwd}/package/dist/templates/${template.name}/package.json`
+        writeFileSync(path, resolveVersions(app, templateVersions[template.name] ?? version))
+      }
     }
     execFileSync('tar', ['-czf', 'package.tgz', 'package/package.json', ...names], { cwd })
   }
@@ -163,7 +151,7 @@ test.each(['.npmrc', 'src/.env', 'dist/key.pem', 'tsconfig.json'])('rejects an u
 
 test('rejects a CLI with stale Waypoint versions in the bundled template after a release bump', () => {
   const pack = workspace()
-  pack('create-waypoint', {}, cliFiles, '0.9.0')
+  pack('create-waypoint', {}, cliFiles, { minimal: '0.9.0' })
   expect(() => inspectArtifacts(repository, version)).toThrow('Incorrect range for @reduxjs/waypoint')
 })
 
@@ -187,4 +175,28 @@ test('allows only the expected template assets and only in the CLI', () => {
 
   pack('create-waypoint', {}, [...cliFiles, 'dist/templates/minimal/extra.mjs'])
   expect(() => inspectArtifacts(repository, version)).toThrow('Unexpected file in @reduxjs/create-waypoint')
+})
+
+test.each([
+  ['forms', 'catalog:', 'Unresolved dependencies'],
+  ['streaming', '0.9.0', 'Incorrect range'],
+])('checks dependency versions in the %s example', (name, range, error) => {
+  const pack = workspace()
+  pack('create-waypoint', {}, cliFiles, { [name]: range })
+  expect(() => inspectArtifacts(repository, version)).toThrow(new RegExp(`${error}.*template ${name}`))
+})
+
+test('requires example assets and rejects extra files in the same directory', () => {
+  const pack = workspace()
+  const asset = 'dist/templates/storefront/public/camp.svg'
+  pack(
+    'create-waypoint',
+    {},
+    cliFiles.filter((file) => file !== asset),
+  )
+  expect(() => inspectArtifacts(repository, version)).toThrow('Missing ' + asset)
+
+  const extra = 'dist/templates/storefront/public/extra.svg'
+  pack('create-waypoint', {}, [...cliFiles, extra])
+  expect(() => inspectArtifacts(repository, version)).toThrow(extra)
 })

@@ -1,4 +1,4 @@
-import { confirm, isCancel, text } from '@clack/prompts'
+import { confirm, isCancel, select, text } from '@clack/prompts'
 import { execFileSync, execSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,10 +24,18 @@ beforeEach(() => {
 
 test('offers a directory and defaults both confirmations to yes', async () => {
   vi.mocked(text).mockResolvedValue('my-app')
+  vi.mocked(select).mockResolvedValue('minimal')
   vi.mocked(confirm).mockResolvedValue(true)
 
   const project = await projectOptions(parseOptions([]), true)
   expect(text).toHaveBeenCalledWith(expect.objectContaining({ defaultValue: 'my-app' }))
+  expect(select).toHaveBeenCalledExactlyOnceWith({
+    message: 'How would you like to get started?',
+    options: [
+      { value: 'minimal', label: 'Minimal' },
+      { value: 'example', label: 'Start from an example' },
+    ],
+  })
   expect(vi.mocked(confirm).mock.calls).toEqual([
     [{ message: 'Install dependencies?', initialValue: true }],
     [{ message: 'Initialize a Git repository?', initialValue: true }],
@@ -36,15 +44,37 @@ test('offers a directory and defaults both confirmations to yes', async () => {
   expect(existsSync('my-app')).toBe(false)
 })
 
+test('offers examples between the directory and installation questions', async () => {
+  vi.mocked(text).mockResolvedValue('app')
+  vi.mocked(select).mockResolvedValueOnce('example').mockResolvedValueOnce('basic')
+  vi.mocked(confirm).mockResolvedValue(false)
+
+  expect(await projectOptions(parseOptions([]), true)).toMatchObject({ directory: 'app', template: 'basic' })
+  expect(text).toHaveBeenCalledBefore(vi.mocked(select))
+  expect(select).toHaveBeenCalledTimes(2)
+  expect(select).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      message: 'Which example would you like to use?',
+      options: expect.arrayContaining([
+        expect.objectContaining({ value: 'basic', label: 'Todo list', hint: expect.stringContaining('Redux') }),
+      ]),
+    }),
+  )
+  expect(select).toHaveBeenCalledBefore(vi.mocked(confirm))
+})
+
 test('explicit answers skip just their own questions', async () => {
   vi.mocked(confirm).mockResolvedValue(false)
   const project = await projectOptions(parseOptions(['app', '--no-install', '--template=minimal']), true)
   expect(text).not.toHaveBeenCalled()
+  expect(select).not.toHaveBeenCalled()
   expect(confirm).toHaveBeenCalledExactlyOnceWith({ message: 'Initialize a Git repository?', initialValue: true })
   expect(project).toMatchObject({ directory: 'app', install: false, git: false })
 })
 
 test.each([
+  { args: ['--yes'], interactive: true, install: true, git: true },
   { args: ['-y', '-t', 'minimal'], interactive: true, install: true, git: true },
   { args: ['--yes', '--no-install', '--no-git'], interactive: true, install: false, git: false },
   { args: [], interactive: false, install: true, git: true },
@@ -58,22 +88,39 @@ test.each([
       git,
     })
     expect(text).not.toHaveBeenCalled()
+    expect(select).not.toHaveBeenCalled()
     expect(confirm).not.toHaveBeenCalled()
   },
 )
 
-test.each(['directory', 'install', 'git'])('cancellation at the %s question leaves no project', async (step) => {
-  const cancel = await text({ message: 'Cancel', signal: AbortSignal.abort(), output: new PassThrough() })
-  if (!isCancel(cancel)) throw new Error('Expected the aborted prompt to be cancelled.')
-  vi.mocked(text).mockResolvedValue(step === 'directory' ? cancel : 'app')
-  vi.mocked(confirm)
-    .mockResolvedValueOnce(step === 'install' ? cancel : true)
-    .mockResolvedValueOnce(cancel)
-  expect(await projectOptions(parseOptions([]), true)).toBeUndefined()
-  expect(existsSync('app')).toBe(false)
+test.each([
+  { args: ['-t', 'storefront', '--yes'], interactive: true, template: 'storefront' },
+  { args: ['--template', 'forms'], interactive: false, template: 'forms' },
+  { args: ['--template=basic', '--no-install', '--no-git'], interactive: true, template: 'basic' },
+])('uses the explicit template $template without either selection prompt', async ({ args, interactive, template }) => {
+  expect(await projectOptions(parseOptions(['app', ...args]), interactive)).toMatchObject({ template })
+  expect(select).not.toHaveBeenCalled()
 })
 
-test.each([['--template', 'storefront'], ['-t'], ['one', 'two'], ['--unknown']])(
+test.each(['directory', 'template', 'example', 'install', 'git'])(
+  'cancellation at the %s question leaves no project',
+  async (step) => {
+    const cancel = await text({ message: 'Cancel', signal: AbortSignal.abort(), output: new PassThrough() })
+    if (!isCancel(cancel)) throw new Error('Expected the aborted prompt to be cancelled.')
+    vi.mocked(text).mockResolvedValue(step === 'directory' ? cancel : 'app')
+    vi.mocked(select)
+      .mockResolvedValueOnce(step === 'template' ? cancel : step === 'example' ? 'example' : 'minimal')
+      .mockResolvedValueOnce(cancel)
+    vi.mocked(confirm)
+      .mockResolvedValueOnce(step === 'install' ? cancel : true)
+      .mockResolvedValueOnce(cancel)
+    expect(await projectOptions(parseOptions([]), true)).toBeUndefined()
+    if (step === 'template' || step === 'example') expect(confirm).not.toHaveBeenCalled()
+    expect(existsSync('app')).toBe(false)
+  },
+)
+
+test.each([['--template', 'unknown'], ['-t'], ['one', 'two'], ['--unknown']])(
   'rejects invalid arguments starting with %s',
   (...args) => {
     expect(() => parseOptions(args)).toThrow()

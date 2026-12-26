@@ -12,17 +12,29 @@ import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { promisify, stripVTControlCharacters } from 'node:util'
 
+import { checkDestination, destinations } from '../../../test/example-destinations.ts'
 import { withWaypointServer } from '../../../test/with-waypoint-server.ts'
 import { environment } from './environment.ts'
 
 /** Serve the real tarballs under their public names so both create and install run against the unmodified manifests. */
 async function localRegistry(t: TestContext) {
+  // npm 12 requires the tarball URL to match the configured registry for the entire @reduxjs scope.
+  // Keep Toolkit's registry metadata and integrity, redirecting only the download to npm.
+  const { version } = JSON.parse(
+    await readFile(new URL('../../waypoint/node_modules/@reduxjs/toolkit/package.json', import.meta.url), 'utf8'),
+  )
+  const response = await fetch(`https://registry.npmjs.org/@reduxjs%2ftoolkit/${version}`, {
+    signal: AbortSignal.timeout(30_000),
+  })
+  assert.ok(response.ok)
+  const toolkit = JSON.parse(await response.text())
+  const tarball = toolkit.dist.tarball
+
   const responses = new Map<string, Buffer | string>()
   const registry = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '')
-    // The registry setting covers the entire @reduxjs scope. Only Toolkit comes from npm.
-    if (path === '/@reduxjs/toolkit') {
-      response.writeHead(302, { location: 'https://registry.npmjs.org/@reduxjs%2ftoolkit' })
+    if (path === '/toolkit.tgz') {
+      response.writeHead(302, { location: tarball })
     } else if (!responses.has(path)) {
       response.statusCode = 404
     }
@@ -35,15 +47,9 @@ async function localRegistry(t: TestContext) {
   assert.ok(address && typeof address === 'object')
   const url = `http://127.0.0.1:${address.port}`
 
-  for (const directory of ['create-waypoint', 'waypoint', 'waypoint-vite', 'waypoint-node', 'waypoint-server']) {
-    const input = await readFile(new URL(`../../${directory}/.artifacts/package.tgz`, import.meta.url))
-    const manifest = JSON.parse(
-      execFileSync('tar', ['-xOzf', '-', 'package/package.json'], { input, encoding: 'utf8' }),
-    )
+  function register(manifest: { name: string; version: string }, file: string, integrity: string) {
     const { name, version } = manifest
-    const integrity = 'sha512-' + createHash('sha512').update(input).digest('base64')
-    const dist = { integrity, tarball: `${url}/${directory}.tgz` }
-    responses.set('/' + directory + '.tgz', input)
+    const dist = { integrity, tarball: url + '/' + file }
     responses.set(
       '/' + name,
       JSON.stringify({
@@ -54,6 +60,17 @@ async function localRegistry(t: TestContext) {
         time: { [version]: '2025-01-01T00:00:00Z' },
       }),
     )
+  }
+
+  register(toolkit, 'toolkit.tgz', toolkit.dist.integrity)
+  for (const directory of ['create-waypoint', 'waypoint', 'waypoint-vite', 'waypoint-node', 'waypoint-server']) {
+    const input = await readFile(new URL(`../../${directory}/.artifacts/package.tgz`, import.meta.url))
+    const manifest = JSON.parse(
+      execFileSync('tar', ['-xOzf', '-', 'package/package.json'], { input, encoding: 'utf8' }),
+    )
+    const integrity = 'sha512-' + createHash('sha512').update(input).digest('base64')
+    responses.set('/' + directory + '.tgz', input)
+    register(manifest, directory + '.tgz', integrity)
   }
   return url
 }
@@ -91,7 +108,7 @@ async function checkDevelopment(app: string) {
 }
 
 for (const manager of ['npm', 'pnpm']) {
-  test(`${manager} create installs a working Minimal application outside the workspace`, async (t) => {
+  test(`${manager} create installs standalone applications outside the workspace`, async (t) => {
     const cwd = await mkdtemp(join(await realpath(tmpdir()), 'create-waypoint-'))
     t.after(() => rm(cwd, { recursive: true, force: true, maxRetries: 3 }))
     const url = await localRegistry(t)
@@ -108,23 +125,44 @@ for (const manager of ['npm', 'pnpm']) {
       npm_config_audit: 'false',
     }
 
-    const command =
-      manager === 'npm'
-        ? 'npm create @reduxjs/waypoint@latest my-app -- --yes --no-git'
-        : 'pnpm create @reduxjs/waypoint@latest my-app --yes --no-git'
-    const { stdout } = await promisify(exec)(command, { cwd, env, timeout: 120_000 })
-    assert.ok(stdout.includes(manager === 'npm' ? 'npm run dev' : 'pnpm dev'), stdout)
+    // Share the registry and package cache, but install each app from its own unmodified manifest.
+    const templates = ['minimal']
+    if (process.env.WAYPOINT_TEST_ALL_EXAMPLES !== 'false') {
+      for (const name of Object.keys(destinations)) {
+        // Exercise npm's extra argument separator with Forms and share pnpm's store across the rest.
+        const installer = name === 'forms' ? 'npm' : 'pnpm'
+        if (manager === installer) templates.push(name)
+      }
+    }
 
-    const app = join(cwd, 'my-app')
-    const options = { cwd: app, env, stdio: 'inherit', timeout: 60_000 } as const
-    await readFile(join(app, manager === 'npm' ? 'package-lock.json' : 'pnpm-lock.yaml'))
-    await readFile(join(app, '.gitignore'))
+    for (const name of templates) {
+      await t.test(name, async () => {
+        const directory = 'my-' + name
+        const template = name === 'minimal' ? '' : ` --template ${name}`
+        const command =
+          manager === 'npm'
+            ? `npm create @reduxjs/waypoint@latest ${directory} -- --yes --no-git${template}`
+            : `pnpm create @reduxjs/waypoint@latest ${directory} --yes --no-git${template}`
+        const { stdout } = await promisify(exec)(command, { cwd, env, timeout: 120_000 })
+        assert.ok(stdout.includes(manager === 'npm' ? 'npm run dev' : 'pnpm dev'), stdout)
 
-    // Vite dev regenerates stale application types. Check the bundled declarations first.
-    execSync(`${manager} run typecheck`, options)
-    execSync(`${manager} exec -- waypoint typegen --check`, options)
-    await checkDevelopment(app)
-    execSync(`${manager} run build`, options)
-    await withWaypointServer(join(app, 'node_modules/@reduxjs/waypoint-server/package.json'), app, checkHome)
+        const app = join(cwd, directory)
+        const options = { cwd: app, env, stdio: 'inherit', timeout: 60_000 } as const
+        await readFile(join(app, manager === 'npm' ? 'package-lock.json' : 'pnpm-lock.yaml'))
+        await readFile(join(app, '.gitignore'))
+
+        // Vite dev regenerates stale application types. Check the bundled declarations first.
+        execSync(`${manager} run typecheck`, options)
+        execSync(`${manager} exec -- waypoint typegen --check`, options)
+        if (name === 'minimal') await checkDevelopment(app)
+        execSync(manager === 'npm' ? 'npm run build -- --logLevel error' : 'pnpm run build --logLevel error', options)
+
+        const server = join(app, 'node_modules/@reduxjs/waypoint-server/package.json')
+        const destination = destinations[name]
+        await withWaypointServer(server, app, (origin) =>
+          destination ? checkDestination(origin, destination) : checkHome(origin),
+        )
+      })
+    }
   })
 }
