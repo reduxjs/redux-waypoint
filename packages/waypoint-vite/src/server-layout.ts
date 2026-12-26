@@ -6,7 +6,7 @@ import { isReferenceIdentifier, ScopeTracker, walk } from 'oxc-walker'
 import { parseSync, transformWithOxc } from 'vite'
 
 import { middlewareSpecifier } from './module-ids'
-import { exportName } from './route-bindings'
+import { exportName, isFunction } from './route-bindings'
 import { isStyleImport, pruneExportList } from './route-projection'
 
 type Part = Program['body'][number] | VariableDeclarator
@@ -56,6 +56,18 @@ function layoutParts(code: string, file: string) {
   return { program, parts, exports, views, needsAwait }
 }
 
+/** A default export can initialize a value directly. A bare name leaves initialization to its declaration. */
+function initializer(part: Part) {
+  if (part.type === 'ExportDefaultDeclaration') {
+    const value = part.declaration
+    return value.type === 'Identifier' ? undefined : value
+  }
+
+  const declaration = part.type === 'ExportNamedDeclaration' ? part.declaration : part
+  if (declaration?.type === 'VariableDeclaration') return declaration.declarations[0]?.init
+  if (declaration?.type === 'VariableDeclarator') return declaration.init
+}
+
 /** Keep shared declarations in the outer scope. The inner closure can read or assign them directly. */
 function isolateViews(program: Program, parts: Map<number, Part>, server: Set<Part>, views: Set<Part>) {
   const scope = new ScopeTracker({ preserveExitedScopes: true })
@@ -100,11 +112,8 @@ function isolateViews(program: Program, parts: Map<number, Part>, server: Set<Pa
     for (const dependency of reads.get(view)!) views.add(dependency)
 
     // Creating a function doesn't run its body, but another initializer may call it.
-    const declaration = view.type === 'VariableDeclaration' ? view.declarations[0] : view
-    if (declaration?.type !== 'VariableDeclarator' || !declaration.init) continue
-    if (declaration.init.type !== 'ArrowFunctionExpression' && declaration.init.type !== 'FunctionExpression') {
-      initialization.add(view)
-    }
+    const value = initializer(view)
+    if (value && !isFunction(value)) initialization.add(view)
   }
 
   for (const item of parts.values()) {

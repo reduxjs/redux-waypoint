@@ -89,7 +89,10 @@ async function checkApplication(handle: Handler) {
 
 async function withApplication(mode: string, check: (handle: Handler) => Promise<void>, pagesOnly = false) {
   const root = await copyDevelopmentFixture(fileURLToPath(new URL('./fixtures/api/', import.meta.url)))
-  if (pagesOnly) await rm(join(root, 'routes/reports/[id]/index.api.ts'))
+  if (pagesOnly) {
+    await rm(join(root, 'routes/reports/[id]/index.api.ts'))
+    await rm(join(root, 'routes/exports/status.api.ts'))
+  }
 
   const config: InlineConfig = {
     root,
@@ -138,6 +141,27 @@ async function withApplication(mode: string, check: (handle: Handler) => Promise
 
 for (const mode of ['development', 'production']) {
   test(`API requests bypass the page graph in ${mode}`, () => withApplication(mode, checkApplication), 30_000)
+
+  test(`export initializers register guards before middleware captures them in ${mode}`, async () => {
+    await withApplication(mode, async (handle) => {
+      const page = 'https://example.test/exports'
+      const api = page + '/status'
+
+      for (const address of [api, page]) {
+        const denied = await handle(new Request(address))
+        expect(denied.status).toBe(401)
+        expect(await denied.text()).toBe('Sign in required')
+
+        const authorized = await handle(new Request(address, { headers: { Authorization: 'Bearer test' } }))
+        expect(authorized.status).toBe(200)
+
+        // Each guard appends its name as the middleware chain unwinds.
+        expect(authorized.headers.get('X-Guard')).toBe('Pending, Reports')
+        if (address === api) expect(await authorized.json()).toEqual({ views: 0 })
+        else expect(await authorized.text()).toContain('<h1 data-guards="2">Reports</h1>')
+      }
+    })
+  }, 30_000)
 
   test(`adding an API below an existing server layout preserves initialization in ${mode}`, async () => {
     async function firstPage(handle: Handler) {
