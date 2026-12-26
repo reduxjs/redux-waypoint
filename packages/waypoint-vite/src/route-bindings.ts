@@ -61,7 +61,7 @@ type TopLevelStatement = ESTree.Program['body'][number]
 /** An export can come before its declaration. Save the local name until we've collected all the bindings. */
 type ExportTarget = Binding | string
 
-function isFunction(node: ESTree.Node): node is FunctionNode {
+export function isFunction(node: ESTree.Node): node is FunctionNode {
   return (
     node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression'
   )

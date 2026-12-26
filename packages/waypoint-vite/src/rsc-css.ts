@@ -26,10 +26,13 @@ export function rscPlugins(stateFor: ReadBuildModules) {
   const scopedCss = perEnvironmentPlugin(css.name, (environment) => {
     if (environment.name !== 'rsc') return false
 
-    const { splitModules } = stateFor(environment.getTopLevelConfig())
-    return cssExportTransform(
-      rsc({ entries, rscCssTransform: { filter: (file) => !splitModules.has(normalizePath(file)) } }),
-    )
+    const { splitModules, apiIds } = stateFor(environment.getTopLevelConfig())
+    const filter = (file: string) => {
+      const id = normalizePath(file)
+      return !splitModules.has(id) && !apiIds.has(id)
+    }
+
+    return cssExportTransform(rsc({ entries, rscCssTransform: { filter } }))
   })
 
   return plugins.map((plugin) => (plugin === css ? scopedCss : plugin))

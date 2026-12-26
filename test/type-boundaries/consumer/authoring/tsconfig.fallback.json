@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["unlisted.tsx", "routes/report.tsx", "components/price.tsx", "local.tsx"]
+  "include": ["unlisted.tsx", "routes/report.tsx", "routes/feed.api.ts", "components/price.tsx", "local.tsx"]
 }

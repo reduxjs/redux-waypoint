@@ -61,7 +61,8 @@ function writeProject(directory: string, files: Example) {
       browser.push(name)
 
       if (kind === 'route') {
-        modules.push({ kind, file: path, mounts: [], routeId: inspectorModule.readRouteId(path) })
+        // A page excerpt may show only its loader. Rely on .api.ts to identify API routes.
+        modules.push({ ...inspectorModule.inspectRoute(path, false), file: path, mounts: [] })
       } else if (kind === 'component') {
         const { hasInputs, reexportsInputs } = inspectorModule.inspectComponent(path)
         modules.push({ kind, file: path, hasInputs, reexportsInputs })

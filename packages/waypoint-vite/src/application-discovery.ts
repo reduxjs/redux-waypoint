@@ -11,7 +11,8 @@ import { normalizePath } from 'vite'
 import { resolveApplicationFiles } from './application-files'
 import { discoverComponents } from './component-files'
 import { discoverRoutes } from './discovery'
-import { readRouteId } from './module-source'
+import { isServerModule } from './module-filenames'
+import { inspectRoute } from './module-source'
 import { loadRouteConfig } from './route-config'
 import { resolveRouteFiles } from './route-modules'
 import { isBeneath, physicalPath } from './route-paths'
@@ -33,6 +34,11 @@ export type ApplicationModule =
       readonly kind: 'route'
       readonly file: string
       readonly routeId: string | undefined
+      readonly mounts: RouteManifest
+    }
+  | {
+      readonly kind: 'api'
+      readonly file: string
       readonly mounts: RouteManifest
     }
   | {
@@ -83,7 +89,8 @@ async function resolveRoutes(
       routes = discoverRoutes(config.root, routesDir.path, config.publicDir)
     }
 
-    return { routes, routesDir, routeConfig, routeFiles: resolveRouteFiles(config, routes) }
+    const byFilename = resolveRouteFiles(config, routes)
+    return { routes, routesDir, routeConfig, ...describeRoutes(routes, byFilename, !routesDir) }
   } catch (cause) {
     if (!file) throw cause
 
@@ -92,11 +99,40 @@ async function resolveRoutes(
   }
 }
 
+/** Walk children before parents so each page knows whether any descendant needs its middleware without its view. */
+function apiMiddleware(
+  routes: RouteManifest,
+  byFilename: ReadonlyMap<string, string>,
+  apiIds: ReadonlySet<string>,
+  withMiddleware: ReadonlySet<string>,
+) {
+  const ancestors = new Set<number>()
+  const middleware = new Set<string>()
+  if (!apiIds.size) return middleware
+
+  const parents = new Set(routes.map((node) => node.parentId))
+  for (let i = routes.length - 1; i >= 0; i--) {
+    const node = routes[i]!
+    const file = byFilename.get(node.file)!
+
+    if (apiIds.has(file)) {
+      if (node.kind === 'layout') throw new Error(`API route "${file}" cannot be a layout.`)
+      if (parents.has(node.id)) throw new Error(`API route "${file}" cannot have children.`)
+    } else {
+      if (!ancestors.has(i)) continue
+      if (withMiddleware.has(file)) middleware.add(file)
+    }
+
+    if (node.parentId !== null) ancestors.add(node.parentId)
+  }
+  return middleware
+}
+
 /** Different manifest filenames can resolve to one module. Inspect it and reserve its name only once. */
-function describeRoutes(routes: RouteManifest, files: ResolvedRouteFiles) {
+function describeRoutes(routes: RouteManifest, byFilename: ReadonlyMap<string, string>, explicit: boolean) {
   const mounts = new Map<string, RouteManifest[number][]>()
   for (const node of routes) {
-    const file = files.byFilename.get(node.file)!
+    const file = byFilename.get(node.file)!
     const existing = mounts.get(file)
 
     if (existing) existing.push(node)
@@ -105,8 +141,22 @@ function describeRoutes(routes: RouteManifest, files: ResolvedRouteFiles) {
 
   const modules: ApplicationModule[] = []
   const names = new Map<string, string>()
+  const clientIds = new Set<string>()
+  const apiIds = new Set<string>()
+  const withMiddleware = new Set<string>()
+
   for (const [file, nodes] of mounts) {
-    const routeId = readRouteId(file)
+    const source = inspectRoute(file, explicit, nodes)
+    if (source.kind === 'api') {
+      apiIds.add(file)
+      modules.push({ kind: 'api', file, mounts: nodes })
+      continue
+    }
+
+    if (!isServerModule(file)) clientIds.add(file)
+    if (source.middleware) withMiddleware.add(file)
+
+    const { routeId } = source
     if (routeId !== undefined) {
       const previous = names.get(routeId)
 
@@ -122,7 +172,9 @@ function describeRoutes(routes: RouteManifest, files: ResolvedRouteFiles) {
     modules.push({ kind: 'route', file, routeId, mounts: nodes })
   }
 
-  return modules
+  const middlewareIds = apiMiddleware(routes, byFilename, apiIds, withMiddleware)
+  const routeFiles: ResolvedRouteFiles = { byFilename, clientIds, apiIds, middlewareIds }
+  return { modules, routeFiles }
 }
 
 /**
@@ -136,7 +188,7 @@ export async function discoverApplication(
   cached?: RouteConfig,
 ) {
   const application = resolveApplicationFiles(config, options)
-  const { routes, routesDir, routeConfig, routeFiles } = await resolveRoutes(
+  const { routes, routesDir, routeConfig, routeFiles, modules } = await resolveRoutes(
     config,
     options,
     application.routeConfigFile,
@@ -155,7 +207,6 @@ export async function discoverApplication(
   }
 
   const componentsDir = moduleDirectory(config, 'componentsDir', options.componentsDir)
-  const modules = describeRoutes(routes, routeFiles)
   const components = discoverComponents(config, new Set(routeFiles.byFilename.values()), componentsDir.path)
 
   for (const [file, { hasInputs, reexportsInputs }] of components) {

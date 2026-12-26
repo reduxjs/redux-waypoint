@@ -28,6 +28,9 @@ After hydration Waypoint handles ordinary same-window clicks within the app. It 
 the destination and updates the existing React tree. Shared layouts can keep their state. Modified
 clicks, downloads, and links targeting another window keep the browser's behavior.
 
+Use a regular anchor like `<a href="/feed">RSS feed</a>` to link to a resource served by an
+[API route](./api-routes.md).
+
 ## Link relative to a route
 
 Suppose a `projects/:id` route has a child `tasks`. At `/projects/42/tasks`, the project layout can

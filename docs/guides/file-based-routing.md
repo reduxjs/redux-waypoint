@@ -71,14 +71,22 @@ At `/books/old/42` this renders inside the books layout with `'old/42'`. An exac
 empty splat. A single unknown ID still matches `[id]`, so handle missing records there too.
 [Route ranking](./routing.md#match-dynamic-segments-and-splats) works the same for both styles.
 
+## Serve data at a URL
+
+Use `.api.ts` or `.api.js` for an [API route](./api-routes.md). For example,
+`books/[id]/reviews.api.ts` serves `/books/42/reviews` and `authors/index.api.ts` serves `/authors`.
+Export a loader from each file. Parent middleware runs, but only the API route's loader supplies the
+response.
+
 ## Keep helpers out of the route tree
 
-Discovery looks for `.tsx` and `.jsx` files. A [Server Component](./react-server-components.md) like
-`about.server.tsx` defines the same URL as `about.tsx`. Choose one. Likewise, `about/index.tsx` and
-`about.tsx` compete for `/about`.
+Discovery looks for pages in `.tsx` and `.jsx` files. A
+[Server Component](./react-server-components.md) like `about.server.tsx` defines the same URL as
+`about.tsx`. Choose one. Likewise, `about/index.tsx` and `about.tsx` compete for `/about`.
 
 Keep reusable JSX outside the scanned directory or in a dot-prefixed subdirectory. Discovery skips
-hidden entries and `node_modules`. You can keep `.ts` and `.server.ts` helpers next to a page.
+hidden entries and `node_modules`. You can keep ordinary `.ts` and `.server.ts` helpers next to a
+page.
 
 ## Use a different directory
 

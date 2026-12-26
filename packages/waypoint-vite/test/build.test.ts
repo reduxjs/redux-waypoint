@@ -13,9 +13,9 @@ import { createPromiseReader } from '../../waypoint/src/modules/promise-reader'
 import { createRequestContext } from '../../waypoint/src/request-context'
 import { waypoint } from '../src'
 import { entries } from '../src/application-entries'
-import { discoverComponents } from '../src/component-files'
+import { discoverBuildState } from '../src/build-state'
 import { clientViewSpecifier } from '../src/module-ids'
-import { resolveRouteFiles, routeModules } from '../src/route-modules'
+import { routeModules } from '../src/route-modules'
 import { copyDevelopmentFixture } from './development-fixture'
 import { sourceAliases } from './source-aliases'
 
@@ -45,15 +45,9 @@ async function buildClient(source: string, routeFiles: readonly { file: string }
   const graph: Plugin = {
     name: 'test-client-graph',
 
-    configResolved(config) {
-      const routes = resolveRouteFiles(config, routeFiles)
-      const path = join(appRoot, 'components')
-      const components = discoverComponents(config, new Set(routes.byFilename.values()), path)
-      modules = {
-        componentsDir: { path, physical: path },
-        components,
-        splitModules: new Set([...routes.clientIds, ...components.keys()]),
-      }
+    async configResolved(config) {
+      const routes = defineRoutes(routeFiles.map(({ file }, index) => route(String(index), file)))
+      modules = await discoverBuildState(config, { routes })
     },
 
     enforce: 'pre',
@@ -260,6 +254,31 @@ test('a client cannot request a route file as a raw asset', async () => {
   await expect(buildClient("export { default as source } from '/project.tsx?raw'")).rejects.toThrow(
     /route.*as an asset/i,
   )
+})
+
+test.each(['feed.api.ts', 'posts.tsx'])('a client cannot import an API implementation from %s', async (file) => {
+  const app = await mkdtemp(join(root, '.api-import-'))
+  try {
+    await writeFile(join(app, file), "export function loader() { return ['api-only'] }")
+    await writeFile(
+      join(app, 'client.ts'),
+      `
+        import type { loader } from './${file}'
+        export const initialPosts: ReturnType<typeof loader> = []
+      `,
+    )
+    const { main } = await buildClient("export * from '/client.ts'", [{ file }], app)
+    expect(main.code).not.toContain('api-only')
+
+    for (const suffix of ['', '?raw', '?url']) {
+      const source = `import '/${file}${suffix}'`
+      await expect(buildClient(source, [{ file }], app)).rejects.toThrow(
+        new RegExp(`Server-only API route.*client.*${file}`),
+      )
+    }
+  } finally {
+    await rm(app, { recursive: true, force: true })
+  }
 })
 
 test('browser imports of Node built-ins fail before Vite can generate a stub', async () => {

@@ -70,6 +70,12 @@ declare module './components/price.tsx' {
   }
 }
 
+declare module './routes/feed.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
 declare module './routes/product.tsx' {
   namespace Route {
     type Module = typeof import('./routes/product.tsx')

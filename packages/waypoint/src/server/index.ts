@@ -3,7 +3,14 @@ export type { RouteNode } from '../routing/route-tree'
 export type { ComponentDataModule } from './component-loaders'
 export type { ComponentCall } from './component-requests'
 export type { BoundModule, DocumentState, DocumentStore, ModuleTable } from './module-binding'
-export type { ComponentDocument, ComponentEndpoint, MatchedDocument, RenderDocument, RenderLifetime } from './request'
+export type {
+  ComponentDocument,
+  ComponentEndpoint,
+  MatchedDocument,
+  PageHandlerOptions,
+  RenderDocument,
+  RenderLifetime,
+} from './request'
 
 export { copyDocumentAttributes } from '../document-attributes'
 export { withVisibleRedirect } from './actions'

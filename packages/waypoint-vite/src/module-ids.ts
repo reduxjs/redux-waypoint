@@ -12,6 +12,13 @@ export function runtimeModulePath(file: string) {
 /** Request the client exports from a split route or managed component. */
 const clientViewQuery = 'waypoint-view'
 
+/** Request an API ancestor's middleware without its page. */
+const middlewareQuery = 'waypoint-middleware'
+
+export function middlewareSpecifier(file: string) {
+  return `${file}?${middlewareQuery}`
+}
+
 /** Request the server data exports from a managed component. */
 const componentDataQuery = 'waypoint-component-data'
 
@@ -39,6 +46,7 @@ export function parseModuleId(id: string) {
   return {
     file,
     isClientView: params?.has(clientViewQuery) ?? false,
+    isMiddleware: params?.has(middlewareQuery) ?? false,
     isComponentData: params?.has(componentDataQuery) ?? false,
     isAsset: assetQuery.test(query),
   }

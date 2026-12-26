@@ -230,6 +230,8 @@ test('a computed namespace forward requires a statically known actions export', 
 test('route middleware and its server imports stay with the data exports', () => {
   const route = parseRoute(
     `
+    import './register'
+    import './app.css'
     import { readSession } from './session.server'
     const requireViewer = ({ request }) => (readSession(request) ? undefined : new Response(null, { status: 401 }))
     export const middleware = [requireViewer]
@@ -247,6 +249,12 @@ test('route middleware and its server imports stay with the data exports', () =>
   const data = route.project('data').code
   expect(data).toContain("import { readSession } from './session.server'")
   expect(data).toContain('export { middleware, select }')
+
+  const layout = route.project('layout-data').code
+  expect(layout).toContain("import './register'")
+  expect(layout).toContain('export { middleware, select }')
+  expect(layout).not.toContain('app.css')
+  expect(route.project('view').code).toContain("import './app.css'")
 })
 
 test('diagnoses a client export that reads the route middleware', () => {

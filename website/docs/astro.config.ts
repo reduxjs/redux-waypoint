@@ -41,7 +41,13 @@ export default defineConfig({
             {
               label: 'Routing',
               collapsed: true,
-              items: ['guides/routing', 'guides/file-based-routing', 'guides/navigation', 'guides/parameters'],
+              items: [
+                'guides/routing',
+                'guides/file-based-routing',
+                'guides/api-routes',
+                'guides/navigation',
+                'guides/parameters',
+              ],
             },
             {
               label: 'Loading and Updating Data',

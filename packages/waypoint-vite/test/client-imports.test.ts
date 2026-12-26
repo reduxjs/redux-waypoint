@@ -1,16 +1,22 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build, createServer } from 'vite'
+import { build, createServer, normalizePath } from 'vite'
 import { expect, test } from 'vitest'
 
 import { routeModules } from '../src/route-modules'
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
 
-function clientPlugins(root: string) {
+function clientPlugins(root: string, apiIds = new Set<string>()) {
   const path = join(root, 'components')
-  const modules = { splitModules: new Set<string>(), components: new Map(), componentsDir: { path, physical: path } }
+  const modules = {
+    splitModules: new Set<string>(),
+    apiIds,
+    middlewareIds: new Set<string>(),
+    components: new Map(),
+    componentsDir: { path, physical: path },
+  }
   return routeModules(() => modules)
 }
 
@@ -108,6 +114,7 @@ test.each(['development', 'production'])(
 
 test.each([
   ['./transport.server.js', /Server-only module.*transport\.server\.js/],
+  ['../../feed.js', /Server-only module.*feed\.js/],
   ['node:fs', /Node built-in "node:fs"/],
   ['fs', /Node built-in "fs"/],
 ])('prebundling an installed browser package still checks its import of %s', async (dependency, reason) => {
@@ -118,13 +125,15 @@ test.each([
     await writeFile(join(pkg, 'package.json'), JSON.stringify({ name: 'events', main: './index.js' }))
     await writeFile(join(pkg, 'index.js'), `module.exports = require('${dependency}')`)
     await writeFile(join(pkg, 'transport.server.js'), 'module.exports = {}')
+    const api = normalizePath(join(root, 'feed.js'))
+    await writeFile(api, 'export const loader = () => []')
     const server = await createServer({
       root,
       cacheDir: join(root, '.vite'),
       configFile: false,
       logLevel: 'silent',
       optimizeDeps: { noDiscovery: true, include: ['events'] },
-      plugins: clientPlugins(root),
+      plugins: clientPlugins(root, new Set([api])),
       server: { port: 0, watch: null, hmr: false },
     })
     try {

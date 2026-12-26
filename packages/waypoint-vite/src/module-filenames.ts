@@ -1,4 +1,5 @@
 const jsxExtension = /\.[jt]sx$/
+const apiExtension = /\.api\.[jt]s$/
 
 const companion = /\.(?:client|server|schema)(?:\.|$)/
 
@@ -16,6 +17,11 @@ export function isSchemaModule(file: string) {
   return /\.schema\.[cm]?[jt]sx?$/.test(file)
 }
 
+/** Only this suffix opts a non-JSX file into file-based routing. */
+export function isApiFile(file: string) {
+  return apiExtension.test(file)
+}
+
 /** Application JSX is client-capable by default. Schema companions can share validation with the server. */
 export function isClientJsx(file: string) {
   return jsxExtension.test(file) && !isServerModule(file) && !isSchemaModule(file)
@@ -26,9 +32,11 @@ export function isExplicitRouteFile(file: string) {
   return /\.[jt]sx?$/.test(file) && !/[?#]/.test(file) && !isServerHelper(file)
 }
 
-/** Discovery accepts one terminal .server suffix on routes and skips other companion filenames. */
+/** Strip each route's terminal suffix and skip companion filenames. */
 export function routeModuleName(filename: string) {
-  if (!jsxExtension.test(filename) || filename.startsWith('.')) return
+  if (filename.startsWith('.')) return
+  if (isApiFile(filename)) return filename.replace(apiExtension, '')
+  if (!jsxExtension.test(filename)) return
 
   const name = filename.replace(jsxExtension, '').replace(/\.server$/, '')
   if (!companion.test(name)) return name

@@ -4,7 +4,7 @@ import { defineRoutes, index, layout, route } from '@reduxjs/waypoint'
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-import { routeModuleName } from './module-filenames'
+import { isApiFile, routeModuleName } from './module-filenames'
 import { isIgnoredEntry, validateModuleDirectory } from './route-paths'
 
 /** Use the entry type from `defineRoutes()` so discovery accepts the same declarations. */
@@ -64,6 +64,7 @@ function readDirectory(root: string, path: string): RouteDirectory {
       const file = './' + relative(root, entryPath).split(sep).join('/')
       const previous = modules.get(name)
 
+      if (name === 'layout' && isApiFile(file)) throw new Error(`API route "${file}" cannot be a layout.`)
       if (previous) throw new Error(`Duplicate ${name} route modules "${previous}" and "${file}". Choose one module.`)
       modules.set(name, file)
     }

@@ -1,14 +1,13 @@
-import type { RequestErrorReporter, RequestMiddleware } from '@reduxjs/waypoint'
 import type {
   ComponentCall,
   ComponentDocument,
   ComponentEndpoint,
   MatchedDocument,
   ModuleTable,
+  PageHandlerOptions,
   RenderDocument,
   RenderLifetime,
   ReportFailure,
-  RouteNode,
 } from '@reduxjs/waypoint/internal/server'
 
 import type {
@@ -18,7 +17,6 @@ import type {
   FlightDestination,
   RefreshCheckpoint,
   RenderHtml,
-  StoreFactory,
 } from '../shared/flight-model'
 import type { ComponentModules, ComponentRequest } from './component-request'
 
@@ -29,7 +27,6 @@ import { componentResultKey } from '@reduxjs/waypoint/internal/selection'
 import {
   browserLoadableComponents,
   copyDocumentAttributes,
-  createRequestHandler,
   readRefreshComponents,
   varyOn,
   withVisibleRedirect,
@@ -63,7 +60,7 @@ function shownContent(components: ComponentRequest, document: MatchedDocument, k
   )
 }
 
-type PageResponseOptions = Pick<FlightHandlerOptions, 'views' | 'renderHtml'> & {
+type PageResponseOptions = Pick<PageModules, 'views' | 'renderHtml'> & {
   document: MatchedDocument
   lifetime: RenderLifetime
   updates: StateUpdates
@@ -278,31 +275,15 @@ async function componentResponse(
 }
 
 /** Bindings supplied by the generated RSC entry for this application. */
-interface FlightHandlerOptions {
-  routes: readonly RouteNode[]
+interface PageModules {
   modules: ModuleTable
   views: ClientViews
-  createStore: StoreFactory
   renderHtml: RenderHtml
   componentModules: ComponentModules
-  middleware: readonly RequestMiddleware[]
-  reportError: RequestErrorReporter | undefined
 }
 
-/**
- * Return HTML for a document request and Flight for a client navigation. Set `Vary: Accept` so caches can
- * distinguish the two responses at the same URL.
- */
-export function createFlightHandler({
-  routes,
-  modules,
-  views,
-  createStore,
-  renderHtml,
-  componentModules,
-  middleware,
-  reportError,
-}: FlightHandlerOptions) {
+/** Bind the renderer and managed components once when the application loads its pages. */
+export function createPages({ modules, views, renderHtml, componentModules }: PageModules): PageHandlerOptions {
   // Only a client route view receives the `actions` prop. A server-only route's component never runs in the browser.
   for (const [file, module] of Object.entries(modules)) {
     if (!views.has(file) && Object.hasOwn(module, 'actions')) {
@@ -347,31 +328,17 @@ export function createFlightHandler({
 
   // A client route's selector also runs in the browser, which has none of a server-only route's data.
   const browserFiles = new Set(views.keys())
-  const handle = createRequestHandler({
-    routes,
-    modules,
-    createStore,
-    render,
-    middleware,
-    components: endpoint,
-    browserFiles,
-    reportError,
-  })
+  return { modules, render, components: endpoint, browserFiles }
+}
 
-  return async (request: Request) => {
-    const kind = pageFlightKind(request)
-    let response = await handle(request)
-
-    // Preserve the exact Location for Flight, before Fetch hides whether the redirect supplied a fragment.
-    if (kind === 'navigation' && [301, 302, 303, 307, 308].includes(response.status)) {
-      response = withVisibleRedirect(response)
-    }
-
-    // A component request and a refresh ask for the same URL with the same Accept as a navigation, so a cache must
-    // tell them apart. Without an endpoint the handler still answers a component request with a 404. Routes and
-    // middleware may vary on other fields too.
-    varyOn(response.headers, flightVary)
-
-    return response
+/** Only page URLs negotiate Flight responses or encode redirects for the navigation client. */
+export function pageResponse(request: Request, response: Response) {
+  if (pageFlightKind(request) === 'navigation' && [301, 302, 303, 307, 308].includes(response.status)) {
+    response = withVisibleRedirect(response)
   }
+
+  // A component request and a refresh ask for the same URL with the same Accept as a navigation.
+  varyOn(response.headers, flightVary)
+
+  return response
 }

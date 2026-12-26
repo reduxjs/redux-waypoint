@@ -154,6 +154,7 @@ application consumes those declarations. Keep the output outside the source dire
 | `routes.ts`, `vite.config.ts`                | Node, including their local dependencies                                                        |
 | `middleware.server.ts`, `database.server.ts` | Node, with Node globals and no DOM library                                                      |
 | `routes/book.tsx`, `components/Cover.tsx`    | Application, including colocated loaders                                                        |
+| `routes/feed.api.ts`                         | Application, including the [API route's](./api-routes.md) loader and middleware                 |
 | `routes/article.server.tsx`                  | Application, because it can compose interactive JSX                                             |
 | `waypoint.d.ts`                              | Application, for the generated route and component types                                        |
 | `register.d.ts`                              | Both, if you opt into [route registration](./type-inference.md#check-links-against-your-routes) |

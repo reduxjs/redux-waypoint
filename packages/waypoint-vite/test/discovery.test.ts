@@ -211,6 +211,9 @@ test('a reserved file and an ordinary directory of the same name have distinct U
 })
 
 test.each([
+  [['index.tsx', 'index.api.ts'], /Duplicate index.*index\.api\.ts.*index\.tsx/],
+  [['projects.api.js', 'projects/index.tsx'], /Ambiguous routes.*projects\.api\.js.*projects\/index\.tsx/],
+  [['projects/layout.api.ts'], /layout\.api\.ts.*cannot be a layout/],
   [['index.tsx', 'index.jsx'], /Duplicate index.*index\.jsx.*index\.tsx/],
   [['pages/layout.tsx', 'pages/layout.jsx'], /Duplicate layout.*layout\.jsx.*layout\.tsx/],
   [['about.tsx', 'about.server.tsx'], /Duplicate about.*about\.server\.tsx.*about\.tsx/],
