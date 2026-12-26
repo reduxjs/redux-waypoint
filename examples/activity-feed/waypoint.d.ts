@@ -9,6 +9,12 @@ type Inputs = {}
 type PendingProps<_Inputs extends object = never> = W.PendingProps
 type ErrorBoundaryProps<_Inputs extends object = never> = W.ErrorBoundaryProps
 
+declare module './routes/activity.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
 declare module './routes/activity.tsx' {
   namespace Route {
     type Module = typeof import('./routes/activity.tsx')
@@ -18,6 +24,18 @@ declare module './routes/activity.tsx' {
     export type Props<_Source = never> = W.RouteProps<Module>
     export type SelectArgs<_Source = never> = W.RouteSelectArgs<Module>
     export type Action<Name extends keyof Actions> = Actions[Name]
+  }
+}
+
+declare module './routes/authors.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}
+
+declare module './routes/not-found.api.ts' {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
   }
 }
 

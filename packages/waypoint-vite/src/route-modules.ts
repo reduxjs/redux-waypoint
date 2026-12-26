@@ -14,9 +14,16 @@ import { normalizePath, parseSync, transformWithOxc } from 'vite'
 import { componentExports } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
 import { isComponentSource, isExplicitRouteFile, isServerModule, routeModuleName } from './module-filenames'
-import { clientViewSpecifier, componentDataSpecifier, parseModuleId, runtimeModulePath } from './module-ids'
+import {
+  clientViewSpecifier,
+  componentDataSpecifier,
+  middlewareSpecifier,
+  parseModuleId,
+  runtimeModulePath,
+} from './module-ids'
 import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
+import { serverLayout } from './server-layout'
 
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
@@ -77,16 +84,17 @@ export interface ResolvedRouteFiles {
   byFilename: ReadonlyMap<string, string>
   /** Routes that can render on the client. Explicit `.server` modules render only on the server. */
   clientIds: ReadonlySet<string>
+  /** API modules run only on the server and have no view. */
+  apiIds: ReadonlySet<string>
+  /** Pages whose middleware wraps a descendant API route. */
+  middlewareIds: ReadonlySet<string>
 }
 
 /**
  * A filename identifies a loader execution, while its resolved Vite ID identifies the module to transform.
  * Several route nodes may share a filename, and two filenames may resolve to the same module.
  */
-export function resolveRouteFiles(
-  config: DiscoveryConfig,
-  routes: readonly { readonly file: string }[],
-): ResolvedRouteFiles {
+export function resolveRouteFiles(config: DiscoveryConfig, routes: readonly { readonly file: string }[]) {
   const byFilename = new Map<string, string>()
   const physicalPublicDir = config.publicDir && physicalPath(config.publicDir)
 
@@ -112,12 +120,7 @@ export function resolveRouteFiles(
     byFilename.set(file, id)
   }
 
-  const clientIds = new Set<string>()
-  for (const id of byFilename.values()) {
-    if (!isServerModule(id)) clientIds.add(id)
-  }
-
-  return { byFilename, clientIds }
+  return byFilename
 }
 
 // Only server modules and the matching server export of another split module can safely supply a forward.
@@ -175,25 +178,28 @@ function resolveClientImports(prebundling: boolean) {
 }
 
 /** The dependency optimizer bundles browser packages separately from the application's Vite module graph. */
-function clientImports(): Plugin {
-  const prebundleGuard: Rolldown.Plugin = {
-    name: 'waypoint:client-imports',
-    resolveId: resolveClientImports(true),
-
-    load(id) {
-      const { file } = parseModuleId(id)
-      if (isServerModule(file)) this.error(`Server-only module imported in the client environment: ${file}`)
-    },
-  }
-
+function clientImports(readModules: ReadBuildModules): Plugin {
   return {
-    name: prebundleGuard.name,
+    name: 'waypoint:client-imports',
     resolveId: resolveClientImports(false),
     enforce: 'pre',
     applyToEnvironment: (environment) => environment.name === 'client',
 
-    configEnvironment(name) {
-      if (name === 'client') return { optimizeDeps: { rolldownOptions: { plugins: [prebundleGuard] } } }
+    configResolved(config) {
+      const guard: Rolldown.Plugin = {
+        name: 'waypoint:client-imports',
+        resolveId: resolveClientImports(true),
+
+        load(id) {
+          const { file } = parseModuleId(id)
+          if (isServerModule(file) || readModules(config).apiIds.has(normalizePath(file))) {
+            this.error(`Server-only module imported in the client environment: ${file}`)
+          }
+        },
+      }
+
+      const options = (config.environments.client!.optimizeDeps.rolldownOptions ??= {})
+      options.plugins = [options.plugins, guard]
     },
   }
 }
@@ -241,10 +247,16 @@ function moduleBoundaries(readModules: ReadBuildModules): Plugin {
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
       const { file, isComponentData, isAsset } = parseModuleId(id)
-      const { splitModules, components, componentsDir, routesDir } = readModules(this.environment.getTopLevelConfig())
+      const { splitModules, apiIds, components, componentsDir, routesDir } = readModules(
+        this.environment.getTopLevelConfig(),
+      )
       const environment = this.environment.name
       const isRsc = environment === 'rsc'
       const isDevClientGraph = !isRsc && this.environment.mode === 'dev'
+
+      if (!isRsc && apiIds.has(file)) {
+        this.error(`Server-only API route imported in the ${environment} environment: ${file}`)
+      }
 
       if (isDevClientGraph && !splitModules.has(file)) {
         if (routesDir && isUnregisteredRoute(routesDir, file)) {
@@ -273,7 +285,7 @@ function moduleBoundaries(readModules: ReadBuildModules): Plugin {
       }
 
       // Vite's asset loaders can otherwise publish the original file before JS transforms run.
-      if (isAsset && splitModules.has(file)) {
+      if (isAsset && (splitModules.has(file) || apiIds.has(file))) {
         this.error(`Cannot import Waypoint ${components.has(file) ? 'component' : 'route'} "${file}" as an asset.`)
       }
     },
@@ -296,9 +308,12 @@ function routeExports(readModules: ReadBuildModules): Plugin {
 
     /** Check re-exports before generating the module so an indirect import can't expose a server export. */
     async transform(code, id) {
-      const { splitModules, components } = readModules(this.environment.getTopLevelConfig())
-      const { file, isClientView, isComponentData } = parseModuleId(id)
-      if (!splitModules.has(file)) return
+      const { splitModules, components, middlewareIds } = readModules(this.environment.getTopLevelConfig())
+      const { file, isClientView, isComponentData, isMiddleware } = parseModuleId(id)
+      const isRsc = this.environment.name === 'rsc'
+      const ancestor = isRsc && middlewareIds.has(file)
+      if (!splitModules.has(file) && !ancestor) return
+      if (isMiddleware && !ancestor) this.error('Route middleware is only available on the server.')
 
       const component = components.get(file)
       const moduleLabel = component ? `managed component "${component.file}"` : `route module "${file}"`
@@ -323,13 +338,13 @@ function routeExports(readModules: ReadBuildModules): Plugin {
         })
       }
 
+      if (ancestor && isServerModule(file)) return serverLayout(code, file, isMiddleware)
+
       const analysis = parseRoute(code, file, unsupported)
 
       function invalidExport(name: string, reason: string): never {
         return unsupported(reason, analysis.exportPositions.get(name)!)
       }
-
-      const isRsc = this.environment.name === 'rsc'
 
       // Relative paths and Vite aliases can refer to the same file. Compare resolved IDs when checking
       // re-exports against imports the client view uses.
@@ -355,6 +370,8 @@ function routeExports(readModules: ReadBuildModules): Plugin {
           `Forwarded ${forward.exported} must come from ${required}. Received "${forward.source}".`,
         )
       }
+
+      if (isMiddleware) return analysis.project('layout-data')
 
       if (isClientView) {
         const view = analysis.project('view', resolvedSources)
@@ -384,14 +401,19 @@ function routeExports(readModules: ReadBuildModules): Plugin {
       // SSR and browser imports get the route's view exports.
       if (!isRsc) return { code: exportView(analysis.viewExports, file), map: { mappings: '' } }
 
-      // RSC can call the data functions directly. Its view exports are client references.
-      const data = analysis.project('data')
+      // API ancestors already have a server data module. Re-export it so both paths use the same bindings.
+      const references = exportView(analysis.referenceExports, file)
+      if (ancestor) {
+        const source = JSON.stringify(middlewareSpecifier(file))
+        return { code: `export * from ${source};\n${references}`, map: { mappings: '' } }
+      }
 
-      return { code: data.code + '\n' + exportView(analysis.referenceExports, file), map: data.map }
+      const data = analysis.project('data')
+      return { code: data.code + '\n' + references, map: data.map }
     },
   }
 }
 
 export function routeModules(readModules: ReadBuildModules): Plugin[] {
-  return [clientImports(), moduleBoundaries(readModules), routeExports(readModules)]
+  return [clientImports(readModules), moduleBoundaries(readModules), routeExports(readModules)]
 }

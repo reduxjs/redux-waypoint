@@ -71,6 +71,8 @@ for (const example of examples) {
         logLevel: 'silent' as const,
         plugins: routeModules(() => ({
           splitModules: new Set([file]),
+          apiIds: new Set(),
+          middlewareIds: new Set(),
           components,
           componentsDir: { path: root, physical: root },
         })),

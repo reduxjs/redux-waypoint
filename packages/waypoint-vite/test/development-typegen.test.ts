@@ -3,12 +3,20 @@ import type { InlineConfig, ViteDevServer } from 'vite'
 import { appendFile, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBuilder, createLogger, createServer, normalizePath, preview, resolveConfig } from 'vite'
+import {
+  createBuilder,
+  createLogger,
+  createServer,
+  isRunnableDevEnvironment,
+  normalizePath,
+  preview,
+  resolveConfig,
+} from 'vite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
-import * as entries from '../src/application-entries'
+import * as application from '../src/application-entries'
 import * as declarations from '../src/declaration-file'
 import * as routeConfig from '../src/route-config'
 import { typegen } from '../src/typegen'
@@ -53,6 +61,14 @@ async function start(options = config()) {
 
 function watched(server: ViteDevServer, file: string) {
   return expect.poll(() => Object.values(server.watcher.getWatched()).flat(), { timeout: 5000 }).toContain(file)
+}
+
+async function editBindings(server: ViteDevServer, change: () => Promise<void>) {
+  const previous = server.config
+  await change()
+  await expect.poll(() => server.config !== previous, { timeout: 10_000 }).toBe(true)
+  await watched(server, 'index.tsx')
+  await typegen('check', config())
 }
 
 const read = () => readFile(output, 'utf8')
@@ -117,25 +133,71 @@ test('updates managed component declarations together with the replacement graph
   const card = join(cards, 'Card.tsx')
   const renamed = join(root, 'ui/Product.tsx')
 
-  async function edit(change: () => Promise<void>) {
-    const previous = server.config
-    await change()
-    await expect.poll(() => server.config !== previous, { timeout: 10_000 }).toBe(true)
-    await watched(server, 'index.tsx')
-    await typegen('check', config())
-  }
-
   await watched(server, 'cards')
-  await edit(() => writeFile(card, managed))
+  await editBindings(server, () => writeFile(card, managed))
   expect(await read()).toContain("declare module './ui/cards/Card.tsx'")
   await watched(server, 'Card.tsx')
-  await edit(() => rename(card, renamed))
+  await editBindings(server, () => rename(card, renamed))
   expect(await read()).toContain("declare module './ui/Product.tsx'")
   await watched(server, 'Product.tsx')
-  await edit(() => rm(renamed))
+  await editBindings(server, () => rm(renamed))
   expect(await read()).not.toContain('namespace Component')
   expect(generate).toHaveBeenCalledTimes(3)
 }, 35_000)
+
+test('adding, renaming and removing file-based API routes updates the graphs and declarations', async () => {
+  const server = await start()
+  const feed = join(root, 'routes/feed.api.ts')
+  const renamed = join(root, 'routes/posts.api.ts')
+  await watched(server, 'index.tsx')
+  const before = await read()
+
+  await editBindings(server, () => writeFile(feed, 'export const loader = () => []'))
+  await watched(server, 'feed.api.ts')
+  expect(await read()).toContain("declare module './routes/feed.api.ts'")
+  await expect(server.environments.client.transformRequest('/routes/feed.api.ts')).rejects.toThrow(/Server-only API/)
+
+  await editBindings(server, () => rename(feed, renamed))
+  await watched(server, 'posts.api.ts')
+  expect(await read()).toContain("declare module './routes/posts.api.ts'")
+  await editBindings(server, () => rm(renamed))
+  expect(await read()).toBe(before)
+}, 35_000)
+
+test('changing an explicit route between a page and an API also changes its client boundary', async () => {
+  const file = join(root, 'routes/index.tsx')
+  const loader = 'export function loader() { return { title: "Projects" } }'
+  const page = `${loader}\nexport default () => null`
+  await writeFile(file, page)
+  await writeFile(
+    join(root, 'routes.ts'),
+    `
+    import { defineRoutes, index } from '@reduxjs/waypoint'
+    export const routes = defineRoutes([index('./routes/index.tsx')])
+  `,
+  )
+  const server = await start()
+  const client = () => server.environments.client.transformRequest('/routes/index.tsx')
+  await watched(server, 'index.tsx')
+  const before = await read()
+  expect((await client())?.code).toContain('default')
+
+  await editBindings(server, () => writeFile(file, loader))
+  expect(await read()).not.toContain('W.RouteProps')
+  await expect(client()).rejects.toThrow(/Server-only API/)
+
+  const rsc = server.environments.rsc
+  if (!rsc || !isRunnableDevEnvironment(rsc)) throw new Error('Expected a runnable RSC environment')
+  const { default: handle } = await rsc.runner.import<{ default(request: Request): Promise<Response> }>(
+    application.entries.rsc,
+  )
+  const response = await handle(new Request('http://localhost/'))
+  expect(await response.json()).toEqual({ title: 'Projects' })
+
+  await editBindings(server, () => writeFile(file, page))
+  expect(await read()).toBe(before)
+  expect((await client())?.code).toContain('default')
+}, 25_000)
 
 test('switches Inputs re-exports in a loaded component without restarting or reloading the page', async () => {
   const card = join(root, 'ui/Card.tsx')
@@ -213,7 +275,7 @@ test('a slow write cannot overwrite the declarations for a later Inputs edit', a
     await appendFile(card, reexport)
     await expect.poll(() => publish.mock.calls.length, { timeout: 5000 }).toBe(1)
 
-    const scans = vi.spyOn(entries, 'generateEntries')
+    const scans = vi.spyOn(application, 'generateEntries')
     await appendFile(summary, reexport)
     await expect.poll(() => scans.mock.calls.length, { timeout: 5000 }).toBeGreaterThan(0)
   } finally {

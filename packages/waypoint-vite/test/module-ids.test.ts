@@ -7,6 +7,7 @@ test('module IDs keep their exact file identity and recognize Waypoint parts alo
   expect(parseModuleId(clientViewSpecifier(file) + '&t=123')).toEqual({
     file,
     isClientView: true,
+    isMiddleware: false,
     isComponentData: false,
     isAsset: false,
   })

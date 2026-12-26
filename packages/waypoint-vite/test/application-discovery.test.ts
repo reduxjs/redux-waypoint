@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { normalizePath } from 'vite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import { defineRoutes, index, route } from '../../waypoint/src'
+import { defineRoutes, index, layout, route } from '../../waypoint/src'
 import { discoverApplication } from '../src/application-discovery'
 import { discoverBuildState, sameBuildBindings } from '../src/build-state'
 import { sourceAliases } from './source-aliases'
@@ -37,6 +37,65 @@ async function write(name: string, source: string) {
 const view = 'export default function Card() { return <div /> }'
 const managed = view + '\nexport function select() { return {} }'
 const inputs = 'export type Inputs = { productId: string }'
+
+test('only marked APIs are discovered alongside pages, including index and splat routes', async () => {
+  const loader = 'export function loader() { return [] }'
+  const parent = await write('routes/layout.server.tsx', `${view}\nexport const middleware = []`)
+  const broken = await write('routes/broken.tsx', loader)
+  await write('routes/helpers.ts', loader)
+  const feed = await write('routes/projects/[id]/feed.api.ts', loader)
+  const files = await write('routes/files/[...]/index.api.js', loader)
+  const home = await write('routes/index.api.ts', loader)
+
+  const { routes, routeFiles } = await discoverApplication(config)
+  expect(routes).toStrictEqual(
+    defineRoutes([
+      layout('./routes/layout.server.tsx', [
+        index('./routes/index.api.ts'),
+        route('broken', './routes/broken.tsx'),
+        route('files/*', './routes/files/[...]/index.api.js'),
+        route('projects/:id/feed', './routes/projects/[id]/feed.api.ts'),
+      ]),
+    ]),
+  )
+  expect(routeFiles.apiIds).toEqual(new Set([feed, files, home]))
+  expect(routeFiles.middlewareIds).toEqual(new Set([parent]))
+  expect(routeFiles.clientIds).toEqual(new Set([broken]))
+})
+
+test('explicit manifests distinguish API loaders from .ts and .js views by their runtime exports', async () => {
+  const feed = await write('feed.tsx', "export { loader } from './feed.server'\nexport type Pending = string")
+  const list = await write('list.ts', 'export const loader = () => ({})\nexport default () => null')
+  const page = await write('main.js', "export { Page as default, loader } from './page'")
+  const routes = defineRoutes([index('./main.js'), route('list', './list.ts'), route('feed', './feed.tsx')])
+
+  const { routeFiles, modules } = await discoverApplication(config, { routes })
+  expect(routeFiles.apiIds).toEqual(new Set([feed]))
+  expect(routeFiles.clientIds).toEqual(new Set([page, list]))
+  expect(modules).toContainEqual({ kind: 'api', file: feed, mounts: [routes[2]] })
+})
+
+test.each(['actions', 'select', 'Pending', 'ErrorBoundary', 'default'])(
+  'an API route cannot export %s',
+  async (name) => {
+    await write('routes/data.api.ts', `export const loader = () => []\nexport { view as ${name} } from './view'`)
+    await expect(discoverApplication(config)).rejects.toThrow(new RegExp(`data.api.ts.*cannot export ${name}`))
+  },
+)
+
+test('an API route needs a runtime loader and cannot have children or act as a layout', async () => {
+  const file = await write('data.api.ts', 'export type loader = () => number')
+  const routes = defineRoutes([index('./data.api.ts')])
+  await expect(discoverApplication(config, { routes })).rejects.toThrow(/data\.api\.ts.*export a loader/)
+
+  await writeFile(file, 'export const loader = () => 42')
+  await write('page.tsx', view)
+  const children = [route('page', './page.tsx')]
+  const nested = defineRoutes([route('data', './data.api.ts', children)])
+  const wrapped = defineRoutes([layout('./data.api.ts', [])])
+  await expect(discoverApplication(config, { routes: nested })).rejects.toThrow(/data\.api\.ts.*children/)
+  await expect(discoverApplication(config, { routes: wrapped })).rejects.toThrow(/data\.api\.ts.*layout/)
+})
 
 test('routes.ts supplies string references and tracks imported configuration without executing route modules', async () => {
   const file = await write(

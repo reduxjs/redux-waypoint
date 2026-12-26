@@ -6,7 +6,7 @@ description: >-
 ---
 
 A route loader can render a page with a particular HTTP status, send the browser elsewhere, or
-answer the request directly. Choose based on whether you want the route's React view to render.
+answer the request directly. For a URL that always serves data, use an [API route](./api-routes.md).
 
 ## Render a page with a status
 
@@ -48,8 +48,8 @@ For a rendered page, the deepest specified status wins. Headers merge from paren
 value replaces an earlier one with the same name, with two exceptions. `Vary` keeps every value and
 [`Set-Cookie`](./cookies.md) fields accumulate separately.
 
-Waypoint owns body headers such as `Content-Type` and `Content-Length`. Specifying them in
-`response` fails the loader. Choose a status that permits a full page body. For an empty 204 or a
+For a page, Waypoint owns body headers such as `Content-Type` and `Content-Length`. Specifying them
+in `response` fails the loader. Choose a status that permits a full page body. For an empty 204 or a
 redirect, return a native response. [Middleware](./server.md) can modify the outgoing headers after
 `await next()`. A HEAD request runs the loaders and sends status and headers without rendering.
 
@@ -80,9 +80,9 @@ destination use a native response such as `Response.redirect('https://example.or
 
 ## Send your own response body
 
-A native `Response` bypasses page rendering. A route can serve a text download, for example.
+A native `Response` bypasses page rendering. For example, use an API route to serve a text download.
 
-```tsx title="download.tsx"
+```ts title="download.api.ts" route
 export function loader() {
   return new Response('Ready', {
     headers: {
@@ -91,16 +91,14 @@ export function loader() {
     },
   })
 }
-
-export default function Download() {
-  return null
-}
 ```
 
-If multiple matched loaders answer directly, the outermost answer wins regardless of completion
-order. It also receives cookies set by routes above it. On client navigation, Waypoint follows
-same-origin redirects. Other native responses can cause a document request that runs loaders again.
-Use a normal download link when you expect a file.
+Only the API route's loader runs. Use a normal download link when you expect a file.
+
+On a page, multiple matched loaders can answer directly. The outermost answer wins regardless of
+completion order. It also receives cookies set by routes above it. On client navigation, Waypoint
+follows same-origin redirects. Other native responses can cause a document request that runs loaders
+again.
 
 ## What can an action return?
 

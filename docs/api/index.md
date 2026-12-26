@@ -22,6 +22,7 @@ hooks, and types used by a Waypoint application.
 | Task                                                                           | Start with                                                 |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | [Declare routes](../guides/routing.md)                                         | `defineRoutes`, `route`, `layout`, `index`                 |
+| [Serve JSON or a file](../guides/api-routes.md)                                | `loader`, `Route.LoaderArgs`, `response`, `Response`       |
 | [Navigate](../guides/navigation.md)                                            | `Link`, `useNavigate`, `useNavigation`                     |
 | [Refresh the current page](../guides/revalidation.md)                          | `useRevalidate`                                            |
 | [Search or filter by URL](../guides/parameters.md)                             | `Form` with `method="get"`                                 |
@@ -36,12 +37,17 @@ hooks, and types used by a Waypoint application.
 
 ## Exports you write
 
-The default export of a [route module](../guides/routing.md) is the page or layout component. It can
-also export [`loader`, `select`](../guides/data.md),
+A [page or layout](../guides/routing.md) exports its component as the default. It can also export
+[`loader`, `select`](../guides/data.md),
 [`Pending`, `ErrorBoundary`](../guides/pending-and-errors.md), and `middleware`. Routes with a
 client view can export `actions`. Use [`Route.Props`](../guides/type-inference.md) to infer the
 component's props. An optional [`routeId`](../guides/parent-route-data.md) lets descendants read the
 route's data by name.
+
+An [API route](../guides/api-routes.md) exports a `loader` and optional `middleware`. Use
+`Route.LoaderArgs`, `Route.Middleware`, and `Route.MiddlewareArgs` in the module. It accepts GET and
+HEAD and returns JSON by default. Return `response(record, options)` to customize the status and
+headers, or return or throw a native `Response` to supply the entire response.
 
 A [managed component](../guides/components.md) pairs its default export with one or more of
 `loader`, `select`, `Pending`, and `ErrorBoundary`. Export `Inputs` to describe what callers pass in

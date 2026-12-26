@@ -7,7 +7,7 @@ import { collectBindings, followAliases } from './route-bindings'
 import { emitProjection } from './route-projection'
 
 /** A route has client view exports and data exports that run in RSC. */
-type Side = 'view' | 'data'
+type Side = 'view' | 'data' | 'layout-data'
 
 type ServerExport = 'loader' | 'middleware' | 'actions'
 
@@ -225,14 +225,14 @@ export function analyzeRoute(
   const viewBindings = reachable([...sideEffects, ...viewRoots])
   const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : new Map<Imported, number>()
 
-  function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>) {
+  function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>, deferStyles = false) {
     const retainedNodes = new Set<ESTree.Node>()
 
     for (const [node, binding] of bindingsByNode) {
       if (retainedBindings.has(binding)) retainedNodes.add(node)
     }
 
-    return emitProjection(program, code, file, retainedNodes, exportedNames)
+    return emitProjection(program, code, file, retainedNodes, exportedNames, deferStyles)
   }
 
   /** Before emitting client code, check that none of its bindings use a server export. */
@@ -246,7 +246,7 @@ export function analyzeRoute(
     }
 
     const dataRoots = Array.from(dataExports, (name) => exportBindings.get(name)!)
-    return emit(reachable([...sideEffects, ...dataRoots]), dataExports)
+    return emit(reachable([...sideEffects, ...dataRoots]), dataExports, side === 'layout-data')
   }
 
   return {

@@ -2,6 +2,7 @@ import type { SourceMap } from 'magic-string'
 import type * as ESTree from 'oxc-parser'
 
 import MagicString from 'magic-string'
+import { isCSSRequest } from 'vite'
 
 import { exportName } from './route-bindings'
 
@@ -62,7 +63,16 @@ function pruneImport(
   output.overwrite(statement.start, statement.source.start, `import ${clauses.join(', ')} from `)
 }
 
-function pruneExportList(output: MagicString, statement: ESTree.ExportNamedDeclaration, exportedNames: Set<string>) {
+/** Bare JavaScript imports may initialize middleware. Only styles belong exclusively to the view. */
+export function isStyleImport(statement: ESTree.Node) {
+  return statement.type === 'ImportDeclaration' && !statement.specifiers.length && isCSSRequest(statement.source.value)
+}
+
+export function pruneExportList(
+  output: MagicString,
+  statement: ESTree.ExportNamedDeclaration,
+  exportedNames: Set<string>,
+) {
   const kept = statement.specifiers.filter((specifier) => exportedNames.has(exportName(specifier.exported)))
 
   if (kept.length === statement.specifiers.length) return
@@ -80,13 +90,15 @@ export function emitProjection(
   file: string,
   retainedNodes: Set<ESTree.Node>,
   exportedNames: Set<string>,
+  deferStyles = false,
 ): ProjectedModule {
   const output = new MagicString(code)
   const exportedVariables: string[] = []
 
   for (const statement of program.body) {
     if (statement.type === 'ImportDeclaration') {
-      pruneImport(code, output, statement, retainedNodes)
+      if (deferStyles && isStyleImport(statement)) output.remove(statement.start, statement.end)
+      else pruneImport(code, output, statement, retainedNodes)
       continue
     }
 

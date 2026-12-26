@@ -181,7 +181,7 @@ export function startRequest(incoming: Request, report: ReportFailure) {
     return new Response(body, response)
   }
 
-  /** Both kinds of render own a request-scoped store until the body ends, including deferred queries. */
+  /** Pages, components and API loaders keep their store until the response body ends. */
   function startPage(
     passRequest: Request,
     context: RequestContext,

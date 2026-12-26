@@ -148,19 +148,20 @@ for (const [name, path, message] of [
   })
 }
 
-test('the activity API answers HEAD with the JSON status and headers', async () => {
+test('the activity API serves JSON and preserves the status and headers for HEAD', async () => {
   await withBuiltExample(new URL('activity-feed/', examples), async (origin) => {
-    for (const [path, status] of [
-      ['/api/projects/atlas/activity', 200],
-      ['/api/projects/missing/activity', 404],
-      ['/api/authors?ids=ada', 200],
-      ['/api/missing', 404],
+    // As with URLSearchParams.get(), the first value wins when a query field repeats.
+    for (const [path, status, body] of [
+      ['/api/projects/atlas/activity?page=3&page=0', 200, { items: [], hasMore: false }],
+      ['/api/projects/missing/activity', 404, { message: 'Unknown project' }],
+      ['/api/authors?ids=ada&ids=alan', 200, [{ id: 'ada', name: 'Ada Lovelace' }]],
+      ['/api/missing', 404, { message: 'Not found' }],
     ] as const) {
       const url = new URL(path, origin)
       const get = await fetch(url)
       assert.equal(get.status, status)
       assert.equal(get.headers.get('Content-Type'), 'application/json')
-      await get.json()
+      assert.deepEqual(await get.json(), body)
 
       const head = await fetch(url, { method: 'HEAD' })
       assert.equal(head.status, get.status)

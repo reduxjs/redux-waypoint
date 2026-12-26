@@ -63,5 +63,6 @@ pnpm --filter ./examples/basic dev
   and refresh a [forecast](../../examples/rtk-query/routes/forecast.tsx) to compare local and cached
   data.
 - [Project activity feed](../../examples/activity-feed/README.md) (`activity-feed`). Load older
-  updates and post a new one. Follow the [feed](../../examples/activity-feed/routes/activity.tsx)
-  from an infinite query to cache invalidation.
+  updates from an [API route](../../examples/activity-feed/routes/activity.api.ts) with an infinite
+  query. Post a new update to see how the [feed](../../examples/activity-feed/routes/activity.tsx)
+  invalidates the cache.

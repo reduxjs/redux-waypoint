@@ -12,4 +12,4 @@
 | [`middleware`](middleware)                 | Private notebook         | Application and route middleware, request context, authorization and redirects         |
 | [`forms`](forms)                           | Contact editor           | Typed actions, validation, preserved fields, pending state and progressive enhancement |
 | [`rtk-query`](rtk-query)                   | Weather dashboard        | RTK Query results loaded on the server and hydrated into the browser's cache           |
-| [`activity-feed`](activity-feed)           | Project activity feed    | RTK Query infinite queries, batched lookups, mutations and tag invalidation            |
+| [`activity-feed`](activity-feed)           | Project activity feed    | API routes, RTK Query infinite queries, batched lookups and tag invalidation           |

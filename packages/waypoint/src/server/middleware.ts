@@ -1,9 +1,8 @@
 import type { RequestMiddleware } from '../modules/module-types'
 import type { ReportFailure } from './error-reporting'
 
-import { discardResponse } from '../modules/response'
 import { logFailure } from './error-reporting'
-import { waitForRequestWork } from './request-work'
+import { waitForResponse } from './request-work'
 import { statusDocument } from './status-document'
 
 type Next = () => Promise<Response>
@@ -40,35 +39,23 @@ export function bindMiddleware<Args extends object>(
 }
 
 /** Outer middleware and the handler may change the headers, but `Response.redirect()` headers are immutable. */
-export function copyResponse(response: Response, report: (error: unknown) => void): Response {
+export function copyResponse(response: Response, report: (error: unknown) => void, failure?: () => Response): Response {
   try {
     return new Response(response.body, response)
   } catch (error) {
     // `Response.error()` and a Response whose body was already read or locked can't be copied.
     report(error)
-    return statusDocument(500)
+    return failure?.() ?? statusDocument(500)
   }
 }
 
-/** A thrown Response answers the request. Any other error is logged and answered with a 500 page. */
-function recover(error: unknown, signal: AbortSignal, report: (error: unknown) => void) {
-  signal.throwIfAborted()
-  if (error instanceof Response) return copyResponse(error, report)
+/** A thrown Response answers the request. Any other error is reported and answered with a 500. */
+function recover(error: unknown, { disconnectSignal, failure }: MiddlewareOptions, report: (error: unknown) => void) {
+  disconnectSignal.throwIfAborted()
+  if (error instanceof Response) return copyResponse(error, report, failure)
 
   report(error)
-  return statusDocument(500)
-}
-
-/** Stop waiting when the request is aborted. A Response the abandoned middleware returns later is never sent. */
-function waitForStep(output: Promise<unknown>, signal: AbortSignal) {
-  const cancelLateResponse = (late: unknown) => {
-    if (late instanceof Response) discardResponse(late, signal.reason)
-  }
-
-  return waitForRequestWork(output, signal).catch((error: unknown) => {
-    if (signal.aborted) void output.then(cancelLateResponse, () => {})
-    throw error
-  })
+  return failure?.() ?? statusDocument(500)
 }
 
 /**
@@ -107,11 +94,6 @@ function discardDownstream(downstream: Promise<Response> | undefined, passSignal
   )
 }
 
-type MiddlewareSignals = {
-  disconnectSignal: AbortSignal
-  passSignal: AbortSignal
-}
-
 /**
  * Run one middleware around the rest of the chain. If it returns nothing, continue the chain, or use the
  * downstream response when it already called `next()`.
@@ -119,9 +101,10 @@ type MiddlewareSignals = {
 async function runStep(
   step: MiddlewareStep,
   downstream: Downstream,
-  { disconnectSignal, passSignal }: MiddlewareSignals,
+  options: MiddlewareOptions,
   report: (error: unknown) => void,
 ): Promise<Response> {
+  const { disconnectSignal, passSignal } = options
   let nextResponse: Promise<Response> | undefined
   let settled = false
 
@@ -151,42 +134,43 @@ async function runStep(
 
   try {
     const output: unknown = step(next)
-    result = output instanceof Promise ? await waitForStep(output, disconnectSignal) : output
+    result = output instanceof Promise ? await waitForResponse(output, disconnectSignal) : output
   } catch (error) {
     // recover() rethrows an abort. The aborted request sends nothing, so it discards the downstream response too.
     if (disconnectSignal.aborted) discardDownstream(nextResponse, passSignal)
-    return answer(recover(error, disconnectSignal, report), error instanceof Response)
+    return answer(recover(error, options, report), error instanceof Response)
   } finally {
     settled = true
   }
 
   if (result === undefined) return nextResponse ?? downstream()
   if (!(result instanceof Response)) {
-    return answer(
-      recover(new TypeError('Middleware must return a Response or nothing.'), disconnectSignal, report),
-      false,
-    )
+    return answer(recover(new TypeError('Middleware must return a Response or nothing.'), options, report), false)
   }
 
-  return answer(copyResponse(result, report), true)
+  return answer(copyResponse(result, report, options.failure), true)
 }
 
-/** The final step answers like middleware does: a thrown Response is used, and other errors become a 500 page. */
+/** The final step answers like middleware does: a thrown Response is used, and other errors become a 500. */
 function runLast(
   last: Downstream,
-  signal: AbortSignal,
+  options: MiddlewareOptions,
   report: (error: unknown) => void,
 ): Response | Promise<Response> {
   try {
     const response = last()
-    return response instanceof Promise ? response.catch((error: unknown) => recover(error, signal, report)) : response
+    return response instanceof Promise ? response.catch((error: unknown) => recover(error, options, report)) : response
   } catch (error) {
-    return recover(error, signal, report)
+    return recover(error, options, report)
   }
 }
 
-type MiddlewareOptions = MiddlewareSignals & {
+type MiddlewareOptions = {
+  disconnectSignal: AbortSignal
+  passSignal: AbortSignal
   report?: ReportFailure | undefined
+  /** API failures have no HTML document. */
+  failure?: (() => Response) | undefined
   applyCachePolicy?: ((response: Response) => Response) | undefined
 }
 
@@ -215,7 +199,7 @@ export function runMiddleware(
     disconnectSignal.throwIfAborted()
 
     if (index === steps.length) {
-      return runLast(last, disconnectSignal, (error) => {
+      return runLast(last, options, (error) => {
         // Middleware may have finished its own response while next() was still reading the request body.
         if (!passSignal.aborted || error !== passSignal.reason) report(error, { phase: 'request' })
       })
@@ -226,7 +210,7 @@ export function runMiddleware(
     const reportStep = (error: unknown) =>
       report(error, step?.file ? { phase: 'middleware', file: step.file } : { phase: 'middleware' })
     if (typeof step !== 'function')
-      return recover(new TypeError(`Middleware step ${index} is not a function.`), disconnectSignal, reportStep)
+      return recover(new TypeError(`Middleware step ${index} is not a function.`), options, reportStep)
 
     return runStep(step, () => run(index + 1), options, reportStep)
   }

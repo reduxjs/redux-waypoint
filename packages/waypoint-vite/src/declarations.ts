@@ -46,6 +46,14 @@ function routeDeclaration(source: string) {
 }`
 }
 
+function apiDeclaration(source: string) {
+  return `declare module ${source} {
+  namespace Route {
+    export type { LoaderArgs, Middleware, MiddlewareArgs }
+  }
+}`
+}
+
 function componentDeclaration(source: string, reexportsInputs: boolean) {
   // An export list does not introduce a declaration that can shadow the file-local default.
   const inputs = reexportsInputs ? `\n    type Inputs = W.ReexportedInputs<import(${source}).Inputs>` : ''
@@ -76,6 +84,11 @@ export function generateDeclarations(root: string, modules: readonly Application
     if (declarations.has(path)) throw new Error(`Multiple Waypoint modules resolve to "${path}".`)
 
     const source = literal(path)
+    if (module.kind === 'api') {
+      declarations.set(path, apiDeclaration(source))
+      continue
+    }
+
     if (module.kind === 'component') {
       declarations.set(path, componentDeclaration(source, module.reexportsInputs))
       continue
