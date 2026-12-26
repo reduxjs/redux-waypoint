@@ -2,16 +2,11 @@ import type { SourceMap } from 'magic-string'
 import type * as ESTree from 'oxc-parser'
 
 import MagicString from 'magic-string'
+import { isCSSRequest } from 'vite'
 
 import { exportName } from './route-bindings'
 
 export type ProjectedModule = { code: string; map: SourceMap }
-
-export type ProjectionOptions = {
-  middlewareOnly?: boolean
-  /** Insert a property receiver before writes to shared locals owned by another projection. */
-  writes?: { receiver: string; positions: number[] }
-}
 
 type Span = { start: number; end: number }
 
@@ -68,7 +63,16 @@ function pruneImport(
   output.overwrite(statement.start, statement.source.start, `import ${clauses.join(', ')} from `)
 }
 
-function pruneExportList(output: MagicString, statement: ESTree.ExportNamedDeclaration, exportedNames: Set<string>) {
+/** Bare JavaScript imports may initialize middleware. Only styles belong exclusively to the view. */
+export function isStyleImport(statement: ESTree.Node) {
+  return statement.type === 'ImportDeclaration' && !statement.specifiers.length && isCSSRequest(statement.source.value)
+}
+
+export function pruneExportList(
+  output: MagicString,
+  statement: ESTree.ExportNamedDeclaration,
+  exportedNames: Set<string>,
+) {
   const kept = statement.specifiers.filter((specifier) => exportedNames.has(exportName(specifier.exported)))
 
   if (kept.length === statement.specifiers.length) return
@@ -86,15 +90,14 @@ export function emitProjection(
   file: string,
   retainedNodes: Set<ESTree.Node>,
   exportedNames: Set<string>,
-  { middlewareOnly, writes }: ProjectionOptions = {},
+  deferStyles = false,
 ): ProjectedModule {
   const output = new MagicString(code)
   const exportedVariables: string[] = []
 
   for (const statement of program.body) {
     if (statement.type === 'ImportDeclaration') {
-      // A bare import (often CSS) belongs to the page. Middleware loads only its own dependencies.
-      if (middlewareOnly && !statement.specifiers.length) output.remove(statement.start, statement.end)
+      if (deferStyles && isStyleImport(statement)) output.remove(statement.start, statement.end)
       else pruneImport(code, output, statement, retainedNodes)
       continue
     }
@@ -140,10 +143,6 @@ export function emitProjection(
       if (!retainedNodes.has(declaration)) output.remove(statement.start, statement.end)
       else if (isNamed && !exportedNames.has(declaration.id!.name)) output.remove(statement.start, declaration.start)
     }
-  }
-
-  if (writes) {
-    for (const start of writes.positions) output.prependLeft(start, writes.receiver + '.')
   }
 
   if (exportedVariables.length) output.append(`\nexport { ${exportedVariables.join(', ')} };\n`)

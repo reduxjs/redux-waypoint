@@ -2,15 +2,23 @@ import type { LoaderArgs, RequestMiddleware, RouteProps } from '@reduxjs/waypoin
 
 import { createContextKey } from '@reduxjs/waypoint'
 
-import { heading } from '../heading.server'
-import { requestNumber, visits } from '../state.server'
+import '../register.server'
+import '../layout.css'
+import { getConfig, updateHeading, version } from '../heading.server'
+import { guards, initialization, requestNumber, visits } from '../state.server'
 
 type Module = typeof import('./layout.server')
 
-const localKey = createContextKey<number>('layout')
+// Both declarations share a statement, but only the page needs the heading.
+const localKey = createContextKey<number>('layout'),
+  { title } = await getConfig()
+
 let requests = 0
 
-export const middleware: RequestMiddleware<Module>[] = [
+initialization.push('layout')
+
+const middleware: RequestMiddleware<Module>[] = [
+  ...guards,
   ({ context }) => {
     context.set(requestNumber, ++requests)
     context.set(localKey, requests)
@@ -19,7 +27,7 @@ export const middleware: RequestMiddleware<Module>[] = [
 
 function makeLoader() {
   return ({ context }: LoaderArgs) => {
-    requests++
+    ;[requests] = [requests + 1]
     visits.pages++
     return { number: context.get(localKey), requests }
   }
@@ -27,13 +35,16 @@ function makeLoader() {
 
 export const loader = makeLoader()
 
-export default function Layout({ data, children }: RouteProps<Module>) {
+function Layout({ data, children }: RouteProps<Module>) {
   // Even a write from the view must not pull the heading into the middleware module.
-  requests += 1
+  ;({ requests } = { requests: requests + 1 })
+  updateHeading()
   return (
-    <main>
-      <h1>{`${heading} ${data.number} of ${data.requests}`}</h1>
+    <main data-version={version}>
+      <h1>{`${title} ${data.number} of ${data.requests}`}</h1>
       {children}
     </main>
   )
 }
+
+export { Layout as default, middleware }

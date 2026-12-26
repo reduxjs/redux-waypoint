@@ -1,15 +1,13 @@
 import type * as ESTree from 'oxc-parser'
 
 import type { Binding, Imported, Unsupported } from './route-bindings'
-import type { ProjectedModule, ProjectionOptions } from './route-projection'
+import type { ProjectedModule } from './route-projection'
 
-import { isServerModule } from './module-filenames'
-import { middlewareSpecifier } from './module-ids'
 import { collectBindings, followAliases } from './route-bindings'
 import { emitProjection } from './route-projection'
 
 /** A route has client view exports and data exports that run in RSC. */
-type Side = 'view' | 'data'
+type Side = 'view' | 'data' | 'layout-data'
 
 type ServerExport = 'loader' | 'middleware' | 'actions'
 
@@ -60,9 +58,6 @@ export interface RouteAnalysis {
    * server export through a different import path.
    */
   project(side: Side, resolvedSources?: ReadonlyMap<string, string>): ProjectedModule
-
-  /** An API ancestor shares one middleware instance with the page, including any module-local state. */
-  projectAncestor(part: 'middleware' | 'page'): ProjectedModule
 
   hasMiddleware: boolean
 
@@ -199,40 +194,6 @@ function serverExportReadByView(
 }
 
 /**
- * Share live ESM bindings, keeping their generated aliases private to the two server projections. ESM imports
- * are read-only, so an assignment like `visits++` in the page uses an accessor on the owning module instead.
- * This lets the writer and its view dependencies stay in the page.
- */
-function shareLocals(code: string, shared: Map<string, Binding>, page: Set<Binding>) {
-  let prefix = '__waypoint'
-  while (code.includes(prefix)) prefix += '_'
-
-  const imports: string[] = []
-  const aliases: string[] = []
-  const accessors: string[] = []
-  const positions: number[] = []
-
-  for (const [name, binding] of shared) {
-    const alias = prefix + aliases.length
-    imports.push(`${alias} as ${name}`)
-    aliases.push(`${name} as ${alias}`)
-
-    const updates = binding.writes?.filter(({ writer }) => page.has(writer))
-    if (!updates?.length) continue
-
-    for (const update of updates) positions.push(update.start)
-    accessors.push(`get ${name}() { return ${name} }, set ${name}(${prefix}) { ${name} = ${prefix} }`)
-  }
-
-  let exports = aliases.length ? `\nexport { ${aliases.join(', ')} };\n` : ''
-  if (accessors.length) {
-    imports.push(prefix)
-    exports += `export const ${prefix} = { ${accessors.join(', ')} };\n`
-  }
-  return { imports, exports, writes: { receiver: prefix, positions } }
-}
-
-/**
  * By this point Vite has removed types and compiled JSX. Use the remaining JavaScript bindings to find what each
  * export needs. A local parameter or an object property can have the same name as a server import without using
  * it.
@@ -246,14 +207,10 @@ export function analyzeRoute(
   const { locals, bindingsByNode, exportBindings, exportPositions } = collectBindings(program, unsupported)
   const sideEffects = sideEffectBindings(locals, exportBindings)
 
-  // A server-only layout has no client exports to protect. Its loader can come from a factory.
-  const serverView = isServerModule(file)
-  const serverExports = serverView
-    ? []
-    : (['loader', 'middleware', 'actions'] as const).flatMap((name) => {
-        const binding = exportBindings.get(name)
-        return binding ? [resolveServerExport(name, binding, locals, unsupported, exportPositions.get(name)!)] : []
-      })
+  const serverExports = (['loader', 'middleware', 'actions'] as const).flatMap((name) => {
+    const binding = exportBindings.get(name)
+    return binding ? [resolveServerExport(name, binding, locals, unsupported, exportPositions.get(name)!)] : []
+  })
   const forwards = serverExports.flatMap(({ forward }) => (forward ? [forward] : []))
 
   const serverExportNames = new Set<string>(serverExports.map(({ exported }) => exported))
@@ -268,51 +225,14 @@ export function analyzeRoute(
   const viewBindings = reachable([...sideEffects, ...viewRoots])
   const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : new Map<Imported, number>()
 
-  function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>, options?: ProjectionOptions) {
+  function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>, deferStyles = false) {
     const retainedNodes = new Set<ESTree.Node>()
 
     for (const [node, binding] of bindingsByNode) {
       if (retainedBindings.has(binding)) retainedNodes.add(node)
     }
 
-    return emitProjection(program, code, file, retainedNodes, exportedNames, options)
-  }
-
-  /**
-   * Give middleware ownership of everything reachable from its export. The page imports shared locals from
-   * that projection instead of running their initializers again. In particular, a context key created in a
-   * layout must still identify the same value in its loader. Ordinary imports already have ESM identity.
-   */
-  function projectAncestor(part: 'middleware' | 'page') {
-    const middleware = exportBindings.get('middleware')
-    if (!middleware) return unsupported('Expected a middleware export on this API route ancestor.', 0)
-
-    const owned = reachable([middleware])
-    const names = serverView ? new Set(exportBindings.keys()) : new Set(dataExports)
-    const sharedExports = new Set([...names].filter((name) => owned.has(exportBindings.get(name)!)))
-    for (const name of sharedExports) names.delete(name)
-
-    const page = reachable([...sideEffects, ...Array.from(names, (name) => exportBindings.get(name)!)])
-    const shared = new Map<string, Binding>()
-    for (const [name, binding] of locals) {
-      if (binding.imported || !owned.has(binding) || !page.has(binding)) continue
-      shared.set(name, binding)
-      page.delete(binding)
-    }
-
-    const { imports, exports: aliases, writes } = shareLocals(code, shared, page)
-    if (part === 'middleware') {
-      const result = emit(owned, sharedExports, { middlewareOnly: true })
-      result.code += aliases
-      return result
-    }
-
-    const result = emit(page, names, { writes })
-    const source = JSON.stringify(middlewareSpecifier(file))
-    if (imports.length) result.code += `\nimport { ${imports.join(', ')} } from ${source};`
-    const exports = [...sharedExports].map((name) => JSON.stringify(name))
-    result.code += `\nexport { ${exports.join(', ')} } from ${source};\n`
-    return result
+    return emitProjection(program, code, file, retainedNodes, exportedNames, deferStyles)
   }
 
   /** Before emitting client code, check that none of its bindings use a server export. */
@@ -326,7 +246,7 @@ export function analyzeRoute(
     }
 
     const dataRoots = Array.from(dataExports, (name) => exportBindings.get(name)!)
-    return emit(reachable([...sideEffects, ...dataRoots]), dataExports)
+    return emit(reachable([...sideEffects, ...dataRoots]), dataExports, side === 'layout-data')
   }
 
   return {
@@ -336,7 +256,6 @@ export function analyzeRoute(
     viewImports: [...viewImports.keys()],
     exportPositions,
     project,
-    projectAncestor,
     hasMiddleware: exportBindings.has('middleware'),
     hasActions: exportBindings.has('actions'),
   }

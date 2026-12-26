@@ -72,11 +72,12 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, storeImport:
 
   const bindings = []
   if (modules.length) {
+    // A server layout can forward middleware with export *. Only the resolved namespace tells us if it did.
+    imports.push(
+      `const ancestors = [${ancestors.join(', ')}].filter(([, route]) => Object.hasOwn(route, 'middleware'))`,
+    )
     bindings.push(
-      '  api: {',
-      `    modules: Object.fromEntries([${modules.join(', ')}]),`,
-      `    ancestors: Object.fromEntries([${ancestors.join(', ')}]),`,
-      '  },',
+      `  api: { modules: Object.fromEntries([${modules.join(', ')}]), ancestors: Object.fromEntries(ancestors) },`,
       `  loadPages: async () => (await import('${pagesId}')).default,`,
     )
   } else {

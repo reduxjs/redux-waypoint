@@ -14,9 +14,16 @@ import { normalizePath, parseSync, transformWithOxc } from 'vite'
 import { componentExports } from './component-files'
 import { moduleDiagnostic } from './diagnostics'
 import { isComponentSource, isExplicitRouteFile, isServerModule, routeModuleName } from './module-filenames'
-import { clientViewSpecifier, componentDataSpecifier, parseModuleId, runtimeModulePath } from './module-ids'
+import {
+  clientViewSpecifier,
+  componentDataSpecifier,
+  middlewareSpecifier,
+  parseModuleId,
+  runtimeModulePath,
+} from './module-ids'
 import { containsPath, isIgnoredEntry, physicalPath } from './route-paths'
 import { analyzeRoute } from './separate'
+import { serverLayout } from './server-layout'
 
 function exportView(names: string[], file: string) {
   const specifier = JSON.stringify(clientViewSpecifier(`./${basename(file)}`))
@@ -331,10 +338,9 @@ function routeExports(readModules: ReadBuildModules): Plugin {
         })
       }
 
+      if (ancestor && isServerModule(file)) return serverLayout(code, file, isMiddleware)
+
       const analysis = parseRoute(code, file, unsupported)
-      if (ancestor && isServerModule(file)) {
-        return analysis.projectAncestor(isMiddleware ? 'middleware' : 'page')
-      }
 
       function invalidExport(name: string, reason: string): never {
         return unsupported(reason, analysis.exportPositions.get(name)!)
@@ -365,7 +371,7 @@ function routeExports(readModules: ReadBuildModules): Plugin {
         )
       }
 
-      if (isMiddleware) return analysis.projectAncestor('middleware')
+      if (isMiddleware) return analysis.project('layout-data')
 
       if (isClientView) {
         const view = analysis.project('view', resolvedSources)
@@ -395,10 +401,15 @@ function routeExports(readModules: ReadBuildModules): Plugin {
       // SSR and browser imports get the route's view exports.
       if (!isRsc) return { code: exportView(analysis.viewExports, file), map: { mappings: '' } }
 
-      // RSC can call the data functions directly. Its view exports are client references.
-      const data = ancestor ? analysis.projectAncestor('page') : analysis.project('data')
+      // API ancestors already have a server data module. Re-export it so both paths use the same bindings.
+      const references = exportView(analysis.referenceExports, file)
+      if (ancestor) {
+        const source = JSON.stringify(middlewareSpecifier(file))
+        return { code: `export * from ${source};\n${references}`, map: { mappings: '' } }
+      }
 
-      return { code: data.code + '\n' + exportView(analysis.referenceExports, file), map: data.map }
+      const data = analysis.project('data')
+      return { code: data.code + '\n' + references, map: data.map }
     },
   }
 }
