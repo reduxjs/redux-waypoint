@@ -4,6 +4,7 @@ import type { Equal, Expect } from '../assert.js'
 import type { Component as Product } from './components/card.js'
 import type { Component as PreviewTypes } from './components/preview.tsx'
 import type { Component as PriceTypes } from './components/price.js'
+import type { Route as Feed } from './routes/feed.api.js'
 import type { Route as Report } from './routes/report.js'
 import type { Route as Todos } from './routes/todos.js'
 
@@ -22,6 +23,11 @@ declare module './routes/todos.js' {
 export type Heading = Expect<Equal<Todos.Heading, string>>
 // @ts-expect-error A merged namespace belongs to one module.
 export type ReportHeading = Report.Heading
+
+// @ts-expect-error API routes have no view.
+export type ApiProps = Feed.Props
+// @ts-expect-error API routes accept only GET and HEAD.
+export type ApiAction = Feed.ActionArgs
 
 export type Names = Expect<Equal<keyof NamedRouteModules, 'todos' | 'report' | 'product'>>
 export type Named = Expect<Equal<NamedRouteModules['todos'], typeof import('./routes/todos.js')>>

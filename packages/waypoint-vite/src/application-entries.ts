@@ -3,7 +3,7 @@ import type { RouteManifest } from '@reduxjs/waypoint'
 import type { ComponentFile } from './component-files'
 import type { ResolvedRouteFiles } from './route-modules'
 
-import { clientViewSpecifier, componentDataSpecifier, runtimeModulePath } from './module-ids'
+import { clientViewSpecifier, componentDataSpecifier, middlewareSpecifier, runtimeModulePath } from './module-ids'
 
 export const entries = {
   rsc: 'virtual:waypoint/entry-rsc',
@@ -42,22 +42,67 @@ function generateMiddlewareImport(file: string | undefined) {
   ].join('\n')
 }
 
+const pagesId = 'virtual:waypoint/pages'
+const flightHandler = JSON.stringify(runtimeModulePath('rsc/flight-handler.tsx'))
+
 /**
- * Preserve the manifest's route-node identities and bind each distinct module filename once. Only this entry imports
- * the application middleware.
+ * Apps with API routes defer the whole page graph until the first page request. Importing one entry keeps all
+ * the page imports parallel and lets Vite share modules between API and page requests.
  */
-function rscEntry(
-  routes: RouteManifest,
-  files: ResolvedRouteFiles,
-  storeImport: string,
-  middlewareImport: string,
-  components: ReadonlyMap<string, ComponentFile>,
-) {
+function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, storeImport: string, middlewareImport: string) {
+  const imports = [
+    "import { createRequestHandler } from '@reduxjs/waypoint/internal/server'",
+    `import { pageResponse } from ${flightHandler}`,
+    storeImport,
+    middlewareImport,
+  ]
+  const modules: string[] = []
+  const ancestors: string[] = []
+
+  for (const [file, id] of files.byFilename) {
+    const api = files.apiIds.has(id)
+    if (!api && !files.middlewareIds.has(id)) continue
+
+    const specifier = api ? id : middlewareSpecifier(id)
+    const name = `route${modules.length + ancestors.length}`
+    imports.push(`import * as ${name} from ${JSON.stringify(specifier)}`)
+    const table = api ? modules : ancestors
+    table.push(`[${JSON.stringify(file)}, ${name}]`)
+  }
+
+  const bindings = []
+  if (modules.length) {
+    bindings.push(
+      '  api: {',
+      `    modules: Object.fromEntries([${modules.join(', ')}]),`,
+      `    ancestors: Object.fromEntries([${ancestors.join(', ')}]),`,
+      '  },',
+      `  loadPages: async () => (await import('${pagesId}')).default,`,
+    )
+  } else {
+    imports.push(`import pages from '${pagesId}'`)
+    bindings.push('  ...pages,')
+  }
+
+  return [
+    ...imports,
+    `const routes = ${JSON.stringify(routes)}`,
+    'export default createRequestHandler({',
+    '  routes, createStore, middleware, reportError, pageResponse,',
+    ...bindings,
+    '})',
+  ].join('\n')
+}
+
+/** Bind each page filename once, including when the manifest mounts it at several URLs. */
+function pageEntry(files: ResolvedRouteFiles, components: ReadonlyMap<string, ComponentFile>) {
   const imports: string[] = []
   const moduleEntries: string[] = []
   const viewEntries: string[] = []
 
   for (const [file, id] of files.byFilename) {
+    if (files.apiIds.has(id)) continue
+
     const routeName = `route${moduleEntries.length}`
     const viewName = `view${moduleEntries.length}`
 
@@ -84,11 +129,8 @@ function rscEntry(
   }
 
   return [
-    `import { createFlightHandler } from ${JSON.stringify(runtimeModulePath('rsc/flight-handler.tsx'))}`,
-    storeImport,
-    middlewareImport,
+    `import { createPages } from ${flightHandler}`,
     ...imports,
-    `const routes = ${JSON.stringify(routes)}`,
     `const modules = Object.fromEntries([${moduleEntries.join(', ')}])`,
     `const views = new Map([${viewEntries.join(', ')}])`,
     `const componentModules = new Map([${componentEntries.join(', ')}])`,
@@ -96,9 +138,7 @@ function rscEntry(
     "  const { renderDocument } = await import.meta.viteRsc.loadModule('ssr', 'render')",
     '  return renderDocument(flight, options)',
     '}',
-    'export default createFlightHandler({',
-    '  routes, modules, views, createStore, renderHtml, componentModules, middleware, reportError,',
-    '})',
+    'export default createPages({ modules, views, renderHtml, componentModules })',
   ].join('\n')
 }
 
@@ -129,7 +169,8 @@ export function generateEntries(
   const middlewareImport = generateMiddlewareImport(modules.middleware)
 
   return new Map([
-    ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport, components)],
+    ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport)],
+    ['\0' + pagesId, pageEntry(files, components)],
     ['\0' + ssrInput.render, ssrEntry(storeImport)],
     ['\0' + entries.client, browserEntry(storeImport)],
   ])

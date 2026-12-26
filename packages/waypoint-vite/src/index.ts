@@ -37,7 +37,8 @@ export type WaypointOptions = {
       /**
        * Select file-based routing in this Vite-root-relative directory, even if routes.ts or routes.js exists.
        * Both name.tsx and name.server.tsx declare the same path, as do their .jsx equivalents.
-       * Choose one file per route. Colocate non-JSX helpers in .ts or .js files (use .server.ts or .server.js
+       * Use name.api.ts or name.api.js for an API route at that path. Choose one file per route.
+       * Colocate non-JSX helpers in .ts or .js files (use .server.ts or .server.js
        * for server code). Keep reusable JSX outside this directory or in a dot-prefixed directory, which
        * discovery skips.
        */

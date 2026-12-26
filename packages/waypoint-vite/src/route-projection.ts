@@ -80,13 +80,16 @@ export function emitProjection(
   file: string,
   retainedNodes: Set<ESTree.Node>,
   exportedNames: Set<string>,
+  middlewareOnly = false,
 ): ProjectedModule {
   const output = new MagicString(code)
   const exportedVariables: string[] = []
 
   for (const statement of program.body) {
     if (statement.type === 'ImportDeclaration') {
-      pruneImport(code, output, statement, retainedNodes)
+      // A bare import (often CSS) belongs to the page. Middleware loads only its own dependencies.
+      if (middlewareOnly && !statement.specifiers.length) output.remove(statement.start, statement.end)
+      else pruneImport(code, output, statement, retainedNodes)
       continue
     }
 

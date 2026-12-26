@@ -78,7 +78,9 @@ export default function Products({ data }: Route.Props) {
 Mark a route with `route` or a managed component with `component`. The checker uses Waypoint's
 source inspector and declaration generator to write one `waypoint.d.ts` in that example's project.
 These flags stand in for the app's route manifest and component directory so even a partial module
-can use the types of its exports. Leave them off to exercise the preset's fallback types.
+can use the types of its exports. Use `route` with a `.api.ts` filename for API routes. That way a
+page excerpt that only shows a loader still gets the page types. Leave the flags off to exercise
+the preset's fallback types.
 
 Use `append` with the same group and filename for additions to an earlier module. Set the module
 kind on the first fence only. Diagnostics still refer to the line in the original fence.

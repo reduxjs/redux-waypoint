@@ -3,6 +3,7 @@ import type * as ESTree from 'oxc-parser'
 import type { Binding, Imported, Unsupported } from './route-bindings'
 import type { ProjectedModule } from './route-projection'
 
+import { middlewareSpecifier } from './module-ids'
 import { collectBindings, followAliases } from './route-bindings'
 import { emitProjection } from './route-projection'
 
@@ -59,18 +60,24 @@ export interface RouteAnalysis {
    */
   project(side: Side, resolvedSources?: ReadonlyMap<string, string>): ProjectedModule
 
+  /** An API ancestor shares one middleware instance with the page, including any module-local state. */
+  projectAncestor(part: 'middleware' | 'page', serverView: boolean): ProjectedModule
+
   hasMiddleware: boolean
 
   hasActions: boolean
 }
 
 /** Find all the bindings these exports need, including dependencies of dependencies. */
-function reachable(roots: Iterable<Binding>) {
+function reachable(roots: Iterable<Binding>, includeWriters = false) {
   const reached = new Set(roots)
 
   // Iterating a Set also visits the dependencies we add as we go.
   for (const binding of reached) {
     for (const dependency of binding.dependencies.keys()) reached.add(dependency)
+    if (includeWriters && binding.writers) {
+      for (const writer of binding.writers) reached.add(writer)
+    }
   }
 
   return reached
@@ -225,14 +232,55 @@ export function analyzeRoute(
   const viewBindings = reachable([...sideEffects, ...viewRoots])
   const viewImports = forwards.length ? importsReadBy(viewRoots, viewBindings, locals) : new Map<Imported, number>()
 
-  function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>) {
+  function emit(retainedBindings: Set<Binding>, exportedNames: Set<string>, middlewareOnly = false) {
     const retainedNodes = new Set<ESTree.Node>()
 
     for (const [node, binding] of bindingsByNode) {
       if (retainedBindings.has(binding)) retainedNodes.add(node)
     }
 
-    return emitProjection(program, code, file, retainedNodes, exportedNames)
+    return emitProjection(program, code, file, retainedNodes, exportedNames, middlewareOnly)
+  }
+
+  /**
+   * Give middleware ownership of everything reachable from its export. The page imports shared locals from
+   * that projection instead of running their initializers again. In particular, a context key created in a
+   * layout must still identify the same value in its loader. Ordinary imports already have ESM identity.
+   */
+  function projectAncestor(part: 'middleware' | 'page', serverView: boolean) {
+    const middleware = exportBindings.get('middleware')
+    if (!middleware) return unsupported('Expected a middleware export on this API route ancestor.', 0)
+
+    // Keep writes to a shared variable in the same closure, even when a loader also increments it.
+    const owned = reachable([middleware], true)
+    const names = serverView ? new Set(exportBindings.keys()) : new Set(dataExports)
+    const sharedExports = new Set([...names].filter((name) => owned.has(exportBindings.get(name)!)))
+    for (const name of sharedExports) names.delete(name)
+
+    const page = reachable([...sideEffects, ...Array.from(names, (name) => exportBindings.get(name)!)])
+    const shared: string[] = []
+    for (const [name, binding] of locals) {
+      if (!binding.imported && owned.has(binding) && page.delete(binding)) shared.push(name)
+    }
+
+    if (part === 'middleware') {
+      const result = emit(owned, sharedExports, true)
+      if (shared.length) {
+        const aliases = shared.map((name, i) => `${name} as __waypoint${i}`)
+        result.code += `\nexport { ${aliases.join(', ')} };\n`
+      }
+      return result
+    }
+
+    const result = emit(page, names)
+    const source = JSON.stringify(middlewareSpecifier(file))
+    if (shared.length) {
+      const imports = shared.map((name, i) => `__waypoint${i} as ${name}`)
+      result.code += `\nimport { ${imports.join(', ')} } from ${source};`
+    }
+    const exports = [...sharedExports].map((name) => JSON.stringify(name))
+    result.code += `\nexport { ${exports.join(', ')} } from ${source};\n`
+    return result
   }
 
   /** Before emitting client code, check that none of its bindings use a server export. */
@@ -256,6 +304,7 @@ export function analyzeRoute(
     viewImports: [...viewImports.keys()],
     exportPositions,
     project,
+    projectAncestor,
     hasMiddleware: exportBindings.has('middleware'),
     hasActions: exportBindings.has('actions'),
   }

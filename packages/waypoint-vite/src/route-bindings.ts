@@ -16,6 +16,9 @@ export type Binding = {
   /** Other top-level names this declaration uses and the source offsets of their references. */
   dependencies: Map<Binding, number>
 
+  /** Declarations that assign to this binding must stay in its module. ESM imports are read-only. */
+  writers?: Set<Binding>
+
   /**
    * The original name in an assignment like `const value = other`, `const value = other.key`, or
    * `export default other`.
@@ -397,6 +400,11 @@ export function collectBindings(program: ESTree.Program, unsupported: Unsupporte
   function recordRead(reader: Binding, reference: Identifier, parent: ESTree.Node | null) {
     const binding = localBinding(reference.name, reference.start)
     reader.dependencies.set(binding, reference.start)
+
+    if (parent?.type === 'UpdateExpression' || (parent?.type === 'AssignmentExpression' && parent.left === reference)) {
+      binding.writers ??= new Set()
+      binding.writers.add(reader)
+    }
 
     // For `const alias = namespace`, wait until something uses `alias` to see which members it reads. Passing
     // the whole namespace to another function makes every export accessible.

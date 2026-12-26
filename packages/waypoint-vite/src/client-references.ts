@@ -91,8 +91,10 @@ export function clientReferences(readModules: ReadBuildModules): Plugin {
     },
 
     transform(code, id) {
-      const { splitModules } = readModules(this.environment.getTopLevelConfig())
+      const { splitModules, apiIds } = readModules(this.environment.getTopLevelConfig())
       const { file, isClientView } = parseModuleId(id)
+      if (apiIds.has(file)) return
+
       if (
         !frameworkBoundaries.get(this.environment)?.has(id) &&
         !(isClientView && splitModules.has(file)) &&
