@@ -94,13 +94,30 @@ function isolateViews(program: Program, parts: Map<number, Part>, server: Set<Pa
   })
 
   // Follow the view's dependencies first. Everything else, including bare imports and unused initializers,
-  // can affect middleware. Shared declarations stay in the enclosing scope.
+  // can affect middleware.
+  const initialization = new Set<Part>()
   for (const view of views) {
     for (const dependency of reads.get(view)!) views.add(dependency)
+
+    // Creating a function doesn't run its body, but another initializer may call it.
+    const declaration = view.type === 'VariableDeclaration' ? view.declarations[0] : view
+    if (declaration?.type !== 'VariableDeclarator' || !declaration.init) continue
+    if (declaration.init.type !== 'ArrowFunctionExpression' && declaration.init.type !== 'FunctionExpression') {
+      initialization.add(view)
+    }
   }
 
   for (const item of parts.values()) {
     if (!views.has(item)) server.add(item)
+  }
+
+  // An initializer can change a shared value through a local helper, even if only the view reads its result.
+  // Link each input back to its caller so the server traversal keeps the whole group if it needs any member.
+  for (const item of initialization) {
+    for (const dependency of reads.get(item)!) {
+      initialization.add(dependency)
+      reads.get(dependency)!.add(item)
+    }
   }
 
   for (const item of server) {

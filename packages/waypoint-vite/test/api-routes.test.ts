@@ -17,10 +17,19 @@ const url = 'https://example.test/reports'
 
 function expectInitialized(response: Response) {
   expect(response.headers.get('X-Initialization')).toBe('register, layout')
+  expect(response.headers.get('X-Report-Guards')).toBe('1')
+}
+
+async function expectProtected(handle: Handler, address: string) {
+  const response = await handle(new Request(address, { headers: { 'X-Anonymous': '1' } }))
+  expect(response.status).toBe(401)
+  expect(await response.text()).toBe('Sign in required')
 }
 
 /** Start cold, then load a page in the same process. Both layouts must keep their middleware state. */
 async function checkApplication(handle: Handler) {
+  await expectProtected(handle, url + '/42')
+
   const headers = {
     Accept: 'text/x-component',
     'X-Waypoint-Component': 'components/Summary.tsx',
@@ -41,12 +50,14 @@ async function checkApplication(handle: Handler) {
     visits: { views: 0, pages: 0, components: 0 },
   })
 
+  await expectProtected(handle, url)
   const page = await handle(new Request(url))
   expectInitialized(page)
   expect(page.headers.get('X-Count')).toBe('1')
   expect(page.headers.get('Vary')).toContain('Accept')
   expect(page.headers.get('X-Reports')).toBe('2')
   const html = await page.text()
+  expect(html).toContain('aria-label="Project reports"')
   expect(html).toContain('stylesheet')
   expect(html).toContain('data-version="1"')
   expect(html).toContain('<h1>Reports 2 of 3</h1>')
@@ -130,6 +141,7 @@ for (const mode of ['development', 'production']) {
 
   test(`adding an API below an existing server layout preserves initialization in ${mode}`, async () => {
     async function firstPage(handle: Handler) {
+      await expectProtected(handle, url)
       const first = await handle(new Request(url))
       expectInitialized(first)
       expect(first.headers.get('X-Count')).toBe('1')
@@ -140,6 +152,7 @@ for (const mode of ['development', 'production']) {
     await withApplication(mode, async (handle) => {
       await firstPage(handle)
 
+      await expectProtected(handle, url + '/42')
       const api = await handle(new Request(url + '/42'))
       expectInitialized(api)
       expect(await api.json()).toMatchObject({ number: 4, visits: { views: 1, pages: 1, components: 1 } })
@@ -148,6 +161,7 @@ for (const mode of ['development', 'production']) {
       expectInitialized(next)
       expect(next.headers.get('X-Count')).toBe('2')
       const html = await next.text()
+      expect(html).toContain('aria-label="Project reports"')
       expect(html).toContain('data-version="2"')
       expect(html).toContain('<h1>Reports 5 of 6</h1>')
     })

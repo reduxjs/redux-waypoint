@@ -17,8 +17,25 @@ let requests = 0
 
 initialization.push('layout')
 
+const reportGuards: RequestMiddleware[] = []
+
+function enableReports() {
+  reportGuards.push(async ({ request }, next) => {
+    if (request.headers.has('X-Anonymous')) return new Response('Sign in required', { status: 401 })
+
+    const response = await next()
+    response.headers.set('X-Report-Guards', String(reportGuards.length))
+  })
+
+  return 'Project reports'
+}
+
+// Only the view reads the label, but the guard must be installed before middleware copies the array.
+const label = enableReports()
+
 const middleware: RequestMiddleware<Module>[] = [
   ...guards,
+  ...reportGuards,
   ({ context }) => {
     context.set(requestNumber, ++requests)
     context.set(localKey, requests)
@@ -40,7 +57,7 @@ function Layout({ data, children }: RouteProps<Module>) {
   ;({ requests } = { requests: requests + 1 })
   updateHeading()
   return (
-    <main data-version={version}>
+    <main data-version={version} aria-label={label}>
       <h1>{`${title} ${data.number} of ${data.requests}`}</h1>
       {children}
     </main>
