@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.0] - 2026-12-27
+
+<!-- Changes through 2bbe2cd1e38bb0396d65cf41974322fad6e40e64 -->
+
+### Other Changes
+
+- Create a Waypoint app from any of our examples ([#143](https://github.com/reduxjs/redux-waypoint/pull/143)) by [@timdorr](https://github.com/timdorr)
+- Add API routes to Redux Waypoint ([#142](https://github.com/reduxjs/redux-waypoint/pull/142)) by [@timdorr](https://github.com/timdorr)
+
+[Compare changes](https://github.com/reduxjs/redux-waypoint/compare/v0.10.0...v0.11.0)
+
 ## [0.10.0] - 2026-12-24
 
 <!-- Changes through a037d34dc71fc837ad68d350240624cae0bf3284 -->
