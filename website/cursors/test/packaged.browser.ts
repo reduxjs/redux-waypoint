@@ -85,9 +85,22 @@ test('the packaged website serves Waypoint, static docs and the cursor room', { 
   assert.match(html, /<html [^>]*data-theme="dark"/)
   assert.match(html, /Powered by Redux/)
 
-  const docs = await worker.dispatchFetch(origin + '/docs/getting-started/introduction/')
-  assert.equal(docs.status, 200)
-  assert.match(await docs.text(), /<title>Introduction \| Redux Waypoint/)
+  for (const base of ['/docs/', '/docs/next/']) {
+    const docs = await worker.dispatchFetch(origin + base + 'getting-started/introduction/')
+    assert.equal(docs.status, 200)
+    const page = await docs.text()
+    assert.match(page, /<title>Introduction \| Redux Waypoint/)
+    assert.ok(page.includes(`<link rel="canonical" href="${production}${base}getting-started/introduction/"`))
+    assert.equal(page.includes('name="robots" content="noindex"'), preview || base === '/docs/next/')
+
+    const search = await worker.dispatchFetch(origin + base + 'pagefind/pagefind-entry.json')
+    assert.equal(search.status, 200)
+    assert.match(await search.text(), /"page_count":\s*[1-9]/)
+
+    const starter = await worker.dispatchFetch(origin + base + 'downloads/waypoint-outfitters.zip')
+    assert.equal(starter.status, 200)
+    assert.equal(Buffer.from(await starter.arrayBuffer()).toString('ascii', 0, 2), 'PK')
+  }
 
   const denied = await worker.dispatchFetch(origin + '/cursors/home', {
     headers: { Upgrade: 'websocket', Origin: preview ? production : branch },

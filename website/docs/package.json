@@ -3,19 +3,23 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "astro build",
+    "build": "node build.ts",
     "dev": "astro dev",
     "preview": "astro preview",
+    "test:browser": "node --test test/versions.browser.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@astrojs/markdown-remark": "catalog:",
     "@astrojs/starlight": "catalog:",
+    "@reduxjs/waypoint": "workspace:*",
     "@types/node": "catalog:",
     "astro": "catalog:",
     "fflate": "catalog:",
+    "playwright-core": "catalog:",
     "starlight-links-validator": "catalog:",
     "typescript": "catalog:",
-    "unist-util-visit": "catalog:"
+    "unist-util-visit": "catalog:",
+    "yaml": "catalog:"
   }
 }

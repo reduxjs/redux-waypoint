@@ -1,19 +1,22 @@
 import { strToU8, zipSync } from 'fflate'
-import { lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { parse } from 'yaml'
 
 import { checkpoints, starterFiles } from '../../../examples/storefront/checkpoints/create'
 import app from '../../../examples/storefront/package.json'
+import { next, publishedTag } from './version'
 
-/** Follow the public Waypoint release and use each installed catalog version as the floor for its range. */
-function publicDependencies(root: string, dependencies: Record<string, string>) {
+/** Resolve ranges against this revision's catalog without installing its dependencies. */
+function publicDependencies(catalog: Record<string, string>, dependencies: Record<string, string>) {
   const ranges: Record<string, string> = {}
   for (const [name, specifier] of Object.entries(dependencies)) {
     if (specifier === 'workspace:*') {
-      ranges[name] = 'latest'
+      ranges[name] = publishedTag && !next ? publishedTag.slice(1) : 'latest'
     } else if (specifier === 'catalog:') {
-      const manifest = readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')
-      ranges[name] = `^${JSON.parse(manifest).version}`
+      const version = catalog[name]
+      if (!version) throw new Error(`Missing catalog entry for ${name}`)
+      ranges[name] = /^\d/.test(version) ? `^${version}` : version
     } else {
       ranges[name] = specifier
     }
@@ -42,7 +45,8 @@ export function storefrontArchive(root: string) {
   for (const path of starterFiles) addSource(path)
   for (const chapter of checkpoints.slice(1)) addSource('checkpoints/' + chapter.name)
   addSource('checkpoints/create.ts')
-  addSource('waypoint.d.ts')
+  // Releases before automatic type generation had no application declaration.
+  if (existsSync(join(root, 'waypoint.d.ts'))) addSource('waypoint.d.ts')
 
   files['README.md'] = readFileSync(join(root, 'README.md'))
   files['LICENSE'] = readFileSync(join(root, '../../LICENSE'))
@@ -51,11 +55,12 @@ export function storefrontArchive(root: string) {
   // Each copy uses the root's binaries. Adding a copy with no dependencies shouldn't trigger another install.
   files['pnpm-workspace.yaml'] = strToU8("packages:\n  - '.work/*'\nverifyDepsBeforeRun: false\n")
 
+  const { catalog } = parse(readFileSync(join(root, '../../pnpm-workspace.yaml'), 'utf8'))
   const manifest = {
     ...app,
     name: 'waypoint-outfitters',
-    dependencies: publicDependencies(root, app.dependencies),
-    devDependencies: publicDependencies(root, app.devDependencies),
+    dependencies: publicDependencies(catalog, app.dependencies),
+    devDependencies: publicDependencies(catalog, app.devDependencies),
   }
   files['package.json'] = strToU8(JSON.stringify(manifest, null, 2) + '\n')
 

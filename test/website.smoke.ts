@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { access, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
-import waypoint from '../packages/waypoint/package.json' with { type: 'json' }
 import { withExpectedServerErrors } from './fixture-server-errors.ts'
 import { withBuiltExample } from './with-waypoint-server.ts'
 
@@ -37,7 +37,8 @@ function checkMetadata(html: string, url: string) {
   assert.equal(tags.get('twitter:description'), description)
   assert.equal(tags.get('twitter:image'), site + image)
   assert.equal(tags.get('twitter:image:alt'), tags.get('og:image:alt'))
-  assert.equal(tags.get('robots'), process.env.WAYPOINT_PREVIEW === 'true' ? 'noindex' : 'max-image-preview:large')
+  const noIndex = process.env.WAYPOINT_PREVIEW === 'true' || url.startsWith(`${site}/docs/next/`)
+  assert.equal(tags.get('robots'), noIndex ? 'noindex' : 'max-image-preview:large', url)
 
   return description
 }
@@ -189,13 +190,14 @@ test('the homepage can refresh while the demo shows reviews', async () => {
   })
 })
 
-test('the docs sitemap lists canonical pages with distinct descriptions', async () => {
+test('the docs sitemap lists only Latest pages with distinct descriptions', async () => {
   const index = await readFile(new URL('sitemap-index.xml', docs), 'utf8')
   assert.ok(index.includes(`<loc>${site}/docs/sitemap-0.xml</loc>`))
 
   const sitemap = await readFile(new URL('sitemap-0.xml', docs), 'utf8')
   const descriptions = new Set<string>()
   assert.ok(sitemap.includes(`<loc>${site}/docs/guides/</loc>`))
+  assert.doesNotMatch(sitemap, /\/docs\/next\//)
 
   for (const [, url] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
     assert.ok(url && url.startsWith(`${site}/docs/`))
@@ -206,16 +208,57 @@ test('the docs sitemap lists canonical pages with distinct descriptions', async 
   }
 })
 
-test('the docs header links the Waypoint version to its GitHub release', async () => {
-  const page = await readFile(new URL('getting-started/introduction/index.html', docs), 'utf8')
-  const header = page.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1]
-  assert.ok(header)
+for (const base of ['/docs/', '/docs/next/']) {
+  const root = new URL(base.slice('/docs/'.length), docs)
+  const next = base === '/docs/next/'
 
-  const tag = `v${waypoint.version}`
-  const release = header.match(/<a\b[^>]*href="([^"]+\/releases\/tag\/[^"]+)"[^>]*>([^<]+)<\/a>/)
-  assert.equal(release?.[1], `https://github.com/reduxjs/redux-waypoint/releases/tag/${tag}`)
-  assert.equal(release?.[2]?.trim(), tag)
-})
+  test(`${base} keeps redirects, navigation and downloads within the selected version`, async () => {
+    for (const redirect of ['index.html', 'getting-started/index.html']) {
+      const html = await readFile(new URL(redirect, root), 'utf8')
+      assert.ok(html.includes(`content="0;url=${base}getting-started/introduction/"`))
+    }
+
+    const page = await readFile(new URL('tutorial/getting-started/index.html', root), 'utf8')
+    checkMetadata(page, `${site}${base}tutorial/getting-started/`)
+    assert.ok(page.includes('rel="sitemap" href="/docs/sitemap-index.xml"'))
+    assert.ok(page.includes(`href="${base}downloads/waypoint-outfitters.zip"`))
+    assert.ok(page.includes(`href="${base}tutorial/" rel="prev"`))
+    assert.ok(page.includes(`href="${base}tutorial/routes-and-navigation/" rel="next"`))
+
+    const sidebar = page.match(/<nav class="sidebar\b[^>]*>(.*?)<\/nav>/s)?.[1]
+    assert.ok(sidebar)
+    assert.ok(sidebar.includes(`href="${base}guides/routing/"`))
+    for (const [, href] of sidebar.matchAll(/href="(\/docs\/[^"]+)"/g)) {
+      assert.ok(href)
+      assert.equal(href.startsWith('/docs/next/'), next, href)
+      await access(new URL(href.slice(base.length) + 'index.html', root))
+    }
+  })
+
+  test(`${base} offers both versions, release notes and matching example sources`, async () => {
+    const page = await readFile(new URL('examples/index.html', root), 'utf8')
+    const header = page.match(/<header\b[^>]*>(.*?)<\/header>/s)?.[1]
+    assert.ok(header)
+
+    const tag = header.match(/(v\d+\.\d+\.\d+) \(Latest\)/)?.[1]
+    assert.ok(tag)
+    const repository = 'https://github.com/reduxjs/redux-waypoint'
+    assert.ok(header.includes(`href="${repository}/releases/tag/${tag}"`))
+    const ref = next ? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() : tag
+    assert.ok(page.includes(`href="${repository}/blob/${ref}/examples/`))
+
+    const options = [...header.matchAll(/<a [^>]*href="(\/docs\/[^"]+)"[^>]*>/g)]
+    assert.deepEqual(
+      options.map(([, href]) => href),
+      ['/docs/examples/', '/docs/next/examples/'],
+    )
+    for (const [link, href] of options) assert.equal(link.includes('aria-current="page"'), href === base + 'examples/')
+
+    const banner = page.match(/<div class="sl-banner"[^>]*>(.*?)<\/div>/s)?.[1]
+    assert.equal(Boolean(banner), next)
+    if (next) assert.match(banner ?? '', /href="\/docs\/(?!next\/)/)
+  })
+}
 
 test('the homepage serves its content and theme, and the docs link back to it', async () => {
   await withBuiltExample(app, async (origin) => {
@@ -260,6 +303,7 @@ test('the homepage serves its content and theme, and the docs link back to it', 
     assert.ok(links.has('/docs/tutorial/'))
 
     for (const href of links) {
+      assert.ok(!href.startsWith('/docs/next/'), href)
       const { pathname, hash } = new URL(href, origin)
       const page = new URL(pathname.slice('/docs/'.length) + 'index.html', docs)
       const content = await readFile(page, 'utf8')
