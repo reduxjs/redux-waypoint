@@ -1143,6 +1143,9 @@ importers:
       '@astrojs/starlight':
         specifier: 'catalog:'
         version: 0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.19.2)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.0.2)
+      '@reduxjs/waypoint':
+        specifier: workspace:*
+        version: link:../../packages/waypoint
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -1152,6 +1155,9 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
+      playwright-core:
+        specifier: 'catalog:'
+        version: 1.65.1
       starlight-links-validator:
         specifier: 'catalog:'
         version: 0.27.2(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.19.2)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.0.2))(astro@7.5.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.19.2)(yaml@2.9.1))(supports-color@10.2.2)
@@ -1161,6 +1167,9 @@ importers:
       unist-util-visit:
         specifier: 'catalog:'
         version: 5.2.0
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
 packages:
 

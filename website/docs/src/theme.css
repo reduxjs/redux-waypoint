@@ -17,7 +17,7 @@
   --sl-color-accent-high: var(--waypoint-ink);
 }
 
-@media (max-width: 27rem) {
+@media (max-width: 32rem) {
   :root {
     --sl-nav-gap: 0.5rem;
     --sl-nav-pad-x: 0.75rem;
@@ -28,4 +28,11 @@
     line-height: 1.1;
     white-space: normal;
   }
+}
+
+.sl-banner {
+  --sl-color-banner-bg: var(--sl-color-accent-low);
+  --sl-color-banner-text: var(--sl-color-accent-high);
+  font-size: var(--sl-text-sm);
+  box-shadow: none;
 }

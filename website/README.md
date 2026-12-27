@@ -1,7 +1,7 @@
 # Redux Waypoint website
 
 The [Waypoint app](app/) serves the homepage at `/` and the [blog](../blog/README.md) at `/blog`.
-[Starlight](docs/README.md) builds the [documentation Markdown](../docs/) separately under `/docs/`.
+[Starlight](docs/README.md) builds the published documentation at `/docs/` and the working tree at `/docs/next/`.
 
 ## Run both sites
 
@@ -51,7 +51,7 @@ Run these checks from the repository root. The browser suite uses Chrome and sta
 | `pnpm website:typecheck` | Check the browser and Node projects, including the homepage excerpts.         |
 | `pnpm website:build`     | Build the Waypoint server and client in `website/app/dist/`.                  |
 | `pnpm website:start`     | Serve the Waypoint site at <http://127.0.0.1:3000/> with `waypoint-server`.   |
-| `pnpm docs:build`        | Build the docs in `website/docs/dist/`.                                       |
+| `pnpm docs:build`        | Build Latest and Next in `website/docs/dist/`.                                |
 | `pnpm website:test`      | After both builds, check the homepage, blog, and links to the generated docs. |
 
 The standalone server serves only the Waypoint build. Use the two development servers

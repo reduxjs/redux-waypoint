@@ -6,7 +6,12 @@ title: Contributing to Redux Waypoint
 
 Follow the [repository setup instructions](../CONTRIBUTING.md) to install Node.js, pnpm, and the
 workspace dependencies. Run commands from the repository root. Use `pnpm test:watch` while working
-on the framework or `pnpm docs:dev` to preview documentation changes.
+on the framework or `pnpm docs:dev` to preview documentation changes. The dev server watches your
+local Markdown at <http://localhost:4321/docs/> and works offline after setup.
+
+Write each page once. Your changes appear in **Next** when they land on `main`. **Latest** shows the
+docs from the Git tag for the release on npm, so even corrections appear there with the next
+release. To compare both versions locally, run `pnpm docs:build` and then `pnpm docs:preview`.
 
 To write a new page, pick a topic from the [documentation inventory](./inventory.md). Keep plans in
 the inventory and link from reader-facing pages only when the destination exists.
@@ -128,8 +133,8 @@ internal entry points out of application examples.
 When a page is ready, link it from the relevant section or the [docs README](./README.md) and remove
 its proposed filename from the inventory. Use `sidebar.order` for automatically ordered sections.
 Keep guides directly under `guides/`, link them from the [overview](./guides/index.md), and add
-their slugs to the appropriate group in [the sidebar](../website/docs/astro.config.ts). This keeps
-URLs stable when groups change.
+their slugs to the appropriate group in [the sidebar](../website/docs/sidebar.ts). This keeps URLs
+stable when groups change.
 
 Follow the links in a clone and check the Markdown on GitHub. Run `pnpm docs:build` to check links
 and headings. See the [site README](../website/docs/README.md) for navigation and search. Run

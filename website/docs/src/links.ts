@@ -5,6 +5,8 @@ import { relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { visit } from 'unist-util-visit'
 
+import { base, sourceRef } from './version'
+
 export const repository = 'https://github.com/reduxjs/redux-waypoint'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
@@ -38,6 +40,10 @@ export const remarkLinks: RemarkPlugin = () => {
 
     visit(tree, (node) => {
       if (node.type !== 'link' && node.type !== 'definition' && node.type !== 'image') return
+      if (node.url.startsWith('/docs/')) {
+        node.url = base + node.url.slice('/docs/'.length)
+        return
+      }
       if (!node.url || /^(?:[a-z][a-z\d+.-]*:|[/?#])/i.test(node.url)) return
 
       const target = new URL(node.url, pathToFileURL(file.path))
@@ -53,20 +59,20 @@ export const remarkLinks: RemarkPlugin = () => {
       const suffix = target.search + target.hash
       // GitHub readers land on setup instructions. The static site can offer the archive directly.
       if (path === 'examples/storefront/README.md' && suffix === '#download-starter-project') {
-        node.url = '/docs/downloads/waypoint-outfitters.zip'
+        node.url = base + 'downloads/waypoint-outfitters.zip'
         return
       }
 
       const repositoryOnly =
         path.endsWith('/README.md') || path.endsWith('/inventory.md') || path === 'docs/contributing.md'
       if (path.startsWith('docs/') && !repositoryOnly) {
-        if (path.endsWith('.md')) node.url = `/${pagePath(path)}${suffix}`
+        if (path.endsWith('.md')) node.url = `${base}${pagePath(path.slice('docs/'.length))}${suffix}`
         return
       }
 
       const view = entry.isDirectory() ? 'tree' : 'blob'
       const encodedPath = path.split('/').map(encodeURIComponent).join('/')
-      node.url = `${repository}/${view}/main/${encodedPath}${suffix}`
+      node.url = `${repository}/${view}/${sourceRef}/${encodedPath}${suffix}`
     })
   }
 }
