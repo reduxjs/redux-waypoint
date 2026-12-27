@@ -125,3 +125,29 @@ jobs:
       - run: node tools/release/registry.ts
         env:
           RELEASE_PACKAGES: ${{ needs.build.outputs.packages }}
+
+  rebuild-website:
+    needs: [build, publish, verify]
+    # On an already-published retry, plan.ts verifies the registry and installation in build.
+    # Both downstream jobs skip in that case. Staged packages still have a nonempty upload plan.
+    if: >-
+      github.event_name == 'release' && !cancelled() && needs.build.result == 'success' &&
+      ((needs.publish.result == 'success' && needs.verify.result == 'success') ||
+       (needs.build.outputs.missing == '' && needs.publish.result == 'skipped' && needs.verify.result == 'skipped'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger a Cloudflare Workers Build of main
+        env:
+          CLOUDFLARE_DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          if [[ -z "$CLOUDFLARE_DEPLOY_HOOK_URL" ]]; then
+            echo "::error::Missing CLOUDFLARE_DEPLOY_HOOK_URL repository secret."
+            exit 1
+          fi
+
+          if ! curl --silent --fail --max-time 30 --request POST "$CLOUDFLARE_DEPLOY_HOOK_URL" |
+            jq --exit-status '.success == true' >/dev/null 2>&1; then
+            echo "::error::Cloudflare did not confirm the website build. Retry this job after checking the deploy hook."
+            exit 1
+          fi
