@@ -3,10 +3,11 @@ import type { Package } from './versions.ts'
 
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { dirname, posix } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import semver from 'semver'
 
+import { bundledTemplateFiles, templateSources } from '../../packages/create-waypoint/template-sources.ts'
 import { packageNames, publishingRepository, tarballIntegrity } from './packages.ts'
 import { packageVersion, readPackages } from './versions.ts'
 
@@ -85,20 +86,8 @@ const allowedFiles = [
   'package/dist/**/*.{mjs,d.mts,mjs.map,d.mts.map}',
 ]
 
-const minimalFiles = [
-  '_gitignore',
-  'package.json',
-  'routes.ts',
-  'routes/home.tsx',
-  'tsconfig.json',
-  'tsconfig.node.json',
-  'vite.config.ts',
-  'waypoint.d.ts',
-].map((file) => 'dist/templates/minimal/' + file)
-
 /** Inspect regular files in the archive without extracting any paths into the checkout. */
-function checkFiles(name: string, packed: Manifest, contents: Buffer) {
-  const cli = name === '@reduxjs/create-waypoint'
+function checkFiles(name: string, packed: Manifest, contents: Buffer, templateFiles: Set<string>) {
   const listing = execFileSync('tar', ['-tvzf', '-'], { input: contents, encoding: 'utf8' })
   const files = new Set<string>()
   for (const entry of listing.trimEnd().split(/\r?\n/)) {
@@ -106,7 +95,7 @@ function checkFiles(name: string, packed: Manifest, contents: Buffer) {
     if (!file || files.has(file)) throw new Error(`Unexpected file in ${name}: ${entry}`)
 
     const allowed = file.startsWith('package/dist/templates/')
-      ? cli && minimalFiles.includes(file.slice('package/'.length))
+      ? templateFiles.has(file.slice('package/'.length))
       : allowedFiles.some((pattern) => posix.matchesGlob(file, pattern))
     if (!allowed) {
       throw new Error(`Unexpected file in ${name}: ${entry}`)
@@ -115,9 +104,9 @@ function checkFiles(name: string, packed: Manifest, contents: Buffer) {
   }
 
   const required = ['LICENSE', 'README.md', ...Object.values(packed.bin ?? {})]
-  if (cli) {
+  if (name === '@reduxjs/create-waypoint') {
     if (packed.exports !== undefined) throw new Error('create-waypoint is a CLI-only package.')
-    required.push(...minimalFiles)
+    required.push(...templateFiles)
   } else if (!packed.exports?.['.']) {
     throw new Error(`Missing main export in ${name}.`)
   }
@@ -148,17 +137,23 @@ function inspectPackage(pkg: Package) {
   const source: Manifest = JSON.parse(pkg.contents)
   const packed: Manifest = JSON.parse(json)
   checkMetadata(pkg, directory, source, packed)
-  checkFiles(pkg.name, packed, contents)
+
+  const templates = pkg.name === '@reduxjs/create-waypoint' ? templateSources() : []
+  checkFiles(pkg.name, packed, contents, new Set(bundledTemplateFiles(templates)))
   const dependencies = checkDependencies(pkg, source, packed)
 
-  if (pkg.name === '@reduxjs/create-waypoint') {
-    const template = 'templates/minimal/package.json'
-    const original = readFileSync(`${directory}/${template}`, 'utf8')
-    const bundled = execFileSync('tar', ['-xOzf', '-', 'package/dist/' + template], {
+  for (const template of templates) {
+    const original = readFileSync(join(template.directory, 'package.json'), 'utf8')
+    const file = `package/dist/templates/${template.name}/package.json`
+    const bundled = execFileSync('tar', ['-xOzf', '-', file], {
       input: contents,
       encoding: 'utf8',
     })
-    checkDependencies(pkg, JSON.parse(original), JSON.parse(bundled))
+    checkDependencies(
+      { ...pkg, name: `${pkg.name} template ${template.name}` },
+      JSON.parse(original),
+      JSON.parse(bundled),
+    )
   }
 
   const integrity = tarballIntegrity(contents)

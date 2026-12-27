@@ -10,6 +10,8 @@ import {
 } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 
+import { templateDirectory } from './templates'
+
 export function projectDirectory(directory: string) {
   if (!directory.trim()) throw new Error('Choose a project directory.')
   const root = resolve(directory)
@@ -33,14 +35,14 @@ export function projectDirectory(directory: string) {
 
 /** Use exclusive writes even if another process creates a file after the directory check. */
 export function writeProject(root: string, name: string, template: string) {
-  const source = join(import.meta.dirname, 'templates', template)
+  const source = templateDirectory(template)
   mkdirSync(root, { recursive: true })
   for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
     const file = join(entry.parentPath, entry.name)
     const destination = join(root, relative(source, file))
     if (entry.isDirectory()) {
       mkdirSync(destination)
-    } else if (entry.name === 'package.json') {
+    } else if (file === join(source, 'package.json')) {
       const manifest = JSON.parse(readFileSync(file, 'utf8'))
       manifest.name = name
       writeFileSync(destination, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })

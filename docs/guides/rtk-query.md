@@ -216,3 +216,7 @@ The [activity feed](../../examples/activity-feed/routes/activity.tsx) uses
 [API routes](./api-routes.md) to prime the first page of an infinite query and load more pages from
 the browser. Its [base query](../../examples/activity-feed/feed-api.ts) reads the origin from
 request context on the server and uses relative URLs in the browser.
+
+```sh
+pnpm create @reduxjs/waypoint@latest my-app --template activity-feed
+```

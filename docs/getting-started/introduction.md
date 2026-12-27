@@ -120,7 +120,8 @@ Waypoint creates the store for you. You can build the whole Quick Start without 
 Later, when we want to remember which products a shopper has viewed across several pages, we'll
 [add some state of our own](../tutorial/adding-redux.md).
 
-In [Installation](./installation.md) we'll get one page running, then turn it into a todo app in the
-[Quick Start](./quick-start.md). We'll write our routes in a configuration file so you can see which
-URL goes with each page. You can also look up [file-based routing](../guides/file-based-routing.md)
-and [React Server Components](../guides/react-server-components.md) as you need them.
+Next, we'll [create a project](./installation.md) with the Waypoint CLI. We'll start with one page
+and turn it into a todo app in the [Quick Start](./quick-start.md). We'll write our routes in a
+configuration file so you can see which URL goes with each page. You can also look up
+[file-based routing](../guides/file-based-routing.md) and
+[React Server Components](../guides/react-server-components.md) as you need them.

@@ -1,11 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { valid } from 'semver'
 import { expect, onTestFinished, test } from 'vitest'
+import { parse } from 'yaml'
 
 import pkg from '../package.json' with { type: 'json' }
+import { exampleOptions } from '../src/templates'
+import { templateSources } from '../template-sources'
 import { environment } from './environment'
 
 function fixture() {
@@ -126,4 +129,97 @@ test('an unavailable installer leaves the project and shows a retry command', ()
   expect(result.output).toContain('cd app\n  npm install\n  npm run dev')
   expect(result.output).not.toContain('app is ready')
   expect(existsSync(join(cwd, 'app/package.json'))).toBe(true)
+})
+
+test('rejects unknown templates and paths before writing any files', () => {
+  const { cwd, run } = fixture()
+  for (const name of ['../basic', '..\\forms', 'forms/../basic', '/tmp/app', 'constructor', 'unknown']) {
+    const { status, output } = run(['app', '--template', name, '--yes', '--no-install'])
+    expect(status, output).toBe(1)
+    expect(output).toContain('Unknown template')
+    expect(output).toContain('minimal')
+    expect(output).toContain('managed-components')
+  }
+  expect(readdirSync(cwd)).toEqual([])
+})
+
+const examples = join(import.meta.dirname, '../../../examples')
+const { catalog }: { catalog: Record<string, string> } = parse(
+  readFileSync(join(examples, '../pnpm-workspace.yaml'), 'utf8'),
+)
+const names = globSync('*/package.json', { cwd: examples }).map(dirname).sort()
+
+test('every runnable example appears in the picker and the CLI help', () => {
+  const { run } = fixture()
+  const help = run(['--help']).output
+  const choices = exampleOptions()
+  expect(choices.map(({ value }) => value).sort()).toEqual(names)
+  for (const name of names) expect(help).toContain(`  ${name}\n`)
+})
+
+test.each(names)('creates %s with its application files and public dependencies before installation', (name) => {
+  const { cwd, run } = fixture()
+  const { status, output } = run(['my-app', '--template', name, '--yes', '--no-install', '--no-git'])
+  expect(status, output).toBe(0)
+
+  const source = join(examples, name)
+  const app = join(cwd, 'my-app')
+  // Compare against the example itself, independently of the builder's file selection.
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', '.'], { cwd: source, encoding: 'utf8' })
+  const files = tracked
+    .split('\0')
+    .filter(
+      (file) => file && !file.startsWith('checkpoints/') && !['README.md', '.gitignore', 'package.json'].includes(file),
+    )
+  const generated = readdirSync(app, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(app, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+  expect(generated.sort()).toEqual([...files, 'package.json', '.gitignore'].sort())
+  for (const file of files) {
+    const expected = readFileSync(join(source, file))
+    expect(readFileSync(join(app, file)).equals(expected), file).toBe(true)
+  }
+  expect(readFileSync(join(app, '.gitignore'), 'utf8')).toContain('node_modules/')
+
+  const original = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
+  const manifest = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))
+  expect(manifest.name).toBe('my-app')
+  expect(manifest.scripts).toEqual(original.scripts)
+  for (const field of ['dependencies', 'devDependencies']) {
+    expect(Object.keys(manifest[field])).toEqual(Object.keys(original[field]))
+    for (const [dependency, version] of Object.entries(original[field])) {
+      const expected = version === 'workspace:*' ? pkg.version : catalog[dependency]
+      expect(manifest[field][dependency]).toBe(expected)
+      expect(valid(expected)).toBeTruthy()
+    }
+  }
+})
+
+test('a new example is discovered without collecting local builds, caches, or tests', () => {
+  const { cwd } = fixture()
+  const root = join(cwd, 'new-example')
+  for (const file of [
+    'package.json',
+    'routes/home.tsx',
+    'public/logo.svg',
+    'node_modules/dependency/index.ts',
+    'dist/output.ts',
+    'coverage/script.ts',
+    'test/fixture.ts',
+    '.work/app/routes.ts',
+    'routes/home.test.tsx',
+    'routes/.cache/home.ts',
+    'public/.env',
+    'vitest.config.ts',
+  ]) {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), '')
+  }
+  mkdirSync(join(cwd, 'not-an-app'))
+  const applications = templateSources(cwd)
+  expect(applications.map(({ name }) => name)).toEqual(['minimal', 'new-example'])
+  expect(applications.find(({ name }) => name === 'new-example')?.files.sort()).toEqual([
+    'public/logo.svg',
+    'routes/home.tsx',
+  ])
 })

@@ -1,8 +1,9 @@
-import { confirm, isCancel, text } from '@clack/prompts'
+import { confirm, isCancel, select, text } from '@clack/prompts'
 import { parseArgs } from 'node:util'
 
 import { inRepository } from './commands'
 import { projectDirectory } from './project'
+import { exampleOptions, templateDirectory, templateNames } from './templates'
 
 export const help = `🧭 Redux Waypoint
 
@@ -11,12 +12,15 @@ export const help = `🧭 Redux Waypoint
 
 Use . for the current directory. Defaults to my-app.
 
-  -t, --template <name>  Choose a template (minimal)
+  -t, --template <name>  Choose a template (default: minimal)
   -y, --yes              Accept defaults without prompting
       --no-install       Skip installing dependencies
       --no-git           Skip Git initialization
       --help             Show this help
-      --version          Print the CLI version`
+      --version          Print the CLI version
+
+Available templates:
+  ${templateNames.join('\n  ')}`
 
 export function parseOptions(args: string[]) {
   const { values, positionals } = parseArgs({
@@ -33,10 +37,26 @@ export function parseOptions(args: string[]) {
   })
 
   if (positionals.length > 1) throw new Error('Specify a single project directory.')
-  const template = values.template ?? 'minimal'
-  if (template !== 'minimal') throw new Error(`Unknown template "${template}". Choose minimal.`)
+  if (values.template !== undefined) templateDirectory(values.template)
 
-  return { ...values, template, directory: positionals[0] }
+  return { ...values, directory: positionals[0] }
+}
+
+async function chooseTemplate() {
+  const start = await select({
+    message: 'How would you like to get started?',
+    options: [
+      { value: 'minimal', label: 'Minimal' },
+      { value: 'example', label: 'Start from an example' },
+    ],
+  })
+  if (isCancel(start) || start === 'minimal') return start
+
+  return select({
+    message: 'Which example would you like to use?',
+    options: exampleOptions(),
+    maxItems: 6,
+  })
 }
 
 /** Resolve all prompts before creating anything so cancellation leaves the filesystem untouched. */
@@ -55,6 +75,9 @@ export async function projectOptions(options: ReturnType<typeof parseOptions>, i
   if (isCancel(directory)) return
 
   const project = projectDirectory(directory)
+  const template = options.template ?? (prompt ? await chooseTemplate() : 'minimal')
+  if (isCancel(template)) return
+
   const install =
     !options['no-install'] && (!prompt || (await confirm({ message: 'Install dependencies?', initialValue: true })))
   if (isCancel(install)) return
@@ -65,5 +88,5 @@ export async function projectOptions(options: ReturnType<typeof parseOptions>, i
     (!prompt || (await confirm({ message: 'Initialize a Git repository?', initialValue: true })))
   if (isCancel(git)) return
 
-  return { ...project, template: options.template, install, git }
+  return { ...project, template, install, git }
 }

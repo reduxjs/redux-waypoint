@@ -31,6 +31,9 @@ If you're missing either one, install [Node.js](https://nodejs.org/en/download) 
 
 ## Start the storefront
 
+The CLI's `storefront` example gives you the same homepage. For this tutorial, use the ZIP so you
+can start from any chapter or compare your code with a working checkpoint.
+
 [Download starter project](../../examples/storefront/README.md#download-starter-project)
 
 Extract the ZIP and open a terminal in `waypoint-outfitters`, the folder that contains
