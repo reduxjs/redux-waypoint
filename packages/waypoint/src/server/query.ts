@@ -49,14 +49,16 @@ export const apiRouteQuery: typeof BrowserQuery = (options = {}) => {
     const base = localUrl(options.baseUrl || '.', parent)
     if (!url || !base) return fetchError('apiRouteQuery requires a valid same-origin URL.')
 
+    let queryArg = arg
     if (!options.baseUrl || path.startsWith('//')) {
-      arg = typeof arg === 'string' ? url.href : { ...arg, url: url.href }
+      queryArg = typeof arg === 'string' ? url.href : { ...arg, url: url.href }
     }
 
     const query = fetchBaseQuery({
       timeout: 30_000,
       ...options,
       baseUrl: base.href,
+      prepareHeaders: (headers, info) => options.prepareHeaders?.(headers, { ...info, arg }),
       async fetchFn(input) {
         if (!(input instanceof Request) || !localUrl(input.url, parent)) {
           throw new TypeError('apiRouteQuery requires a same-origin request.')
@@ -74,6 +76,6 @@ export const apiRouteQuery: typeof BrowserQuery = (options = {}) => {
       },
     })
 
-    return query(arg, api, extraOptions)
+    return query(queryArg, api, extraOptions)
   }
 }

@@ -1,4 +1,4 @@
-import type { FetchArgs } from '@reduxjs/toolkit/query'
+import type { BaseQueryApi, FetchArgs } from '@reduxjs/toolkit/query'
 
 import type { LoaderArgs, RequestMiddleware } from '../../src'
 
@@ -158,11 +158,47 @@ test('concurrent requests and sibling queries have distinct credentials, context
   expect(contexts.size).toBe(8)
 })
 
+function queryApi({ context, store }: ReportLoader): BaseQueryApi {
+  const controller = new AbortController()
+  return {
+    extra: context,
+    endpoint: 'read',
+    type: 'query',
+    dispatch: store.dispatch,
+    getState: store.getState,
+    signal: controller.signal,
+    abort: () => controller.abort(),
+  }
+}
+
+test.each([
+  { arg: 'reports/ada', options: {} },
+  { arg: { url: '/reports/ada', params: { page: 2 } }, options: {} },
+  { arg: '//example.org/reports/ada', options: { baseUrl: '/other' } },
+])('prepareHeaders sees the original endpoint argument $arg', async ({ arg, options }) => {
+  const path = typeof arg === 'string' ? arg : arg.url
+  let preparedArg: string | FetchArgs | undefined
+  const query = apiRouteQuery({
+    ...options,
+    prepareHeaders(headers, api) {
+      preparedArg = api.arg
+      headers.set('X-Path', typeof api.arg === 'string' ? api.arg : api.arg.url)
+    },
+  })
+  const handle = app(
+    async (args) => (await query(arg, queryApi(args), {})).data,
+    ({ request }) => request.headers.get('X-Path'),
+  )
+
+  const result = await handle(start())
+  expect(await result.json()).toBe(path)
+  expect(preparedArg).toBe(arg)
+})
+
 test('resolves paths without a prefix and preserves custom response handling and RTK metadata', async () => {
   const query = apiRouteQuery()
   const handle = app(
-    async ({ context, store }) => {
-      const controller = new AbortController()
+    async (args) => {
       const result = await query(
         {
           url: 'reports/ada',
@@ -170,15 +206,7 @@ test('resolves paths without a prefix and preserves custom response handling and
           responseHandler: async (response) => (await response.text()).toUpperCase(),
           validateStatus: (response) => response.status === 409,
         },
-        {
-          extra: context,
-          endpoint: 'read',
-          type: 'query',
-          dispatch: store.dispatch,
-          getState: store.getState,
-          signal: controller.signal,
-          abort: () => controller.abort(),
-        },
+        queryApi(args),
         {},
       )
       return {
