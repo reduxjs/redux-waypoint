@@ -7,6 +7,10 @@ export const sourceAliases = [
     replacement: fileURLToPath(new URL(`../../waypoint/src/${entry}.ts`, import.meta.url)),
   })),
   {
+    find: '@reduxjs/waypoint/query',
+    replacement: fileURLToPath(new URL('../../waypoint/src/server/query.ts', import.meta.url)),
+  },
+  {
     find: '@reduxjs/waypoint/internal/selection',
     replacement: fileURLToPath(new URL('../../waypoint/src/internal/route-selection.ts', import.meta.url)),
   },

@@ -271,6 +271,7 @@ export function applicationEntries(options: WaypointOptions) {
                 'react-dom',
                 'react-redux',
                 '@reduxjs/waypoint > @reduxjs/toolkit',
+                '@reduxjs/waypoint > @reduxjs/toolkit/query',
               ],
               exclude: ['@reduxjs/waypoint', 'rsc-html-stream'],
             },

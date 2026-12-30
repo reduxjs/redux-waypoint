@@ -8,6 +8,7 @@
     "src/server",
     "src/index.ts",
     "src/authoring.ts",
+    "src/query.ts",
     "src/jsx-runtime.ts",
     "src/jsx-dev-runtime.ts",
     "src/internal"

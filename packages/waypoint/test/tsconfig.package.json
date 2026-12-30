@@ -7,6 +7,7 @@
   "include": [
     "modules/actions.test-d.ts",
     "cookie.test-d.ts",
+    "server/query.test-d.ts",
     "modules/middleware.test-d.ts",
     "modules/module-types.test-d.ts",
     "modules/route-data.test-d.ts",

@@ -3,8 +3,15 @@ import type { DocumentStore } from './module-binding'
 import type { ActivePage } from './request-lifetime'
 
 import { readResponseRecord } from '../modules/response'
+import { createContextKey } from '../request-context'
 import { readMiddleware } from './middleware'
 import { waitForResponse } from './request-work'
+
+/** Only request stores can dispatch to the current application's API routes. */
+export const apiRouteRequest = createContextKey<{
+  request: Request
+  dispatch(request: Request): Promise<Response>
+}>('API route request')
 
 /** Only the middleware of ancestor pages is needed to serve an API route. */
 export interface ApiOptions {

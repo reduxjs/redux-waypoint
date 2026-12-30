@@ -17,7 +17,7 @@ import { componentHeader } from '../modules/component-protocol'
 import { createRequestContext, documentAttributes, documentNonce, documentRendering } from '../request-context'
 import { createRouteMatcher } from '../routing/match-routes'
 import { collectActionOwnerIds, readActionRequest, runAction, withSeeOther, withVisibleRedirect } from './actions'
-import { bindApiRoutes, runApiLoader } from './api-routes'
+import { apiRouteRequest, bindApiRoutes, runApiLoader } from './api-routes'
 import { readComponentCall } from './component-requests'
 import { requestReporter } from './error-reporting'
 import { resolveMatchedRoute } from './matched-route'
@@ -53,12 +53,19 @@ interface Pages extends PageApplication {
 
 type Pass = { work: ActiveRequest; request: Request; context: ReturnType<typeof createRequestContext> }
 
-function startPass(work: ActiveRequest, request: Request, rendering: DocumentRendering, nonce?: string): Pass {
+function startPass(
+  work: ActiveRequest,
+  request: Request,
+  dispatch: (request: Request) => Promise<Response>,
+  rendering: DocumentRendering,
+  nonce?: string,
+): Pass {
   const context = createRequestContext()
 
   context.middleware.set(documentRendering, rendering)
   context.middleware.set(documentAttributes, {})
   context.middleware.set(documentNonce, nonce)
+  context.middleware.set(apiRouteRequest, { request, dispatch })
 
   return { work, request, context }
 }
@@ -151,7 +158,8 @@ async function serveMatchedRoute(app: Pages, pass: Pass, route: MatchedRoute, ca
       if (work.request.signal.aborted) return statusDocument(500)
 
       // The GET reuses the match and nonce, but establishes its own authorization and context.
-      const pagePass = startPass(work, asPageRequest(work.request), 'complete', context.get(documentNonce))
+      const { dispatch } = context.get(apiRouteRequest)
+      const pagePass = startPass(work, asPageRequest(work.request), dispatch, 'complete', context.get(documentNonce))
       return runApplicationMiddleware(app.middleware, pagePass, () =>
         serveMatchedRoute(app, pagePass, route, { kind: 'page', submission: outcome.invalidSubmission }),
       )
@@ -244,19 +252,31 @@ async function handleRequest(
   incoming: Request,
   app: Application,
   reportError?: RequestErrorReporter,
+  apiStack?: readonly number[],
 ): Promise<Response> {
   incoming.signal.throwIfAborted()
 
   const url = new URL(incoming.url)
-  const work = startRequest(incoming, requestReporter(incoming, reportError))
-  const pass = startPass(work, work.request, 'streaming')
 
   // In mixed apps, even an early middleware response must follow the right redirect and caching rules.
   // Page-only apps defer matching (undefined). A null match already tells us there is no route.
   const matched = app.api && app.matchRoutes(url.pathname)
-  if (matched && app.api) {
-    const loader = app.api.loaders.get(matched.chain.at(-1)!.file)
-    if (loader) return serveApiRoute(app, pass, url, matched, { loader, middleware: app.api.middleware })
+  const leaf = matched?.chain.at(-1)
+  const loader = leaf && app.api?.loaders.get(leaf.file)
+
+  // A local query must never fall through to page handling. Track matched route IDs along this call chain
+  // so changing the search or params can't create an unbounded cycle, and sibling queries remain independent.
+  if (apiStack) {
+    if (!leaf || !loader) return new Response(null, { status: 404 })
+    if (apiStack.includes(leaf.id)) throw new TypeError('Recursive API route query.')
+  }
+
+  const work = startRequest(incoming, requestReporter(incoming, reportError))
+  const dispatch = (request: Request) =>
+    handleRequest(request, app, reportError, loader && leaf ? [...(apiStack ?? []), leaf.id] : [])
+  const pass = startPass(work, work.request, dispatch, 'streaming')
+  if (matched && loader && app.api) {
+    return serveApiRoute(app, pass, url, matched, { loader, middleware: app.api.middleware })
   }
 
   const componentRequested = incoming.headers.has(componentHeader)

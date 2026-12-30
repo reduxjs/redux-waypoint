@@ -11,21 +11,22 @@ to date in the browser.
 
 ## Define a query both environments can run
 
-Suppose your API returns a list of tasks for a project. Use the address of your own service. An
-absolute URL works on the server as well as in the browser.
+Suppose your app has an [API route](./api-routes.md) at `/projects/:id/tasks`. Use `apiRouteQuery`
+to call it directly on the server and fetch the same URL in the browser.
 
 ```ts title="tasks-api.ts" group="query"
-import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
+import { createApi } from '@reduxjs/toolkit/query/react'
+import { apiRouteQuery } from '@reduxjs/waypoint/query'
 
 type Task = { id: string; title: string }
 
 export const tasksApi = createApi({
   reducerPath: 'tasksApi',
-  baseQuery: fetchBaseQuery({ baseUrl: 'https://api.example.com/' }),
+  baseQuery: apiRouteQuery({ baseUrl: '/projects' }),
   tagTypes: ['Tasks'],
   endpoints: (build) => ({
     list: build.query<Task[], string>({
-      query: (project) => 'projects/' + encodeURIComponent(project) + '/tasks',
+      query: (project) => encodeURIComponent(project) + '/tasks',
       providesTags: (_result, _error, project) => [{ type: 'Tasks', id: project }],
     }),
   }),
@@ -34,6 +35,13 @@ export const tasksApi = createApi({
 
 `build.query<Task[], string>` describes a list result and a string argument. The tag labels the list
 so a later change can invalidate just that project's tasks.
+
+The prefix is optional. You can use `apiRouteQuery()` with a path like `/reports/summary`, or
+`apiRouteQuery({ baseUrl: '/api' })` if your API routes share that prefix. Return a string or a
+`FetchArgs` object from `query`, for example `{ url: '/tasks', params: { page: 2 } }`. Waypoint uses
+RTK Query's `fetchBaseQuery` for headers, query parameters, response parsing and status checks. It
+supplies the `fetchFn`. For a separate service, use `fetchBaseQuery` directly with the service's
+absolute URL.
 
 ## Register the API
 
@@ -58,7 +66,7 @@ to the browser.
 
 ## Load on the server
 
-In a route like `projects/:id/tasks`, dispatch the endpoint's `initiate` call to the request store.
+In a page route like `projects/:id`, dispatch the endpoint's `initiate` call to the request store.
 Wait for the query to finish so its result is available when the page renders.
 
 ```tsx title="tasks.tsx" group="query" route
@@ -78,6 +86,27 @@ export async function loader({ store, params }: Route.LoaderArgs<AppStore>) {
 handle the failure. To handle a known HTTP status yourself, await the dispatch without `unwrap()`
 and inspect its `error`. Never return the dispatch handle as a loader field. It includes controls
 that belong on the server.
+
+## What happens on a local request?
+
+Waypoint resolves relative URLs against the originating request. Each matching API request gets a
+fresh context and store. Application middleware and all matched route middleware run again,
+including permission checks. Only the API loader runs. The calling store caches the query result.
+
+- Waypoint copies only `Cookie` and `Authorization` from the caller to a same-origin request.
+  Explicit query headers take precedence. Set `credentials: 'omit'` to skip both inherited headers.
+  A local response's `Set-Cookie` stays on that response. Set cookies on the page or action response
+  if the browser should receive them.
+- A missing route or a page URL returns a 404 with an empty body. Redirects return their original
+  status. The server never follows them or falls back to HTTP. External destinations and calls back
+  into a route already in the call chain return `FETCH_ERROR`, even with different parameters.
+- Aborting the originating request or the query cancels the local request. RTK Query reads the
+  complete response, so use finite bodies. The server rejects `text/event-stream` and defaults to a
+  30-second timeout. Set `timeout` in milliseconds on the base query or endpoint to change it.
+- The server needs the request store's default thunk extra argument. A store without request
+  context, including one that replaces the extra argument with a custom object, gets `FETCH_ERROR`.
+  Keep the default and put request-specific values in
+  [request context](./server.md#share-a-value-for-one-request).
 
 ## Reuse the browser cache
 
@@ -106,7 +135,7 @@ export default function Tasks({ data }: Route.Props) {
 Waypoint delivers settled query entries individually. The endpoint and serialized argument identify
 the entry. By default the hook finds the successful result without another fetch on mount. Changing
 the argument selects a different entry. Clicking **Refresh tasks** calls the API from the browser
-without reloading the route.
+without reloading the route. The browser uses ordinary same-origin fetches and rejects redirects.
 
 ## Read the cache from a selector
 
@@ -212,10 +241,12 @@ Use that header only for your trusted service. Provide a browser authentication 
 Keep credentials out of query arguments, results, and returned error details. These can travel to
 the browser. Supplying your own thunk extra argument replaces Waypoint's default context.
 
-The [activity feed](../../examples/activity-feed/routes/activity.tsx) uses
-[API routes](./api-routes.md) to prime the first page of an infinite query and load more pages from
-the browser. Its [base query](../../examples/activity-feed/feed-api.ts) reads the origin from
-request context on the server and uses relative URLs in the browser.
+## Try the activity feed
+
+The [activity feed](../../examples/activity-feed/routes/activity.tsx) loads the first page of
+updates and their authors with [one API definition](../../examples/activity-feed/feed-api.ts). Open
+a project and watch the browser's Network panel. Both results arrive with the document. Choose
+**Load older activity** to see a request for page 1. It reuses the authors already in the cache.
 
 ```sh
 pnpm create @reduxjs/waypoint@latest my-app --template activity-feed
