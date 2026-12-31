@@ -65,7 +65,15 @@ function rscEntry(
 
   // Let the bundler resolve optional exports, including re-exports, without executing application code.
   if (server) {
-    imports.push(`export * from ${JSON.stringify(server)}`)
+    imports.push(
+      `export * from ${JSON.stringify(server)}`,
+      `import * as hooks from ${JSON.stringify(server)}`,
+      "const handle = Reflect.get(hooks, 'fetch')",
+      "if ('fetch' in hooks && typeof handle !== 'function') {",
+      "  throw new TypeError('Export fetch as a function from the server entry.')",
+      '}',
+    )
+
     // A page edit must not clear the runner's entire module cache underneath a live startup hook.
     imports.push('if (import.meta.hot) import.meta.hot.accept()')
   }
@@ -102,10 +110,13 @@ function rscEntry(
   return [
     ...imports,
     `const routes = ${JSON.stringify(routes)}`,
-    'export default createRequestHandler({',
+    'const waypoint = createRequestHandler({',
     '  routes, createStore, middleware, reportError, pageResponse,',
     ...bindings,
     '})',
+    server
+      ? 'export default handle ? async request => handle(request, waypoint) : waypoint'
+      : 'export default waypoint',
   ].join('\n')
 }
 

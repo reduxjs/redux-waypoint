@@ -6,9 +6,10 @@ import { request } from 'node:http'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createBuilder, createServer } from 'vite'
+import { createBuilder, createServer, preview } from 'vite'
 import { beforeEach, expect, onTestFinished, test } from 'vitest'
 
+import { cloudflare } from '../../waypoint-cloudflare/src'
 import { createWaypointServer } from '../../waypoint-server/src'
 import { defineRoutes, index } from '../../waypoint/src'
 import { actionIdentity } from '../../waypoint/src/actions/protocol'
@@ -58,6 +59,7 @@ test('builds server.js without running startup or including the server graph in 
   const bundle = await build()
   expect(Object.keys(bundle).sort()).toEqual(['default', 'startup'])
   expect(bundle.startup).toThrow('waypoint-startup-only')
+  await expect(preview(config)).rejects.toThrow(/preview.*startup.*waypoint-server/)
   const response = await bundle.default(new Request('https://example.test/'))
   expect(response.status).toBe(200)
   await response.text()
@@ -232,3 +234,118 @@ test('development fails startup before accepting connections', async () => {
     await server.close()
   }
 }, 15_000)
+
+async function customRequests() {
+  await mkdir(join(root, 'public'))
+  await writeFile(join(root, 'public/logo.txt'), 'asset')
+  await writeFile(
+    join(root, 'server.ts'),
+    `
+    export function fetch(request, waypoint) {
+      const url = new URL(request.url)
+      if (url.pathname === '/logo.txt') return new Response('hook')
+      if (url.searchParams.has('direct')) {
+        return new Response(request.body, { status: 201, headers: { 'X-Direct': request.method } })
+      }
+
+      if (url.pathname === '/alias') {
+        url.pathname = '/items'
+        const forwarded = new Request(url, request)
+        forwarded.headers.set('X-Rewritten', 'yes')
+        return waypoint(forwarded)
+      }
+      return waypoint(request)
+    }
+  `,
+  )
+  await writeFile(
+    join(root, 'middleware.server.ts'),
+    `
+    export const middleware = [async (_, next) => {
+      const response = await next()
+      response.headers.set('X-Application', 'yes')
+    }]
+  `,
+  )
+  await writeFile(
+    join(root, 'routes/items.api.ts'),
+    `
+    export const middleware = [async (_, next) => {
+      const response = await next()
+      response.headers.set('X-Route', 'yes')
+    }]
+
+    export function loader({ request }) {
+      return { url: request.url, rewritten: request.headers.get('X-Rewritten') }
+    }
+  `,
+  )
+}
+
+async function checkRequests(origin: string, handle: (request: Request) => Promise<Response> = fetch) {
+  const direct = await handle(new Request(origin + '/items?direct', { method: 'POST', body: 'echo' }))
+  expect(direct.status).toBe(201)
+  expect(direct.headers.get('X-Direct')).toBe('POST')
+  expect(direct.headers.has('X-Application')).toBe(false)
+  expect(direct.headers.has('X-Route')).toBe(false)
+  expect(await direct.text()).toBe('echo')
+
+  for (const path of ['/items', '/alias']) {
+    const response = await handle(new Request(origin + path + '?q=42'))
+    expect(response.headers.get('X-Application')).toBe('yes')
+    expect(response.headers.get('X-Route')).toBe('yes')
+    expect(await response.json()).toEqual({
+      url: origin + '/items?q=42',
+      rewritten: path === '/items' ? null : 'yes',
+    })
+  }
+}
+
+test('Vite serves assets before fetch and delegates only the requests the app passes on', async () => {
+  await customRequests()
+  const server = await createServer(config)
+  try {
+    await server.listen()
+    const origin = new URL(server.resolvedUrls!.local[0]!).origin
+    expect(await (await fetch(origin + '/logo.txt')).text()).toBe('asset')
+    await checkRequests(origin)
+  } finally {
+    await server.close()
+  }
+}, 30_000)
+
+test('Node serves client assets first while a custom host controls what reaches the built Fetch handler', async () => {
+  await customRequests()
+  const bundle = await build()
+  expect(await (await bundle.default(new Request('https://example.test/logo.txt'))).text()).toBe('hook')
+  await checkRequests('https://example.test', bundle.default)
+
+  const server = await createWaypointServer(root)
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
+    const origin = `http://127.0.0.1:${address.port}`
+    expect(await (await fetch(origin + '/logo.txt')).text()).toBe('asset')
+    await checkRequests(origin)
+  } finally {
+    await server[Symbol.asyncDispose]()
+  }
+}, 30_000)
+
+test('the packaged Cloudflare Worker runs fetch for application requests', async () => {
+  await customRequests()
+  config.plugins = [waypoint(), cloudflare({ name: 'server-test' })]
+  await build()
+  const worker = join(root, 'dist/.cloudflare/output/v1/workers/default/bundle/worker.mjs')
+  const { default: handler } = await import(pathToFileURL(worker).href)
+  await checkRequests('https://example.test', handler.fetch)
+}, 30_000)
+
+test('Cloudflare rejects re-exported startup without evaluating the server entry', async () => {
+  await writeFile(join(root, 'server.ts'), "export * from './monitor.server'")
+  await writeFile(join(root, 'monitor.server.ts'), "throw new Error('executed'); export function startup() {}")
+  config.plugins = [waypoint(), cloudflare({ name: 'server-test' })]
+  await expect(build()).rejects.toThrow(/Cloudflare Workers.*startup.*fetch.*Node/)
+}, 30_000)

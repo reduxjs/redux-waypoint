@@ -6,6 +6,9 @@ import { startServer } from './server'
 export declare namespace Server {
   /** Run once before listening. Return cleanup to release shared resources after requests drain. */
   type Startup = (context: { signal: AbortSignal; server: HttpServer }) => void | Cleanup | Promise<void | Cleanup>
+
+  /** Answer a request directly or pass it to Waypoint to run middleware and route handling. */
+  type Fetch = (request: Request, waypoint: (request: Request) => Promise<Response>) => Response | Promise<Response>
 }
 
 type Cleanup = () => void | Promise<void>

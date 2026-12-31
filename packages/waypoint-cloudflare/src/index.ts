@@ -58,6 +58,18 @@ export function cloudflare(options: CloudflareOptions): Plugin {
         },
       }
     },
+    generateBundle(_options, bundle) {
+      if (this.environment.name !== 'rsc') return
+
+      // Inspect resolved exports so re-exports work without evaluating the Node application during a build.
+      for (const entry of Object.values(bundle)) {
+        if (entry.type === 'chunk' && entry.isEntry && entry.name === 'index' && entry.exports.includes('startup')) {
+          this.error(
+            'Cloudflare Workers cannot run Waypoint startup. Remove the startup export and initialize resources on demand in fetch, or use the Node server.',
+          )
+        }
+      }
+    },
     buildApp: {
       // Wait for plugin-rsc to finish all three environments, including the final SSR pass.
       order: 'post',

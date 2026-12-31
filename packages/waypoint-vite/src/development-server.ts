@@ -5,6 +5,8 @@ import type { ModuleRunner } from 'vite/module-runner'
 import type { BuildState } from './build-state'
 
 import { Server as HttpServer } from 'node:http'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { isRunnableDevEnvironment } from 'vite'
 
 /** Follow evaluated imports, including dynamic imports made by startup. Ordinary page edits keep the instance. */
@@ -37,7 +39,10 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
   async function start() {
     if (closed) return
 
-    const entry = await runner.import<{ startup?: Server.Startup }>(file)
+    const entry = await runner.import<{ startup?: Server.Startup; fetch?: Server.Fetch }>(file)
+    if ('fetch' in entry && typeof entry.fetch !== 'function') {
+      throw new TypeError(`Export fetch as a function from "${file}".`)
+    }
     if (closed || !('startup' in entry)) return
     if (typeof entry.startup !== 'function') throw new TypeError(`Export startup as a function from "${file}".`)
     if (!(httpServer instanceof HttpServer)) {
@@ -142,6 +147,14 @@ export function developmentServer(readModules: (config: ResolvedConfig) => Build
       const application = manageApplication(server, rsc, file)
       applications.set(rsc, application)
       return application.install
+    },
+    async configurePreviewServer({ config }) {
+      if (!readModules(config).application.server) return
+
+      const bundle = pathToFileURL(resolve(config.root, config.build.outDir, 'server.mjs'))
+      if ('startup' in (await import(bundle.href))) {
+        throw new Error('Vite preview cannot run Waypoint startup. Run waypoint-server to serve the built application.')
+      }
     },
     hotUpdate: {
       order: 'post',

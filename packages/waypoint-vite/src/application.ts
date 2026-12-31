@@ -303,10 +303,10 @@ export function applicationEntries(options: WaypointOptions) {
         deps.entries = Array.isArray(configured) ? [...configured, storeEntry] : [configured, storeEntry]
       }
 
-      // Forward preflights only when application middleware can answer them, preserving explicit CORS policies.
+      // Let application hooks answer preflights, preserving explicit CORS policies.
       if (
         resolved.command === 'serve' &&
-        modules.middleware &&
+        (modules.middleware || modules.server) &&
         defaultCors in resolved &&
         resolved[defaultCors] === true &&
         typeof resolved.server.cors === 'object'

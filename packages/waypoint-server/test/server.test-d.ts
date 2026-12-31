@@ -16,3 +16,14 @@ test('startup receives the listening server and a cancellation signal and can re
   expectTypeOf<() => () => void>().toMatchTypeOf<Server.Startup>()
   expectTypeOf<() => Promise<number>>().not.toMatchTypeOf<Server.Startup>()
 })
+
+test('fetch can respond synchronously or delegate with a Web Request', () => {
+  const handle: Server.Fetch = (request, waypoint) => {
+    expectTypeOf(request).toEqualTypeOf<Request>()
+    expectTypeOf(waypoint).toEqualTypeOf<(request: Request) => Promise<Response>>()
+    return request.method === 'GET' ? new Response('OK') : waypoint(request)
+  }
+
+  expectTypeOf(handle).toMatchTypeOf<Server.Fetch>()
+  expectTypeOf<() => Promise<string>>().not.toMatchTypeOf<Server.Fetch>()
+})
