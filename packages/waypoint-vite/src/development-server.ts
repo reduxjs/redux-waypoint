@@ -1,4 +1,5 @@
 import type { Server } from '@reduxjs/waypoint-server'
+import type { FetchHandler, NodeHttp1Handler } from 'srvx'
 import type { DevEnvironment, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { ModuleRunner } from 'vite/module-runner'
 
@@ -7,7 +8,10 @@ import type { BuildState } from './build-state'
 import { Server as HttpServer } from 'node:http'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { toNodeHandler } from 'srvx/node'
 import { isRunnableDevEnvironment } from 'vite'
+
+import { entries } from './application-entries'
 
 /** Follow evaluated imports, including dynamic imports made by startup. Ordinary page edits keep the instance. */
 function affectsServer(runner: ModuleRunner, entry: string, file: string) {
@@ -30,7 +34,7 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
 
   const { httpServer } = server
   const { runner } = environment
-  const requests = new Set<Promise<void>>()
+  const requests = new Set<Promise<unknown>>()
   let controller: AbortController | undefined
   let cleanup: Awaited<ReturnType<Server.Startup>>
   let ready = Promise.resolve()
@@ -119,9 +123,19 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
     return ready.then(() => [])
   }
 
-  // This post middleware runs after Vite's assets and before plugin-rsc dispatches a request.
+  // Connect's next() doesn't return plugin-rsc's promise. For apps with startup, dispatch
+  // through the same adapter ourselves. Only an HTTP/1 server can reach this handler.
+  const handle = toNodeHandler(async (request) => {
+    // Match plugin-rsc's resolved entry URL so requests and HMR use the same module.
+    const resolved = await environment.pluginContainer.resolveId(entries.rsc)
+    if (!resolved) throw new Error('Could not resolve the Waypoint request handler.')
+
+    const entry = await runner.import<{ default: FetchHandler }>(resolved.id)
+    return entry.default(request)
+  }) as NodeHttp1Handler
+
   function install() {
-    server.middlewares.use(async (_request, response, next) => {
+    server.middlewares.use(async (request, response, next) => {
       try {
         let current
         do {
@@ -134,10 +148,15 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
 
         if (!controller) return next()
 
-        const done = new Promise<void>((resolve) => response.once('close', resolve))
+        // A disconnect can close the response first. A handler failure goes to Vite's
+        // error middleware, which still needs to finish writing the response.
+        request.url = request.originalUrl ?? request.url
+        const responseClosed = new Promise<void>((resolve) => response.once('close', resolve))
+        const handling = handle(request, response)
+        const done = Promise.allSettled([handling, responseClosed])
         requests.add(done)
         void done.then(() => requests.delete(done))
-        next()
+        await handling
       } catch (error) {
         next(error)
       }

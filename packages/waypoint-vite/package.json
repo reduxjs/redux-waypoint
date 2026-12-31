@@ -54,7 +54,8 @@
     "@jridgewell/trace-mapping": "catalog:",
     "magic-string": "catalog:",
     "oxc-walker": "catalog:",
-    "rsc-html-stream": "catalog:"
+    "rsc-html-stream": "catalog:",
+    "srvx": "catalog:"
   },
   "devDependencies": {
     "@reduxjs/toolkit": "catalog:",

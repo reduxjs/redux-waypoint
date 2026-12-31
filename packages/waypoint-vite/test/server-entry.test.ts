@@ -1,10 +1,12 @@
-import type { InlineConfig } from 'vite'
+import type { ServerResponse } from 'node:http'
+import type { Connect, InlineConfig } from 'vite'
 
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
+import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder, createServer, preview } from 'vite'
 import { beforeEach, expect, onTestFinished, test } from 'vitest'
@@ -14,6 +16,7 @@ import { createWaypointServer } from '../../waypoint-server/src'
 import { defineRoutes, index } from '../../waypoint/src'
 import { actionIdentity } from '../../waypoint/src/actions/protocol'
 import { actionOwnerId } from '../../waypoint/src/server/actions'
+import { deferred } from '../../waypoint/test/helpers/async'
 import { waypoint } from '../src'
 import { sourceAliases } from './source-aliases'
 
@@ -202,6 +205,108 @@ test('development aborts on shutdown and lets a streaming response finish before
     expect(await events()).toBe('start:one ready:one abort:one ')
     upload.end(' and after')
     expect(await body).toBe('before and after')
+    await closing
+    expect(await events()).toBe('start:one ready:one abort:one cleanup:one ')
+  } finally {
+    await server.close()
+  }
+}, 30_000)
+
+test.each(['shutdown', 'reload'])(
+  'development waits for disconnected handlers during %s',
+  async (operation) => {
+    const file = join(root, 'server.ts')
+    const source = `
+      import { once } from 'node:events'
+
+      let http
+      export function startup({ server, signal }) {
+        http = server
+        http.emit('step', 'startup')
+        signal.addEventListener('abort', () => http.emit('step', 'abort'))
+        return () => { http.emit('step', 'cleanup') }
+      }
+
+      export async function fetch(request) {
+        request.signal.addEventListener('abort', () => http.emit('step', 'disconnect'))
+        http.emit('step', 'handling')
+        await once(http, 'resume')
+        http.emit('step', 'finished')
+        return new Response('done')
+      }
+    `
+    await writeFile(file, source)
+
+    const server = await createServer(config)
+    const http = server.httpServer!
+    const steps: string[] = []
+    http.on('step', (step: string) => steps.push(step))
+    const waitFor = (step: string) => expect.poll(() => steps, { timeout: 8000 }).toContain(step)
+
+    try {
+      await server.listen()
+      const client = new AbortController()
+      const response = fetch(server.resolvedUrls!.local[0]!, { signal: client.signal })
+      await waitFor('handling')
+      client.abort()
+      await expect(response).rejects.toMatchObject({ name: 'AbortError' })
+      await waitFor('disconnect')
+
+      const changing = operation === 'shutdown' ? server.close() : writeFile(file, source + '\n')
+      await waitFor('abort')
+      // Let the close and abort continuations run while the handler still owns the resource.
+      await setImmediate()
+      http.emit('resume')
+      await changing
+
+      const expected = ['startup', 'handling', 'disconnect', 'abort', 'finished', 'cleanup']
+      if (operation === 'reload') expected.push('startup')
+      await expect.poll(() => steps, { timeout: 8000 }).toHaveLength(expected.length)
+      expect([...steps]).toEqual(expected)
+    } finally {
+      http.emit('resume')
+      await server.close()
+    }
+  },
+  30_000,
+)
+
+test('development forwards a rejected handler to Vite and drains the error response', async () => {
+  const events = await monitor()
+  await appendFile(join(root, 'server.ts'), "\nexport async function fetch() { throw new Error('failed') }")
+  const writing = deferred<ServerResponse>()
+  const respond: Connect.ErrorHandleFunction = (error: Error, _request, response, _next) => {
+    response.writeHead(503).write(error.message)
+    writing.resolve(response)
+  }
+  config.plugins = [
+    config.plugins,
+    {
+      name: 'test-error-response',
+      configureServer(server) {
+        return () => {
+          server.middlewares.use(respond)
+        }
+      },
+    },
+  ]
+
+  const server = await createServer(config)
+  try {
+    await server.listen()
+    const response = await fetch(server.resolvedUrls!.local[0]!)
+    expect(response.status).toBe(503)
+
+    const outgoing = await writing.promise
+    const closing = server.close()
+    try {
+      await setImmediate()
+      expect(await events()).toBe('start:one ready:one abort:one ')
+    } finally {
+      outgoing.end(' gracefully')
+    }
+
+    expect(await response.text()).toBe('failed gracefully')
     await closing
     expect(await events()).toBe('start:one ready:one abort:one cleanup:one ')
   } finally {
