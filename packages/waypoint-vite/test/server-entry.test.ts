@@ -159,23 +159,54 @@ async function checkMonitor(origin: string, value: string) {
   expect(await action.json()).toMatchObject({ data: { value } })
 }
 
+async function serveBuild(check: (origin: string) => Promise<void>) {
+  const server = await createWaypointServer(root)
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
+    await check(`http://127.0.0.1:${address.port}`)
+  } finally {
+    await server[Symbol.asyncDispose]()
+  }
+}
+
 test('built middleware, loaders and actions share the resources initialized before listen', async () => {
   const events = await monitor()
   await build()
   expect(await events()).toBe('')
 
-  const server = await createWaypointServer(root)
-  try {
+  await serveBuild(async (origin) => {
     expect(await events()).toBe('start:one ready:one ')
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
-    await checkMonitor(`http://127.0.0.1:${address.port}`, 'one')
-  } finally {
-    await server[Symbol.asyncDispose]()
-  }
+    await checkMonitor(origin, 'one')
+  })
   expect(await events()).toBe('start:one ready:one abort:one cleanup:one ')
+}, 30_000)
+
+async function openStream(origin: string) {
+  const upload = request(origin + '/echo', { method: 'POST', signal: AbortSignal.timeout(15_000) })
+  const receiving = once(upload, 'response')
+  upload.write('before')
+  const [response] = await receiving
+  return { upload, body: text(response) }
+}
+
+test('development aborts on shutdown and lets a streaming response finish before cleanup', async () => {
+  const events = await monitor()
+  const server = await createServer(config)
+  try {
+    await server.listen()
+    const { upload, body } = await openStream(new URL(server.resolvedUrls!.local[0]!).origin)
+    const closing = server.close()
+    expect(await events()).toBe('start:one ready:one abort:one ')
+    upload.end(' and after')
+    expect(await body).toBe('before and after')
+    await closing
+    expect(await events()).toBe('start:one ready:one abort:one cleanup:one ')
+  } finally {
+    await server.close()
+  }
 }, 30_000)
 
 test('development serializes dependency edits, entry edits and full restarts without waiting for traffic', async () => {
@@ -200,11 +231,7 @@ test('development serializes dependency edits, entry edits and full restarts wit
     await checkMonitor(origin(), 'two')
     expect(await events()).toBe(second)
 
-    const upload = request(origin() + '/echo', { method: 'POST', signal: AbortSignal.timeout(10_000) })
-    const receiving = once(upload, 'response')
-    upload.write('before')
-    const [response] = await receiving
-    const body = text(response)
+    const { upload, body } = await openStream(origin())
 
     await writeFile(join(root, 'server.ts'), "export * from './monitor.server'")
     await expect.poll(events, { timeout: 8000 }).toBe(second + 'abort:two ')
@@ -320,18 +347,10 @@ test('Node serves client assets first while a custom host controls what reaches 
   expect(await (await bundle.default(new Request('https://example.test/logo.txt'))).text()).toBe('hook')
   await checkRequests('https://example.test', bundle.default)
 
-  const server = await createWaypointServer(root)
-  try {
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
-    const origin = `http://127.0.0.1:${address.port}`
+  await serveBuild(async (origin) => {
     expect(await (await fetch(origin + '/logo.txt')).text()).toBe('asset')
     await checkRequests(origin)
-  } finally {
-    await server[Symbol.asyncDispose]()
-  }
+  })
 }, 30_000)
 
 test('the packaged Cloudflare Worker runs fetch for application requests', async () => {
@@ -348,4 +367,84 @@ test('Cloudflare rejects re-exported startup without evaluating the server entry
   await writeFile(join(root, 'monitor.server.ts'), "throw new Error('executed'); export function startup() {}")
   config.plugins = [waypoint(), cloudflare({ name: 'server-test' })]
   await expect(build()).rejects.toThrow(/Cloudflare Workers.*startup.*fetch.*Node/)
+}, 30_000)
+
+const socketEntry = `
+  export function startup({ server }) {
+    const connections = new WeakSet()
+    const connect = socket => connections.add(socket)
+    const upgrade = (request, socket) => {
+      if (request.url !== '/monitor') return
+      const status = connections.has(socket) ? '101 Switching Protocols' : '400 Bad Request'
+      socket.end('HTTP/1.1 ' + status + '\\r\\nConnection: Upgrade\\r\\nUpgrade: monitor\\r\\n\\r\\n')
+    }
+
+    server.on('connection', connect)
+    server.on('upgrade', upgrade)
+
+    return () => {
+      server.off('connection', connect)
+      server.off('upgrade', upgrade)
+    }
+  }
+`
+
+async function upgrade(origin: string) {
+  const client = request(origin + '/monitor', {
+    headers: { Connection: 'Upgrade', Upgrade: 'monitor' },
+    signal: AbortSignal.timeout(5_000),
+  })
+  const upgraded = once(client, 'upgrade', { signal: AbortSignal.timeout(5_000) })
+  client.end()
+
+  const [response, socket] = await upgraded
+  socket.destroy()
+  expect(response.statusCode).toBe(101)
+  expect(response.headers.upgrade).toBe('monitor')
+}
+
+test('startup can register connection and upgrade handlers on the standalone HTTP server', async () => {
+  await writeFile(join(root, 'server.ts'), socketEntry)
+  await build()
+  await serveBuild(upgrade)
+}, 30_000)
+
+test('application upgrades coexist with live Vite HMR and listeners are removed on reload and close', async () => {
+  const file = join(root, 'server.ts')
+  await writeFile(file, socketEntry)
+  const server = await createServer(config)
+  const http = server.httpServer!
+  const original = http.listeners('upgrade')
+  const connections = http.listenerCount('connection')
+  try {
+    await server.listen()
+    const origin = new URL(server.resolvedUrls!.local[0]!).origin
+    await upgrade(origin)
+
+    const socket = new WebSocket(origin.replace('http:', 'ws:'), 'vite-hmr')
+    const message = async () => {
+      const [event] = await once(socket, 'message', { signal: AbortSignal.timeout(8000) })
+      return JSON.parse(event.data)
+    }
+
+    try {
+      expect(await message()).toMatchObject({ type: 'connected' })
+      const listener = http.listeners('upgrade').at(-1)
+      const update = message()
+      await writeFile(file, socketEntry + '\n')
+      expect(await update).toMatchObject({ type: 'custom', event: 'rsc:update' })
+      await expect.poll(() => http.listeners('upgrade').at(-1)).not.toBe(listener)
+      await expect.poll(() => http.listenerCount('upgrade')).toBe(original.length + 1)
+      expect(http.listenerCount('connection')).toBe(connections + 1)
+      expect(socket.readyState).toBe(WebSocket.OPEN)
+      await upgrade(origin)
+    } finally {
+      socket.close()
+    }
+  } finally {
+    await server.close()
+  }
+  expect(http.listenerCount('connection')).toBe(connections)
+  // Vite may have removed its own upgrade handler during close.
+  expect(http.listeners('upgrade').every((listener) => original.includes(listener))).toBe(true)
 }, 30_000)

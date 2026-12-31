@@ -82,10 +82,22 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
     await ready
   }
 
-  const close = environment.close.bind(environment)
-  environment.close = async () => {
+  function stop() {
     closed = true
     controller?.abort()
+  }
+
+  // Vite destroys HTTP sockets as soon as close starts. Let active responses finish first.
+  const closeServer = server.close.bind(server)
+  server.close = async () => {
+    stop()
+    await Promise.all(requests)
+    await closeServer()
+  }
+
+  const close = environment.close.bind(environment)
+  environment.close = async () => {
+    stop()
     try {
       await ready.then(dispose, dispose)
     } finally {
@@ -119,6 +131,8 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
 
         if (response.destroyed) return
         if (closed) return response.writeHead(503).end()
+
+        if (!controller) return next()
 
         const done = new Promise<void>((resolve) => response.once('close', resolve))
         requests.add(done)
