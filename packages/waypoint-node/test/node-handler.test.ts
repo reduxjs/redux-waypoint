@@ -82,6 +82,20 @@ test('delivers an initial body chunk while the response stream is still open', a
   expect((await reader.read()).done).toBe(true)
 })
 
+test('disconnect cancels an idle response without waiting for another chunk', async () => {
+  const events = new EventEmitter()
+  const body = new ReadableStream({
+    cancel() {
+      events.emit('canceled')
+    },
+  })
+  const origin = await listen(() => new Response(body))
+  const response = await fetch(origin)
+  const canceled = once(events, 'canceled', { signal: AbortSignal.timeout(3000) })
+  await response.body!.cancel()
+  await canceled
+})
+
 test('cancels the unused body for HEAD while preserving response metadata', async () => {
   const events = new EventEmitter()
   const canceled = once(events, 'cancel')

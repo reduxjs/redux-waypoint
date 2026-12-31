@@ -22,8 +22,10 @@ async function waitForListenerClose(origin: string) {
     try {
       await once(socket, 'connect', { signal })
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ECONNREFUSED') return
-      throw error
+      if (!(error instanceof Error && 'code' in error)) throw error
+      if (error.code === 'ECONNREFUSED') return
+      // A connection racing close() can reset. Probe again to confirm the listener is gone.
+      if (error.code !== 'ECONNRESET') throw error
     } finally {
       socket.destroy()
     }
@@ -76,8 +78,9 @@ test('the packed server serves a built application outside its installation', as
       `import { appendFileSync } from 'node:fs'
       import { setTimeout } from 'node:timers/promises'
 
+      const record = event => appendFileSync('events', event + '\\n')
+
       export async function startup({ signal }) {
-        const record = event => appendFileSync('events', event + '\\n')
         signal.addEventListener('abort', () => record('abort'))
         if (process.env.WAIT_FOR_ABORT) {
           console.log('Starting')
@@ -95,6 +98,19 @@ test('the packed server serves a built application outside its installation', as
       export default request => {
         const path = new URL(request.url).pathname
         if (path === '/echo') return new Response(request.body)
+        if (path === '/cancel') {
+          return new Response(new ReadableStream({
+            async pull(controller) {
+              await setTimeout(10)
+              controller.enqueue(new Uint8Array([1]))
+            },
+            async cancel() {
+              record('cancel')
+              await setTimeout(100)
+              record('disposed')
+            },
+          }))
+        }
         if (path === '/pending') return new Response(new ReadableStream())
         return new Response(path, { status: 201 })
       }`,
@@ -221,6 +237,27 @@ test('the packed server serves a built application outside its installation', as
         },
       )
     }
+
+    await t.test(
+      'shutdown waits for asynchronous body cancellation after a client disconnects',
+      { skip: process.platform === 'win32' },
+      async () => {
+        const events = join(application, 'events')
+        await writeFile(events, '')
+        await withWaypointServer(manifest, application, async (origin, child) => {
+          const signal = AbortSignal.timeout(10_000)
+          const response = await fetch(new URL('/cancel', origin), { signal })
+          const exited = once(child, 'exit', { signal })
+          child.kill('SIGTERM')
+          await waitForListenerClose(origin)
+          assert.equal(await readFile(events, 'utf8'), 'ready\nabort\n')
+
+          await response.body!.cancel()
+          assert.deepEqual(await exited, [0, null])
+          assert.equal(await readFile(events, 'utf8'), 'ready\nabort\ncancel\ndisposed\ncleanup\n')
+        })
+      },
+    )
 
     await t.test('cleanup shares the shutdown deadline', { skip: process.platform === 'win32' }, async () => {
       await withWaypointServer(

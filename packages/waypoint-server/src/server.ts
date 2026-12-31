@@ -28,20 +28,9 @@ export async function startServer(controller: AbortController, rootDirectory: st
   }
 
   const handle = await withClientAssets(resolve(buildDirectory, 'client'), bundle.default)
-  const pending = new Set<Promise<Response>>()
+  const listener = createNodeHandler(handle)
+  const pending = new Set<Promise<void>>()
 
-  async function trackRequest(request: Request) {
-    // A disconnected client can leave a handler running after the last socket closes.
-    const response = Promise.resolve(handle(request))
-    pending.add(response)
-    try {
-      return await response
-    } finally {
-      pending.delete(response)
-    }
-  }
-
-  const listener = createNodeHandler(bundle.startup ? trackRequest : handle)
   const server = createServer((request, response) => {
     // close() stops new connections. An existing connection can still pipeline a request while its first one drains.
     if (!server.listening) {
@@ -49,7 +38,13 @@ export async function startServer(controller: AbortController, rootDirectory: st
       return
     }
 
-    listener(request, response)
+    if (!bundle.startup) return listener(request, response)
+
+    // Node types RequestListener as returning void, but our async adapter also awaits
+    // response streaming and body cancellation, which can outlive the socket.
+    const done = Promise.resolve(listener(request, response))
+    pending.add(done)
+    void done.finally(() => pending.delete(done))
   })
 
   controller.signal.throwIfAborted()
