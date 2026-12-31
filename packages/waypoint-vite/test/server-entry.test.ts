@@ -1,11 +1,18 @@
 import type { InlineConfig } from 'vite'
 
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { request } from 'node:http'
 import { join } from 'node:path'
+import { text } from 'node:stream/consumers'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder, createServer } from 'vite'
 import { beforeEach, expect, onTestFinished, test } from 'vitest'
 
+import { createWaypointServer } from '../../waypoint-server/src'
+import { defineRoutes, index } from '../../waypoint/src'
+import { actionIdentity } from '../../waypoint/src/actions/protocol'
+import { actionOwnerId } from '../../waypoint/src/server/actions'
 import { waypoint } from '../src'
 import { sourceAliases } from './source-aliases'
 
@@ -75,3 +82,153 @@ test('rejects browser, SSR and asset imports of a configured server entry', asyn
   }
   await expect(server.environments.rsc!.transformRequest('/custom.ts?url')).rejects.toThrow(/server entry.*custom.ts/)
 })
+
+const routes = defineRoutes([index('./routes/index.tsx')])
+
+async function monitor() {
+  config.plugins = waypoint({ routes })
+  const log = join(root, 'events.txt')
+  await writeFile(log, '')
+  await writeFile(join(root, 'version.ts'), "export const version = 'one'")
+  await writeFile(
+    join(root, 'monitor.server.ts'),
+    `
+    import { appendFileSync } from 'node:fs'
+    import { setTimeout } from 'node:timers/promises'
+    import { version } from './version'
+
+    const record = name => appendFileSync(${JSON.stringify(log)}, name + ':' + version + ' ')
+    export const monitor = { value: 'uninitialized' }
+
+    export async function startup({ signal, server }) {
+      record('start')
+      signal.addEventListener('abort', () => record('abort'))
+      await setTimeout(20)
+      monitor.value = version
+      record('ready')
+      return async () => {
+        await setTimeout(20)
+        record('cleanup')
+      }
+    }
+  `,
+  )
+  await writeFile(join(root, 'server.ts'), "export { startup } from './monitor.server'")
+  await writeFile(
+    join(root, 'middleware.server.ts'),
+    `
+    import { monitor } from './monitor.server'
+
+    export const middleware = [async ({ request }, next) => {
+      if (new URL(request.url).pathname === '/echo') return new Response(request.body)
+      const response = await next()
+      response.headers.set('X-Monitor', monitor.value)
+    }]
+  `,
+  )
+  await writeFile(
+    join(root, 'routes/index.tsx'),
+    `
+    import { action } from '@reduxjs/waypoint'
+    import { monitor } from '../monitor.server'
+
+    export function loader() { return { value: monitor.value } }
+    export const actions = { read: action({ handler: () => ({ value: monitor.value }) }) }
+    export default function Home({ data }) { return <main><h1>{data.value}</h1></main> }
+  `,
+  )
+  return () => readFile(log, 'utf8')
+}
+
+async function checkMonitor(origin: string, value: string) {
+  const response = await fetch(origin)
+  expect(response.headers.get('X-Monitor')).toBe(value)
+  expect(await response.text()).toContain(`<h1>${value}</h1>`)
+
+  const action = await fetch(origin, {
+    method: 'POST',
+    headers: {
+      Origin: origin,
+      'Content-Type': 'application/json',
+      'X-Waypoint-Action': actionIdentity(await actionOwnerId(routes, routes[0]!), 'read'),
+    },
+  })
+  expect(action.status).toBe(200)
+  expect(await action.json()).toMatchObject({ data: { value } })
+}
+
+test('built middleware, loaders and actions share the resources initialized before listen', async () => {
+  const events = await monitor()
+  await build()
+  expect(await events()).toBe('')
+
+  const server = await createWaypointServer(root)
+  try {
+    expect(await events()).toBe('start:one ready:one ')
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener')
+    await checkMonitor(`http://127.0.0.1:${address.port}`, 'one')
+  } finally {
+    await server[Symbol.asyncDispose]()
+  }
+  expect(await events()).toBe('start:one ready:one abort:one cleanup:one ')
+}, 30_000)
+
+test('development serializes dependency edits, entry edits and full restarts without waiting for traffic', async () => {
+  const events = await monitor()
+  const server = await createServer(config)
+  const origin = () => new URL(server.resolvedUrls!.local[0]!).origin
+  const first = 'start:one ready:one '
+  const second = first + 'abort:one cleanup:one start:two ready:two '
+  const restart = 'abort:two cleanup:two start:two ready:two '
+
+  try {
+    await server.listen()
+    expect(await events()).toBe(first)
+
+    await writeFile(join(root, 'version.ts'), "export const version = 'two'")
+    await expect.poll(events, { timeout: 8000 }).toBe(second)
+    await checkMonitor(origin(), 'two')
+
+    const page = join(root, 'routes/index.tsx')
+    await writeFile(page, (await readFile(page, 'utf8')).replace('<main>', '<main><p>Edited</p>'))
+    await expect.poll(async () => (await fetch(origin())).text(), { timeout: 8000 }).toContain('<p>Edited</p>')
+    await checkMonitor(origin(), 'two')
+    expect(await events()).toBe(second)
+
+    const upload = request(origin() + '/echo', { method: 'POST', signal: AbortSignal.timeout(10_000) })
+    const receiving = once(upload, 'response')
+    upload.write('before')
+    const [response] = await receiving
+    const body = text(response)
+
+    await writeFile(join(root, 'server.ts'), "export * from './monitor.server'")
+    await expect.poll(events, { timeout: 8000 }).toBe(second + 'abort:two ')
+    const nextRequest = checkMonitor(origin(), 'two')
+    upload.end(' and after')
+    expect(await body).toBe('before and after')
+    await nextRequest
+    await expect.poll(events, { timeout: 8000 }).toBe(second + restart)
+    await checkMonitor(origin(), 'two')
+
+    await server.restart()
+    expect(await events()).toBe(second + restart + restart)
+    await checkMonitor(origin(), 'two')
+  } finally {
+    await server.close()
+  }
+  expect(await events()).toBe(second + restart + restart + 'abort:two cleanup:two ')
+}, 45_000)
+
+test('development fails startup before accepting connections', async () => {
+  await writeFile(join(root, 'server.ts'), "export async function startup() { throw new Error('monitor failed') }")
+  const server = await createServer(config)
+  try {
+    await expect(server.listen()).rejects.toThrow('monitor failed')
+    expect(server.httpServer?.listening).toBe(false)
+  } finally {
+    await server.close()
+  }
+}, 15_000)

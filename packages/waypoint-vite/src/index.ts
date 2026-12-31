@@ -3,6 +3,7 @@ import type { PluginOption } from 'vite'
 
 import { applicationEntries } from './application'
 import { clientReferences } from './client-references'
+import { developmentServer } from './development-server'
 import { routeModules } from './route-modules'
 import { rscPlugins } from './rsc-css'
 
@@ -58,6 +59,7 @@ export function waypoint(options: WaypointOptions = {}): PluginOption[] {
 
   return [
     application.plugin,
+    developmentServer(application.stateFor),
     ...routeModules(application.stateFor),
     clientReferences(application.stateFor),
     ...rscPlugins(application.stateFor),

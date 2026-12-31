@@ -62,8 +62,13 @@ function rscEntry(
     storeImport,
     middlewareImport,
   ]
+
   // Let the bundler resolve optional exports, including re-exports, without executing application code.
-  if (server) imports.push(`export * from ${JSON.stringify(server)}`)
+  if (server) {
+    imports.push(`export * from ${JSON.stringify(server)}`)
+    // A page edit must not clear the runner's entire module cache underneath a live startup hook.
+    imports.push('if (import.meta.hot) import.meta.hot.accept()')
+  }
 
   const modules: string[] = []
   const ancestors: string[] = []
