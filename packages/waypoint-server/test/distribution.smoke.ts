@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
@@ -79,6 +79,10 @@ test('the packed server serves a built application outside its installation', as
       export async function startup({ signal }) {
         const record = event => appendFileSync('events', event + '\\n')
         signal.addEventListener('abort', () => record('abort'))
+        if (process.env.WAIT_FOR_ABORT) {
+          console.log('Starting')
+          await new Promise(resolve => signal.addEventListener('abort', resolve))
+        }
         await setTimeout(10)
         record('ready')
         return async () => {
@@ -160,6 +164,31 @@ test('the packed server serves a built application outside its installation', as
     })
 
     // Windows terminates a child directly for kill('SIGTERM') and kill('SIGINT'), bypassing JavaScript listeners.
+    await t.test(
+      'a signal during startup aborts and cleans up without listening',
+      { skip: process.platform === 'win32' },
+      async () => {
+        const events = join(application, 'events')
+        await writeFile(events, '')
+        const child = spawn(process.execPath, [join(dirname(manifest), 'dist/cli.mjs')], {
+          cwd: application,
+          env: { ...process.env, PORT: '0', WAIT_FOR_ABORT: '1' },
+          stdio: ['ignore', 'pipe', 'inherit'],
+          timeout: 10_000,
+        })
+
+        const exited = once(child, 'exit')
+        const output = text(child.stdout)
+        await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) })
+        // Give the event loop time to go idle before interrupting the pending hook.
+        await delay(100)
+        child.kill('SIGTERM')
+        assert.deepEqual(await exited, [0, null])
+        assert.equal(await output, 'Starting\n')
+        assert.equal(await readFile(events, 'utf8'), 'abort\nready\ncleanup\n')
+      },
+    )
+
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       await t.test(
         `${signal} closes the listener and drains an active stream`,

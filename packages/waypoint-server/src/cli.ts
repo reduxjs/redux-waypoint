@@ -34,7 +34,11 @@ async function shutdown() {
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 
-const server = await starting
+// Before listen(), neither a pending promise nor a signal handler keeps Node alive.
+// Keep the CLI available for SIGINT and SIGTERM even if startup has no open handles.
+const keepAlive = setInterval(() => {}, 60_000)
+const server = await starting.finally(() => clearInterval(keepAlive))
+
 if (!controller.signal.aborted) {
   server.listen(port, host)
   await once(server, 'listening')
