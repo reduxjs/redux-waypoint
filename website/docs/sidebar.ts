@@ -42,6 +42,7 @@ export const sidebar = [
         label: 'Server',
         collapsed: true,
         items: [
+          'guides/server-entry',
           'guides/server',
           'guides/authentication',
           'guides/responses-and-redirects',

@@ -66,6 +66,11 @@ server.listen(3000, '127.0.0.1')
 
 In an ESM project on the supported Node versions, run `node start.server.ts` after building.
 
+The factory awaits [`startup`](./server-entry.md#start-background-work) before returning. To wait
+for cleanup, use `server.close(callback)` or `await server[Symbol.asyncDispose]()`. The CLI handles
+process signals and enforces the five-second deadline. When calling the factory yourself, you own
+signal handling and the shutdown deadline.
+
 ## Use an existing HTTP server
 
 Install the Node adapter in the application.
@@ -75,7 +80,9 @@ pnpm add @reduxjs/waypoint-node
 ```
 
 Pass the built Fetch handler to `createNodeHandler`. It returns a request listener for Node HTTP or
-HTTPS servers.
+HTTPS servers. The handler includes your
+[`fetch` export](./server-entry.md#choose-which-requests-reach-waypoint). Importing or calling it
+never invokes `startup`.
 
 ```ts title="http.server.ts" group="node"
 import { createNodeHandler } from '@reduxjs/waypoint-node'
@@ -107,3 +114,9 @@ Run `node http.server.ts` after the build. The adapter streams the request and r
 serve assets. Configure your HTTP server or reverse proxy to serve files from `dist/client/` first
 and send remaining requests to Waypoint. Preserve request methods, cookies, and response headers and
 allow streaming through the proxy.
+
+If your server entry exports `startup`, the build also exports it by name from `dist/server.mjs`. A
+custom host can import it, call `await startup({ server, signal: controller.signal })` with its own
+HTTP server and `AbortController` before listening, and keep the returned cleanup function. Abort
+the controller when shutdown starts, drain requests, then await cleanup if provided. To have
+Waypoint manage those steps, use `createWaypointServer`.

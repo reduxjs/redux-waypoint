@@ -55,7 +55,7 @@ function writeProject(directory: string, files: Example) {
     writeFileSync(path, code)
 
     // Server Component views share the application's JSX and DOM types with the interactive components they render.
-    if (/\.server(\.d)?\.ts$/.test(name) || name === 'vite.config.ts' || name === 'routes.ts') {
+    if (/\.server(\.d)?\.ts$/.test(name) || name === 'vite.config.ts' || name === 'routes.ts' || name === 'server.ts') {
       node.push(name)
     } else {
       browser.push(name)

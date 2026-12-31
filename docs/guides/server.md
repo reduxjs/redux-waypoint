@@ -8,6 +8,11 @@ description: >-
 Middleware runs on the server before Waypoint calls your loaders or actions. Use it to check a
 request, share a value across loaders, or change the response on its way back to the browser.
 
+For work that starts before the first request, use
+[`startup`](./server-entry.md#start-background-work). If the server entry exports
+[`fetch`](./server-entry.md#choose-which-requests-reach-waypoint), only requests it passes to
+`waypoint(request)` reach this middleware.
+
 To time requests, export an array named `middleware` from `middleware.server.ts` at the Vite root.
 
 ```ts title="middleware.server.ts"

@@ -33,7 +33,7 @@ Use `title` to name a file. Use a relative path with forward slashes, a matching
 - **Application** files have DOM types and no Node globals. This is the default for all views, including
   `.server.tsx` Server Components, so they can render interactive components. Put code that needs Node globals in
   a separate `.server.ts` module and import it from the view.
-- **Node** files have Node globals and no DOM. Use `.server.ts` for server helpers. The root files `routes.ts` and
+- **Node** files have Node globals and no DOM. Use `.server.ts` for server helpers. The root files `routes.ts`, `server.ts`, and
   `vite.config.ts` also use this environment.
 
 Both projects set `jsxImportSource` to `@reduxjs/waypoint`. When rendering a managed component, pass the inputs

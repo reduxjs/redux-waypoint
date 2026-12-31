@@ -36,6 +36,10 @@ calls the existing Fetch handler. Use APIs available in Workers. The adapter ena
 compatibility and defaults to compatibility date `2026-12-08`. It doesn't provision resources or
 pass service bindings to your loaders.
 
+The [server entry](./server-entry.md) can export `fetch` to handle requests before Waypoint
+middleware. Workers don't have a persistent Node HTTP server, so the adapter rejects `startup`.
+Initialize resources on demand in your Worker instead.
+
 ## Build and inspect the package
 
 ```sh

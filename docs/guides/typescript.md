@@ -19,7 +19,7 @@ server functions without giving browser code access to Node globals.
     "noUncheckedIndexedAccess": true
   },
   "include": ["routes", "components", "*.tsx", "*.ts"],
-  "exclude": ["vite.config.ts", "routes.ts", "**/*.server.ts"],
+  "exclude": ["vite.config.ts", "routes.ts", "server.ts", "**/*.server.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
 ```
@@ -142,7 +142,7 @@ doesn't have it yet.
     "jsxImportSource": "@reduxjs/waypoint",
     "outDir": "./node_modules/.cache/node-types"
   },
-  "include": ["vite.config.ts", "routes.ts", "register.d.ts", "**/*.server.ts"]
+  "include": ["vite.config.ts", "routes.ts", "server.ts", "register.d.ts", "**/*.server.ts"]
 }
 ```
 
@@ -151,7 +151,7 @@ application consumes those declarations. Keep the output outside the source dire
 
 | File                                         | Which project checks it?                                                                        |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `routes.ts`, `vite.config.ts`                | Node, including their local dependencies                                                        |
+| `routes.ts`, `server.ts`, `vite.config.ts`   | Node, including their local dependencies                                                        |
 | `middleware.server.ts`, `database.server.ts` | Node, with Node globals and no DOM library                                                      |
 | `routes/book.tsx`, `components/Cover.tsx`    | Application, including colocated loaders                                                        |
 | `routes/feed.api.ts`                         | Application, including the [API route's](./api-routes.md) loader and middleware                 |

@@ -59,8 +59,8 @@ JSX. `Component.Props` includes those fields and the data Waypoint supplies.
   plugin and `WaypointOptions`. See
   [how the plugin chooses routes](#how-the-vite-plugin-chooses-routes).
 - [`@reduxjs/waypoint-server`](../../packages/waypoint-server/src/index.ts) exports
-  `createWaypointServer` and provides the
-  [`waypoint-server` CLI](../../packages/waypoint-server/src/cli.ts).
+  `createWaypointServer`, [`Server.Startup` and `Server.Fetch`](../guides/server-entry.md) and
+  provides the [`waypoint-server` CLI](../../packages/waypoint-server/src/cli.ts).
 - [`@reduxjs/waypoint-node`](../../packages/waypoint-node/src/index.ts) exports `createNodeHandler`
   for Node.js HTTP and HTTPS servers. See [Deploying to Node.js](../guides/deploying-to-node.md).
 - [`@reduxjs/waypoint-cloudflare`](../../packages/waypoint-cloudflare/src/index.ts) exports

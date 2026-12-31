@@ -44,6 +44,7 @@ For data tied to a URL, start with [Loaders and Selectors](./data.md).
 
 | Guide                                                   | What you can do                                                          |
 | ------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [Customizing the Server](./server-entry.md)             | Start shared work, handle requests, and listen for connections           |
 | [Middleware](./server.md)                               | Check requests, share context, and report server errors                  |
 | [Authentication and Authorization](./authentication.md) | Connect your identity provider and protect private data                  |
 | [Responses and Redirects](./responses-and-redirects.md) | Set HTTP status and headers or send a separate response                  |
