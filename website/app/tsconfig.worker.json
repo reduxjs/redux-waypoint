@@ -4,5 +4,5 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["src", "cloudflare.config.ts", ".cloudflare/types"]
+  "include": ["server.ts", "cursors", "test/worker", "cloudflare.config.ts", ".cloudflare/types"]
 }

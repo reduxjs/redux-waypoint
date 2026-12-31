@@ -1,11 +1,11 @@
-import type { Emoji } from '../../../shared/cursors'
+import type { Emoji } from '../../cursors/protocol'
 import type { AppState } from '../../store'
 import type { PageSize, Point } from './geometry'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 
-import { idleMs } from '../../../shared/cursors'
+import { idleMs } from '../../cursors/protocol'
 import { connect } from './connection'
 import { normalize, project } from './geometry'
 import { selectRemoteIds } from './slice'

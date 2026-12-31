@@ -1,9 +1,9 @@
 import type { Dispatch } from '@reduxjs/toolkit'
 
-import type { ClientMessage, Emoji, ServerMessage } from '../../../shared/cursors'
+import type { ClientMessage, Emoji, ServerMessage } from '../../cursors/protocol'
 import type { Point } from './geometry'
 
-import { emojis, idleMs } from '../../../shared/cursors'
+import { emojis, idleMs } from '../../cursors/protocol'
 import { cursors } from './slice'
 
 const { connecting, disconnected, joinedRoom, visitorJoined, visitorLeft, positionsReceived, emojiChanged } =

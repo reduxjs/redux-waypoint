@@ -4,8 +4,7 @@ import type { Page } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-
-import { startDevServers } from '../dev.ts'
+import { createServer } from 'vite'
 
 const mouse = { x: 320, y: 180 }
 
@@ -41,15 +40,18 @@ async function checkPosition(sender: Page, receiver: Page, id: string) {
 async function startBrowser(t: TestContext) {
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
-  const server = await startDevServers()
+  const server = await createServer({ configLoader: 'runner', server: { host: '127.0.0.1', port: 0 } })
   t.after(() => server.close())
 
-  const context = await browser.newContext({ baseURL: server.url })
-  return { context, server }
+  await server.listen()
+  const baseURL = server.resolvedUrls?.local[0]
+  assert.ok(baseURL)
+  const context = await browser.newContext({ baseURL })
+  return { context, baseURL }
 }
 
 test('two homepage visitors share cursors through the local Worker', async (t) => {
-  const { context, server } = await startBrowser(t)
+  const { context, baseURL } = await startBrowser(t)
   const errors: string[] = []
   const connections: string[] = []
 
@@ -74,7 +76,7 @@ test('two homepage visitors share cursors through the local Worker', async (t) =
   await receiver.setViewportSize({ width: 600, height: 700 })
   const second = await join(receiver)
   assert.notEqual(first, second)
-  const endpoint = `ws://${new URL(server.url).host}/cursors/home`
+  const endpoint = `ws://${new URL(baseURL).host}/cursors/home`
   assert.deepEqual(connections, [endpoint, endpoint])
 
   await sender.mouse.move(mouse.x, mouse.y)

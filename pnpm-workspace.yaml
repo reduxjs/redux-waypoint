@@ -3,7 +3,6 @@ packages:
   - 'examples/*'
   - 'tools/docs-typecheck'
   - 'website/app'
-  - 'website/cursors'
   - 'website/docs'
 
 linkWorkspacePackages: false

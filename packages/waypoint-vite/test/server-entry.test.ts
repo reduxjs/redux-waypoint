@@ -520,6 +520,156 @@ test('the packaged Cloudflare Worker runs fetch for application requests', async
   await checkRequests('https://example.test', handler.fetch)
 }, 30_000)
 
+test('the generated Worker only exposes the configured Durable Objects from the server entry', async () => {
+  await writeFile(join(root, 'counter.ts'), 'export class Counter {}')
+  await writeFile(
+    join(root, 'host.ts'),
+    `
+    export { Counter as Visits } from './counter'
+    export class Room {}
+    export const helper = 'private'
+    export const fetch = request => new Response(request.url)
+  `,
+  )
+  config.plugins = [
+    waypoint({ server: 'host.ts' }),
+    cloudflare({
+      name: 'server-test',
+      exports: {
+        Visits: { type: 'durable-object', storage: 'sqlite' },
+        Room: { type: 'durable-object', storage: 'sqlite' },
+        OldName: { type: 'durable-object', state: 'renamed', renamedTo: 'Visits' },
+      },
+    }),
+  ]
+
+  const portable = await build()
+  expect(Object.keys(portable)).toEqual(['default'])
+
+  const directory = join(root, 'dist/.cloudflare/output/v1/workers/default/bundle')
+  const worker = await import(pathToFileURL(join(directory, 'worker.mjs')).href)
+  const server = await import(pathToFileURL(join(directory, 'rsc/index.js')).href)
+  expect(Object.keys(worker).sort()).toEqual(['Room', 'Visits', 'default'])
+  expect(worker.Visits).toBe(server.Visits)
+  expect(worker.Room).toBe(server.Room)
+
+  const request = new Request('https://example.test/')
+  expect(await (await worker.default.fetch(request)).text()).toBe(request.url)
+}, 30_000)
+
+test('reports a missing Durable Object without evaluating the application', async () => {
+  await writeFile(join(root, 'server.ts'), "throw new Error('executed'); export class Other {}")
+  config.plugins = [
+    waypoint(),
+    cloudflare({ name: 'server-test', exports: { Visits: { type: 'durable-object', storage: 'sqlite' } } }),
+  ]
+  await expect(build()).rejects.toThrow(/Missing Durable Object "Visits".*server entry/)
+}, 30_000)
+
+test('a standalone build can skip the Worker entry and all of its imports', async () => {
+  await writeFile(join(root, 'server.ts'), "export { DurableObject } from 'cloudflare:workers'")
+  config.plugins = waypoint({ server: false })
+  const portable = await build()
+  const response = await portable.default(new Request('https://example.test/'))
+  expect(response.status).toBe(200)
+  await response.text()
+}, 30_000)
+
+test('the local Worker picks up handler and Durable Object edits without restarting Vite', async () => {
+  vi.stubEnv('CLOUDFLARE_CF_FETCH_ENABLED', 'false')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const handler = (version: string) => `
+    import { exports as ctx } from 'cloudflare:workers'
+    export { Counter } from './counter'
+    export function fetch(request, waypoint) {
+      const path = new URL(request.url).pathname
+      if (path === '/version') return new Response('${version}')
+      if (path === '/count') return ctx.Counter.getByName('visits').fetch(request)
+      return waypoint(request)
+    }
+  `
+
+  const counter = (version: string) => `
+    import { DurableObject } from 'cloudflare:workers'
+    export class Counter extends DurableObject {
+      fetch() { return new Response('${version}') }
+    }
+  `
+
+  const entry = join(root, 'server.ts')
+  const room = join(root, 'counter.ts')
+  await writeFile(join(root, 'routes/index.tsx'), "export default () => 'Local Waypoint page'")
+  await writeFile(entry, handler('first'))
+  await writeFile(room, counter('one'))
+
+  config.plugins = [
+    waypoint(),
+    cloudflare({ name: 'server-test', exports: { Counter: { type: 'durable-object', storage: 'sqlite' } } }),
+  ]
+  const server = await createServer(config)
+  try {
+    await server.listen()
+    const environment = server.environments.rsc
+    const url = new URL(server.resolvedUrls!.local[0]!)
+    const read = async (path: string) => (await fetch(new URL(path, url))).text()
+    expect(await read('/version')).toBe('first')
+    expect(await read('/count')).toBe('one')
+    expect(await read('/')).toContain('Local Waypoint page')
+
+    await writeFile(entry, handler('second'))
+    await expect.poll(() => read('/version'), { timeout: 5000 }).toBe('second')
+
+    await writeFile(room, counter('two'))
+    await expect.poll(() => read('/count'), { timeout: 5000 }).toBe('two')
+    expect(server.environments.rsc).toBe(environment)
+  } finally {
+    await server.close()
+  }
+  expect(server.httpServer?.listening).toBe(false)
+}, 30_000)
+
+test('a custom local Worker can handle requests and delegate to the Waypoint server entry', async () => {
+  vi.stubEnv('CLOUDFLARE_CF_FETCH_ENABLED', 'false')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const file = join(root, 'server.ts')
+  await writeFile(file, "export function startup() { throw new Error('Node startup executed') }")
+  await writeFile(
+    join(root, 'worker.ts'),
+    `
+    import handleRequest from '@reduxjs/waypoint-cloudflare/handler'
+    export default {
+      fetch(request) {
+        if (new URL(request.url).pathname === '/direct') return new Response('worker')
+        return handleRequest(request)
+      },
+    }
+    `,
+  )
+
+  config.plugins = [waypoint(), cloudflare({ name: 'server-test', entrypoint: 'worker.ts' })]
+  const server = await createServer(config)
+  try {
+    await server.listen()
+    const origin = new URL(server.resolvedUrls!.local[0]!).origin
+    expect(await (await fetch(origin + '/direct')).text()).toBe('worker')
+
+    const response = await fetch(origin)
+    expect(response.status).toBe(500)
+    expect(await response.text()).toContain('Cloudflare Workers cannot run Waypoint startup')
+
+    await writeFile(file, "export const fetch = () => new Response('server')")
+    await expect.poll(async () => (await fetch(origin)).text(), { timeout: 5000 }).toBe('server')
+  } finally {
+    await server.close()
+  }
+}, 30_000)
+
 test('Cloudflare rejects re-exported startup without evaluating the server entry', async () => {
   await writeFile(join(root, 'server.ts'), "export * from './monitor.server'")
   await writeFile(join(root, 'monitor.server.ts'), "throw new Error('executed'); export function startup() {}")

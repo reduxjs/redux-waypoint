@@ -69,7 +69,7 @@ export function resolveApplicationFiles(config: DiscoveryConfig, options: Waypoi
     return config.resolve.preserveSymlinks ? file : target
   }
 
-  const server = select('server', 'server', options.server)
+  const server = options.server === false ? undefined : select('server', 'server', options.server)
   const store = select('store', 'store', options.store)
   const middleware = select('middleware', 'middleware.server', options.middleware)
   const routeConfigFile =

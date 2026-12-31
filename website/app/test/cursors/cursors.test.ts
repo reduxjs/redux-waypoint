@@ -1,12 +1,12 @@
-import type { Cursor, ServerMessage } from '../../../shared/cursors'
+import type { Cursor, ServerMessage } from '../../cursors/protocol'
 
 import { configureStore } from '@reduxjs/toolkit'
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { idleMs } from '../../../shared/cursors'
 import { connect } from '../../components/cursors/connection'
 import { normalize, project } from '../../components/cursors/geometry'
 import { cursors, selectDemoIds, selectRemoteIds } from '../../components/cursors/slice'
+import { idleMs } from '../../cursors/protocol'
 
 function visitor(id: string): Cursor {
   return { id, emoji: '🧭', country: null, color: '#7952cd', x: 0, y: 0, active: false }

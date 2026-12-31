@@ -1,11 +1,11 @@
-import type { Emoji } from '../../../shared/cursors'
+import type { Emoji } from '../../cursors/protocol'
 import type { AppState } from '../../store'
 import type { Point } from './geometry'
 
 import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 
-import { emojis, isEmoji } from '../../../shared/cursors'
+import { emojis, isEmoji } from '../../cursors/protocol'
 import CursorOverlay from './CursorOverlay'
 
 const names: Record<Emoji, string> = {

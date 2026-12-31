@@ -5,10 +5,11 @@
   "scripts": {
     "build": "vite build --configLoader runner",
     "build:worker": "vite build --configLoader runner --mode cloudflare",
-    "dev": "node dev.ts",
+    "dev": "vite --configLoader runner",
     "start": "waypoint-server",
     "test:browser": "node --test test/blog.browser.ts test/cursors.browser.ts",
-    "typecheck": "tsc -b"
+    "test:worker": "node --test test/packaged.browser.ts",
+    "typecheck": "cf workers types && tsc -p tsconfig.worker.json && tsc -b"
   },
   "dependencies": {
     "@reduxjs/toolkit": "catalog:",
@@ -20,13 +21,16 @@
     "shiki": "catalog:"
   },
   "devDependencies": {
+    "@cloudflare/build-output-utils": "catalog:",
     "@reduxjs/waypoint-cloudflare": "workspace:*",
     "@reduxjs/waypoint-vite": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-rsc": "catalog:",
+    "cf": "catalog:",
     "markdown-it": "catalog:",
+    "miniflare": "catalog:",
     "playwright-core": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

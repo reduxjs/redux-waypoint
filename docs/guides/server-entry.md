@@ -14,7 +14,9 @@ which requests reach Waypoint. Both named exports are optional.
 Waypoint also recognizes `server.js`. Keep just one file, or choose a filename with
 `waypoint({ server: './src/host.ts' })` in `vite.config.ts`. The entry runs only on the server. For
 TypeScript, install `@reduxjs/waypoint-server` for the types and include the file in your
-[Node project](./typescript.md#server-and-browser-types).
+[Node project](./typescript.md#server-and-browser-types). For a
+[Cloudflare Worker](./deploying-to-cloudflare-workers.md#use-a-durable-object), use the Worker's
+generated types instead.
 
 ## Start background work
 
@@ -165,7 +167,8 @@ listener doesn't close existing sockets. Let the host call `listen()` and `close
   both exports. For a production build with `startup`, use `waypoint-server` instead of Vite
   preview. Vite middleware mode and its HTTPS server don't provide the required HTTP server for
   `startup`.
-- [Cloudflare Workers](./deploying-to-cloudflare-workers.md) support `fetch`. The adapter rejects
-  `startup` at build time. Initialize resources on demand in the Worker.
+- [Cloudflare Workers](./deploying-to-cloudflare-workers.md) run `fetch` in workerd during
+  development and in the deployed Worker. The adapter rejects `startup`. Initialize resources on
+  demand in the Worker.
 - [Custom Node servers](./deploying-to-node.md#use-an-existing-http-server) control their own
   lifecycle. Importing the built handler alone doesn't start background work.

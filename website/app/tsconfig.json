@@ -7,6 +7,6 @@
     "noUncheckedIndexedAccess": true
   },
   "include": ["components", "routes", "snippets", "*.ts", "test/cursors"],
-  "exclude": ["vite.config.ts", "routes.ts", "*.server.ts", "dev.ts"],
+  "exclude": ["vite.config.ts", "routes.ts", "*.server.ts", "server.ts", "cloudflare.config.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

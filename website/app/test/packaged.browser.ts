@@ -1,6 +1,6 @@
 import type { CloseEvent, MessageEvent } from 'miniflare'
 
-import type { ServerMessage } from '../../shared/cursors'
+import type { ServerMessage } from '../cursors/protocol'
 
 import { readBuildOutput } from '@cloudflare/build-output-utils'
 import { Miniflare, MiniflareWorkerConfigSchema, WebSocket } from 'miniflare'
@@ -15,7 +15,7 @@ const deployment = 'https://88a79edb-redux-waypoint.timdorr.workers.dev'
 
 /** Read the deployment manifest just as cf does, then give workerd the bytes of every packaged module. */
 async function packagedWorker() {
-  const { rootConfig, workers } = await readBuildOutput(join(import.meta.dirname, '../../app/dist'))
+  const { rootConfig, workers } = await readBuildOutput(join(import.meta.dirname, '../dist'))
   const { config, bundleDir, assetsDir } = workers.default
   const preview = rootConfig.buildContext.isPreview
   const { manifest } = config
@@ -23,7 +23,9 @@ async function packagedWorker() {
   assert.equal(config.name, 'redux-waypoint')
   assert.equal(config.env, undefined)
   assert.deepEqual(config.domains, preview ? undefined : ['waypoint.reduxjs.org'])
-  assert.deepEqual(config.exports?.CursorRoom, { type: 'durable-object', storage: 'sqlite' })
+  assert.deepEqual(config.exports, { CursorRoom: { type: 'durable-object', storage: 'sqlite' } })
+  assert.equal(config.compatibilityDate, '2026-12-08')
+  assert.deepEqual(config.compatibilityFlags, ['nodejs_compat'])
 
   const files = Object.entries(manifest.modules).map(([name, { type }]) => {
     const contents = readFileSync(join(bundleDir, name))
@@ -102,10 +104,16 @@ test('the packaged website serves Waypoint, static docs and the cursor room', { 
     assert.equal(Buffer.from(await starter.arrayBuffer()).toString('ascii', 0, 2), 'PK')
   }
 
-  const denied = await worker.dispatchFetch(origin + '/cursors/home', {
-    headers: { Upgrade: 'websocket', Origin: preview ? production : branch },
-  })
-  assert.equal(denied.status, 403)
+  const endpoint = origin + '/cursors/home'
+  for (const method of ['GET', 'POST']) {
+    const response = await worker.dispatchFetch(endpoint, { method, headers: { Origin: origin } })
+    assert.equal(response.status, 426)
+  }
+
+  for (const headers of [{ Upgrade: 'websocket' }, { Upgrade: 'websocket', Origin: preview ? production : branch }]) {
+    const response = await worker.dispatchFetch(endpoint, { headers })
+    assert.equal(response.status, 403)
+  }
 
   const first = await connect(worker, origin)
   assert.equal(first.snapshot.cursors.length, 1)

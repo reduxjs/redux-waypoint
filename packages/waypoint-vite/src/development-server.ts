@@ -1,6 +1,6 @@
 import type { Server } from '@reduxjs/waypoint-server'
 import type { FetchHandler, NodeHttp1Handler } from 'srvx'
-import type { DevEnvironment, Plugin, ResolvedConfig, ViteDevServer } from 'vite'
+import type { DevEnvironment, Plugin, ResolvedConfig, RunnableDevEnvironment, ViteDevServer } from 'vite'
 import type { ModuleRunner } from 'vite/module-runner'
 
 import type { BuildState } from './build-state'
@@ -27,11 +27,7 @@ function affectsServer(runner: ModuleRunner, entry: string, file: string) {
 }
 
 /** Use the same module runner as plugin-rsc's request handler so both see the same application resources. */
-function manageApplication(server: ViteDevServer, environment: DevEnvironment, file: string) {
-  if (!isRunnableDevEnvironment(environment)) {
-    throw new Error('The Waypoint server entry requires a runnable Vite rsc environment.')
-  }
-
+function manageApplication(server: ViteDevServer, environment: RunnableDevEnvironment, file: string) {
   const { httpServer } = server
   const { runner } = environment
   const requests = new Set<Promise<unknown>>()
@@ -183,6 +179,9 @@ export function developmentServer(readModules: (config: ResolvedConfig) => Build
       if (!file) return
 
       const rsc = server.environments.rsc!
+      // An adapter running RSC outside Node owns request dispatch and the server lifecycle.
+      if (!isRunnableDevEnvironment(rsc)) return
+
       const application = manageApplication(server, rsc, file)
       applications.set(rsc, application)
       return application.install

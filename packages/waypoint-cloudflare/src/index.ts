@@ -2,6 +2,7 @@ import type { Plugin, ViteBuilder } from 'vite'
 
 import type { WorkerConfig } from '../.artifacts/config/worker'
 
+import { cloudflare as workers } from '@cloudflare/vite-plugin'
 import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
@@ -21,18 +22,95 @@ export interface CloudflareOptions extends Omit<WorkerConfig, 'manifest' | 'comp
   compatibilityDate?: string
 }
 
-/** Package the finished Waypoint build for the Cloudflare CLI in the app's output directory. */
-export function cloudflare(options: CloudflareOptions): Plugin {
+const startupError =
+  'Cloudflare Workers cannot run Waypoint startup. Remove the startup export and initialize resources on demand in fetch, or use the Node server.'
+
+const rscEntry = 'virtual:waypoint/entry-rsc'
+const workerEntry = 'virtual:waypoint/cloudflare-worker'
+
+/** Run Waypoint in workerd during development and package the finished application for Workers. */
+export function cloudflare(options: CloudflareOptions): Plugin[] {
+  // A rename, deletion or transfer can leave a configuration record without a local class.
+  const classes = Object.entries(options.exports ?? {}).flatMap(([name, value]) =>
+    value.type === 'durable-object' && 'storage' in value ? [name] : [],
+  )
+
+  return [...development(options, classes), buildPlugin(options, classes)]
+}
+
+function runtime(options: CloudflareOptions) {
+  return {
+    name: options.name,
+    compatibilityDate: options.compatibilityDate ?? '2026-12-08',
+    compatibilityFlags: [...new Set(['nodejs_compat', ...(options.compatibilityFlags ?? [])])],
+    exports: options.exports,
+    env: options.env,
+  }
+}
+
+/** Cloudflare owns HTTP, WebSockets, HMR and shutdown. Both server graphs run in the same isolate. */
+function development(options: CloudflareOptions, classes: string[]): Plugin[] {
+  const plugins = workers({
+    viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
+    config: () => ({ worker: { ...runtime(options), entrypoint: workerEntry } }),
+    remoteBindings: false,
+    persistState: false,
+    inspectorPort: false,
+  })
+
+  const apply: Plugin['apply'] = (_, env) => env.command === 'serve' && !env.isPreview
+  return [
+    ...plugins.map((plugin) => ({ ...plugin, apply })),
+    {
+      name: 'waypoint:cloudflare-dev',
+      enforce: 'pre',
+      apply,
+      configEnvironment(name) {
+        // Prebundle the renderer with React. A mid-render optimizer reload otherwise splits hook state.
+        if (name === 'ssr') return { optimizeDeps: { include: ['react-dom/server', 'react-redux'] } }
+      },
+      applyToEnvironment: (environment) => environment.name === 'rsc',
+      resolveId(id) {
+        // Resolve custom entries here too. A file entry would start Vite's dependency scan before
+        // the handler can load the virtual RSC graph in workerd.
+        if (id === workerEntry && options.entrypoint) {
+          return this.resolve(resolve(this.environment.config.root, options.entrypoint))
+        }
+
+        if (id === workerEntry || id === handlerImport) return '\0' + id
+      },
+      load(id) {
+        if (id === '\0' + workerEntry) return generateWorker(handlerImport, rscEntry, classes)
+        if (id !== '\0' + handlerImport) return
+
+        // Throw on dispatch so Vite can finish setting up workerd, accept a fix over HMR and close cleanly.
+        return `import * as entry from '${rscEntry}'
+
+export default function handleRequest(request) {
+  if ('startup' in entry) throw new Error(${JSON.stringify(startupError)})
+  return entry.default(request)
+}
+`
+      },
+    },
+  ]
+}
+
+function buildPlugin(options: CloudflareOptions, classes: string[]): Plugin {
+  let classModule: string | undefined
+
   return {
     name: 'waypoint:cloudflare',
     apply: 'build',
     config(config) {
-      if (!options.entrypoint) return
+      const rsc = { build: { rolldownOptions: { external: [/^cloudflare:/] } } }
+      if (!options.entrypoint) return { environments: { rsc } }
 
       // Compile the Worker separately so its runtime imports and exports never enter the React graphs.
       const outDir = config.build?.outDir ?? 'dist'
       return {
         environments: {
+          rsc,
           cloudflare: {
             consumer: 'server',
             resolve: { noExternal: true, conditions: ['workerd', 'worker', 'module', 'browser'] },
@@ -58,15 +136,29 @@ export function cloudflare(options: CloudflareOptions): Plugin {
         },
       }
     },
-    generateBundle(_options, bundle) {
-      if (this.environment.name !== 'rsc') return
+    // plugin-rsc strips exports during its initial, in-memory scan. Check only the finished entries.
+    writeBundle(_options, bundle) {
+      const environment = this.environment.name
+      if (environment !== 'rsc' && environment !== 'cloudflare') return
 
-      // Inspect resolved exports so re-exports work without evaluating the Node application during a build.
+      // Use Rolldown's resolved exports so re-exports work without executing application code.
       for (const entry of Object.values(bundle)) {
-        if (entry.type === 'chunk' && entry.isEntry && entry.name === 'index' && entry.exports.includes('startup')) {
-          this.error(
-            'Cloudflare Workers cannot run Waypoint startup. Remove the startup export and initialize resources on demand in fetch, or use the Node server.',
-          )
+        if (entry.type !== 'chunk' || !entry.isEntry) continue
+        if (environment === 'rsc') {
+          if (entry.name !== 'index') continue
+          if (entry.exports.includes('startup')) this.error(startupError)
+          if (options.entrypoint) continue
+
+          // The portable Node entry exposes only default and startup. Link classes to the same RSC module.
+          classModule = './rsc/' + entry.fileName
+        }
+
+        for (const name of classes) {
+          if (!entry.exports.includes(name) || name === 'default') {
+            this.error(
+              `Missing Durable Object "${name}". Export it from ${options.entrypoint ?? 'the Waypoint server entry'}.`,
+            )
+          }
         }
       }
     },
@@ -74,14 +166,21 @@ export function cloudflare(options: CloudflareOptions): Plugin {
       // Wait for plugin-rsc to finish all three environments, including the final SSR pass.
       order: 'post',
       async handler(builder) {
-        await packageWorker(builder, options)
+        await packageWorker(builder, options, classModule, classes)
       },
     },
   }
 }
 
-// Workers passes bindings and an execution context after the request. Waypoint only needs the request.
-const entry = `import handleRequest from './server.mjs'
+/** Only configured classes are Worker exports. Pass just the request and preserve native upgrade responses. */
+function generateWorker(handler: string, classModule: string | undefined, classes: string[]) {
+  if (classes.length && !classModule) {
+    throw new Error('Could not locate the built Waypoint server entry for Durable Objects.')
+  }
+
+  const names = classes.map((name) => JSON.stringify(name)).join(', ')
+  return `import handleRequest from ${JSON.stringify(handler)}
+${names ? `export { ${names} } from ${JSON.stringify(classModule)}` : ''}
 
 export default {
   fetch(request) {
@@ -89,9 +188,15 @@ export default {
   },
 }
 `
+}
 
 /** Write Cloudflare Build Output v1. Preserve Vite's relative imports and lazy chunks. */
-async function packageWorker(builder: ViteBuilder, options: CloudflareOptions) {
+async function packageWorker(
+  builder: ViteBuilder,
+  options: CloudflareOptions,
+  classModule: string | undefined,
+  classes: string[],
+) {
   const { root, build } = builder.config
   const { entrypoint, preview = false, staticAssets, ...settings } = options
   const dist = resolve(root, build.outDir)
@@ -107,7 +212,7 @@ async function packageWorker(builder: ViteBuilder, options: CloudflareOptions) {
   if (entrypoint) {
     await builder.build(builder.environments.cloudflare!)
   } else {
-    await writeFile(join(bundle, 'worker.mjs'), entry)
+    await writeFile(join(bundle, 'worker.mjs'), generateWorker('./server.mjs', classModule, classes))
   }
 
   // The CLI discovers external source maps alongside their JavaScript modules in the private bundle.
@@ -130,8 +235,7 @@ async function packageWorker(builder: ViteBuilder, options: CloudflareOptions) {
 
   const config = {
     ...settings,
-    compatibilityDate: settings.compatibilityDate ?? '2026-12-08',
-    compatibilityFlags: [...new Set(['nodejs_compat', ...(settings.compatibilityFlags ?? [])])],
+    ...runtime(options),
     domains: preview ? undefined : settings.domains,
     workersDev: settings.workersDev ?? !settings.domains?.length,
     assets: { htmlHandling: 'auto-trailing-slash', notFoundHandling: 'none', ...settings.assets },

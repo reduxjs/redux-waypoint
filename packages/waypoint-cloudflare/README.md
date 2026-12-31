@@ -22,10 +22,22 @@ under `.cloudflare/output/v1/` in the build directory. The Worker imports the ex
 and keeps Vite's module boundaries. Only the client directory and explicitly mounted static directories
 are served as public files. Requests without a matching asset reach Waypoint.
 
-## Custom Worker entry point
+## Use a Durable Object from server.ts
 
-Set `entrypoint` to a module relative to the Vite root. For example, this Worker handles
-`/count` itself and lets Waypoint handle the rest of the application.
+The [Waypoint website](../../website/app/server.ts) sends WebSocket upgrades to a
+[room](../../website/app/cursors/room.server.ts) and delegates all other requests to Waypoint.
+For a smaller example, add a counter at `/count` to an existing Waypoint app.
+
+Share the Worker settings between Vite and Cloudflare's type generator.
+
+```ts
+// worker.config.ts
+export const worker = {
+  name: 'my-waypoint-app',
+  compatibilityDate: '2026-12-08',
+  exports: { Counter: { type: 'durable-object', storage: 'sqlite' } },
+} as const
+```
 
 ```ts
 // vite.config.ts
@@ -33,22 +45,18 @@ import { cloudflare } from '@reduxjs/waypoint-cloudflare'
 import { waypoint } from '@reduxjs/waypoint-vite'
 import { defineConfig } from 'vite'
 
+import { worker } from './worker.config'
+
 export default defineConfig({
-  plugins: [
-    waypoint(),
-    cloudflare({
-      name: 'my-waypoint-app',
-      entrypoint: 'worker.ts',
-      exports: { Counter: { type: 'durable-object', storage: 'sqlite' } },
-    }),
-  ],
+  plugins: [waypoint(), cloudflare(worker)],
 })
 ```
 
 ```ts
-// worker.ts
-import handleRequest from '@reduxjs/waypoint-cloudflare/handler'
-import { DurableObject } from 'cloudflare:workers'
+// server.ts
+import type { Server } from '@reduxjs/waypoint-server'
+
+import { DurableObject, exports as ctx } from 'cloudflare:workers'
 
 export class Counter extends DurableObject {
   async fetch() {
@@ -57,6 +65,78 @@ export class Counter extends DurableObject {
     return Response.json({ count })
   }
 }
+
+export const fetch: Server.Fetch = (request, waypoint) => {
+  if (new URL(request.url).pathname === '/count') {
+    return ctx.Counter.getByName('visits').fetch(request)
+  }
+
+  return waypoint(request)
+}
+```
+
+Run `pnpm exec vite` and refresh `/count` twice. The same local object answers both requests.
+Cloudflare's Vite plugin runs RSC and SSR in one local Worker, handles upgrades and hot reload,
+and discards local state when you stop Vite. Remote bindings are disabled. Use `fetch` for request
+handling. Workers cannot run the Node `startup` hook.
+
+The adapter re-exports the Durable Object classes named in `exports` from the Waypoint server entry.
+You can also re-export a class from another module there. A missing export fails the build.
+An app that also targets Node can use `waypoint({ server: false })` without the Cloudflare plugin
+for its Node build to skip the Worker-specific entry.
+
+### Generate Worker types
+
+Install `cf` and `@reduxjs/waypoint-server` in the app for their types. Point the
+[Cloudflare configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/)
+at the same server module so TypeScript knows about `ctx.Counter`.
+
+```ts
+// cloudflare.config.ts
+import { defineConfig } from 'cf/config'
+
+import * as entrypoint from './server.ts' with { type: 'cf-worker' }
+import { worker } from './worker.config.ts'
+
+export default defineConfig({ worker: { ...worker, entrypoint } })
+```
+
+Keep the generated globals in a separate TypeScript project. Exclude `server.ts` and
+`cloudflare.config.ts` from the browser and Node projects. Put this in `tsconfig.worker.json`.
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": [],
+    "strict": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": ["server.ts", "cloudflare.config.ts", ".cloudflare/types"]
+}
+```
+
+Vite generates the types on startup. With the server stopped, run
+`pnpm exec cf workers types` followed by `pnpm exec tsc -p tsconfig.worker.json`.
+Ignore `.cloudflare/` in Git.
+
+## Custom Worker entry point
+
+If you need control over the Worker's default export, set `entrypoint: 'worker.ts'` in
+`cloudflare({ ...worker, entrypoint: 'worker.ts' })`. The path is relative to the Vite root.
+Export configured classes from that module and point Cloudflare type generation at it.
+For example, move `Counter` to `counter.ts` and replace the server hook above with this entry.
+
+```ts
+// worker.ts
+import handleRequest from '@reduxjs/waypoint-cloudflare/handler'
+
+export { Counter } from './counter'
 
 export default {
   fetch(request, _env, ctx) {
@@ -69,21 +149,15 @@ export default {
 } satisfies ExportedHandler
 ```
 
-Vite compiles the module in the `cloudflare` environment, keeps named exports and leaves
-`cloudflare:` imports for the Workers runtime. The adapter links the default import from
-`@reduxjs/waypoint-cloudflare/handler` to the built Waypoint Fetch handler. Call it with
-only the request. This import is available in a Worker build. The regular Waypoint dev
-server and standalone Node server run the application directly.
+The adapter links `@reduxjs/waypoint-cloudflare/handler` to the Waypoint handler in Vite
+development and in the built Worker. Pass only the request. The production build compiles
+the custom module in the `cloudflare` environment and preserves its named exports.
 
-The class needs both a JavaScript export and a declaration in `exports`. For editor types,
-use [Cloudflare's type generation](https://developers.cloudflare.com/cf/projects/cloudflare-config/)
-with the same entry module and export declarations. The [website](../../website/cursors/cloudflare.config.ts)
-shares those declarations with Vite.
-
-### Worker Previews
+## Worker Previews
 
 Build with `preview: true` and run `cf previews deploy --prebuilt --preview-name <name>`
-from the output directory. Use the same `exports` in both builds. With `ctx.exports.Counter`,
+from the output directory. Use the same `exports` in both builds. The imported `exports`
+and the execution context's `ctx.exports` both refer to the current Worker's classes.
 Cloudflare [allocates an isolated namespace for each Preview](https://developers.cloudflare.com/workers/previews/resources/).
 A named Durable Object binding to the production Worker would access production data.
 
@@ -116,8 +190,3 @@ For stack traces that point to your original files, set `build.sourcemap: true` 
 `rsc` and `ssr` environments and in `cloudflare` when using a custom entry. The adapter copies external `.js.map` and `.mjs.map` files alongside
 the server modules in the Worker bundle. The Cloudflare CLI uploads them with `cf deploy --prebuilt`.
 Keep source maps off in the client environment unless you want them in the public assets.
-
-## Runtime
-
-Use APIs available in the Workers runtime. Cloudflare applies the Worker configuration when you deploy. See the [Waypoint website](../../website/app/vite.config.ts)
-for an app that enables the adapter only in Cloudflare mode.
