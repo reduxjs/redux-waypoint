@@ -13,6 +13,8 @@ export type WaypointOptions = {
    * from the same factory used here.
    */
   store?: string
+  /** Name the server-only application entry, relative to the Vite root. Defaults to server.ts or server.js. */
+  server?: string
   /** Discover managed components in this Vite-root-relative directory (default: components/). */
   componentsDir?: string
   /**

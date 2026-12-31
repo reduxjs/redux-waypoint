@@ -30,6 +30,7 @@ function configure(options: WaypointOptions = {}) {
 
 test.each([
   ['store', 'store', 'app.ts'],
+  ['server', 'server', 'custom.ts'],
   ['middleware', 'middleware.server', 'app.server.js'],
 ] as const)('a %s override chooses one filename even if both defaults exist', async (option, basename, override) => {
   await writeFile(join(root, basename + '.js'), '')

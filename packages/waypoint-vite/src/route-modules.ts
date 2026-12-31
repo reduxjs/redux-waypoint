@@ -191,8 +191,9 @@ function clientImports(readModules: ReadBuildModules): Plugin {
         resolveId: resolveClientImports(true),
 
         load(id) {
-          const { file } = parseModuleId(id)
-          if (isServerModule(file) || readModules(config).apiIds.has(normalizePath(file))) {
+          const { file } = parseModuleId(normalizePath(id))
+          const { apiIds, serverFiles } = readModules(config)
+          if (isServerModule(file) || apiIds.has(file) || serverFiles.has(file)) {
             this.error(`Server-only module imported in the client environment: ${file}`)
           }
         },
@@ -247,12 +248,16 @@ function moduleBoundaries(readModules: ReadBuildModules): Plugin {
     /** Check the request before Vite can serve a server-only file or treat the source as an asset. */
     load(id) {
       const { file, isComponentData, isAsset } = parseModuleId(id)
-      const { splitModules, apiIds, components, componentsDir, routesDir } = readModules(
+      const { splitModules, apiIds, components, componentsDir, routesDir, serverFiles } = readModules(
         this.environment.getTopLevelConfig(),
       )
       const environment = this.environment.name
       const isRsc = environment === 'rsc'
       const isDevClientGraph = !isRsc && this.environment.mode === 'dev'
+
+      if (serverFiles.has(file) && (!isRsc || isAsset)) {
+        this.error(`Waypoint server entry "${file}" can only be imported as a server module in the rsc environment.`)
+      }
 
       if (!isRsc && apiIds.has(file)) {
         this.error(`Server-only API route imported in the ${environment} environment: ${file}`)

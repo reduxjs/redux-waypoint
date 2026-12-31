@@ -72,6 +72,7 @@ for (const example of examples) {
         plugins: routeModules(() => ({
           splitModules: new Set([file]),
           apiIds: new Set(),
+          serverFiles: new Set<string>(),
           middlewareIds: new Set(),
           components,
           componentsDir: { path: root, physical: root },

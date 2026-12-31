@@ -10,6 +10,7 @@ import { discoverApplication } from './application-discovery'
 import { generateEntries } from './application-entries'
 
 export interface BuildModules {
+  readonly serverFiles: ReadonlySet<string>
   readonly splitModules: ReadonlySet<string>
   readonly apiIds: ReadonlySet<string>
   readonly middlewareIds: ReadonlySet<string>
@@ -52,7 +53,7 @@ export async function discoverBuildState(
   const entrySources = generateEntries(application, runtimeRoutes, routeFiles, components)
 
   const { apiIds, middlewareIds } = routeFiles
-  return { ...discovery, splitModules, apiIds, middlewareIds, entrySources }
+  return { ...discovery, serverFiles: application.serverFiles, splitModules, apiIds, middlewareIds, entrySources }
 }
 
 /** Keep the running graphs for ordinary HMR edits. Restart when bindings or discovery paths change. */

@@ -12,7 +12,9 @@ import { containsPath, physicalPath } from './route-paths'
 export function resolveApplicationFiles(config: DiscoveryConfig, options: WaypointOptions) {
   const candidates = new Set<string>()
 
-  function select(option: 'store' | 'middleware' | 'routes', basename: string, override?: string) {
+  const serverFiles = new Set<string>()
+
+  function select(option: 'store' | 'middleware' | 'routes' | 'server', basename: string, override?: string) {
     if (override !== undefined && (typeof override !== 'string' || !override.trim() || /[?#\0]/.test(override))) {
       throw new Error(`Expected a ${option} module filename in the Waypoint configuration.`)
     }
@@ -57,14 +59,21 @@ export function resolveApplicationFiles(config: DiscoveryConfig, options: Waypoi
       throw new Error(`Waypoint store module "${file}" must be shared with the browser.`)
     }
 
+    if (option === 'server') {
+      // Protect both spellings even when the application preserves symlinks.
+      serverFiles.add(file)
+      serverFiles.add(target)
+    }
+
     candidates.add(target)
     return config.resolve.preserveSymlinks ? file : target
   }
 
+  const server = select('server', 'server', options.server)
   const store = select('store', 'store', options.store)
   const middleware = select('middleware', 'middleware.server', options.middleware)
   const routeConfigFile =
     options.routes === undefined && options.routesDir === undefined ? select('routes', 'routes') : undefined
 
-  return { store, middleware, routeConfigFile, candidates }
+  return { server, serverFiles, store, middleware, routeConfigFile, candidates }
 }

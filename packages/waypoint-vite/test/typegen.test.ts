@@ -42,6 +42,7 @@ test.each(['routes.ts', 'routes.js'])(
   'evaluates %s once with resolved aliases and groups repeated mounts',
   async (file) => {
     const record = join(root, 'runs.txt')
+    await write('server.ts', "throw new Error('executed server entry')")
     await write('pages/detail.server.tsx', "throw new Error('executed route')\nexport const routeId = 'item-detail'")
     await write('routes/index.tsx', "export const routeId = 'ignored'")
     await write(
