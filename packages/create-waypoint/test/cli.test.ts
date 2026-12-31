@@ -62,7 +62,14 @@ test('creates an installable Minimal project in an empty directory with spaces w
 
   const dependencies = { ...app.dependencies, ...app.devDependencies }
   expect(dependencies).not.toHaveProperty(pkg.name)
-  for (const range of Object.values<string>(dependencies)) expect(valid(range)).toBeTruthy()
+
+  // The Toolkit preview is pinned to a tarball in the catalog until 2.18 ships.
+  const { catalog } = parse(readFileSync(new URL('../../../pnpm-workspace.yaml', import.meta.url), 'utf8'))
+  expect(dependencies['@reduxjs/toolkit']).toBe(catalog['@reduxjs/toolkit'])
+
+  for (const [name, range] of Object.entries<string>(dependencies)) {
+    if (name !== '@reduxjs/toolkit') expect(valid(range)).toBeTruthy()
+  }
   for (const name of ['waypoint', 'waypoint-vite', 'waypoint-server']) {
     expect(dependencies['@reduxjs/' + name]).toBe(pkg.version)
   }
