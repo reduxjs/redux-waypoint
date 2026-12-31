@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, onTestFinished, test } from 'vitest'
@@ -111,4 +111,58 @@ test('serves built client files before document routes and keeps server bundles 
     server.close()
     await closed
   }
+})
+
+test('starts each server before listening and waits for cleanup once, even without traffic', async () => {
+  const root = await applicationRoot(`
+    import { appendFileSync } from 'node:fs'
+    import { setTimeout } from 'node:timers/promises'
+
+    const record = event => appendFileSync(new URL('./events', import.meta.url), event + '\\n')
+    export async function startup({ server, signal }) {
+      if (server.listening) throw new Error('already listening')
+      signal.addEventListener('abort', () => record('abort'))
+      await setTimeout(10)
+      record('ready')
+      return async () => {
+        await setTimeout(10)
+        record('cleanup')
+      }
+    }
+
+    export default () => new Response()
+  `)
+  const events = () => readFile(join(root, 'dist/events'), 'utf8')
+  const first = await createWaypointServer(root)
+  expect(await events()).toBe('ready\n')
+  const second = await createWaypointServer(root)
+
+  await Promise.all([first[Symbol.asyncDispose](), first[Symbol.asyncDispose]()])
+  expect(await events()).toBe('ready\nready\nabort\ncleanup\n')
+  await second[Symbol.asyncDispose]()
+  expect(await events()).toBe('ready\nready\nabort\ncleanup\nabort\ncleanup\n')
+})
+
+test('aborts partially initialized work and rejects startup before listening', async () => {
+  const root = await applicationRoot(`
+    import { writeFileSync } from 'node:fs'
+
+    export async function startup({ server, signal }) {
+      signal.addEventListener('abort', () => writeFileSync(new URL('./aborted', import.meta.url), String(server.listening)))
+      throw new Error('cannot connect')
+    }
+
+    export default () => new Response()
+  `)
+
+  await expect(createWaypointServer(root)).rejects.toThrow('cannot connect')
+  expect(await readFile(join(root, 'dist/aborted'), 'utf8')).toBe('false')
+})
+
+test.each([
+  ['42', /startup as a function/],
+  ['() => true', /cleanup function/],
+] as const)('identifies an invalid startup hook or result for %s', async (startup, error) => {
+  const root = await applicationRoot(`export const startup = ${startup}; export default () => new Response()`)
+  await expect(createWaypointServer(root)).rejects.toThrow(error)
 })

@@ -73,7 +73,22 @@ test('the packed server serves a built application outside its installation', as
 
     await writeFile(
       join(application, 'dist/server.mjs'),
-      `export default request => {
+      `import { appendFileSync } from 'node:fs'
+      import { setTimeout } from 'node:timers/promises'
+
+      export async function startup({ signal }) {
+        const record = event => appendFileSync('events', event + '\\n')
+        signal.addEventListener('abort', () => record('abort'))
+        await setTimeout(10)
+        record('ready')
+        return async () => {
+          if (process.env.STUCK_CLEANUP) await new Promise(() => {})
+          await setTimeout(10)
+          record('cleanup')
+        }
+      }
+
+      export default request => {
         const path = new URL(request.url).pathname
         if (path === '/echo') return new Response(request.body)
         if (path === '/pending') return new Response(new ReadableStream())
@@ -150,7 +165,10 @@ test('the packed server serves a built application outside its installation', as
         `${signal} closes the listener and drains an active stream`,
         { skip: process.platform === 'win32' },
         async () => {
+          const events = join(application, 'events')
+          await writeFile(events, '')
           await withWaypointServer(manifest, application, async (origin, child) => {
+            assert.equal(await readFile(events, 'utf8'), 'ready\n')
             const timeout = AbortSignal.timeout(10_000)
             const upload = request(new URL('/echo', origin), { method: 'POST', signal: timeout })
             const receiving = once(upload, 'response', { signal: timeout })
@@ -162,16 +180,31 @@ test('the packed server serves a built application outside its installation', as
             const finishUpload = async () => {
               child.kill(signal)
               await waitForListenerClose(origin)
+              assert.equal(await readFile(events, 'utf8'), 'ready\nabort\n')
               upload.end(' and after')
             }
 
             const [contents, status] = await Promise.all([body, exited, finishUpload()])
             assert.equal(contents, 'before and after')
             assert.deepEqual(status, [0, null])
+            assert.equal(await readFile(events, 'utf8'), 'ready\nabort\ncleanup\n')
           })
         },
       )
     }
+
+    await t.test('cleanup shares the shutdown deadline', { skip: process.platform === 'win32' }, async () => {
+      await withWaypointServer(
+        manifest,
+        application,
+        async (_origin, child) => {
+          const exited = once(child, 'exit', { signal: AbortSignal.timeout(10_000) })
+          child.kill('SIGTERM')
+          assert.deepEqual(await exited, [1, null])
+        },
+        { STUCK_CLEANUP: '1' },
+      )
+    })
 
     await t.test(
       'the shutdown deadline ends a stream that never finishes',
