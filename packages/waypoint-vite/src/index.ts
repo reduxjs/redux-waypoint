@@ -3,6 +3,7 @@ import type { PluginOption } from 'vite'
 
 import { applicationEntries } from './application'
 import { clientReferences } from './client-references'
+import { developmentServer } from './development-server'
 import { routeModules } from './route-modules'
 import { rscPlugins } from './rsc-css'
 
@@ -13,6 +14,8 @@ export type WaypointOptions = {
    * from the same factory used here.
    */
   store?: string
+  /** Name the server-only application entry, relative to the Vite root. Defaults to server.ts or server.js. */
+  server?: string
   /** Discover managed components in this Vite-root-relative directory (default: components/). */
   componentsDir?: string
   /**
@@ -56,6 +59,7 @@ export function waypoint(options: WaypointOptions = {}): PluginOption[] {
 
   return [
     application.plugin,
+    developmentServer(application.stateFor),
     ...routeModules(application.stateFor),
     clientReferences(application.stateFor),
     ...rscPlugins(application.stateFor),

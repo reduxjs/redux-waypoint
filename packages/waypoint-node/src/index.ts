@@ -1,6 +1,7 @@
 import type { IncomingHttpHeaders, IncomingMessage, RequestListener, ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 
+import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { TLSSocket } from 'node:tls'
 
@@ -95,7 +96,9 @@ async function writeResponse(request: Request, response: Response, outgoing: Ser
   }
 
   outgoing.flushHeaders()
-  await pipeline(response.body, outgoing, { signal: request.signal })
+  // Node 24 consumes a Web stream as an async iterable. Give pipeline a Node stream
+  // so destruction cancels a pending read and waits for the body's cancel promise.
+  await pipeline(Readable.fromWeb(response.body), outgoing, { signal: request.signal })
 }
 
 /** Adapt a Fetch handler to a listener for Node's HTTP or HTTPS servers. Both bodies stream with backpressure. */

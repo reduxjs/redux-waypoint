@@ -288,6 +288,9 @@ catalogs:
     sigstore:
       specifier: 5.0.3
       version: 5.0.3
+    srvx:
+      specifier: ^1.0.8
+      version: 1.0.8
     starlight-links-validator:
       specifier: 0.27.2
       version: 0.27.2
@@ -946,6 +949,9 @@ importers:
       rsc-html-stream:
         specifier: 'catalog:'
         version: 0.0.8
+      srvx:
+        specifier: 'catalog:'
+        version: 1.0.8
     devDependencies:
       '@reduxjs/toolkit':
         specifier: 'catalog:'

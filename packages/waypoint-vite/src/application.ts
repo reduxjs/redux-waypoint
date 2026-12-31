@@ -303,10 +303,10 @@ export function applicationEntries(options: WaypointOptions) {
         deps.entries = Array.isArray(configured) ? [...configured, storeEntry] : [configured, storeEntry]
       }
 
-      // Forward preflights only when application middleware can answer them, preserving explicit CORS policies.
+      // Let application hooks answer preflights, preserving explicit CORS policies.
       if (
         resolved.command === 'serve' &&
-        modules.middleware &&
+        (modules.middleware || modules.server) &&
         defaultCors in resolved &&
         resolved[defaultCors] === true &&
         typeof resolved.server.cors === 'object'
@@ -336,7 +336,7 @@ export function applicationEntries(options: WaypointOptions) {
       if (this.environment.name !== 'rsc') return
 
       const entry = Object.values(bundle).find((item) => item.type === 'chunk' && item.isEntry && item.name === 'index')
-      if (!entry || !result.dir) this.error('Could not locate the built Waypoint request handler.')
+      if (entry?.type !== 'chunk' || !result.dir) this.error('Could not locate the built Waypoint request handler.')
 
       // The standalone server opens this portable Fetch entry. plugin-rsc owns the
       // layout and relative imports of the actual environment bundles underneath it.
@@ -344,9 +344,14 @@ export function applicationEntries(options: WaypointOptions) {
       const outputDirectory = resolve(config.root, config.build.outDir)
       const entryPath = normalizePath(relative(outputDirectory, join(result.dir, entry.fileName)))
 
+      const exports = entry.exports.includes('startup') ? 'default, startup' : 'default'
+
       await mkdir(outputDirectory, { recursive: true })
       await Promise.all([
-        writeFile(join(outputDirectory, 'server.mjs'), `export { default } from ${JSON.stringify('./' + entryPath)}\n`),
+        writeFile(
+          join(outputDirectory, 'server.mjs'),
+          `export { ${exports} } from ${JSON.stringify('./' + entryPath)}\n`,
+        ),
         writeFile(join(outputDirectory, 'package.json'), '{"type":"module"}\n'),
       ])
     },

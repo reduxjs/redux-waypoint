@@ -1,47 +1,22 @@
-import type { Server } from 'node:http'
+import type { Server as HttpServer } from 'node:http'
 
-import { createNodeHandler } from '@reduxjs/waypoint-node'
-import { statSync } from 'node:fs'
-import { createServer } from 'node:http'
-import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { startServer } from './server'
 
-import { withClientAssets } from './client-assets'
+/** Named exports of an application's server.ts or server.js entry. */
+export declare namespace Server {
+  /** Run once before listening. Return cleanup to release shared resources after requests drain. */
+  type Startup = (context: { signal: AbortSignal; server: HttpServer }) => void | Cleanup | Promise<void | Cleanup>
 
-type ApplicationBundle = { default?: Parameters<typeof createNodeHandler>[0] }
+  /** Answer a request directly or pass it to Waypoint to run middleware and route handling. */
+  type Fetch = (request: Request, waypoint: (request: Request) => Promise<Response>) => Response | Promise<Response>
+}
+
+type Cleanup = () => void | Promise<void>
 
 /**
- * Load an application's built Fetch handler and return an HTTP server ready for listen().
- * The caller owns the server's address and lifetime. By default the application root is the
- * current working directory, and the build directory is `dist` relative to that root.
+ * Load the application and await startup before returning an HTTP server ready for listen().
+ * The caller owns the address and lifetime. Use close(callback) or await async disposal to wait for cleanup.
  */
-export async function createWaypointServer(rootDirectory = process.cwd(), outDir = 'dist'): Promise<Server> {
-  const buildDirectory = resolve(rootDirectory, outDir)
-  const bundlePath = resolve(buildDirectory, 'server.mjs')
-
-  if (!statSync(bundlePath, { throwIfNoEntry: false })?.isFile()) {
-    throw new Error(
-      `Expected an application bundle at "${bundlePath}". Build the application before starting its server.`,
-    )
-  }
-
-  const bundle: ApplicationBundle = await import(pathToFileURL(bundlePath).href)
-
-  if (typeof bundle.default !== 'function') {
-    throw new TypeError(`The application bundle "${bundlePath}" must default-export a request handler.`)
-  }
-
-  const handle = await withClientAssets(resolve(buildDirectory, 'client'), bundle.default)
-  const listener = createNodeHandler(handle)
-  const server = createServer((request, response) => {
-    // close() stops new connections. An existing connection can still pipeline a request while its first one drains.
-    if (!server.listening) {
-      response.writeHead(503, { Connection: 'close' }).end()
-      return
-    }
-
-    listener(request, response)
-  })
-
-  return server
+export function createWaypointServer(rootDirectory = process.cwd(), outDir = 'dist'): Promise<HttpServer> {
+  return startServer(new AbortController(), rootDirectory, outDir)
 }

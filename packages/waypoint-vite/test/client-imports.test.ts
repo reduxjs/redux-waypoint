@@ -13,6 +13,7 @@ function clientPlugins(root: string, apiIds = new Set<string>()) {
   const modules = {
     splitModules: new Set<string>(),
     apiIds,
+    serverFiles: new Set<string>(),
     middlewareIds: new Set<string>(),
     components: new Map(),
     componentsDir: { path, physical: path },

@@ -49,13 +49,35 @@ const flightHandler = JSON.stringify(runtimeModulePath('rsc/flight-handler.tsx')
  * Apps with API routes defer the whole page graph until the first page request. Importing one entry keeps all
  * the page imports parallel and lets Vite share modules between API and page requests.
  */
-function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, storeImport: string, middlewareImport: string) {
+function rscEntry(
+  routes: RouteManifest,
+  files: ResolvedRouteFiles,
+  storeImport: string,
+  middlewareImport: string,
+  server: string | undefined,
+) {
   const imports = [
     "import { createRequestHandler } from '@reduxjs/waypoint/internal/server'",
     `import { pageResponse } from ${flightHandler}`,
     storeImport,
     middlewareImport,
   ]
+
+  // Let the bundler resolve optional exports, including re-exports, without executing application code.
+  if (server) {
+    imports.push(
+      `export * from ${JSON.stringify(server)}`,
+      `import * as hooks from ${JSON.stringify(server)}`,
+      "const handle = Reflect.get(hooks, 'fetch')",
+      "if ('fetch' in hooks && typeof handle !== 'function') {",
+      "  throw new TypeError('Export fetch as a function from the server entry.')",
+      '}',
+    )
+
+    // A page edit must not clear the runner's entire module cache underneath a live startup hook.
+    imports.push('if (import.meta.hot) import.meta.hot.accept()')
+  }
+
   const modules: string[] = []
   const ancestors: string[] = []
 
@@ -88,10 +110,13 @@ function rscEntry(routes: RouteManifest, files: ResolvedRouteFiles, storeImport:
   return [
     ...imports,
     `const routes = ${JSON.stringify(routes)}`,
-    'export default createRequestHandler({',
+    'const waypoint = createRequestHandler({',
     '  routes, createStore, middleware, reportError, pageResponse,',
     ...bindings,
     '})',
+    server
+      ? 'export default handle ? async request => handle(request, waypoint) : waypoint'
+      : 'export default waypoint',
   ].join('\n')
 }
 
@@ -161,7 +186,7 @@ function browserEntry(storeImport: string) {
 
 /** Generate all entries from the same validated manifest and store import. */
 export function generateEntries(
-  modules: { store: string | undefined; middleware: string | undefined },
+  modules: { server: string | undefined; store: string | undefined; middleware: string | undefined },
   routes: RouteManifest,
   files: ResolvedRouteFiles,
   components: ReadonlyMap<string, ComponentFile>,
@@ -170,7 +195,7 @@ export function generateEntries(
   const middlewareImport = generateMiddlewareImport(modules.middleware)
 
   return new Map([
-    ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport)],
+    ['\0' + entries.rsc, rscEntry(routes, files, storeImport, middlewareImport, modules.server)],
     ['\0' + pagesId, pageEntry(files, components)],
     ['\0' + ssrInput.render, ssrEntry(storeImport)],
     ['\0' + entries.client, browserEntry(storeImport)],

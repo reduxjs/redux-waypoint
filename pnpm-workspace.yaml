@@ -44,6 +44,7 @@ catalog:
   semver: 7.8.6
   shiki: 4.6.1
   sigstore: 5.0.3
+  srvx: ^1.0.8
   starlight-links-validator: 0.27.2
   tsdown: 0.23.7
   typescript: 7.0.2
