@@ -38,16 +38,20 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
   let controller: AbortController | undefined
   let cleanup: Awaited<ReturnType<Server.Startup>>
   let ready = Promise.resolve()
+  let revision = 0
   let closed = false
 
-  async function start() {
-    if (closed) return
+  async function start(version: number) {
+    if (closed || version !== revision) return
 
     const entry = await runner.import<{ startup?: Server.Startup; fetch?: Server.Fetch }>(file)
+    // An edit during import can't abort a hook that doesn't have a controller yet.
+    if (closed || version !== revision) return
+
     if ('fetch' in entry && typeof entry.fetch !== 'function') {
       throw new TypeError(`Export fetch as a function from "${file}".`)
     }
-    if (closed || !('startup' in entry)) return
+    if (!('startup' in entry)) return
     if (typeof entry.startup !== 'function') throw new TypeError(`Export startup as a function from "${file}".`)
     if (!(httpServer instanceof HttpServer)) {
       throw new Error(
@@ -73,6 +77,7 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
     controller?.abort()
     await Promise.all(requests)
     const release = cleanup
+    controller = undefined
     cleanup = undefined
     await release?.()
   }
@@ -82,7 +87,7 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
   const listen = environment.listen.bind(environment)
   environment.listen = async (devServer) => {
     await listen(devServer)
-    ready = start()
+    ready = start(revision)
     await ready
   }
 
@@ -112,10 +117,11 @@ function manageApplication(server: ViteDevServer, environment: DevEnvironment, f
   function update(path: string) {
     if (closed || (path !== file && !affectsServer(runner, file, path))) return
 
+    const version = ++revision
     controller?.abort()
     ready = ready.then(dispose, dispose).then(() => {
       runner.clearCache()
-      return start()
+      return start(version)
     })
 
     // plugin-rsc has already notified the browser. Don't let a second runner reload

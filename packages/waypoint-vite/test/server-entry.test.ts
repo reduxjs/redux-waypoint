@@ -9,7 +9,7 @@ import { text } from 'node:stream/consumers'
 import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createBuilder, createServer, preview } from 'vite'
-import { beforeEach, expect, onTestFinished, test } from 'vitest'
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { cloudflare } from '../../waypoint-cloudflare/src'
 import { createWaypointServer } from '../../waypoint-server/src'
@@ -355,6 +355,59 @@ test('development serializes dependency edits, entry edits and full restarts wit
   }
   expect(await events()).toBe(second + restart + restart + 'abort:two cleanup:two ')
 }, 45_000)
+
+test('an edit during import skips the superseded startup and runs the latest version', async () => {
+  const steps: string[] = []
+  const resume = deferred<void>()
+  vi.stubGlobal('reloadTest', { steps, resume: resume.promise })
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const file = join(root, 'server.ts')
+  const source = `
+    import { once } from 'node:events'
+    import { version } from './version'
+
+    const { steps, resume } = globalThis.reloadTest
+    if (version === 'two') {
+      steps.push('importing two')
+      await resume
+    }
+
+    export async function startup({ signal }) {
+      steps.push('start ' + version)
+      if (version === 'two') await once(signal, 'abort')
+      return () => { steps.push('cleanup ' + version) }
+    }
+  `
+  await writeFile(file, source)
+  await writeFile(join(root, 'version.ts'), "export const version = 'one'")
+
+  const server = await createServer(config)
+  try {
+    await server.listen()
+    await writeFile(join(root, 'version.ts'), "export const version = 'two'")
+    await expect.poll(() => steps, { timeout: 8000 }).toContain('importing two')
+
+    // plugin-rsc sends this update just before Waypoint queues the replacement.
+    const send = vi.spyOn(server.environments.client.hot, 'send')
+    await writeFile(file, source.replace("import { version } from './version'", "const version = 'three'"))
+    await expect
+      .poll(() => send.mock.calls.flat(), { timeout: 8000 })
+      .toContainEqual(expect.objectContaining({ type: 'custom', event: 'rsc:update' }))
+    await setImmediate()
+    resume.resolve()
+
+    await expect.poll(() => steps, { timeout: 8000 }).toHaveLength(4)
+    expect([...steps]).toEqual(['start one', 'cleanup one', 'importing two', 'start three'])
+  } finally {
+    resume.resolve()
+    await server.close()
+  }
+
+  expect(steps).toEqual(['start one', 'cleanup one', 'importing two', 'start three', 'cleanup three'])
+}, 30_000)
 
 test('development fails startup before accepting connections', async () => {
   await writeFile(join(root, 'server.ts'), "export async function startup() { throw new Error('monitor failed') }")
