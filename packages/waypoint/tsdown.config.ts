@@ -7,6 +7,8 @@ export default defineConfig({
   entry: [
     'src/index.ts',
     'src/authoring.ts',
+    'src/query.ts',
+    'src/server/query.ts',
     'src/jsx-runtime.ts',
     'src/jsx-dev-runtime.ts',
     'src/server/index.ts',

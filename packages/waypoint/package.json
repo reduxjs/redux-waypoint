@@ -42,6 +42,13 @@
       },
       "types": "./dist/authoring.d.mts"
     },
+    "./query": {
+      "import": {
+        "types": "./dist/query.d.mts",
+        "browser": "./dist/query.mjs",
+        "default": "./dist/server/query.mjs"
+      }
+    },
     "./internal/server": {
       "browser": null,
       "import": {

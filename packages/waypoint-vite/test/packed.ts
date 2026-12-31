@@ -184,13 +184,18 @@ try {
     assert.equal(await installedPackage('react', parent), react)
   }
 
-  // Waypoint refers to RTK Query only in declarations, so applications without it load nothing new.
+  // Only the opt-in query entry points may load RTK Query. Other entries must not import them, even indirectly.
   const waypointDist = join(modules, '@reduxjs/waypoint/dist')
+  const queryImports: string[] = []
   for (const file of await readdir(waypointDist, { recursive: true })) {
     if (!file.endsWith('.mjs')) continue
 
-    assert.doesNotMatch(await readFile(join(waypointDist, file), 'utf8'), /@reduxjs\/toolkit\/query/, file)
+    const code = await readFile(join(waypointDist, file), 'utf8')
+    if (code.includes('@reduxjs/toolkit/query')) queryImports.push(file)
+    assert.doesNotMatch(code, /\/query\.mjs['"]|@reduxjs\/waypoint\/query/, file)
+    if (file === 'query.mjs') assert.doesNotMatch(code, /\/server\/|node:/)
   }
+  assert.deepEqual(queryImports.sort(), ['query.mjs', join('server', 'query.mjs')])
 
   const tsc = join(modules, 'typescript/bin/tsc')
   await checkTypegen(pnpm, tsc)

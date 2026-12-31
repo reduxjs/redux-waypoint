@@ -165,12 +165,15 @@ if (!reply.ok) throw new Error(`Could not load tasks (${reply.status})`)
 const tasks = await reply.json()
 ```
 
-For caching and pagination, see how the [activity feed](../../examples/activity-feed/feed-api.ts)
-uses [RTK Query](./rtk-query.md) to call its API routes.
+To share a query between a loader and a React hook, use
+[`apiRouteQuery()`](./rtk-query.md#define-a-query-both-environments-can-run) from
+`@reduxjs/waypoint/query`. The server runs the API route and its middleware in a separate request
+without making an HTTP call. The browser can reuse the result and fetch more data, as in the
+[activity feed](../../examples/activity-feed/feed-api.ts).
 
 API routes accept GET and HEAD. HEAD runs the loader and sends the same status and headers without a
 body. Other methods receive 405 Method Not Allowed.
 
-If only the page needs the data, call your server function in the [page loader](./data.md) to avoid
-another HTTP request. Use an [action](./actions.md) for changes and
-[application middleware](./server.md) for work that applies to every request.
+If only the page needs the data, call your server function in the [page loader](./data.md). Use an
+[action](./actions.md) for changes and [application middleware](./server.md) for work that applies
+to every request.

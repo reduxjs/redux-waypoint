@@ -1,25 +1,7 @@
-import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query/react'
-
 import type { Activity, ActivityPage, Author } from './feed.server'
 
-import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
-import { createContextKey, requestContext } from '@reduxjs/waypoint'
-
-/**
- * The origin of the request that the server is answering. On the server, RTK Query needs a full URL to reach the
- * `/api` endpoints, so middleware sets this for the base query. The browser uses relative URLs.
- */
-export const apiOrigin = createContextKey<string>('API origin')
-
-const fetchFromApi = fetchBaseQuery()
-
-/** Request `/api` paths from the server's own origin on the server, and from the page's origin in the browser. */
-const apiQuery: BaseQueryFn<string, unknown, FetchBaseQueryError> = (path, api, extraOptions) => {
-  const origin = requestContext(api)?.get(apiOrigin) ?? ''
-  const request: FetchArgs = { url: `${origin}/api${path}` }
-
-  return fetchFromApi(request, api, extraOptions)
-}
+import { createApi } from '@reduxjs/toolkit/query/react'
+import { apiRouteQuery } from '@reduxjs/waypoint/query'
 
 /**
  * A page's authors, deduplicated and sorted. The loader and the component both use this argument, so they share one
@@ -31,7 +13,7 @@ export function authorIdsOf(items: readonly Activity[]) {
 
 export const feedApi = createApi({
   reducerPath: 'feedApi',
-  baseQuery: apiQuery,
+  baseQuery: apiRouteQuery({ baseUrl: '/api' }),
   tagTypes: ['Activity'],
   endpoints: (build) => ({
     /** An infinite query keeps every loaded page in one cache entry, and fetches the next page on request. */
@@ -45,7 +27,7 @@ export const feedApi = createApi({
     }),
     /** Every author on a page in one request, instead of one request per row. */
     getAuthors: build.query<Author[], string[]>({
-      query: (ids) => `/authors?${new URLSearchParams({ ids: ids.join(',') })}`,
+      query: (ids) => ({ url: '/authors', params: { ids: ids.join(',') } }),
     }),
   }),
 })

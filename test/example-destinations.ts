@@ -59,6 +59,7 @@ export const destinations: Record<string, Destination> = {
     shows: 'the first page of an infinite query',
     path: '/projects/atlas',
     content: 'Shipped the faster query.',
+    serverOnly: 'Ada Lovelace',
   },
 }
 
