@@ -211,3 +211,12 @@ test.each([false, true])('keeps Worker runtime imports and Durable Object export
   expect(source).toContain('cloudflare:workers')
   expect(source).toMatch(/export \{[^}]*\bCounter\b/)
 })
+
+test('checks Durable Object exports on the custom Worker entry itself', async () => {
+  const { builder, root } = await fixture({
+    entrypoint: 'worker.ts',
+    exports: { Missing: { type: 'durable-object', storage: 'sqlite' } },
+  })
+  await writeFile(join(root, 'worker.ts'), 'export default { fetch() { return new Response() } }')
+  await expect(builder.buildApp()).rejects.toThrow(/Missing Durable Object "Missing".*worker.ts/)
+})

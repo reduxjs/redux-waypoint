@@ -1,9 +1,9 @@
-import type { Cursor, ServerMessage } from '../../shared/cursors'
+import type { Cursor, ServerMessage } from './protocol'
 
 import { DurableObject } from 'cloudflare:workers'
 
-import { emojis, idleMs } from '../../shared/cursors'
-import { MovementBatch, parseMessage, RateLimit, visitorCountry } from './messages'
+import { MovementBatch, parseMessage, RateLimit, visitorCountry } from './messages.server'
+import { emojis, idleMs } from './protocol'
 
 const colors = ['#7952cd', '#007e80', '#c24152', '#356bd4', '#b35513', '#2c844e', '#b83887', '#5056cb']
 

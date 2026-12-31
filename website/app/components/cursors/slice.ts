@@ -1,6 +1,6 @@
 import type { PayloadAction } from '@reduxjs/toolkit'
 
-import type { Cursor, Emoji, Position } from '../../../shared/cursors'
+import type { Cursor, Emoji, Position } from '../../cursors/protocol'
 import type { AppState } from '../../store'
 
 import { createSelector, createSlice, lruMemoize } from '@reduxjs/toolkit'

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { emojis } from '../../shared/cursors'
-import { allowedOrigin, MovementBatch, parseMessage, RateLimit, visitorCountry } from '../src/messages'
+import { allowedOrigin, MovementBatch, parseMessage, RateLimit, visitorCountry } from '../../cursors/messages.server'
+import { emojis } from '../../cursors/protocol'
 
 const production = new URL('https://waypoint.reduxjs.org/cursors/home')
 const branch = new URL('https://website-multiplayer-cursors-redux-waypoint.timdorr.workers.dev/cursors/home')

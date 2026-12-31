@@ -23,10 +23,10 @@ site or checking types. Restart the dev server after changing a framework packag
 
 ### Try live cursors
 
-`pnpm website:dev` starts Waypoint and runs the [website Worker](cursors/src/index.ts) locally.
-[The dev server](app/dev.ts) proxies `/cursors/` to a local Cloudflare runtime on port 8788.
-Waypoint handles all other paths on its usual Vite server. Both servers can choose another
-port if needed. No Cloudflare login is needed. Ctrl+C stops both servers.
+`pnpm website:dev` runs Vite with the [Cloudflare adapter](../packages/waypoint-cloudflare/README.md).
+The [server entry](app/server.ts), Waypoint rendering and the [cursor room](app/cursors/room.server.ts)
+run together in local workerd. Use the URL Vite prints. No Cloudflare login is needed.
+Ctrl+C stops Vite and the Worker.
 
 Open <http://localhost:5173/> in two visible windows. Sharing starts automatically.
 Move the pointer, scroll and change your emoji. Under **Powered by Redux**, compare your row
@@ -48,14 +48,14 @@ Run these checks from the repository root. The browser suite uses Chrome and sta
 
 | Command                  | Purpose                                                                       |
 | ------------------------ | ----------------------------------------------------------------------------- |
-| `pnpm website:typecheck` | Check the browser and Node projects, including the homepage excerpts.         |
+| `pnpm website:typecheck` | Generate Worker types and check the Worker, browser and Node projects.        |
 | `pnpm website:build`     | Build the Waypoint server and client in `website/app/dist/`.                  |
 | `pnpm website:start`     | Serve the Waypoint site at <http://127.0.0.1:3000/> with `waypoint-server`.   |
 | `pnpm docs:build`        | Build Latest and Next in `website/docs/dist/`.                                |
 | `pnpm website:test`      | After both builds, check the homepage, blog, and links to the generated docs. |
 
-The standalone server serves only the Waypoint build. Use the two development servers
-to browse between sites locally.
+The standalone Node build uses `waypoint({ server: false })` to skip the Worker entry.
+It serves the homepage and blog without live cursors or static docs.
 
 ## Search and social previews
 
@@ -99,7 +99,7 @@ the component to receiving its resolved view, including the selected delay.
 
 The last example shows the actual [store registration](app/store.ts). The [cursor slice](app/components/cursors/slice.ts)
 receives one action per batch of positions. The table shows your row and up to four others.
-The overlay interpolates up to 12 other pointers outside Redux. The [shared protocol](shared/cursors.ts)
+The overlay interpolates up to 12 other pointers outside Redux. The [shared protocol](app/cursors/protocol.ts)
 uses coordinates between 0 and 1 relative to the entire document.
 
 The [TSX excerpts](app/snippets/) are typechecked as complete modules. Place any supporting
@@ -134,24 +134,25 @@ repository root (`/`).
 
 The build compiles the framework packages and Starlight, then runs Vite in Cloudflare mode.
 The [Cloudflare adapter](../packages/waypoint-cloudflare/README.md) packages the Waypoint app and docs
-with the [Worker entry point](cursors/src/index.ts) in `website/app/dist/.cloudflare/output/v1/`.
+with the [Waypoint server entry](app/server.ts) in `website/app/dist/.cloudflare/output/v1/`.
 [The configuration](app/worker.config.ts) declares `CursorRoom` as a SQLite-backed Durable Object
 export of `redux-waypoint`. The Worker sends WebSocket upgrades at `/cursors/home` to
-`ctx.exports.CursorRoom.getByName('home')` and delegates other requests to Waypoint. The room
+`ctx.CursorRoom.getByName('home')` and delegates other requests to Waypoint. The room
 accepts up to 64 connections. WebSocket attachments keep cursor metadata across hibernation
 without writing cursor data to storage.
 
 Run `pnpm worker:test` after either Worker build to serve the packaged site in local workerd.
 It checks the homepage, static docs, WebSocket upgrades and recovery after hibernation.
-The [local Cloudflare configuration](cursors/cloudflare.config.ts) uses the same entry point
-and export settings for development and type generation. Only the website build is deployed.
+The [Cloudflare configuration](app/cloudflare.config.ts) infers types from the same server entry
+and export settings. Vite generates them on startup. `pnpm website:typecheck` also generates
+them before checking the [Worker project](app/tsconfig.worker.json).
 
 [CI](../.github/workflows/ci.yml) runs `pnpm website:test` separately.
 
-Include `blog/*`, `website/cursors/*` and `website/shared/*` alongside `website/app/*` in the build
+Include `blog/*` and `website/shared/*` alongside `website/app/*` in the build
 watch paths for both production and previews.
 The production build enables Workers Logs with query string values redacted and groups failures in Cloudflare
-Issues. It includes source maps for the Worker, RSC and SSR bundles so stack traces point to the original TypeScript.
+Issues. It includes source maps for the RSC and SSR bundles so stack traces point to the original TypeScript.
 Preview builds omit these settings. The site keeps server maps out of the public assets.
 
 To check the build locally, run `pnpm worker:build` followed by `pnpm worker:deploy --dry-run`.
@@ -191,5 +192,5 @@ that branch's preview. For an open pull request, Cloudflare posts the URL in a c
 The branch URL and individual deployment URLs connect to `/cursors/home` on their own origin.
 Cloudflare [isolates Durable Objects by Preview](https://developers.cloudflare.com/workers/previews/resources/).
 Visitors to the same Preview share its room. Production and other Previews have separate namespaces.
-Keep the class on this Worker and use `ctx.exports`. A binding that names the production Worker would
-send preview traffic to production.
+Keep the class on this Worker and import `exports as ctx` from `cloudflare:workers`.
+A binding that names the production Worker would send preview traffic to production.

@@ -15,6 +15,6 @@
     "blog/compile.ts",
     "highlight.ts",
     "test/*.ts",
-    "dev.ts"
+    "cursors/protocol.ts"
   ]
 }

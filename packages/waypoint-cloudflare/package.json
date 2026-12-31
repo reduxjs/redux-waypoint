@@ -52,6 +52,9 @@
     "pack:check": "pnpm pack --out .artifacts/package.tgz && publint .artifacts/package.tgz && attw --profile esm-only .artifacts/package.tgz && node test/packed.ts",
     "typecheck": "tsc -b"
   },
+  "dependencies": {
+    "@cloudflare/vite-plugin": "catalog:"
+  },
   "devDependencies": {
     "@cloudflare/build-output-utils": "catalog:",
     "@cloudflare/config": "catalog:",

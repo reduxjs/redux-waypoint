@@ -1,4 +1,4 @@
-/** Both Vite builds use the same Worker name, runtime and Durable Object exports. */
+/** Shared by Vite and Cloudflare type generation. */
 export const worker = {
   name: 'redux-waypoint',
   compatibilityDate: '2026-12-08',

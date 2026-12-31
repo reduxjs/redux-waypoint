@@ -18,6 +18,9 @@ try {
   }
 
   await writeFile(join(directory, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies }))
+  // Like the workspace, use workerd's platform package without running its install script.
+  await writeFile(join(directory, 'pnpm-workspace.yaml'), 'permissions:\n  workerd:\n    build: false\n')
+
   const pnpm = process.env.npm_execpath
   assert.ok(pnpm, 'Run through pnpm pack:check')
   execFileSync(pnpm, ['install', '--prefer-offline', '--strict-peer-dependencies', '--loglevel', 'warn'], {

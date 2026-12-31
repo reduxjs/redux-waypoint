@@ -1,7 +1,7 @@
-import type { ClientMessage, Position } from '../../shared/cursors'
+import type { ClientMessage, Position } from './protocol'
 
-import { isEmoji } from '../../shared/cursors'
 import { site } from '../../shared/metadata'
+import { isEmoji } from './protocol'
 
 const production = new URL(site).origin
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])

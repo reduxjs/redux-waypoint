@@ -16,8 +16,13 @@ const reviews = readFileSync(new URL('./components/rendering/Reviews.tsx', impor
 const blog = fileURLToPath(new URL('../../blog', import.meta.url))
 const preview = process.env.WAYPOINT_PREVIEW === 'true'
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode, isPreview }) => {
+  const development = command === 'serve' && !isPreview
+  const useWorker = development || mode === 'cloudflare'
   const productionWorker = mode === 'cloudflare' && !preview
+
+  // Don't fetch sample geolocation data when starting local workerd.
+  if (development) process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false'
 
   return {
     environments: {
@@ -26,7 +31,6 @@ export default defineConfig(({ mode }) => {
         build: { sourcemap: productionWorker },
       },
       ssr: { build: { sourcemap: productionWorker } },
-      ...(mode === 'cloudflare' && { cloudflare: { build: { sourcemap: productionWorker } } }),
     },
     resolve: { alias: { '@blog': blog } },
     publicDir: '../shared/public',
@@ -34,7 +38,7 @@ export default defineConfig(({ mode }) => {
     // Workspace checks replace built packages while the site may be running.
     server: { watch: { ignored: ['**/packages/*/dist/**'] } },
     plugins: [
-      waypoint(),
+      waypoint(useWorker ? {} : { server: false }),
       {
         name: 'blog-posts',
         // Compile Markdown before the RSC transforms scan prose mentioning "use client" or "use server".
@@ -52,10 +56,9 @@ export default defineConfig(({ mode }) => {
           return { code: `export default ${JSON.stringify(post)}`, map: { mappings: '' } }
         },
       },
-      mode === 'cloudflare' &&
+      useWorker &&
         cloudflare({
           ...worker,
-          entrypoint: '../cursors/src/index.ts',
           domains: ['waypoint.reduxjs.org'],
           preview,
           previewUrls: true,
